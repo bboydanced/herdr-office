@@ -88,17 +88,12 @@ At each step, set your step label (see Reporting): `plan`, `hire`, `review`,
    stay for questions; end one only when the person agrees or its work is
    merged: `hc kill <name>`, then `hc rm <name>`.
 
-## Periodic workflows
+## Maintenance workflows
 
-Some workflows are periodic (`every: weekly` in the office-workflows list):
-clean code, optimize code, security check, and retro & lessons. The shared
-value `office-workflows.maintenance` records when each last ran
-(`{ "clean": "2026-12-02", ... }`); `duePeriodic` in that mod's `lib.js`
-says which are due — never run, or last run 7+ days ago. When you start
-work in a space, check: if any are due, tell the person which and ask
-before running one — a periodic run spends like any other goal. When one
-finishes, set its date in `office-workflows.maintenance`. The retro
-workflow is the only writer of a project's LESSONS.md.
+Clean code, optimize code, security check, and retro & lessons are
+workflows like any other, but they run only when the person asks for one
+— never on a schedule, and you do not suggest them because time has
+passed. The retro workflow is the only writer of a project's LESSONS.md.
 
 ## Hiring
 

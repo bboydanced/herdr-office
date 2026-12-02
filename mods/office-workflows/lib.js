@@ -9,9 +9,6 @@
 // The shared value the boss sets while a workflow runs and the panel reads:
 // { workflow, topic, issue, steps: [{ piece, status }] }.
 export const RUN = "office-workflows.run";
-// The shared value recording when each periodic workflow last ran:
-// { clean: "2026-12-02", ... } (a date per workflow id).
-export const MAINTENANCE = "office-workflows.maintenance";
 export const FORMAT = 1;
 export const ROLES = ["developer", "designer", "tester", "analyst", "writer", "support", "intern"];
 // How strong (and costly) a hire a step deserves, magpie-style: fast for
@@ -47,7 +44,7 @@ export const WORKFLOWS = [
     ],
   },
   {
-    id: "clean", title: "Clean code", labels: ["maintenance", "clean"], every: "weekly",
+    id: "clean", title: "Clean code", labels: ["maintenance", "clean"],
     keywords: ["clean code", "dọn code", "code quality", "chất lượng code"],
     steps: [
       { id: "scan", piece: "scan", role: "analyst", tier: "fast", needs: [], gate: "A report lists the smells worth fixing, with their files; no files changed.", area: "the whole project, or the area the issue names", check: "none (a report)" },
@@ -57,7 +54,7 @@ export const WORKFLOWS = [
     ],
   },
   {
-    id: "optimize", title: "Optimize code", labels: ["maintenance", "performance"], every: "weekly",
+    id: "optimize", title: "Optimize code", labels: ["maintenance", "performance"],
     keywords: ["optimize", "optimise", "tối ưu code", "hiệu năng", "performance"],
     steps: [
       { id: "measure", piece: "measure", role: "analyst", tier: "mid", needs: [], gate: "Baseline numbers for the named hot paths are recorded, with the command that made them; no files changed.", area: "the files the issue names", check: "the measurement command, run twice" },
@@ -67,7 +64,7 @@ export const WORKFLOWS = [
     ],
   },
   {
-    id: "security", title: "Security check", labels: ["security", "maintenance"], every: "weekly",
+    id: "security", title: "Security check", labels: ["security", "maintenance"],
     keywords: ["security", "bảo mật", "vulnerability", "security audit"],
     steps: [
       { id: "scan", piece: "scan", role: "analyst", tier: "strong", needs: [], gate: "Findings are listed with a severity each, including secrets and dependency problems; no files changed.", area: "the whole project and its dependency files", check: "the project's security or dependency scan, if it has one" },
@@ -77,7 +74,7 @@ export const WORKFLOWS = [
     ],
   },
   {
-    id: "retro", title: "Retro & lessons", labels: ["retro", "maintenance"], every: "weekly",
+    id: "retro", title: "Retro & lessons", labels: ["retro", "maintenance"],
     keywords: ["retro", "lessons", "ôn lỗi", "kinh nghiệm"],
     steps: [
       { id: "collect", piece: "collect errors", role: "analyst", tier: "fast", needs: [], gate: "The errors, bugs and failed checks since the last retro are listed, each with where it is recorded; no files changed.", area: "the git history, the issue list and the recent runs", check: "none (a report)" },
@@ -123,7 +120,6 @@ export function validateWorkflows(list = WORKFLOWS) {
     if (!w?.id || ids.has(w.id)) errs.push(`workflow id missing or duplicated: ${w?.id ?? "?"}`);
     ids.add(w?.id);
     if (!Array.isArray(w?.steps) || !w.steps.length) errs.push(`${w?.id}: no steps`);
-    if (w?.every && w.every !== "weekly") errs.push(`${w?.id}: unknown period ${w.every}`);
     if ((w?.steps?.length ?? 0) > 8) errs.push(`${w?.id}: more than 8 steps (the whiteboard's limit)`);
     const seen = new Set();
     for (const s of w?.steps ?? []) {
@@ -150,19 +146,6 @@ export function selectWorkflow(issue, list = WORKFLOWS) {
   const text = norm(`${issue?.title ?? ""}\n${issue?.body ?? ""}`);
   for (const w of list) if ((w.keywords ?? []).some((k) => text.includes(norm(k)))) return { workflow: w, by: "keyword" };
   return { workflow: list.find((w) => w.id === "investigation") ?? list[0], by: "default" };
-}
-
-// The periodic workflows that are due: one with an `every` period whose
-// last run (lastRuns: { id: "2026-12-02" }) is missing, unreadable, or at
-// least that many days ago. -> a list of workflow ids.
-export function duePeriodic(lastRuns = {}, now = Date.now(), list = WORKFLOWS) {
-  const days = { weekly: 7 };
-  return (list ?? []).filter((w) => {
-    const period = days[w?.every];
-    if (!period) return false;
-    const last = Date.parse(lastRuns?.[w.id] ?? "");
-    return !Number.isFinite(last) || now - last >= period * 86_400_000;
-  }).map((w) => w.id);
 }
 
 // A short topic from a title: "Fix the login crash!" -> "login-crash".

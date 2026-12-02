@@ -51,14 +51,11 @@ ok(W.nextAgent(run.steps[2], ["opus", "sonnet"], tiers) === null && W.nextAgent(
 ok(W.reuseFrom(run2, "review") === "reproduce", "the analyst that reproduced reviews (sticky)");
 ok(W.reuseFrom(run, "fix") === null && W.reuseFrom(run2, "fix") === null, "no earlier developer to reuse");
 
-// the periodic four and when they fall due
-ok(W.WORKFLOWS.filter((w) => w.every === "weekly").map((w) => w.id).join() === "clean,optimize,security,retro", "the periodic four");
+// the maintenance four: present, and nothing runs on a schedule
+ok(W.WORKFLOWS.filter((w) => ["clean", "optimize", "security", "retro"].includes(w.id)).length === 4, "the maintenance four");
+ok(W.WORKFLOWS.every((w) => !("every" in w)), "no workflow carries a schedule");
 ok(W.selectWorkflow({ title: "Security audit for the API" }).workflow.id === "security", "keyword security -> security");
 ok(W.selectWorkflow({ title: "Clean code pass on the mods" }).workflow.id === "clean", "keyword clean code -> clean");
-const NOW = Date.parse("2026-12-10T00:00:00Z");
-ok(W.duePeriodic({}, NOW).join() === "clean,optimize,security,retro", "never run -> all due");
-ok(W.duePeriodic({ clean: "2026-12-09", optimize: "2026-12-09", security: "2026-12-09", retro: "2026-12-09" }, NOW).length === 0, "ran yesterday -> none due");
-ok(W.duePeriodic({ clean: "2026-12-01" }, NOW).join() === "clean,optimize,security,retro", "one stale, the rest never run -> all due");
 
 // the task the boss hands a hire
 const task = W.taskFor(bug, run.steps[1], { title: "Login crash" }, "t7");

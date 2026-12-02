@@ -385,11 +385,10 @@ building, `strong` for tests and review — and the boss hires the agent
 that fits it, falls back to the tier's next agent when a hire cannot start
 or dies, and keeps a finished hire for the next piece of its role in the
 same run, so the context it gathered is not gathered twice.
-Four workflows are periodic (`weekly`): clean code, optimize code,
-security check, and retro & lessons. The boss keeps their last-run dates
-in a shared value, tells the person when one is due and asks before
-running it. The retro workflow is the only writer of the project's
-`LESSONS.md` — the record of past mistakes that the boss and every hire
+Four of them are maintenance workflows — clean code, optimize code,
+security check, and retro & lessons — and they run only when the person
+asks for one, never on a schedule. The retro workflow is the only writer
+of the project's `LESSONS.md` — the record of past mistakes that the boss and every hire
 read before starting work, through the rules in their first message and
 a line in every task.
 
