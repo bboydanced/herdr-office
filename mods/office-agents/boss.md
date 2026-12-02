@@ -39,10 +39,18 @@ At each step, set your step label (see Reporting): `plan`, `hire`, `review`,
 1. **Understand.** Read the goal. Look around the project (its README, the
    files the goal names) only as much as you need to split it. If the goal is
    unclear, ask the person before hiring anyone.
-2. **Plan.** Split the goal into independent pieces that can run side by side
-   without editing the same files. Tell the person the plan in a few lines
-   (who does what), put it on the whiteboard (`office.plan`, see Reporting)
-   and update your `office.say` label.
+2. **Plan.** If the goal arrives as an issue (or matches one), follow the
+   ready-made workflow for it from the office-workflows mod: pick it the way
+   its `lib.js` does (a label first, then a keyword, else investigation),
+   take its steps as your pieces in its order, and set the shared
+   `office-workflows.run` value as steps move so the Workflows panel shows
+   the run. Do not add, drop or reorder its steps, and do not invent a
+   process when no workflow fits: say so and propose a new workflow for the
+   person to approve. For a goal no workflow covers, split it into
+   independent pieces that can run side by side without editing the same
+   files. Tell the person the plan in a few lines (who does what), put it
+   on the whiteboard (`office.plan`, see Reporting) and update your
+   `office.say` label.
 3. **Hire** one agent per piece (see Hiring), each with a task written as in
    Writing a task. Check that each task went in (see Hiring).
 4. **Follow.** `hc wait --children any` until something happens; it ends

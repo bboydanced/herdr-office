@@ -1,0 +1,163 @@
+// Office workflows: the pure parts (no Herdr), so test/workflows.test.mjs can
+// check them. The boss's ready-made processes: when an issue arrives the boss
+// picks one workflow here and runs its steps as written, instead of inventing
+// a process each time. A step names a role (the boss's roles, as in boss.md),
+// the steps before it, its gate and the check that proves it. The panel
+// (main.js) and the boss both read this one list, so a template is edited in
+// one place only.
+
+// The shared value the boss sets while a workflow runs and the panel reads:
+// { workflow, topic, issue, steps: [{ piece, status }] }.
+export const RUN = "office-workflows.run";
+export const FORMAT = 1;
+export const ROLES = ["developer", "designer", "tester", "analyst", "writer", "support", "intern"];
+export const STATUSES = ["waiting", "working", "blocked", "ok", "merged"];
+
+// A step: piece (a few words, as on the whiteboard), role, needs (step ids
+// before it), gate (what must be true before the next step starts), area and
+// check (slots the boss fills from the issue, in the task it writes).
+export const WORKFLOWS = [
+  {
+    id: "bugfix", title: "Bugfix", labels: ["bug"],
+    keywords: ["bug", "error", "crash", "fix", "lỗi", "sửa lỗi", "hỏng"],
+    steps: [
+      { id: "reproduce", piece: "reproduce", role: "analyst", needs: [], gate: "The bug is reproduced, or reported as not reproducible; no files changed.", area: "the files the issue names", check: "the failing case from the issue, run as written" },
+      { id: "fix", piece: "fix", role: "developer", needs: ["reproduce"], gate: "The reproduction passes after the change.", area: "the files the reproduction points at", check: "the reproduction, then the project's own check" },
+      { id: "regression", piece: "regression test", role: "tester", needs: ["fix"], gate: "A test covers this bug and passes; it failed before the fix.", area: "the project's tests", check: "the new test, then the whole test run" },
+      { id: "review", piece: "review", role: "analyst", needs: ["regression"], gate: "The diff is only the fix and its test, and the check passes.", area: "the fix's diff", check: "the project's own check" },
+    ],
+  },
+  {
+    id: "feature", title: "Feature", labels: ["feature", "enhancement"],
+    keywords: ["feature", "add", "new", "tính năng", "thêm", "làm mới"],
+    steps: [
+      { id: "scope", piece: "scope", role: "analyst", needs: [], gate: "The area, the existing patterns and the check are named in a report; no files changed.", area: "the files the issue names and their neighbours", check: "none (a report)" },
+      { id: "build", piece: "build", role: "developer", needs: ["scope"], gate: "The feature works as the issue describes.", area: "the files the scope report names", check: "the project's own check" },
+      { id: "ui", piece: "ui", role: "designer", needs: ["scope"], gate: "The screens match the office's look; only run when the feature has a UI.", area: "the UI files the scope report names", check: "the project's own check" },
+      { id: "test", piece: "tests", role: "tester", needs: ["build"], gate: "Tests cover the new behaviour and pass.", area: "the project's tests", check: "the whole test run" },
+      { id: "review", piece: "review", role: "analyst", needs: ["test"], gate: "The diff matches the scope report, and the check passes.", area: "the feature's diff", check: "the project's own check" },
+    ],
+  },
+  {
+    id: "refactor", title: "Refactor", labels: ["refactor"],
+    keywords: ["refactor", "cleanup", "clean up", "tái cấu trúc", "dọn"],
+    steps: [
+      { id: "map", piece: "impact map", role: "analyst", needs: [], gate: "Every caller and dependent is listed; no files changed.", area: "the files the issue names and everything that uses them", check: "none (a report)" },
+      { id: "baseline", piece: "baseline tests", role: "tester", needs: ["map"], gate: "The current test results are recorded, pass or fail, before anything moves.", area: "the project's tests", check: "the whole test run, recorded" },
+      { id: "move", piece: "refactor", role: "developer", needs: ["baseline"], gate: "The same tests give the same results as the baseline; behaviour unchanged.", area: "the files the impact map names", check: "the whole test run, compared with the baseline" },
+      { id: "review", piece: "review", role: "analyst", needs: ["move"], gate: "The diff moves code without changing behaviour.", area: "the refactor's diff", check: "the whole test run" },
+    ],
+  },
+  {
+    id: "investigation", title: "Investigation", labels: ["question", "research"],
+    keywords: ["research", "investigate", "why", "how", "nghiên cứu", "điều tra", "tại sao", "hỏi"],
+    steps: [
+      { id: "look", piece: "investigate", role: "analyst", needs: [], gate: "A report answers the issue from the actual code; no files changed.", area: "the files the issue names", check: "none (a report)" },
+    ],
+  },
+];
+
+// Structural errors in a workflow list (ids, roles, order, the whiteboard's
+// limit of 8 pieces). -> a list of problems, empty when the list is sound.
+export function validateWorkflows(list = WORKFLOWS) {
+  const errs = [];
+  const ids = new Set();
+  for (const w of list ?? []) {
+    if (!w?.id || ids.has(w.id)) errs.push(`workflow id missing or duplicated: ${w?.id ?? "?"}`);
+    ids.add(w?.id);
+    if (!Array.isArray(w?.steps) || !w.steps.length) errs.push(`${w?.id}: no steps`);
+    if ((w?.steps?.length ?? 0) > 8) errs.push(`${w?.id}: more than 8 steps (the whiteboard's limit)`);
+    const seen = new Set();
+    for (const s of w?.steps ?? []) {
+      if (!s.id || seen.has(s.id)) errs.push(`${w.id}: step id missing or duplicated: ${s.id ?? "?"}`);
+      if (!ROLES.includes(s.role)) errs.push(`${w.id}/${s.id}: unknown role ${s.role}`);
+      for (const n of s.needs ?? []) if (!seen.has(n)) errs.push(`${w.id}/${s.id}: needs ${n}, which is not an earlier step`);
+      if (!s.gate) errs.push(`${w.id}/${s.id}: no gate`);
+      seen.add(s.id);
+    }
+  }
+  return errs;
+}
+
+const norm = (s) => String(s ?? "").toLowerCase().trim();
+
+// Pick the workflow for an issue ({ labels, title, body }): a label wins,
+// then a keyword in the title or body, else investigation — the one workflow
+// that changes nothing, so a wrong guess costs a report, not a bad edit.
+// -> { workflow, by: "label" | "keyword" | "default" }.
+export function selectWorkflow(issue, list = WORKFLOWS) {
+  const labels = (issue?.labels ?? []).map(norm);
+  for (const w of list) if ((w.labels ?? []).some((l) => labels.includes(norm(l)))) return { workflow: w, by: "label" };
+  const text = norm(`${issue?.title ?? ""}\n${issue?.body ?? ""}`);
+  for (const w of list) if ((w.keywords ?? []).some((k) => text.includes(norm(k)))) return { workflow: w, by: "keyword" };
+  return { workflow: list.find((w) => w.id === "investigation") ?? list[0], by: "default" };
+}
+
+// A short topic from a title: "Fix the login crash!" -> "login-crash".
+export function topicOf(title) {
+  const t = norm(title).replace(/[^a-z0-9à-ỹ\s-]/gi, "").split(/\s+/).filter(Boolean)
+    .filter((w) => !["the", "a", "an", "fix", "please"].includes(w)).slice(0, 3).join("-");
+  return t || "issue";
+}
+
+// Start a run of a workflow for an issue: every step waiting, in order.
+// -> { workflow, title, topic, steps: [{ id, piece, role, needs, gate, status }] }.
+export function expandRun(workflow, issue) {
+  return {
+    workflow: workflow.id, title: workflow.title, topic: topicOf(issue?.title),
+    steps: workflow.steps.map((s) => ({ id: s.id, piece: s.piece, role: s.role, needs: [...(s.needs ?? [])], gate: s.gate, status: "waiting" })),
+  };
+}
+
+// The whiteboard line for a run, as boss.md writes office.plan: pieces in
+// order, a finished one marked :ok, a merged one :merged.
+export function planLabel(run) {
+  return (run?.steps ?? []).map((s) => s.status === "merged" ? `${s.piece}:merged` : s.status === "ok" ? `${s.piece}:ok` : s.piece).join(";");
+}
+
+// The steps that may start now: waiting, and every step they need is ok
+// (or merged). -> a list of step ids.
+export function readySteps(run) {
+  const byId = new Map((run?.steps ?? []).map((s) => [s.id, s]));
+  return (run?.steps ?? []).filter((s) => s.status === "waiting" && (s.needs ?? []).every((n) => ["ok", "merged"].includes(byId.get(n)?.status))).map((s) => s.id);
+}
+
+// A run with one step's status set (the run is not mutated). Unknown pieces
+// or statuses leave the run as it is.
+export function markStep(run, stepId, status) {
+  if (!run || !STATUSES.includes(status)) return run;
+  return { ...run, steps: run.steps.map((s) => (s.id === stepId ? { ...s, status } : s)) };
+}
+
+// A step done is ok or merged; a run is done when every step is.
+export const stepDone = (s) => ["ok", "merged"].includes(s?.status);
+export const runDone = (run) => Boolean(run?.steps?.length) && run.steps.every(stepDone);
+
+// The task the boss hands the hire for one step, in boss.md's own format.
+export function taskFor(workflow, step, issue, bossId) {
+  const full = workflow.steps.find((s) => s.id === step.id) ?? step;
+  return [
+    `Goal: ${step.piece} for "${String(issue?.title ?? "the issue").trim()}" — ${full.gate}`,
+    `Area: ${full.area ?? "the files the issue names"}`,
+    "Don't touch: anything outside Area; files another step owns",
+    `Check: ${full.check ?? "the project's own check"}`,
+    `Report to: ${bossId} (hc send ${bossId} "<summary>" when done or stuck)`,
+    "Rules: never push, install packages, delete files or start other agents, subagents or hc terminals unless this task says so. If you are unsure, stop and ask: your question reaches the person.",
+    "Finish with: a short summary - what changed (files), how you checked it, anything left.",
+  ].join("\n");
+}
+
+// How a status reads and colours in the panel: working in lamp amber, blocked
+// in red, done with a tick. -> { label, tone: "dim" | "lamp" | "red" | "tick" | "text" }.
+export function statusView(status) {
+  switch (status) {
+    case "working": return { label: "Working", tone: "lamp" };
+    case "blocked": return { label: "Needs you", tone: "red" };
+    case "ok": return { label: "Done", tone: "tick" };
+    case "merged": return { label: "Merged", tone: "tick" };
+    default: return { label: "Waiting", tone: "dim" };
+  }
+}
+
+// A role as the panel names it: "analyst" -> "Analyst".
+export const roleName = (role) => (ROLES.includes(role) || role === "manager" ? role[0].toUpperCase() + role.slice(1) : "Developer");

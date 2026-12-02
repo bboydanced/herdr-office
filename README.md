@@ -368,6 +368,14 @@ keyboard-chosen line highlighted with a lamp-amber edge, keys on little tags,
 (`office-menu`), the tab bar's `+` (`office-new-menu`), `+ Tab` / `Add desk`
 (`office-add`), the boss's pickers and the group dialog's list.
 
+**The Workflows panel** (`office-workflows`, in the side panel) holds the
+boss's ready-made processes — bugfix, feature, refactor, investigation.
+When a goal arrives as an issue, the boss picks one workflow (a label first,
+then a keyword, else investigation, which changes nothing) and runs its
+steps as written instead of inventing a process: each step hires its role,
+waits at its gate, and shows in the panel as that agent at work, with where
+it stands. With no run it lists the workflows and their steps.
+
 **The Files panel** (`office-files`, the top bar's `Files`) stays on the repo
 of the space you are in (where the space was made, else its first
 terminal's folder): clicking another pane or an agent's `cd` no longer moves

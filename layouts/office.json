@@ -165,6 +165,13 @@
                           "wide": true
                         }
                       }
+                    },
+                    {
+                      "id": "workflows",
+                      "type": "block",
+                      "content": {
+                        "mod": "office-workflows"
+                      }
                     }
                   ],
                   "active": "files"

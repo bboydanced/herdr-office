@@ -191,7 +191,7 @@ ok(lp([lobbyRoom("s1", [lobbyTab("a", 1), lobbyTab("L", 3, { active: true }), lo
 ok(none(lp([lobbyRoom("s1", [lobbyTab("a", 1), lobbyTab("L", 2, { active: true })], false)], ["L"])), "lobbyPlan: a room not shown is left as it is");
 }
 const cardSrc = readFileSync(new URL("../mods/office-agents/card.js", import.meta.url), "utf8");
-for (const m of ["office-menu", "office-new-menu", "office-add", "office-files"]) {
+for (const m of ["office-menu", "office-new-menu", "office-add", "office-files", "office-workflows"]) {
   ok(readFileSync(new URL(`../mods/${m}/card.js`, import.meta.url), "utf8") === cardSrc, `${m}/card.js is a verbatim copy`);
 }
 
