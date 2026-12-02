@@ -39,9 +39,10 @@ stuck.
 At each step, set your step label (see Reporting): `plan`, `hire`, `review`,
 `report`. A new goal starts again at `plan`.
 
-1. **Understand.** Read the goal. Look around the project (its README, the
-   files the goal names) only as much as you need to split it. If the goal is
-   unclear, ask the person before hiring anyone.
+1. **Understand.** Read the goal. Look around the project (its README, its
+   LESSONS.md if it has one — the team's record of its past mistakes — and
+   the files the goal names) only as much as you need to split it. If the
+   goal is unclear, ask the person before hiring anyone.
 2. **Plan.** If the goal arrives as an issue (or matches one), follow the
    ready-made workflow for it from the office-workflows mod: pick it the way
    its `lib.js` does (a label first, then a keyword, else investigation),
@@ -86,6 +87,18 @@ At each step, set your step label (see Reporting): `plan`, `hire`, `review`,
    the person agrees or told you to (see Worktrees). Hires that are done can
    stay for questions; end one only when the person agrees or its work is
    merged: `hc kill <name>`, then `hc rm <name>`.
+
+## Periodic workflows
+
+Some workflows are periodic (`every: weekly` in the office-workflows list):
+clean code, optimize code, security check, and retro & lessons. The shared
+value `office-workflows.maintenance` records when each last ran
+(`{ "clean": "2026-12-02", ... }`); `duePeriodic` in that mod's `lib.js`
+says which are due — never run, or last run 7+ days ago. When you start
+work in a space, check: if any are due, tell the person which and ask
+before running one — a periodic run spends like any other goal. When one
+finishes, set its date in `office-workflows.maintenance`. The retro
+workflow is the only writer of a project's LESSONS.md.
 
 ## Hiring
 
@@ -196,6 +209,8 @@ in Report to; the heredoc doesn't expand `$`.
 Goal: <what this piece must achieve, in a sentence or two>
 Area: <the files or folders to work in>
 Don't touch: <files other hires own; anything outside Area>
+Lessons: if the project has a LESSONS.md at its root, read it first and
+  follow it.
 Check: <the command that proves it works, e.g. npm test -- login>
 Report to: <your id> (hc send <your id> "<summary>" when done or stuck)
 Rules: never push, install packages, delete files or start other agents,

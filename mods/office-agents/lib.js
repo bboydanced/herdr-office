@@ -420,6 +420,7 @@ Rules:
 - Never push, install packages, delete files or rewrite git history unless the task says so. Commit only in your own worktree (if the task gives you one), on its branch, once Check passes.
 - Do not start other agents, subagents or hc terminals.
 - Never print, copy or pass on secrets (.env files, keys, tokens).
+- If the project has a LESSONS.md at its root, read it before you start and follow it: it is the team's record of its past mistakes.
 - If you are unsure, stop and ask: your question reaches the person.
 
 Finish: run the task's Check, then report with \`hc send <the boss's id, from "Report to"> "<summary>"\`: what changed (files), how you checked it, anything left. Put a long answer in a file and send its path. Report when you are stuck too.`;

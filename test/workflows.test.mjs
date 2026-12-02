@@ -8,7 +8,7 @@ let pass = 0, fail = 0;
 const ok = (c, m) => { if (c) pass++; else { fail++; console.log("FAIL:", m); } };
 
 // the templates themselves
-ok(W.WORKFLOWS.length === 5, "five workflows");
+ok(W.WORKFLOWS.length === 9, "nine workflows");
 ok(W.validateWorkflows().length === 0, `workflows are sound: ${W.validateWorkflows().join("; ")}`);
 ok(W.validateWorkflows([{ id: "x", steps: [{ id: "a", role: "wizard", needs: ["b"], gate: "" }] }]).length >= 3, "a bad workflow is caught");
 for (const w of W.WORKFLOWS) ok(w.steps.length <= 8, `${w.id} fits the whiteboard`);
@@ -51,9 +51,18 @@ ok(W.nextAgent(run.steps[2], ["opus", "sonnet"], tiers) === null && W.nextAgent(
 ok(W.reuseFrom(run2, "review") === "reproduce", "the analyst that reproduced reviews (sticky)");
 ok(W.reuseFrom(run, "fix") === null && W.reuseFrom(run2, "fix") === null, "no earlier developer to reuse");
 
+// the periodic four and when they fall due
+ok(W.WORKFLOWS.filter((w) => w.every === "weekly").map((w) => w.id).join() === "clean,optimize,security,retro", "the periodic four");
+ok(W.selectWorkflow({ title: "Security audit for the API" }).workflow.id === "security", "keyword security -> security");
+ok(W.selectWorkflow({ title: "Clean code pass on the mods" }).workflow.id === "clean", "keyword clean code -> clean");
+const NOW = Date.parse("2026-12-10T00:00:00Z");
+ok(W.duePeriodic({}, NOW).join() === "clean,optimize,security,retro", "never run -> all due");
+ok(W.duePeriodic({ clean: "2026-12-09", optimize: "2026-12-09", security: "2026-12-09", retro: "2026-12-09" }, NOW).length === 0, "ran yesterday -> none due");
+ok(W.duePeriodic({ clean: "2026-12-01" }, NOW).join() === "clean,optimize,security,retro", "one stale, the rest never run -> all due");
+
 // the task the boss hands a hire
 const task = W.taskFor(bug, run.steps[1], { title: "Login crash" }, "t7");
-for (const part of ["Goal:", "Area:", "Don't touch:", "Check:", "Report to: t7", "Rules:", "Finish with:"]) ok(task.includes(part), `task has ${part}`);
+for (const part of ["Goal:", "Area:", "Don't touch:", "Lessons:", "LESSONS.md", "Check:", "Report to: t7", "Rules:", "Finish with:"]) ok(task.includes(part), `task has ${part}`);
 
 // panel wording
 ok(W.statusView("blocked").label === "Needs you" && W.statusView("ok").tone === "tick", "statuses read for the person");

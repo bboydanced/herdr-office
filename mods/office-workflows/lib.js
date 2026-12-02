@@ -9,6 +9,9 @@
 // The shared value the boss sets while a workflow runs and the panel reads:
 // { workflow, topic, issue, steps: [{ piece, status }] }.
 export const RUN = "office-workflows.run";
+// The shared value recording when each periodic workflow last ran:
+// { clean: "2026-12-02", ... } (a date per workflow id).
+export const MAINTENANCE = "office-workflows.maintenance";
 export const FORMAT = 1;
 export const ROLES = ["developer", "designer", "tester", "analyst", "writer", "support", "intern"];
 // How strong (and costly) a hire a step deserves, magpie-style: fast for
@@ -41,6 +44,45 @@ export const WORKFLOWS = [
       { id: "ui", piece: "ui", role: "designer", tier: "mid", needs: ["scope"], gate: "The screens match the office's look; only run when the feature has a UI.", area: "the UI files the scope report names", check: "the project's own check" },
       { id: "test", piece: "tests", role: "tester", tier: "strong", needs: ["build"], gate: "Tests cover the new behaviour and pass.", area: "the project's tests", check: "the whole test run" },
       { id: "review", piece: "review", role: "analyst", tier: "strong", needs: ["test"], gate: "The diff matches the scope report, and the check passes.", area: "the feature's diff", check: "the project's own check" },
+    ],
+  },
+  {
+    id: "clean", title: "Clean code", labels: ["maintenance", "clean"], every: "weekly",
+    keywords: ["clean code", "dọn code", "code quality", "chất lượng code"],
+    steps: [
+      { id: "scan", piece: "scan", role: "analyst", tier: "fast", needs: [], gate: "A report lists the smells worth fixing, with their files; no files changed.", area: "the whole project, or the area the issue names", check: "none (a report)" },
+      { id: "clean", piece: "clean up", role: "developer", tier: "mid", needs: ["scan"], gate: "Only the listed smells are changed and behaviour is unchanged.", area: "the files the scan names", check: "the project's own check" },
+      { id: "test", piece: "tests", role: "tester", tier: "strong", needs: ["clean"], gate: "The whole test run passes as it did before the cleanup.", area: "the project's tests", check: "the whole test run" },
+      { id: "review", piece: "review", role: "analyst", tier: "strong", needs: ["test"], gate: "The diff is only the listed cleanups, and the check passes.", area: "the cleanup's diff", check: "the project's own check" },
+    ],
+  },
+  {
+    id: "optimize", title: "Optimize code", labels: ["maintenance", "performance"], every: "weekly",
+    keywords: ["optimize", "optimise", "tối ưu code", "hiệu năng", "performance"],
+    steps: [
+      { id: "measure", piece: "measure", role: "analyst", tier: "mid", needs: [], gate: "Baseline numbers for the named hot paths are recorded, with the command that made them; no files changed.", area: "the files the issue names", check: "the measurement command, run twice" },
+      { id: "optimize", piece: "optimize", role: "developer", tier: "mid", needs: ["measure"], gate: "The change targets the measured hot path only.", area: "the files the baseline names", check: "the project's own check" },
+      { id: "verify", piece: "verify", role: "tester", tier: "strong", needs: ["optimize"], gate: "The same measurement improves, or the report says plainly it did not; no check regresses.", area: "the measurement and the project's tests", check: "the measurement command, then the whole test run" },
+      { id: "review", piece: "review", role: "analyst", tier: "strong", needs: ["verify"], gate: "The diff matches the measured hot path, and the numbers are in the report.", area: "the optimization's diff", check: "the whole test run" },
+    ],
+  },
+  {
+    id: "security", title: "Security check", labels: ["security", "maintenance"], every: "weekly",
+    keywords: ["security", "bảo mật", "vulnerability", "security audit"],
+    steps: [
+      { id: "scan", piece: "scan", role: "analyst", tier: "strong", needs: [], gate: "Findings are listed with a severity each, including secrets and dependency problems; no files changed.", area: "the whole project and its dependency files", check: "the project's security or dependency scan, if it has one" },
+      { id: "fix", piece: "fix", role: "developer", tier: "mid", needs: ["scan"], gate: "Every critical and high finding is fixed, or the report says why it cannot be.", area: "the files the scan names", check: "the project's own check" },
+      { id: "recheck", piece: "recheck", role: "tester", tier: "strong", needs: ["fix"], gate: "The scan runs again and the fixed findings are gone.", area: "the scan's area", check: "the scan again, then the whole test run" },
+      { id: "review", piece: "review", role: "analyst", tier: "strong", needs: ["recheck"], gate: "The diff fixes findings and nothing else; what remains is listed with its severity.", area: "the fix's diff", check: "the project's own check" },
+    ],
+  },
+  {
+    id: "retro", title: "Retro & lessons", labels: ["retro", "maintenance"], every: "weekly",
+    keywords: ["retro", "lessons", "ôn lỗi", "kinh nghiệm"],
+    steps: [
+      { id: "collect", piece: "collect errors", role: "analyst", tier: "fast", needs: [], gate: "The errors, bugs and failed checks since the last retro are listed, each with where it is recorded; no files changed.", area: "the git history, the issue list and the recent runs", check: "none (a report)" },
+      { id: "lessons", piece: "write lessons", role: "writer", tier: "mid", needs: ["collect"], gate: "LESSONS.md gains one short dated entry per lesson (the rule, then why), duplicates merged, nothing invented; the file stays short.", area: "LESSONS.md at the project's root", check: "LESSONS.md read back against the collect report" },
+      { id: "review", piece: "review", role: "analyst", tier: "strong", needs: ["lessons"], gate: "Every new lesson traces to a real entry in the collect report.", area: "LESSONS.md and the collect report", check: "none (a report)" },
     ],
   },
   {
@@ -81,6 +123,7 @@ export function validateWorkflows(list = WORKFLOWS) {
     if (!w?.id || ids.has(w.id)) errs.push(`workflow id missing or duplicated: ${w?.id ?? "?"}`);
     ids.add(w?.id);
     if (!Array.isArray(w?.steps) || !w.steps.length) errs.push(`${w?.id}: no steps`);
+    if (w?.every && w.every !== "weekly") errs.push(`${w?.id}: unknown period ${w.every}`);
     if ((w?.steps?.length ?? 0) > 8) errs.push(`${w?.id}: more than 8 steps (the whiteboard's limit)`);
     const seen = new Set();
     for (const s of w?.steps ?? []) {
@@ -107,6 +150,19 @@ export function selectWorkflow(issue, list = WORKFLOWS) {
   const text = norm(`${issue?.title ?? ""}\n${issue?.body ?? ""}`);
   for (const w of list) if ((w.keywords ?? []).some((k) => text.includes(norm(k)))) return { workflow: w, by: "keyword" };
   return { workflow: list.find((w) => w.id === "investigation") ?? list[0], by: "default" };
+}
+
+// The periodic workflows that are due: one with an `every` period whose
+// last run (lastRuns: { id: "2026-12-02" }) is missing, unreadable, or at
+// least that many days ago. -> a list of workflow ids.
+export function duePeriodic(lastRuns = {}, now = Date.now(), list = WORKFLOWS) {
+  const days = { weekly: 7 };
+  return (list ?? []).filter((w) => {
+    const period = days[w?.every];
+    if (!period) return false;
+    const last = Date.parse(lastRuns?.[w.id] ?? "");
+    return !Number.isFinite(last) || now - last >= period * 86_400_000;
+  }).map((w) => w.id);
 }
 
 // A short topic from a title: "Fix the login crash!" -> "login-crash".
@@ -177,6 +233,7 @@ export function taskFor(workflow, step, issue, bossId) {
     `Goal: ${step.piece} for "${String(issue?.title ?? "the issue").trim()}" — ${full.gate}`,
     `Area: ${full.area ?? "the files the issue names"}`,
     "Don't touch: anything outside Area; files another step owns",
+    "Lessons: if the project has a LESSONS.md at its root, read it before you start and follow it.",
     `Check: ${full.check ?? "the project's own check"}`,
     `Report to: ${bossId} (hc send ${bossId} "<summary>" when done or stuck)`,
     "Rules: never push, install packages, delete files or start other agents, subagents or hc terminals unless this task says so. If you are unsure, stop and ask: your question reaches the person.",
