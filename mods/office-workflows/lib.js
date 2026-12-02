@@ -6,10 +6,15 @@
 // (main.js) and the boss both read this one list, so a template is edited in
 // one place only.
 
-// The shared value the boss sets while a workflow runs and the panel reads:
-// { workflow, topic, issue, steps: [{ piece, status }] }.
-export const RUN = "office-workflows.run";
-export const FORMAT = 1;
+// The shared value holding every live run, one per boss: a map from
+// "<space>:<boss terminal id>" to that boss's run, so several bosses — in
+// different spaces, or in one space on different workflows — run side by
+// side without overwriting each other. A boss writes only its own entry;
+// the panel reads them all.
+// A run: { workflow, title, topic, space, boss, steps: [{ piece, status }] }.
+export const RUNS = "office-workflows.runs";
+export const FORMAT = 2;
+export const runKey = (space, boss) => `${space ?? ""}:${boss ?? ""}`;
 export const ROLES = ["developer", "designer", "tester", "analyst", "writer", "support", "intern"];
 // How strong (and costly) a hire a step deserves, magpie-style: fast for
 // quick, cheap work (grill, scope, context), mid for the building, strong
@@ -156,12 +161,38 @@ export function topicOf(title) {
 }
 
 // Start a run of a workflow for an issue: every step waiting, in order.
-// -> { workflow, title, topic, steps: [{ id, piece, role, needs, gate, status }] }.
-export function expandRun(workflow, issue) {
+// The owner ({ space, boss }) says whose run it is in the registry.
+// -> { workflow, title, topic, space, boss, steps: [{ id, piece, role, needs, gate, status }] }.
+export function expandRun(workflow, issue, owner = {}) {
   return {
     workflow: workflow.id, title: workflow.title, topic: topicOf(issue?.title),
+    space: owner?.space ?? null, boss: owner?.boss ?? null,
     steps: workflow.steps.map((s) => ({ id: s.id, piece: s.piece, role: s.role, tier: s.tier, needs: [...(s.needs ?? [])], gate: s.gate, status: "waiting" })),
   };
+}
+
+// The registry with one boss's run set (its own entry only; the map is not
+// mutated). -> a new runs map.
+export function withRun(runs, run) {
+  return { ...(runs ?? {}), [runKey(run?.space, run?.boss)]: run };
+}
+
+// The registry with one boss's run removed. -> a new runs map.
+export function withoutRun(runs, space, boss) {
+  const next = { ...(runs ?? {}) };
+  delete next[runKey(space, boss)];
+  return next;
+}
+
+// Every well-formed run in the registry, in key order.
+export function activeRuns(runs) {
+  return Object.keys(runs ?? {}).sort().map((k) => runs[k]).filter((r) => Array.isArray(r?.steps));
+}
+
+// The other bosses' runs in one space: what a boss checks before hiring,
+// so two runs in one project do not edit the same area at the same time.
+export function otherRuns(runs, space, boss) {
+  return activeRuns(runs).filter((r) => r.space === space && r.boss !== boss);
 }
 
 // The whiteboard line for a run, as boss.md writes office.plan: pieces in

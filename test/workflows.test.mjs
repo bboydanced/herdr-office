@@ -57,6 +57,19 @@ ok(W.WORKFLOWS.every((w) => !("every" in w)), "no workflow carries a schedule");
 ok(W.selectWorkflow({ title: "Security audit for the API" }).workflow.id === "security", "keyword security -> security");
 ok(W.selectWorkflow({ title: "Clean code pass on the mods" }).workflow.id === "clean", "keyword clean code -> clean");
 
+// the runs registry: one run per boss, keyed by space and boss id
+const feat = W.WORKFLOWS.find((w) => w.id === "feature");
+const runA = W.expandRun(bug, { title: "Fix the login crash!" }, { space: "web", boss: "t1" });
+const runB = W.expandRun(feat, { title: "Add export" }, { space: "web", boss: "t9" });
+ok(runA.space === "web" && runA.boss === "t1" && W.runKey("web", "t1") === "web:t1", "a run knows its space and boss");
+let reg = W.withRun(W.withRun({}, runA), runB);
+ok(W.activeRuns(reg).length === 2 && reg["web:t1"] === runA, "two bosses' runs live side by side");
+reg = W.withRun(reg, W.markStep(runA, "reproduce", "ok"));
+ok(reg["web:t1"].steps[0].status === "ok" && reg["web:t9"] === runB, "a boss updates only its own entry");
+ok(W.otherRuns(reg, "web", "t1").length === 1 && W.otherRuns(reg, "web", "t1")[0].boss === "t9", "otherRuns shows the other boss in the space");
+ok(W.otherRuns(reg, "api", "t1").length === 0, "otherRuns is per space");
+ok(W.activeRuns(W.withoutRun(reg, "web", "t9")).length === 1, "withoutRun removes one entry");
+
 // the task the boss hands a hire
 const task = W.taskFor(bug, run.steps[1], { title: "Login crash" }, "t7");
 for (const part of ["Goal:", "Area:", "Don't touch:", "Lessons:", "LESSONS.md", "Check:", "Report to: t7", "Rules:", "Finish with:"]) ok(task.includes(part), `task has ${part}`);

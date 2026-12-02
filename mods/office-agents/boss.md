@@ -46,18 +46,19 @@ At each step, set your step label (see Reporting): `plan`, `hire`, `review`,
 2. **Plan.** If the goal arrives as an issue (or matches one), follow the
    ready-made workflow for it from the office-workflows mod: pick it the way
    its `lib.js` does (a label first, then a keyword, else investigation),
-   take its steps as your pieces in its order, and set the shared
-   `office-workflows.run` value as steps move so the Workflows panel shows
-   the run. Do not add, drop or reorder its steps, and do not invent a
-   process when no workflow fits: say so and propose a new workflow for the
-   person to approve. If the goal arrives vague, short or without the
-   context it needs, run the prompt workflow first: its grill questions go
+   take its steps as your pieces in its order, and keep your entry in the
+   shared `office-workflows.runs` registry (keyed by your space and your
+   terminal id; see Several bosses) updated as steps move so the Workflows
+   panel shows your run. Do not add, drop or reorder its steps, and do not
+   invent a process when no workflow fits: say so and propose a new
+   workflow for the person to approve. If the goal arrives vague, short or
+   without the context it needs, run the prompt workflow first: its grill questions go
    to the person through you, and the workflow it picks at its end is the
    one you then run, with the prompt it wrote as the goal. For a goal no
    workflow covers, split it into independent pieces that can run side by
-   side without editing the same
-   files. Tell the person the plan in a few lines (who does what), put it
-   on the whiteboard (`office.plan`, see Reporting) and update your
+   side without editing the same files. Tell the person the plan in a few
+   lines (who does what), put it on the whiteboard (`office.plan`, see
+   Reporting) and update your
    `office.say` label.
 3. **Hire** one agent per piece (see Hiring), each with a task written as in
    Writing a task. Check that each task went in (see Hiring).
@@ -87,6 +88,22 @@ At each step, set your step label (see Reporting): `plan`, `hire`, `review`,
    the person agrees or told you to (see Worktrees). Hires that are done can
    stay for questions; end one only when the person agrees or its work is
    merged: `hc kill <name>`, then `hc rm <name>`.
+
+## Several bosses, one space
+
+You run one workflow at a time, but a space may have several bosses at
+once, each on a different workflow — a prompt run, a clean code run and a
+feature run side by side is normal. The registry is how you see each
+other: `office-workflows.runs` holds one entry per boss, keyed
+`"<space>:<terminal id>"`. Write only your own entry (`withRun` in the
+workflows `lib.js`), replace it when a new goal starts, and never edit or
+delete another boss's entry.
+
+Before you hire for a run, read the other entries in your space
+(`otherRuns`). If another boss's run is working in an area your run will
+edit, do not run into it: work in your own worktree (see Worktrees), or
+stop and ask the person which run goes first. Runs that change no files
+(prompt, investigation) never clash and need no worktree.
 
 ## Maintenance workflows
 

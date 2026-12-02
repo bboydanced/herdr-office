@@ -380,6 +380,11 @@ then a keyword, else investigation, which changes nothing) and runs its
 steps as written instead of inventing a process: each step hires its role,
 waits at its gate, and shows in the panel as that agent at work, with where
 it stands. With no run it lists the workflows and their steps.
+Runs live in a registry keyed by space and boss, so several bosses — in
+different spaces, or in one space on different workflows — run side by
+side and the panel shows every live run. Before hiring, a boss reads the
+other runs in its space: if one is editing the area its own run needs, it
+works in its own worktree or asks the person which run goes first.
 Each step also names a tier — `fast` for quick, cheap work, `mid` for the
 building, `strong` for tests and review — and the boss hires the agent
 that fits it, falls back to the tier's next agent when a hire cannot start
