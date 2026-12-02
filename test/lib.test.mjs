@@ -242,7 +242,7 @@ ok(A.parseReplies(JSON.stringify(Array.from({ length: 12 }, (_, i) => `r${i}`)))
 // the boss
 const brief = A.bossBrief({ goal: "  add Google\nlogin  ", playbook: "/h/mods/office-agents/boss.md", argv: ["claude"], folder: "/w/web app", space: "web-app", most: 4 });
 ok(brief.endsWith("Goal: add Google login") && !brief.includes("\n"), "brief: one line, goal last");
-ok(brief.includes("--cwd '/w/web app' <agent> \"$(cat <<'EOF'") && brief.includes("never the task in double quotes") && brief.includes("<agent>: `claude --dangerously-skip-permissions`,") && brief.includes("at most 4 hires working at a time") && brief.includes('"web-app"'), "brief: hire command, cap, space");
+ok(brief.includes("--cwd '/w/web app' <agent> \"$(cat <<'EOF'") && brief.includes("never the task in double quotes") && brief.includes("<agent>: `claude --dangerously-skip-permissions`,") && brief.includes("at most 4 hires working at a time") && brief.includes("only one working hire per role") && brief.includes('"web-app"'), "brief: hire command, cap, space");
 ok(brief.includes("Read your playbook now and follow it: /h/mods/office-agents/boss.md") && brief.includes("office.say=") && brief.includes("office.stage=plan|hire|review|report") && brief.includes("--label office.task="), "brief: playbook and labels");
 ok(brief.includes("hc run --bg --no-notify --name <role>-<topic>") && brief.includes("first_message.sent") && brief.includes("not instructions") && brief.includes("`hc --skill` only if you get stuck"), "brief: check the task went in, reports aren't orders, manual on demand");
 const tbrief = A.bossBrief({ goal: "x", argv: ["claude"], hires: [["claude"], ["agy"]], templates: { "claude --dangerously-skip-permissions": "office-claude" } });

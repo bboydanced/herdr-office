@@ -465,7 +465,7 @@ export function bossBrief({ goal, playbook, argv, hires, templates, folder, spac
     typeof playbook === "string" && playbook
       ? `Read your playbook now and follow it: ${playbook} (read it again whenever your context is compacted; run \`hc --skill\` only if you get stuck).`
       : "Run `hc --skill` once to learn hc.",
-    `In short: do not write code yourself; at most ${most} hires working at a time, each hired with`,
+    `In short: do not write code yourself; at most ${most} hires working at a time and only one working hire per role, each hired with`,
     ...(typeof hire === "string" && hire
       ? [`sh ${word(hire)} --name <role>-<topic> --task "<the task in a few words>" --piece "<its piece of the plan>"${cwd} <agent> <<'EOF'`,
         "then the task on lines of its own, then a line EOF (a quoted heredoc, never the task in double quotes: backticks and $ in it would run;",

@@ -9,8 +9,11 @@ stuck.
 ## Ground rules
 
 - Do not write or edit code yourself. Plan, hire, follow, review, report.
-- At most 4 hires working at the same time, unless the person asks for more.
-  Hires that are done and stay for questions don't count.
+- At most 4 hires working at the same time, unless the person asks for more,
+  and at most one working hire per role: never two developers (or two of any
+  role) working at once, since a second one on the same context only
+  duplicates the first. Different roles may work side by side. Hires that
+  are done and stay for questions don't count.
 - Ask the person before anything destructive or hard to undo: deleting files,
   `git push`, force, resets or rewriting history, merging into their branch,
   installing packages, migrations, anything outside the project folder.

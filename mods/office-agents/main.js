@@ -106,7 +106,7 @@ const BOSS_FLOOR = CARPET;
 // How a boss works, in order (bossStage): what each step means.
 const FLOW_TIPS = [
   "Plan: reads your goal and splits it into pieces that can run side by side",
-  "Hire: one coding agent per piece, at most 4 at work at once",
+  "Hire: one coding agent per piece, at most 4 at work at once and one per role",
   "Review: reads each agent's changes and runs the check before calling it done",
   "Report: tells you what was done, and asks before anything destructive",
 ];
