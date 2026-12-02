@@ -21,7 +21,8 @@ ok(W.selectWorkflow({ labels: ["prompt"] }).workflow.id === "prompt", "label pro
 ok(W.selectWorkflow({ title: "Grill me, then write a prompt for the export job" }).workflow.id === "prompt", "keyword grill -> prompt");
 const pr = W.expandRun(W.WORKFLOWS.find((w) => w.id === "prompt"), { title: "Make the thing better" });
 ok(pr.steps.map((s) => s.id).join() === "grill,context,prompt,route", "prompt steps in order");
-ok(W.readySteps(pr).join() === "grill" && W.readySteps(W.markStep(pr, "grill", "ok")).join() === "context", "the grill gate opens context");
+ok(W.readySteps(pr).join() === "grill,context", "grill and context start together (context does not wait on the person)");
+ok(W.readySteps(W.markStep(W.markStep(pr, "grill", "ok"), "context", "ok")).join() === "prompt", "the prompt waits for both grill and context");
 const dflt = W.selectWorkflow({ title: "Something odd" });
 ok(dflt.workflow.id === "investigation" && dflt.by === "default", "no signal -> investigation (changes nothing)");
 
@@ -69,6 +70,26 @@ ok(reg["web:t1"].steps[0].status === "ok" && reg["web:t9"] === runB, "a boss upd
 ok(W.otherRuns(reg, "web", "t1").length === 1 && W.otherRuns(reg, "web", "t1")[0].boss === "t9", "otherRuns shows the other boss in the space");
 ok(W.otherRuns(reg, "api", "t1").length === 0, "otherRuns is per space");
 ok(W.activeRuns(W.withoutRun(reg, "web", "t9")).length === 1, "withoutRun removes one entry");
+
+// level 5: a step that does not apply is skipped, and the gate behind it still opens
+let fr = W.expandRun(feat, { title: "Add export" });
+for (const id of ["scope", "build", "test"]) fr = W.markStep(fr, id, "ok");
+ok(!W.readySteps(fr).includes("review"), "feature review waits for the ui step too");
+fr = W.markStep(fr, "ui", "skipped");
+ok(W.readySteps(fr).join() === "review", "a skipped optional step opens the gate behind it");
+ok(W.runDone(W.markStep(fr, "review", "ok")), "a run with a skipped optional step can finish");
+
+// level 4: SAW tracking and structured feedback
+let saw1 = W.noteSaw(run, "fix", "test_expired_session_redirect still 302 -> /dashboard");
+ok(saw1.repeated === false && saw1.run.steps[1].saws.length === 1, "the first SAW is recorded, not repeated");
+ok(W.noteSaw(saw1.run, "fix", "test_expired_session_redirect still 302 -> /dashboard").repeated === true, "the same SAW twice means escalate");
+ok(W.noteSaw(saw1.run, "fix", "a different failure").repeated === false, "a new SAW is new information");
+const fb = W.feedbackFor(run.steps[1], { expected: "302 -> /login", saw: "302 -> /dashboard", deadEnds: ["middleware reorder"] });
+ok(fb.startsWith("FAILED") && fb.includes("EXPECTED 302 -> /login") && fb.includes("SAW 302 -> /dashboard") && fb.includes("FENCE") && fb.includes("DEAD ENDS middleware reorder"), "feedback carries FAILED / EXPECTED / SAW / FENCE / DEAD ENDS");
+
+// level 7: retro lessons land on a layer, as constraints
+const retroW = W.WORKFLOWS.find((w) => w.id === "retro");
+ok(retroW.steps.find((s) => s.id === "lessons").gate.includes("layer"), "the retro gate names the lesson's layer");
 
 // the task the boss hands a hire
 const task = W.taskFor(bug, run.steps[1], { title: "Login crash" }, "t7");

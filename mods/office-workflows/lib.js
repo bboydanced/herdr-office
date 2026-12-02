@@ -21,7 +21,7 @@ export const ROLES = ["developer", "designer", "tester", "analyst", "writer", "s
 // for the checking (tests, review). The boss matches the tier to the agents
 // it has; with only one agent, the tier changes nothing.
 export const TIERS = ["fast", "mid", "strong"];
-export const STATUSES = ["waiting", "working", "blocked", "ok", "merged"];
+export const STATUSES = ["waiting", "working", "blocked", "ok", "merged", "skipped"];
 
 // A step: piece (a few words, as on the whiteboard), role, needs (step ids
 // before it), gate (what must be true before the next step starts), area and
@@ -43,9 +43,9 @@ export const WORKFLOWS = [
     steps: [
       { id: "scope", piece: "scope", role: "analyst", tier: "fast", needs: [], gate: "The area, the existing patterns and the check are named in a report; no files changed.", area: "the files the issue names and their neighbours", check: "none (a report)" },
       { id: "build", piece: "build", role: "developer", tier: "mid", needs: ["scope"], gate: "The feature works as the issue describes.", area: "the files the scope report names", check: "the project's own check" },
-      { id: "ui", piece: "ui", role: "designer", tier: "mid", needs: ["scope"], gate: "The screens match the office's look; only run when the feature has a UI.", area: "the UI files the scope report names", check: "the project's own check" },
+      { id: "ui", piece: "ui", role: "designer", tier: "mid", needs: ["scope"], optional: true, gate: "The screens match the office's look; only run when the feature has a UI.", area: "the UI files the scope report names", check: "the project's own check" },
       { id: "test", piece: "tests", role: "tester", tier: "strong", needs: ["build"], gate: "Tests cover the new behaviour and pass.", area: "the project's tests", check: "the whole test run" },
-      { id: "review", piece: "review", role: "analyst", tier: "strong", needs: ["test"], gate: "The diff matches the scope report, and the check passes.", area: "the feature's diff", check: "the project's own check" },
+      { id: "review", piece: "review", role: "analyst", tier: "strong", needs: ["test", "ui"], gate: "The diff matches the scope report, and the check passes.", area: "the feature's diff", check: "the project's own check" },
     ],
   },
   {
@@ -83,7 +83,7 @@ export const WORKFLOWS = [
     keywords: ["retro", "lessons", "ôn lỗi", "kinh nghiệm"],
     steps: [
       { id: "collect", piece: "collect errors", role: "analyst", tier: "fast", needs: [], gate: "The errors, bugs and failed checks since the last retro are listed, each with where it is recorded; no files changed.", area: "the git history, the issue list and the recent runs", check: "none (a report)" },
-      { id: "lessons", piece: "write lessons", role: "writer", tier: "mid", needs: ["collect"], gate: "LESSONS.md gains one short dated entry per lesson (the rule, then why), duplicates merged, nothing invented; the file stays short.", area: "LESSONS.md at the project's root", check: "LESSONS.md read back against the collect report" },
+      { id: "lessons", piece: "write lessons", role: "writer", tier: "mid", needs: ["collect"], gate: "Each lesson names the layer that owns it (harness, loop, graph or memory) and lands as a constraint on that layer: a LESSONS.md entry (one short dated rule, then why, duplicates merged, nothing invented), or a structural change proposed to the person — a required check, a split rule, a never-list entry. A lesson that is only advice is rewritten as a constraint or dropped.", area: "LESSONS.md at the project's root", check: "LESSONS.md read back against the collect report" },
       { id: "review", piece: "review", role: "analyst", tier: "strong", needs: ["lessons"], gate: "Every new lesson traces to a real entry in the collect report.", area: "LESSONS.md and the collect report", check: "none (a report)" },
     ],
   },
@@ -102,8 +102,8 @@ export const WORKFLOWS = [
     keywords: ["prompt engineering", "grill", "viết prompt", "write a prompt", "tối ưu prompt"],
     steps: [
       { id: "grill", piece: "grill", role: "analyst", tier: "fast", needs: [], gate: "The person has answered a short set of pointed questions (asked through the boss, at most five, in one round); what is still unknown is listed, not guessed.", area: "the goal as given, nothing else", check: "none (questions for the person)" },
-      { id: "context", piece: "gather context", role: "analyst", tier: "fast", needs: ["grill"], gate: "The context comes from the actual project files and the grill answers, each fact with its source; no files changed.", area: "the files the grill answers name and their neighbours", check: "none (a report)" },
-      { id: "prompt", piece: "write prompt", role: "writer", tier: "mid", needs: ["context"], gate: "A short prompt is written: the goal, the context, the constraints and the check that proves it done, nothing more.", area: "the context report", check: "the prompt read back against the grill answers" },
+      { id: "context", piece: "gather context", role: "analyst", tier: "fast", needs: [], gate: "The context comes from the actual project files — starting with the ones the goal names, widened by the grill answers when they land — each fact with its source; no files changed.", area: "the files the goal and the grill answers name and their neighbours", check: "none (a report)" },
+      { id: "prompt", piece: "write prompt", role: "writer", tier: "mid", needs: ["grill", "context"], gate: "A short prompt is written: the goal, the context, the constraints and the check that proves it done, nothing more.", area: "the context report", check: "the prompt read back against the grill answers" },
       { id: "route", piece: "pick template", role: "analyst", tier: "fast", needs: ["prompt"], gate: "One workflow is named for the prompt, or none fits and a new one is proposed to the person.", area: "the finished prompt", check: "the chosen workflow's labels and keywords" },
     ],
   },
@@ -167,7 +167,7 @@ export function expandRun(workflow, issue, owner = {}) {
   return {
     workflow: workflow.id, title: workflow.title, topic: topicOf(issue?.title),
     space: owner?.space ?? null, boss: owner?.boss ?? null,
-    steps: workflow.steps.map((s) => ({ id: s.id, piece: s.piece, role: s.role, tier: s.tier, needs: [...(s.needs ?? [])], gate: s.gate, status: "waiting" })),
+    steps: workflow.steps.map((s) => ({ id: s.id, piece: s.piece, role: s.role, tier: s.tier, needs: [...(s.needs ?? [])], gate: s.gate, area: s.area, optional: s.optional === true, saws: [], status: "waiting" })),
   };
 }
 
@@ -201,11 +201,13 @@ export function planLabel(run) {
   return (run?.steps ?? []).map((s) => s.status === "merged" ? `${s.piece}:merged` : s.status === "ok" ? `${s.piece}:ok` : s.piece).join(";");
 }
 
-// The steps that may start now: waiting, and every step they need is ok
-// (or merged). -> a list of step ids.
+// The steps that may start now: waiting, and every step they need is met —
+// ok (or merged), or an optional step that was skipped because it did not
+// apply to this run. -> a list of step ids.
 export function readySteps(run) {
   const byId = new Map((run?.steps ?? []).map((s) => [s.id, s]));
-  return (run?.steps ?? []).filter((s) => s.status === "waiting" && (s.needs ?? []).every((n) => ["ok", "merged"].includes(byId.get(n)?.status))).map((s) => s.id);
+  const met = (n) => { const d = byId.get(n); return ["ok", "merged"].includes(d?.status) || (d?.optional && d?.status === "skipped"); };
+  return (run?.steps ?? []).filter((s) => s.status === "waiting" && (s.needs ?? []).every(met)).map((s) => s.id);
 }
 
 // A run with one step's status set (the run is not mutated). Unknown pieces
@@ -215,9 +217,10 @@ export function markStep(run, stepId, status) {
   return { ...run, steps: run.steps.map((s) => (s.id === stepId ? { ...s, status } : s)) };
 }
 
-// A step done is ok or merged; a run is done when every step is.
+// A step done is ok or merged; a run is done when every step is done, an
+// optional step counting as done when it was skipped.
 export const stepDone = (s) => ["ok", "merged"].includes(s?.status);
-export const runDone = (run) => Boolean(run?.steps?.length) && run.steps.every(stepDone);
+export const runDone = (run) => Boolean(run?.steps?.length) && run.steps.every((s) => stepDone(s) || (s.optional && s.status === "skipped"));
 
 // The agent to try next for a step: the first in its tier's ordered list
 // that has not been tried for this piece yet, or null when the list is used
@@ -238,6 +241,33 @@ export function reuseFrom(run, stepId) {
   if (at < 0) return null;
   const earlier = steps.slice(0, at).find((s) => s.role === steps[at].role && stepDone(s));
   return earlier?.id ?? null;
+}
+
+// Record what the boss actually saw when a step's check failed (the SAW).
+// The same SAW twice on one step means the loop has stopped teaching
+// anything: the boss escalates to the person instead of sending the piece
+// back again. -> { run, repeated } (the run is not mutated).
+export function noteSaw(run, stepId, saw) {
+  let repeated = false;
+  const steps = (run?.steps ?? []).map((s) => {
+    if (s.id !== stepId) return s;
+    const saws = [...(s.saws ?? []), saw];
+    repeated = saws.filter((x) => x === saw).length >= 2;
+    return { ...s, saws };
+  });
+  return { run: { ...run, steps }, repeated };
+}
+
+// The feedback the boss sends a piece back with: not "wrong", but wrong
+// here, in this way, inside this fence, and these ways are already dead.
+// The fence defaults to the step's own area. -> one message string.
+export function feedbackFor(step, { check, expected, saw, deadEnds } = {}) {
+  const lines = [`FAILED ${check ?? step?.check ?? "the check"}`];
+  if (expected != null) lines.push(`EXPECTED ${expected}`);
+  if (saw != null) lines.push(`SAW ${saw}`);
+  if (step?.area) lines.push(`FENCE ${step.area} — stay inside it`);
+  if (deadEnds?.length) lines.push(`DEAD ENDS ${deadEnds.join("; ")}`);
+  return lines.join("\n");
 }
 
 // The task the boss hands the hire for one step, in boss.md's own format.
@@ -263,6 +293,7 @@ export function statusView(status) {
     case "blocked": return { label: "Needs you", tone: "red" };
     case "ok": return { label: "Done", tone: "tick" };
     case "merged": return { label: "Merged", tone: "tick" };
+    case "skipped": return { label: "Skipped", tone: "dim" };
     default: return { label: "Waiting", tone: "dim" };
   }
 }

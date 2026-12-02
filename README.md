@@ -385,6 +385,14 @@ different spaces, or in one space on different workflows — run side by
 side and the panel shows every live run. Before hiring, a boss reads the
 other runs in its space: if one is editing the area its own run needs, it
 works in its own worktree or asks the person which run goes first.
+A failed check sends a piece back with structured feedback (FAILED /
+EXPECTED / SAW / FENCE / DEAD ENDS); the same SAW twice, or three
+send-backs, stops the piece and escalates to the person instead of
+burning more attempts. Steps declare only real dependencies — the prompt
+workflow gathers project context while its questions wait on the person —
+and a step that does not apply (a feature with no UI) is marked skipped,
+not left hanging. Retro lessons land on the layer that owns them
+(harness, loop, graph or memory) as constraints, not advice.
 Each step also names a tier — `fast` for quick, cheap work, `mid` for the
 building, `strong` for tests and review — and the boss hires the agent
 that fits it, falls back to the tier's next agent when a hire cannot start

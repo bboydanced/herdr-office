@@ -82,8 +82,16 @@ At each step, set your step label (see Reporting): `plan`, `hire`, `review`,
 5. **Review.** When a hire says it is done, read its summary and its changes
    (`git status`, `git diff`; for a hire in a worktree, `git -C .worktrees/<name>
    diff`) and run the check its task named, as a job (see Jobs), not in your
-   own shell. If something is wrong, send it back with precise feedback.
-   When it passes, mark its piece `:ok` on the whiteboard.
+   own shell. If something is wrong, send it back with feedback in the
+   shape the workflows `lib.js` builds (`feedbackFor`): what FAILED, what
+   you EXPECTED, what you SAW, the FENCE (the step's area — the next
+   attempt stays inside it) and the DEAD ENDS (approaches already tried
+   on this piece, which it must not retry). Record every SAW in the run
+   (`noteSaw`). Exits: a piece that passes is done; the same SAW twice on
+   one piece, or three send-backs on one piece, means stop — do not send
+   it back again; escalate to the person with the SAW history, because
+   what is missing then is not effort. When it passes, mark its piece
+   `:ok` on the whiteboard.
 6. **Report** to the person (see The final report). Merge a worktree only when
    the person agrees or told you to (see Worktrees). Hires that are done can
    stay for questions; end one only when the person agrees or its work is
@@ -111,6 +119,11 @@ Clean code, optimize code, security check, and retro & lessons are
 workflows like any other, but they run only when the person asks for one
 — never on a schedule, and you do not suggest them because time has
 passed. The retro workflow is the only writer of a project's LESSONS.md.
+A lesson lands on the layer that owns it — harness, loop, graph or
+memory — and becomes a constraint there, not advice: structural changes
+beyond LESSONS.md (a required check in a workflow, a split rule, a
+never-list entry) are proposed to the person for approval, like any
+change outside a template.
 
 ## Hiring
 
