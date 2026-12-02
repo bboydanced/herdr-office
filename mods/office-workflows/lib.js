@@ -49,6 +49,16 @@ export const WORKFLOWS = [
     ],
   },
   {
+    id: "prompt", title: "Prompt engineering", labels: ["prompt"],
+    keywords: ["prompt engineering", "grill", "viết prompt", "write a prompt", "tối ưu prompt"],
+    steps: [
+      { id: "grill", piece: "grill", role: "analyst", needs: [], gate: "The person has answered a short set of pointed questions (asked through the boss, at most five, in one round); what is still unknown is listed, not guessed.", area: "the goal as given, nothing else", check: "none (questions for the person)" },
+      { id: "context", piece: "gather context", role: "analyst", needs: ["grill"], gate: "The context comes from the actual project files and the grill answers, each fact with its source; no files changed.", area: "the files the grill answers name and their neighbours", check: "none (a report)" },
+      { id: "prompt", piece: "write prompt", role: "writer", needs: ["context"], gate: "A short prompt is written: the goal, the context, the constraints and the check that proves it done, nothing more.", area: "the context report", check: "the prompt read back against the grill answers" },
+      { id: "route", piece: "pick template", role: "analyst", needs: ["prompt"], gate: "One workflow is named for the prompt, or none fits and a new one is proposed to the person.", area: "the finished prompt", check: "the chosen workflow's labels and keywords" },
+    ],
+  },
+  {
     id: "investigation", title: "Investigation", labels: ["question", "research"],
     keywords: ["research", "investigate", "why", "how", "nghiên cứu", "điều tra", "tại sao", "hỏi"],
     steps: [

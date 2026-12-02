@@ -369,7 +369,11 @@ keyboard-chosen line highlighted with a lamp-amber edge, keys on little tags,
 (`office-add`), the boss's pickers and the group dialog's list.
 
 **The Workflows panel** (`office-workflows`, in the side panel) holds the
-boss's ready-made processes — bugfix, feature, refactor, investigation.
+boss's ready-made processes — bugfix, feature, refactor, prompt
+engineering, investigation.
+A goal that arrives vague first runs the prompt workflow: grill the
+person for what is missing, gather the context from the project, write a
+short prompt, then pick the workflow that runs it.
 When a goal arrives as an issue, the boss picks one workflow (a label first,
 then a keyword, else investigation, which changes nothing) and runs its
 steps as written instead of inventing a process: each step hires its role,

@@ -49,8 +49,12 @@ At each step, set your step label (see Reporting): `plan`, `hire`, `review`,
    `office-workflows.run` value as steps move so the Workflows panel shows
    the run. Do not add, drop or reorder its steps, and do not invent a
    process when no workflow fits: say so and propose a new workflow for the
-   person to approve. For a goal no workflow covers, split it into
-   independent pieces that can run side by side without editing the same
+   person to approve. If the goal arrives vague, short or without the
+   context it needs, run the prompt workflow first: its grill questions go
+   to the person through you, and the workflow it picks at its end is the
+   one you then run, with the prompt it wrote as the goal. For a goal no
+   workflow covers, split it into independent pieces that can run side by
+   side without editing the same
    files. Tell the person the plan in a few lines (who does what), put it
    on the whiteboard (`office.plan`, see Reporting) and update your
    `office.say` label.
