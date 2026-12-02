@@ -379,6 +379,11 @@ then a keyword, else investigation, which changes nothing) and runs its
 steps as written instead of inventing a process: each step hires its role,
 waits at its gate, and shows in the panel as that agent at work, with where
 it stands. With no run it lists the workflows and their steps.
+Each step also names a tier — `fast` for quick, cheap work, `mid` for the
+building, `strong` for tests and review — and the boss hires the agent
+that fits it, falls back to the tier's next agent when a hire cannot start
+or dies, and keeps a finished hire for the next piece of its role in the
+same run, so the context it gathered is not gathered twice.
 
 **The Files panel** (`office-files`, the top bar's `Files`) stays on the repo
 of the space you are in (where the space was made, else its first

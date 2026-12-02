@@ -149,6 +149,24 @@ EOF
   | pi | `pi` (it never asks) |
   | Oh My Pi | `omp --auto-approve` |
 
+- **A workflow step's tier picks the agent.** Each step of a ready-made
+  workflow names a tier: `strong` (tests, review) gets the strongest agent
+  you have, `fast` (grill, scope, context) the quickest and cheapest, `mid`
+  everything else. Match the tier to your brief's agents as best you can;
+  with only one agent, the tier changes nothing.
+- **Fallback when a hire cannot work.** If a hire fails to start, or dies
+  before doing its work (out of quota, rate limited, its model down), hire
+  the same piece again with the next agent for that tier (`nextAgent` in
+  the workflows `lib.js` keeps the order). Each agent is tried once per
+  piece; when the tier's list is used up, tell the person instead of
+  retrying. Work the review sent back is not a fallback case: the same hire
+  fixes it.
+- **Sticky: reuse the hire that holds the context.** When a step's role
+  matches an earlier, finished step of the same run and that hire is still
+  live, send it the new piece (`hc send`) instead of hiring again — the
+  analyst that scoped a feature reviews it, the one that reproduced a bug
+  reviews its fix (`reuseFrom` in the workflows `lib.js` names the step).
+  Hire fresh only when that hire is gone.
 - **Check that the task went in.** `hire.sh` (or `hc run`) prints JSON with
   `first_message.sent`. If it is `false`, the task was not sent (its
   `reason` says why, often a dialog at start-up): `hc read <name>` first. A

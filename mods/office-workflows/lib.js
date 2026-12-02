@@ -11,6 +11,11 @@
 export const RUN = "office-workflows.run";
 export const FORMAT = 1;
 export const ROLES = ["developer", "designer", "tester", "analyst", "writer", "support", "intern"];
+// How strong (and costly) a hire a step deserves, magpie-style: fast for
+// quick, cheap work (grill, scope, context), mid for the building, strong
+// for the checking (tests, review). The boss matches the tier to the agents
+// it has; with only one agent, the tier changes nothing.
+export const TIERS = ["fast", "mid", "strong"];
 export const STATUSES = ["waiting", "working", "blocked", "ok", "merged"];
 
 // A step: piece (a few words, as on the whiteboard), role, needs (step ids
@@ -21,48 +26,48 @@ export const WORKFLOWS = [
     id: "bugfix", title: "Bugfix", labels: ["bug"],
     keywords: ["bug", "error", "crash", "fix", "lỗi", "sửa lỗi", "hỏng"],
     steps: [
-      { id: "reproduce", piece: "reproduce", role: "analyst", needs: [], gate: "The bug is reproduced, or reported as not reproducible; no files changed.", area: "the files the issue names", check: "the failing case from the issue, run as written" },
-      { id: "fix", piece: "fix", role: "developer", needs: ["reproduce"], gate: "The reproduction passes after the change.", area: "the files the reproduction points at", check: "the reproduction, then the project's own check" },
-      { id: "regression", piece: "regression test", role: "tester", needs: ["fix"], gate: "A test covers this bug and passes; it failed before the fix.", area: "the project's tests", check: "the new test, then the whole test run" },
-      { id: "review", piece: "review", role: "analyst", needs: ["regression"], gate: "The diff is only the fix and its test, and the check passes.", area: "the fix's diff", check: "the project's own check" },
+      { id: "reproduce", piece: "reproduce", role: "analyst", tier: "fast", needs: [], gate: "The bug is reproduced, or reported as not reproducible; no files changed.", area: "the files the issue names", check: "the failing case from the issue, run as written" },
+      { id: "fix", piece: "fix", role: "developer", tier: "mid", needs: ["reproduce"], gate: "The reproduction passes after the change.", area: "the files the reproduction points at", check: "the reproduction, then the project's own check" },
+      { id: "regression", piece: "regression test", role: "tester", tier: "strong", needs: ["fix"], gate: "A test covers this bug and passes; it failed before the fix.", area: "the project's tests", check: "the new test, then the whole test run" },
+      { id: "review", piece: "review", role: "analyst", tier: "strong", needs: ["regression"], gate: "The diff is only the fix and its test, and the check passes.", area: "the fix's diff", check: "the project's own check" },
     ],
   },
   {
     id: "feature", title: "Feature", labels: ["feature", "enhancement"],
     keywords: ["feature", "add", "new", "tính năng", "thêm", "làm mới"],
     steps: [
-      { id: "scope", piece: "scope", role: "analyst", needs: [], gate: "The area, the existing patterns and the check are named in a report; no files changed.", area: "the files the issue names and their neighbours", check: "none (a report)" },
-      { id: "build", piece: "build", role: "developer", needs: ["scope"], gate: "The feature works as the issue describes.", area: "the files the scope report names", check: "the project's own check" },
-      { id: "ui", piece: "ui", role: "designer", needs: ["scope"], gate: "The screens match the office's look; only run when the feature has a UI.", area: "the UI files the scope report names", check: "the project's own check" },
-      { id: "test", piece: "tests", role: "tester", needs: ["build"], gate: "Tests cover the new behaviour and pass.", area: "the project's tests", check: "the whole test run" },
-      { id: "review", piece: "review", role: "analyst", needs: ["test"], gate: "The diff matches the scope report, and the check passes.", area: "the feature's diff", check: "the project's own check" },
+      { id: "scope", piece: "scope", role: "analyst", tier: "fast", needs: [], gate: "The area, the existing patterns and the check are named in a report; no files changed.", area: "the files the issue names and their neighbours", check: "none (a report)" },
+      { id: "build", piece: "build", role: "developer", tier: "mid", needs: ["scope"], gate: "The feature works as the issue describes.", area: "the files the scope report names", check: "the project's own check" },
+      { id: "ui", piece: "ui", role: "designer", tier: "mid", needs: ["scope"], gate: "The screens match the office's look; only run when the feature has a UI.", area: "the UI files the scope report names", check: "the project's own check" },
+      { id: "test", piece: "tests", role: "tester", tier: "strong", needs: ["build"], gate: "Tests cover the new behaviour and pass.", area: "the project's tests", check: "the whole test run" },
+      { id: "review", piece: "review", role: "analyst", tier: "strong", needs: ["test"], gate: "The diff matches the scope report, and the check passes.", area: "the feature's diff", check: "the project's own check" },
     ],
   },
   {
     id: "refactor", title: "Refactor", labels: ["refactor"],
     keywords: ["refactor", "cleanup", "clean up", "tái cấu trúc", "dọn"],
     steps: [
-      { id: "map", piece: "impact map", role: "analyst", needs: [], gate: "Every caller and dependent is listed; no files changed.", area: "the files the issue names and everything that uses them", check: "none (a report)" },
-      { id: "baseline", piece: "baseline tests", role: "tester", needs: ["map"], gate: "The current test results are recorded, pass or fail, before anything moves.", area: "the project's tests", check: "the whole test run, recorded" },
-      { id: "move", piece: "refactor", role: "developer", needs: ["baseline"], gate: "The same tests give the same results as the baseline; behaviour unchanged.", area: "the files the impact map names", check: "the whole test run, compared with the baseline" },
-      { id: "review", piece: "review", role: "analyst", needs: ["move"], gate: "The diff moves code without changing behaviour.", area: "the refactor's diff", check: "the whole test run" },
+      { id: "map", piece: "impact map", role: "analyst", tier: "fast", needs: [], gate: "Every caller and dependent is listed; no files changed.", area: "the files the issue names and everything that uses them", check: "none (a report)" },
+      { id: "baseline", piece: "baseline tests", role: "tester", tier: "fast", needs: ["map"], gate: "The current test results are recorded, pass or fail, before anything moves.", area: "the project's tests", check: "the whole test run, recorded" },
+      { id: "move", piece: "refactor", role: "developer", tier: "mid", needs: ["baseline"], gate: "The same tests give the same results as the baseline; behaviour unchanged.", area: "the files the impact map names", check: "the whole test run, compared with the baseline" },
+      { id: "review", piece: "review", role: "analyst", tier: "strong", needs: ["move"], gate: "The diff moves code without changing behaviour.", area: "the refactor's diff", check: "the whole test run" },
     ],
   },
   {
     id: "prompt", title: "Prompt engineering", labels: ["prompt"],
     keywords: ["prompt engineering", "grill", "viết prompt", "write a prompt", "tối ưu prompt"],
     steps: [
-      { id: "grill", piece: "grill", role: "analyst", needs: [], gate: "The person has answered a short set of pointed questions (asked through the boss, at most five, in one round); what is still unknown is listed, not guessed.", area: "the goal as given, nothing else", check: "none (questions for the person)" },
-      { id: "context", piece: "gather context", role: "analyst", needs: ["grill"], gate: "The context comes from the actual project files and the grill answers, each fact with its source; no files changed.", area: "the files the grill answers name and their neighbours", check: "none (a report)" },
-      { id: "prompt", piece: "write prompt", role: "writer", needs: ["context"], gate: "A short prompt is written: the goal, the context, the constraints and the check that proves it done, nothing more.", area: "the context report", check: "the prompt read back against the grill answers" },
-      { id: "route", piece: "pick template", role: "analyst", needs: ["prompt"], gate: "One workflow is named for the prompt, or none fits and a new one is proposed to the person.", area: "the finished prompt", check: "the chosen workflow's labels and keywords" },
+      { id: "grill", piece: "grill", role: "analyst", tier: "fast", needs: [], gate: "The person has answered a short set of pointed questions (asked through the boss, at most five, in one round); what is still unknown is listed, not guessed.", area: "the goal as given, nothing else", check: "none (questions for the person)" },
+      { id: "context", piece: "gather context", role: "analyst", tier: "fast", needs: ["grill"], gate: "The context comes from the actual project files and the grill answers, each fact with its source; no files changed.", area: "the files the grill answers name and their neighbours", check: "none (a report)" },
+      { id: "prompt", piece: "write prompt", role: "writer", tier: "mid", needs: ["context"], gate: "A short prompt is written: the goal, the context, the constraints and the check that proves it done, nothing more.", area: "the context report", check: "the prompt read back against the grill answers" },
+      { id: "route", piece: "pick template", role: "analyst", tier: "fast", needs: ["prompt"], gate: "One workflow is named for the prompt, or none fits and a new one is proposed to the person.", area: "the finished prompt", check: "the chosen workflow's labels and keywords" },
     ],
   },
   {
     id: "investigation", title: "Investigation", labels: ["question", "research"],
     keywords: ["research", "investigate", "why", "how", "nghiên cứu", "điều tra", "tại sao", "hỏi"],
     steps: [
-      { id: "look", piece: "investigate", role: "analyst", needs: [], gate: "A report answers the issue from the actual code; no files changed.", area: "the files the issue names", check: "none (a report)" },
+      { id: "look", piece: "investigate", role: "analyst", tier: "mid", needs: [], gate: "A report answers the issue from the actual code; no files changed.", area: "the files the issue names", check: "none (a report)" },
     ],
   },
 ];
@@ -81,6 +86,7 @@ export function validateWorkflows(list = WORKFLOWS) {
     for (const s of w?.steps ?? []) {
       if (!s.id || seen.has(s.id)) errs.push(`${w.id}: step id missing or duplicated: ${s.id ?? "?"}`);
       if (!ROLES.includes(s.role)) errs.push(`${w.id}/${s.id}: unknown role ${s.role}`);
+      if (!TIERS.includes(s.tier)) errs.push(`${w.id}/${s.id}: unknown tier ${s.tier}`);
       for (const n of s.needs ?? []) if (!seen.has(n)) errs.push(`${w.id}/${s.id}: needs ${n}, which is not an earlier step`);
       if (!s.gate) errs.push(`${w.id}/${s.id}: no gate`);
       seen.add(s.id);
@@ -115,7 +121,7 @@ export function topicOf(title) {
 export function expandRun(workflow, issue) {
   return {
     workflow: workflow.id, title: workflow.title, topic: topicOf(issue?.title),
-    steps: workflow.steps.map((s) => ({ id: s.id, piece: s.piece, role: s.role, needs: [...(s.needs ?? [])], gate: s.gate, status: "waiting" })),
+    steps: workflow.steps.map((s) => ({ id: s.id, piece: s.piece, role: s.role, tier: s.tier, needs: [...(s.needs ?? [])], gate: s.gate, status: "waiting" })),
   };
 }
 
@@ -142,6 +148,27 @@ export function markStep(run, stepId, status) {
 // A step done is ok or merged; a run is done when every step is.
 export const stepDone = (s) => ["ok", "merged"].includes(s?.status);
 export const runDone = (run) => Boolean(run?.steps?.length) && run.steps.every(stepDone);
+
+// The agent to try next for a step: the first in its tier's ordered list
+// that has not been tried for this piece yet, or null when the list is used
+// up — the boss then reports to the person instead of retrying forever.
+// Fallback is for a hire that cannot start or dies (quota, rate limit,
+// model down), never for work the review sent back.
+export function nextAgent(step, tried, agentsByTier) {
+  const list = agentsByTier?.[step?.tier ?? "mid"] ?? [];
+  return list.find((a) => !(tried ?? []).includes(a)) ?? null;
+}
+
+// An earlier step in the same run, same role, already done: its hire still
+// holds the context, so the boss sends it the new piece instead of hiring
+// again (sticky). -> the earlier step's id, or null.
+export function reuseFrom(run, stepId) {
+  const steps = run?.steps ?? [];
+  const at = steps.findIndex((s) => s.id === stepId);
+  if (at < 0) return null;
+  const earlier = steps.slice(0, at).find((s) => s.role === steps[at].role && stepDone(s));
+  return earlier?.id ?? null;
+}
 
 // The task the boss hands the hire for one step, in boss.md's own format.
 export function taskFor(workflow, step, issue, bossId) {

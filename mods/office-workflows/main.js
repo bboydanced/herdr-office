@@ -55,7 +55,7 @@ export default class OfficeWorkflows extends View {
     return h_flex().id(`ow-${s.id}`).h(40).flex_none().pl(8).pr(10).gap(8).items_center().text_size(12)
       .child(div().flex_none().w(30).h(30).overflow_hidden().rounded(6).child(bustFigure(`ow-${s.id}`, s.role, 30)))
       .child(div().flex_none().min_w(0).max_w(150).truncate().text_color(c.text).child(s.piece))
-      .child(div().flex_none().text_size(10.5).text_color(c.dim).child(roleName(s.role)))
+      .child(div().flex_none().text_size(10.5).text_color(c.dim).child(s.tier ? `${roleName(s.role)} · ${s.tier}` : roleName(s.role)))
       .child(div().flex_1())
       .child(div().flex_none().w(7).h(7).rounded(4).bg(toneColor(c, v.tone)))
       .child(div().flex_none().text_size(10.5).text_color(toneColor(c, v.tone)).child(v.label));

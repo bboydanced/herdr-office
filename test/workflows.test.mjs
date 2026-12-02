@@ -42,6 +42,15 @@ for (const id of ["fix", "regression", "review"]) done = W.markStep(done, id, "o
 ok(W.runDone(done), "done when every step is");
 ok(W.markStep(run, "fix", "nonsense") === run, "a bad status is ignored");
 
+// tiers, fallback, sticky hires
+ok(W.WORKFLOWS.every((w) => w.steps.every((s) => W.TIERS.includes(s.tier))), "every step names a tier");
+ok(run.steps[0].tier === "fast" && run.steps[2].tier === "strong", "a run carries its steps' tiers");
+const tiers = { strong: ["opus", "sonnet"], fast: ["flash"] };
+ok(W.nextAgent(run.steps[2], [], tiers) === "opus" && W.nextAgent(run.steps[2], ["opus"], tiers) === "sonnet", "fallback walks the tier's list in order");
+ok(W.nextAgent(run.steps[2], ["opus", "sonnet"], tiers) === null && W.nextAgent(run.steps[0], [], {}) === null, "a used-up tier gives null");
+ok(W.reuseFrom(run2, "review") === "reproduce", "the analyst that reproduced reviews (sticky)");
+ok(W.reuseFrom(run, "fix") === null && W.reuseFrom(run2, "fix") === null, "no earlier developer to reuse");
+
 // the task the boss hands a hire
 const task = W.taskFor(bug, run.steps[1], { title: "Login crash" }, "t7");
 for (const part of ["Goal:", "Area:", "Don't touch:", "Check:", "Report to: t7", "Rules:", "Finish with:"]) ok(task.includes(part), `task has ${part}`);
