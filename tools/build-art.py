@@ -6,12 +6,13 @@ in blocks by mods/office-agents/figure.js and room.js (tools/preview-figure.mjs)
 
     python3 tools/build-art.py            # everything
     python3 tools/build-art.py room       # only some: room icons wallpaper
+    python3 tools/build-art.py icons:workflows   # only some icons
 
 Each picture is drawn on a small art grid, then scaled with nearest-neighbour.
 
 Output (relative to the repo root):
     mods/office-agents/room/floor-tiles.png  the panel's tiled floor   1824x1600
-    mods/office-tabs/art/<files|changes|office>.png                   256x256
+    mods/office-tabs/art/<files|changes|office|workflows>.png         256x256
     mods/office-chrome/wallpaper.png      night windows behind everything   1840x1844
 """
 
@@ -121,13 +122,25 @@ def icon(kind: str, scale: int = 256) -> Image.Image:
         r(1, 12, 14, 2, gold)
         r(2, 14, 1, 2, gold)
         r(13, 14, 1, 2, gold)
+    elif kind == "workflows":
+        # A clipboard with a checklist, two items ticked in the button's violet.
+        r(3, 2, 10, 13, gold)
+        r(4, 4, 8, 10, paper)
+        r(6, 1, 4, 3, steel)
+        r(7, 1, 2, 1, (36, 52, 70))
+        for i, y in enumerate((6, 9, 12)):
+            r(5, y, 1, 1, (198, 160, 246) if i < 2 else (196, 188, 172))
+            r(7, y, 4 if i < 2 else 3, 1, INK)
     return im
 
 
-def build_icons() -> None:
+ICONS = ("files", "changes", "office", "workflows")
+
+
+def build_icons(kinds=ICONS) -> None:
     out = os.path.join(ROOT, "mods/office-tabs/art")
     os.makedirs(out, exist_ok=True)
-    for kind in ("files", "changes", "office"):
+    for kind in kinds:
         icon(kind).save(os.path.join(out, f"{kind}.png"))
 
 
@@ -158,7 +171,8 @@ def main() -> None:
     parts = {"room": build_room, "icons": build_icons, "wallpaper": build_wallpaper}
     wanted = sys.argv[1:] or list(parts)
     for name in wanted:
-        parts[name]()
+        part, _, only = name.partition(":")
+        parts[part](*([only.split(",")] if only else []))
     print(f"office art written: {', '.join(wanted)}")
 
 

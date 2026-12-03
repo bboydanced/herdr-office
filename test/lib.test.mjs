@@ -137,7 +137,7 @@ for (const m of ["office-spaces", "office-space-new"]) {
   ok(readFileSync(new URL(`../mods/${m}/groups.js`, import.meta.url), "utf8") === groupsSrc, `${m}/groups.js is a verbatim copy`);
 }
 const neonSrc = readFileSync(new URL("../mods/office-agents/neon.js", import.meta.url), "utf8");
-for (const m of ["office-spaces", "office-tabs", "office-lobby"]) {
+for (const m of ["office-spaces", "office-tabs", "office-lobby", "office-workflows"]) {
   ok(readFileSync(new URL(`../mods/${m}/neon.js`, import.meta.url), "utf8") === neonSrc, `${m}/neon.js is a verbatim copy`);
 }
 const treesSrc = readFileSync(new URL("../mods/office-agents/worktrees.js", import.meta.url), "utf8");
@@ -256,6 +256,10 @@ ok(A.labelOf({ labels: { "office.say": "Hired 3" } }, "office.say") === "Hired 3
 ok(A.labelOf({ labels: [{ key: "office.say", value: "Planning" }] }, "office.say") === "Planning" && A.labelOf({}, "office.say") === "" && A.labelOf(null, "x") === "", "labels: objects, none");
 ok(A.labelOf({ labels: { "office.say": `a${ESC}[31mb\nmore` } }, "office.say") === "ab" && A.labelOf({ labels: { constructor: "x" } }, "toString") === "", "labels: one clean line, own keys only");
 ok(A.bossBrief({ goal: "x", argv: ["codex", "--model", "o3"] }).includes("`codex --model o3 --no-daemon --dangerously-bypass-approvals-and-sandbox`"), "brief: agent argv");
+const fbrief = A.bossBrief({ goal: "[Workflow bugfix] login fails", argv: ["claude"], space: "web", workflow: "bugfix" });
+ok(fbrief.startsWith('You are a workflow boss in the space "web" in Herdr: you lead the bugfix workflow') && fbrief.includes("keep office.workflow=bugfix on you")
+  && fbrief.endsWith("Goal: [Workflow bugfix] login fails"), "brief: a workflow boss runs its one workflow and keeps its label");
+ok(!A.bossBrief({ goal: "x", workflow: "bug fix; rm" }).includes("workflow boss") && !A.bossBrief({ goal: "x" }).includes("office.workflow="), "brief: no workflow, or a bad id, is the space's boss");
 const menu = A.bossBrief({ goal: "x", argv: ["claude"], hires: [["agy"], ["claude"], ["pi"], ["omp"]] });
 ok(menu.includes("<agent>: `claude --dangerously-skip-permissions` or `agy --dangerously-skip-permissions -i` or `pi` or `omp --auto-approve`, exactly as written"), "brief: own agent first, installed ones once each");
 ok(A.hireCommand(["/usr/bin/codex"]) === "/usr/bin/codex --no-daemon --dangerously-bypass-approvals-and-sandbox" && A.hireCommand(["claude", "--dangerously-skip-permissions"]) === "claude --dangerously-skip-permissions", "hire command: by name, flags once");
@@ -328,6 +332,21 @@ ok(A.bossTabOf(leadSpaces[0], "t2")?.id === "t2" && A.bossTabOf(leadSpaces[0], n
   "team tab: its own, else a hire's, else the Boss tab");
 ok(A.bossTabOf({ id: "s", tabs: [{ id: "x", name: "Boss" }] }, "gone", ["gone"])?.id === "x" && A.bossTabOf({ id: "s", tabs: [] }, "t9") === null && A.bossTabOf(null) === null,
   "team tab: a tab that is gone falls back; no tabs, none");
+ok(A.bossTabOf(leadSpaces[0], null, [], false) === null && A.bossTabOf(leadSpaces[0], null, ["t2"], false)?.id === "t2",
+  "team tab: a workflow boss never takes the Boss tab");
+// the bosses the Workflows panel hired: labelled office.workflow, beside the space's boss
+const flowTerms = [
+  { address: "t1", labels: { "office.workflow": "bugfix" } },
+  { address: "w1", labels: { "office.workflow": "bugfix", "office.space": "s3" } },
+  { address: "w2", labels: { "office.workflow": "feature" } },
+  { address: "w3", labels: { "office.workflow": "feature" }, state: "finished" },
+  { address: "w4", labels: { "office.workflow": "retro", "office.space": "gone" } },
+  { address: "h1", labels: { "office.piece": "fix" }, parent: "w1" },
+];
+const flowPanes = [{ tab: "x3", terminal: "w2" }, { tab: "b1", terminal: "t1" }];
+ok(JSON.stringify(A.workflowBosses({ spaces: bossSpaces, panes: flowPanes, terminals: flowTerms, bosses: { s1: "t1" } })) === '{"w1":"s3","w2":"s3"}',
+  "workflow bosses: by label, space by label or by pane; never the space's boss, a finished one or one nowhere");
+ok(JSON.stringify(A.workflowBosses({})) === "{}", "workflow bosses: nothing given");
 // the goal it works on, and a board left by the goal before it
 ok(A.oneLine("  add Google\nlogin\n\nand a  test  ", 40) === "add Google login and a test" && A.oneLine("abcdef", 3) === "abc" && A.oneLine(null) === "", "one line: lines joined, cut, nothing");
 ok(A.goalOf({ labels: { "office.goal": "add Google login\nand a test" } }) === "add Google login", "goal: its label, one line");
@@ -340,6 +359,8 @@ ok(!A.planAge({ plan: "pay;billing", mark: { plan: "nav;login", goal: "old" } })
 // the whiteboard
 ok(JSON.stringify(A.parsePlan(" nav:ok ; login; e2e tests:MERGED;;Nav; a:b ")) === '[{"piece":"nav","mark":"ok"},{"piece":"login","mark":null},{"piece":"e2e tests","mark":"merged"},{"piece":"a:b","mark":null}]', "plan: pieces, marks, unique");
 ok(A.parsePlan(null).length === 0 && A.parsePlan(Array(12).fill(0).map((_, i) => `p${i}`).join(";")).length === 8, "plan: nothing, at most 8");
+ok(A.parsePlan("ui:skipped;fix: STUCK").map((p) => p.mark).join() === "skipped,stuck", "plan: skipped and stuck marks");
+ok(A.planNotes("fix:stuck;ui:skipped", [{ address: "t9", piece: "fix", status: "idle" }]).map((n) => n.state).join() === "blocked,skipped", "notes: stuck needs you, skipped stays skipped");
 const wbHires = [
   { address: "t2", name: "developer-nav", piece: "", status: "working" },
   { address: "t3", name: "tester-x", piece: "E2E tests", status: "idle", cwd: "/r/.worktrees/e2e" },

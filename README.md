@@ -52,7 +52,7 @@ herdr-app do layout.switch '{"name":"main"}'
 rm -rf "$H"/mods/office-agents "$H"/mods/office-chrome "$H"/mods/office-spaces \
        "$H"/mods/office-tabs "$H"/mods/office-add "$H"/mods/office-space-new \
        "$H"/mods/office-menu "$H"/mods/office-new-menu "$H"/mods/office-files \
-       "$H"/mods/office-lobby
+       "$H"/mods/office-lobby "$H"/mods/office-workflows
 rm -rf "$H"/data/office-agents "$H"/data/office-chrome "$H"/data/office-spaces \
        "$H"/data/office-tabs "$H"/data/office "$H"/data/office-add "$H"/data/office-space-new
 rm -f "$H"/layouts/office.json "$H"/layouts/office.png "$H"/themes/office-night.json
@@ -368,7 +368,7 @@ keyboard-chosen line highlighted with a lamp-amber edge, keys on little tags,
 (`office-menu`), the tab bar's `+` (`office-new-menu`), `+ Tab` / `Add desk`
 (`office-add`), the boss's pickers and the group dialog's list.
 
-**The Workflows panel** (`office-workflows`, in the side panel) holds the
+**The Workflows panel** (`office-workflows`, the top bar's `Workflows`) holds the
 boss's ready-made processes — bugfix, feature, clean code, optimize
 code, security check, refactor, prompt engineering, retro & lessons,
 investigation.
@@ -376,21 +376,54 @@ A goal that arrives vague first runs the prompt workflow: grill the
 person for what is missing, gather the context from the project, write a
 short prompt, then pick the workflow that runs it.
 When a goal arrives as an issue, the boss picks one workflow (a label first,
-then a keyword, else investigation, which changes nothing) and runs its
-steps as written instead of inventing a process: each step hires its role,
-waits at its gate, and shows in the panel as that agent at work, with where
-it stands. With no run it lists the workflows and their steps.
-Runs live in a registry keyed by space and boss, so several bosses — in
-different spaces, or in one space on different workflows — run side by
-side and the panel shows every live run. Before hiring, a boss reads the
-other runs in its space: if one is editing the area its own run needs, it
-works in its own worktree or asks the person which run goes first.
+then the longest keyword in the title or body, matched as whole words —
+`add` is not in `address` — else investigation, which changes nothing) and
+runs its steps as written instead of inventing a process: each step hires
+its role, waits at its gate, and shows in the panel as that agent at work,
+with where it stands (waiting, ready, working, in review, needs you, done,
+skipped) and how often it was sent back (`↺2`).
+The panel wears the Office panel's look — its carpet and floor, its chrome
+header, dark boards edged in neon. In the header you pick a workflow (a
+violet neon picker; Auto picks by the goal's keywords, and the card says
+which as you type), and only that one shows, on a board: its sign, its
+flow — `scope → build ∥ ui (optional) → tests → review`, `∥` for steps that
+work side by side — its steps (hover one for its gate, what it waits on and
+its check), the box for the goal, and the agent that leads the run (a cyan
+picker of the agents installed on the space's machine — Claude Code, pi,
+Antigravity… — kept across restarts). **Hire** (or Ctrl+Enter) runs it on
+its own, apart from the Office panel: a new tab named after the workflow
+in the space you are in, the agent you picked as a workflow boss, its
+brief (the same playbook and hire helpers as the space's boss,
+`hiring.js`) and the goal tagged `[Workflow bugfix] …`, which it runs and
+no other. The panel then labels that terminal (`office.workflow`,
+`office.space`, `office.goal`), so its run shows below at once; each Hire
+is a new boss, so runs go side by side. The Office panel only finds these
+bosses by their `office.workflow` label: their hires get desks in the
+workflow's tab and panes beside their boss, while its band, Tell box and
+whiteboard stay with the space's own boss.
+Below, under a RUNS sign, every run on a board edged in where it stands:
+its workflow, `RUNNING`, `NEEDS YOU` or `DONE`, how many steps are done and
+a thin progress bar, its goal, and its boss — a click on the boss, or on a
+step with a hire, opens their desk window, the same one the whiteboard
+opens. A boss on a workflow also shows it on its whiteboard, a violet tag
+by the PLAN sign.
+Everything goes through hc, the way the office already talks: the boss
+keeps its run in its own labels — `office.workflow=<id>` and its whiteboard
+`office.plan`, marked `:ok`, `:merged`, `:skipped` or `:stuck` — and its
+hires carry `office.piece`; the panel reads those labels every two seconds
+(`readRuns` in `mods/office-workflows/lib.js`). Each boss carries its own
+labels, so several bosses run side by side and the panel shows every live
+run. Before hiring, a boss looks at the other runs in its folder (`hc ls`,
+`hc get --json`): if one is editing the area its own run needs, it works in
+its own worktree, asks that boss (`hc send`), or asks the person which run
+goes first.
 A failed check sends a piece back with structured feedback (FAILED /
-EXPECTED / SAW / FENCE / DEAD ENDS); the same SAW twice, or three
-send-backs, stops the piece and escalates to the person instead of
-burning more attempts. Steps declare only real dependencies — the prompt
-workflow gathers project context while its questions wait on the person —
-and a step that does not apply (a feature with no UI) is marked skipped,
+EXPECTED / SAW / FENCE / DEAD ENDS), and the boss records it on the hire
+(`office.sendbacks`, `office.saw`); the same SAW twice, or three send-backs,
+marks the piece `:stuck` and escalates to the person instead of burning more
+attempts. Steps declare only real dependencies, and no two steps of one role
+can work at once (one working hire per role; `validateWorkflows` checks
+it); a step that does not apply (a feature with no UI) is marked skipped,
 not left hanging. Retro lessons land on the layer that owns them
 (harness, loop, graph or memory) as constraints, not advice.
 Each step also names a tier — `fast` for quick, cheap work, `mid` for the

@@ -5,23 +5,23 @@
 // the steps before it, its gate and the check that proves it. The panel
 // (main.js) and the boss both read this one list, so a template is edited in
 // one place only.
+//
+// Nobody calls these functions but the panel: the boss is an agent in a
+// terminal and keeps its run where every agent talks, in hc. It labels its
+// own terminal (hc label) with office.workflow=<id> and its whiteboard
+// office.plan (the steps' pieces, marked :ok, :merged, :skipped or :stuck),
+// and labels the hire it sends a piece back to with office.sendbacks and
+// office.saw. Each boss carries its own labels, so several bosses never
+// overwrite each other; the panel reads them all (readRuns).
+import { labelOf, pieceKey, planNotes, staffOf } from "./plan.js";
 
-// The shared value holding every live run, one per boss: a map from
-// "<space>:<boss terminal id>" to that boss's run, so several bosses — in
-// different spaces, or in one space on different workflows — run side by
-// side without overwriting each other. A boss writes only its own entry;
-// the panel reads them all.
-// A run: { workflow, title, topic, space, boss, steps: [{ piece, status }] }.
-export const RUNS = "office-workflows.runs";
-export const FORMAT = 2;
-export const runKey = (space, boss) => `${space ?? ""}:${boss ?? ""}`;
 export const ROLES = ["developer", "designer", "tester", "analyst", "writer", "support", "intern"];
 // How strong (and costly) a hire a step deserves, magpie-style: fast for
 // quick, cheap work (grill, scope, context), mid for the building, strong
 // for the checking (tests, review). The boss matches the tier to the agents
 // it has; with only one agent, the tier changes nothing.
 export const TIERS = ["fast", "mid", "strong"];
-export const STATUSES = ["waiting", "working", "blocked", "ok", "merged", "skipped"];
+export const STATUSES = ["waiting", "working", "blocked", "review", "ok", "merged", "skipped"];
 
 // A step: piece (a few words, as on the whiteboard), role, needs (step ids
 // before it), gate (what must be true before the next step starts), area and
@@ -102,7 +102,7 @@ export const WORKFLOWS = [
     keywords: ["prompt engineering", "grill", "viết prompt", "write a prompt", "tối ưu prompt"],
     steps: [
       { id: "grill", piece: "grill", role: "analyst", tier: "fast", needs: [], gate: "The person has answered a short set of pointed questions (asked through the boss, at most five, in one round); what is still unknown is listed, not guessed.", area: "the goal as given, nothing else", check: "none (questions for the person)" },
-      { id: "context", piece: "gather context", role: "analyst", tier: "fast", needs: [], gate: "The context comes from the actual project files — starting with the ones the goal names, widened by the grill answers when they land — each fact with its source; no files changed.", area: "the files the goal and the grill answers name and their neighbours", check: "none (a report)" },
+      { id: "context", piece: "gather context", role: "analyst", tier: "fast", needs: ["grill"], gate: "The context comes from the actual project files the goal and the grill answers name, each fact with its source; no files changed.", area: "the files the goal and the grill answers name and their neighbours", check: "none (a report)" },
       { id: "prompt", piece: "write prompt", role: "writer", tier: "mid", needs: ["grill", "context"], gate: "A short prompt is written: the goal, the context, the constraints and the check that proves it done, nothing more.", area: "the context report", check: "the prompt read back against the grill answers" },
       { id: "route", piece: "pick template", role: "analyst", tier: "fast", needs: ["prompt"], gate: "One workflow is named for the prompt, or none fits and a new one is proposed to the person.", area: "the finished prompt", check: "the chosen workflow's labels and keywords" },
     ],
@@ -117,7 +117,8 @@ export const WORKFLOWS = [
 ];
 
 // Structural errors in a workflow list (ids, roles, order, the whiteboard's
-// limit of 8 pieces). -> a list of problems, empty when the list is sound.
+// limit of 8 pieces, one working hire per role). -> a list of problems, empty
+// when the list is sound.
 export function validateWorkflows(list = WORKFLOWS) {
   const errs = [];
   const ids = new Set();
@@ -127,78 +128,119 @@ export function validateWorkflows(list = WORKFLOWS) {
     if (!Array.isArray(w?.steps) || !w.steps.length) errs.push(`${w?.id}: no steps`);
     if ((w?.steps?.length ?? 0) > 8) errs.push(`${w?.id}: more than 8 steps (the whiteboard's limit)`);
     const seen = new Set();
+    const pieces = new Set();
+    const before = new Map(); // step id -> every step it waits on, directly or not
     for (const s of w?.steps ?? []) {
       if (!s.id || seen.has(s.id)) errs.push(`${w.id}: step id missing or duplicated: ${s.id ?? "?"}`);
+      // The panel finds a step by its piece on the whiteboard (office.plan).
+      if (!s.piece || pieces.has(pieceKey(s.piece))) errs.push(`${w.id}/${s.id}: piece missing or duplicated: ${s.piece ?? "?"}`);
+      pieces.add(pieceKey(s.piece));
       if (!ROLES.includes(s.role)) errs.push(`${w.id}/${s.id}: unknown role ${s.role}`);
       if (!TIERS.includes(s.tier)) errs.push(`${w.id}/${s.id}: unknown tier ${s.tier}`);
-      for (const n of s.needs ?? []) if (!seen.has(n)) errs.push(`${w.id}/${s.id}: needs ${n}, which is not an earlier step`);
+      const waits = new Set();
+      for (const n of s.needs ?? []) {
+        if (!seen.has(n)) errs.push(`${w.id}/${s.id}: needs ${n}, which is not an earlier step`);
+        waits.add(n);
+        for (const a of before.get(n) ?? []) waits.add(a);
+      }
+      // Two steps of one role that could be ready together would need two
+      // working hires of that role, which the boss's rules forbid.
+      for (const o of (w.steps ?? []).filter((x) => seen.has(x.id) && x.role === s.role)) {
+        if (!waits.has(o.id)) errs.push(`${w.id}: ${o.id} and ${s.id} are both ${s.role} and could work at once`);
+      }
       if (!s.gate) errs.push(`${w.id}/${s.id}: no gate`);
+      before.set(s.id, waits);
       seen.add(s.id);
     }
   }
   return errs;
 }
 
-const norm = (s) => String(s ?? "").toLowerCase().trim();
+const norm = (s) => String(s ?? "").normalize("NFC").toLowerCase().trim();
+const words = (s) => norm(s).match(/[\p{L}\p{M}\p{N}]+/gu) ?? [];
+// A word of the text matches a keyword's word as itself or with a plain
+// English ending (crash: crashes, crashing; optimize: optimizing), never as a
+// piece of another word (add is not in address, fix is not in prefix).
+const ENDING = /^(?:s|es|d|ed|ing|er|ers)$/;
+const sameWord = (w, k) => w === k
+  || (w.startsWith(k) && ENDING.test(w.slice(k.length)))
+  || (k.endsWith("e") && w.startsWith(k.slice(0, -1)) && ENDING.test(w.slice(k.length - 1)));
+// Where a keyword (a word or several in a row) first appears in `text` (its
+// words), or -1.
+function keywordAt(text, keyword) {
+  const k = words(keyword);
+  if (!k.length) return -1;
+  for (let i = 0; i + k.length <= text.length; i++) if (k.every((x, j) => sameWord(text[i + j], x))) return i;
+  return -1;
+}
 
 // Pick the workflow for an issue ({ labels, title, body }): a label wins,
-// then a keyword in the title or body, else investigation — the one workflow
-// that changes nothing, so a wrong guess costs a report, not a bad edit.
+// then a keyword in the title or body — the longest one found (clean code
+// beats add), then the earliest (optimize the new query is optimize) — else
+// investigation, the one workflow that changes nothing, so a wrong guess
+// costs a report, not a bad edit.
 // -> { workflow, by: "label" | "keyword" | "default" }.
 export function selectWorkflow(issue, list = WORKFLOWS) {
   const labels = (issue?.labels ?? []).map(norm);
   for (const w of list) if ((w.labels ?? []).some((l) => labels.includes(norm(l)))) return { workflow: w, by: "label" };
-  const text = norm(`${issue?.title ?? ""}\n${issue?.body ?? ""}`);
-  for (const w of list) if ((w.keywords ?? []).some((k) => text.includes(norm(k)))) return { workflow: w, by: "keyword" };
+  const text = words(`${issue?.title ?? ""}\n${issue?.body ?? ""}`);
+  let best = null;
+  for (const w of list) {
+    for (const k of w.keywords ?? []) {
+      const at = keywordAt(text, k);
+      const size = words(k).length;
+      if (at >= 0 && (!best || size > best.size || (size === best.size && at < best.at))) best = { workflow: w, size, at };
+    }
+  }
+  if (best) return { workflow: best.workflow, by: "keyword" };
   return { workflow: list.find((w) => w.id === "investigation") ?? list[0], by: "default" };
 }
 
-// A short topic from a title: "Fix the login crash!" -> "login-crash".
-export function topicOf(title) {
-  const t = norm(title).replace(/[^a-z0-9à-ỹ\s-]/gi, "").split(/\s+/).filter(Boolean)
-    .filter((w) => !["the", "a", "an", "fix", "please"].includes(w)).slice(0, 3).join("-");
-  return t || "issue";
-}
+// Where a step stands, from its whiteboard note (planNotes): its hire at work
+// or waiting for you, done and waiting for the boss's review, or the boss's
+// mark; a piece nobody is on yet is waiting.
+const FROM_NOTE = { todo: "waiting", hired: "working", working: "working", blocked: "blocked", done: "review", ok: "ok", merged: "merged", skipped: "skipped" };
 
-// Start a run of a workflow for an issue: every step waiting, in order.
-// The owner ({ space, boss }) says whose run it is in the registry.
-// -> { workflow, title, topic, space, boss, steps: [{ id, piece, role, needs, gate, status }] }.
-export function expandRun(workflow, issue, owner = {}) {
-  return {
-    workflow: workflow.id, title: workflow.title, topic: topicOf(issue?.title),
-    space: owner?.space ?? null, boss: owner?.boss ?? null,
-    steps: workflow.steps.map((s) => ({ id: s.id, piece: s.piece, role: s.role, tier: s.tier, needs: [...(s.needs ?? [])], gate: s.gate, area: s.area, optional: s.optional === true, saws: [], status: "waiting" })),
-  };
-}
-
-// The registry with one boss's run set (its own entry only; the map is not
-// mutated). -> a new runs map.
-export function withRun(runs, run) {
-  return { ...(runs ?? {}), [runKey(run?.space, run?.boss)]: run };
-}
-
-// The registry with one boss's run removed. -> a new runs map.
-export function withoutRun(runs, space, boss) {
-  const next = { ...(runs ?? {}) };
-  delete next[runKey(space, boss)];
-  return next;
-}
-
-// Every well-formed run in the registry, in key order.
-export function activeRuns(runs) {
-  return Object.keys(runs ?? {}).sort().map((k) => runs[k]).filter((r) => Array.isArray(r?.steps));
-}
-
-// The other bosses' runs in one space: what a boss checks before hiring,
-// so two runs in one project do not edit the same area at the same time.
-export function otherRuns(runs, space, boss) {
-  return activeRuns(runs).filter((r) => r.space === space && r.boss !== boss);
-}
-
-// The whiteboard line for a run, as boss.md writes office.plan: pieces in
-// order, a finished one marked :ok, a merged one :merged.
-export function planLabel(run) {
-  return (run?.steps ?? []).map((s) => s.status === "merged" ? `${s.piece}:merged` : s.status === "ok" ? `${s.piece}:ok` : s.piece).join(";");
+// Every run in the office, read from the bosses' labels: a live terminal whose
+// office.workflow names a workflow is a boss running it; its office.plan and
+// its hires (office.piece, office.sendbacks, their status) say where each step
+// stands. statusOf(address) -> an agent's status (working, blocked, idle,
+// done) or null. -> [{ workflow, title, boss, name, space, goal,
+// steps: [{ id, piece, role, tier, gate, needs, optional, status, ready, hire,
+// terminal, sendbacks }] }] (hire: its name to show; terminal: its address).
+export function readRuns(terminals, statusOf = () => null, list = WORKFLOWS) {
+  const live = (terminals ?? []).filter((t) => t && typeof t.address === "string" && t.state !== "finished");
+  const byAddress = new Map(live.map((t) => [t.address, t]));
+  const runs = [];
+  for (const t of live) {
+    const w = list.find((x) => x.id === labelOf(t, "office.workflow"));
+    if (!w) continue;
+    const hires = staffOf(live, t.address).map((address) => {
+      const h = byAddress.get(address);
+      return {
+        address, name: typeof h?.name === "string" ? h.name : "",
+        piece: labelOf(h, "office.piece"), task: labelOf(h, "office.task"),
+        status: statusOf(address) ?? null,
+        sendbacks: Math.max(0, Number.parseInt(labelOf(h, "office.sendbacks"), 10) || 0),
+      };
+    });
+    const notes = planNotes(labelOf(t, "office.plan", 400), hires);
+    const steps = w.steps.map((s) => {
+      const n = notes.find((x) => pieceKey(x.piece) === pieceKey(s.piece));
+      return {
+        id: s.id, piece: s.piece, role: s.role, tier: s.tier, gate: s.gate, needs: [...(s.needs ?? [])], optional: s.optional === true,
+        status: FROM_NOTE[n?.state] ?? "waiting", hire: n?.hire?.name || n?.hire?.address || null, terminal: n?.hire?.address ?? null,
+        sendbacks: n?.hire?.sendbacks ?? 0,
+      };
+    });
+    const ready = new Set(readySteps({ steps }));
+    runs.push({
+      workflow: w.id, title: w.title, boss: t.address, name: typeof t.name === "string" ? t.name : "",
+      space: labelOf(t, "office.space") || null, goal: labelOf(t, "office.goal", 200),
+      steps: steps.map((s) => ({ ...s, ready: ready.has(s.id) })),
+    });
+  }
+  return runs;
 }
 
 // The steps that may start now: waiting, and every step they need is met —
@@ -210,92 +252,55 @@ export function readySteps(run) {
   return (run?.steps ?? []).filter((s) => s.status === "waiting" && (s.needs ?? []).every(met)).map((s) => s.id);
 }
 
-// A run with one step's status set (the run is not mutated). Unknown pieces
-// or statuses leave the run as it is.
-export function markStep(run, stepId, status) {
-  if (!run || !STATUSES.includes(status)) return run;
-  return { ...run, steps: run.steps.map((s) => (s.id === stepId ? { ...s, status } : s)) };
-}
+// A step is done when it is ok or merged, an optional step too when it was
+// skipped; a run is done when every step is.
+const stepDone = (s) => ["ok", "merged"].includes(s?.status) || (s?.optional && s?.status === "skipped");
+export const runDone = (run) => Boolean(run?.steps?.length) && run.steps.every(stepDone);
 
-// A step done is ok or merged; a run is done when every step is done, an
-// optional step counting as done when it was skipped.
-export const stepDone = (s) => ["ok", "merged"].includes(s?.status);
-export const runDone = (run) => Boolean(run?.steps?.length) && run.steps.every((s) => stepDone(s) || (s.optional && s.status === "skipped"));
-
-// The agent to try next for a step: the first in its tier's ordered list
-// that has not been tried for this piece yet, or null when the list is used
-// up — the boss then reports to the person instead of retrying forever.
-// Fallback is for a hire that cannot start or dies (quota, rate limit,
-// model down), never for work the review sent back.
-export function nextAgent(step, tried, agentsByTier) {
-  const list = agentsByTier?.[step?.tier ?? "mid"] ?? [];
-  return list.find((a) => !(tried ?? []).includes(a)) ?? null;
-}
-
-// An earlier step in the same run, same role, already done: its hire still
-// holds the context, so the boss sends it the new piece instead of hiring
-// again (sticky). -> the earlier step's id, or null.
-export function reuseFrom(run, stepId) {
+// Where a run stands as a whole: needs you while any step does, done when
+// every step is, else running; with how many of its steps are done.
+// -> { state: "running" | "blocked" | "done", done, total }.
+export function runState(run) {
   const steps = run?.steps ?? [];
-  const at = steps.findIndex((s) => s.id === stepId);
-  if (at < 0) return null;
-  const earlier = steps.slice(0, at).find((s) => s.role === steps[at].role && stepDone(s));
-  return earlier?.id ?? null;
+  const state = steps.some((s) => s.status === "blocked") ? "blocked" : runDone(run) ? "done" : "running";
+  return { state, done: steps.filter(stepDone).length, total: steps.length };
 }
 
-// Record what the boss actually saw when a step's check failed (the SAW).
-// The same SAW twice on one step means the loop has stopped teaching
-// anything: the boss escalates to the person instead of sending the piece
-// back again. -> { run, repeated } (the run is not mutated).
-export function noteSaw(run, stepId, saw) {
-  let repeated = false;
-  const steps = (run?.steps ?? []).map((s) => {
-    if (s.id !== stepId) return s;
-    const saws = [...(s.saws ?? []), saw];
-    repeated = saws.filter((x) => x === saw).length >= 2;
-    return { ...s, saws };
-  });
-  return { run: { ...run, steps }, repeated };
-}
-
-// The feedback the boss sends a piece back with: not "wrong", but wrong
-// here, in this way, inside this fence, and these ways are already dead.
-// The fence defaults to the step's own area. -> one message string.
-export function feedbackFor(step, { check, expected, saw, deadEnds } = {}) {
-  const lines = [`FAILED ${check ?? step?.check ?? "the check"}`];
-  if (expected != null) lines.push(`EXPECTED ${expected}`);
-  if (saw != null) lines.push(`SAW ${saw}`);
-  if (step?.area) lines.push(`FENCE ${step.area} — stay inside it`);
-  if (deadEnds?.length) lines.push(`DEAD ENDS ${deadEnds.join("; ")}`);
-  return lines.join("\n");
-}
-
-// The task the boss hands the hire for one step, in boss.md's own format.
-export function taskFor(workflow, step, issue, bossId) {
-  const full = workflow.steps.find((s) => s.id === step.id) ?? step;
-  return [
-    `Goal: ${step.piece} for "${String(issue?.title ?? "the issue").trim()}" — ${full.gate}`,
-    `Area: ${full.area ?? "the files the issue names"}`,
-    "Don't touch: anything outside Area; files another step owns",
-    "Lessons: if the project has a LESSONS.md at its root, read it before you start and follow it.",
-    `Check: ${full.check ?? "the project's own check"}`,
-    `Report to: ${bossId} (hc send ${bossId} "<summary>" when done or stuck)`,
-    "Rules: never push, install packages, delete files or start other agents, subagents or hc terminals unless this task says so. If you are unsure, stop and ask: your question reaches the person.",
-    "Finish with: a short summary - what changed (files), how you checked it, anything left.",
-  ].join("\n");
-}
-
-// How a status reads and colours in the panel: working in lamp amber, blocked
-// in red, done with a tick. -> { label, tone: "dim" | "lamp" | "red" | "tick" | "text" }.
-export function statusView(status) {
-  switch (status) {
-    case "working": return { label: "Working", tone: "lamp" };
-    case "blocked": return { label: "Needs you", tone: "red" };
-    case "ok": return { label: "Done", tone: "tick" };
-    case "merged": return { label: "Merged", tone: "tick" };
-    case "skipped": return { label: "Skipped", tone: "dim" };
-    default: return { label: "Waiting", tone: "dim" };
+// The order a workflow's steps run in: stages, each holding the steps whose
+// needs all sit in earlier stages, so steps that may work side by side share
+// one (a feature's build and ui, both after scope). -> [[step, ...], ...].
+export function stagesOf(workflow) {
+  const level = new Map();
+  const out = [];
+  for (const s of workflow?.steps ?? []) {
+    const at = Math.max(-1, ...(s.needs ?? []).map((n) => level.get(n) ?? -1)) + 1;
+    level.set(s.id, at);
+    (out[at] ??= []).push(s);
   }
+  return out.filter(Boolean);
+}
+
+// How a step reads and colours in the panel, in the theme's status colours
+// as the Office panel uses them; a waiting step whose needs are met is ready
+// for its hire. -> { label, tone: "working" | "blocked" | "done" | "text" | "dim" }.
+export function statusView(status, ready = false) {
+  switch (status) {
+    case "working": return { label: "Working", tone: "working" };
+    case "blocked": return { label: "Needs you", tone: "blocked" };
+    case "review": return { label: "In review", tone: "text" };
+    case "ok": return { label: "Done", tone: "done" };
+    case "merged": return { label: "Merged", tone: "done" };
+    case "skipped": return { label: "Skipped", tone: "dim" };
+    default: return ready ? { label: "Ready", tone: "text" } : { label: "Waiting", tone: "dim" };
+  }
+}
+
+// What the Workflows panel sends the boss: the goal tagged with the workflow
+// the person picked ("[Workflow bugfix] …", boss.md runs that one), or
+// untagged when the boss is to pick. "" without a goal.
+export function workflowGoal(id, goal) {
+  const text = String(goal ?? "").replace(/\r\n?/g, "\n").replace(/[ \t]+$/gm, "").replace(/\n{3,}/g, "\n\n").trim();
+  return text && id ? `[Workflow ${id}] ${text}` : text;
 }
 
 // A role as the panel names it: "analyst" -> "Analyst".

@@ -3,10 +3,12 @@
 // now and then and buzzes as it comes back; all of it native `.loop()` on
 // opacity (nested loops multiply), so nothing re-renders for it. Used by the
 // boss's office and the sidebar's wall (room.js), each rug's room number
-// (main.js), each door in Spaces and the side panels' buttons in the tab bar.
+// (main.js), each door in Spaces, the side panels' buttons in the tab bar,
+// the lobby and the Workflows panel.
 //
 // A mod can't import outside its folder, so this file is the source and
-// office-spaces/neon.js and office-tabs/neon.js are verbatim copies
+// office-spaces/neon.js, office-tabs/neon.js, office-lobby/neon.js and
+// office-workflows/neon.js are verbatim copies
 // (test/lib.test.mjs fails when they drift): edit here, then copy.
 import { div } from "gpui-kit";
 

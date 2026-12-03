@@ -24,7 +24,7 @@ use the prompts below. Green screen (`#00FF00`) backgrounds get cut out afterwar
 |---|---|---|
 | `mods/office-agents/art/<role>.png` | 88x88 | 8 role busts, transparent, shown at 44 pt |
 | `mods/office-agents/room/floor-tiles.png` | 1824x1600 | quiet carpet tiles behind the rugs, shown 912x800 pt |
-| `mods/office-tabs/art/<kind>.png` | 256x256 | `files`, `changes`, `office`, transparent |
+| `mods/office-tabs/art/<kind>.png` | 256x256 | `files`, `changes`, `office`, `workflows`, transparent |
 | `mods/office-chrome/wallpaper.png` | 1840x1844 | night windows behind the sidebar, the work column, the side panel and the terminals, `cover`-cropped |
 | `layouts/office.png` | 640x468 | layout picker thumbnail (from `tools/build-preview.py`) |
 

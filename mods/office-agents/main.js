@@ -33,12 +33,16 @@
 // office.task the line under its desk. It hires its staff with `hc run`: they are its
 // children, get a desk in its cubicle (and roles from their names), and the
 // sidebar's office seats them in panes beside it while you look at its tab.
+// A boss the Workflows panel hired (labelled office.workflow, in a tab of its
+// own) is only found here: its hires sit and get panes in its tab the same way,
+// while the band and the whiteboard stay with the space's boss.
 // Above the floor, "Needs you": a waiting agent's question read from its screen,
 // its numbered choices (or Enter / Esc) pressed with `hc keys` when you click.
 import { View, div, image, svg } from "gpui-kit";
 import { Input, InputState, Popover, Textarea, TextareaState, h_flex, v_flex } from "gpui-base";
 import { agents, appHome, closeOverlay, commands, exec, focused, hc, home, knownAgents, layout, openOverlay, panes, props, readTextFile, run, setAgentOrder, setShared, shared, spaces, terminals, theme } from "herdr";
-import { WORKTREE_PROBE, acceptMessage, ago, backings, bossBrief, bossStage, bossTabOf, deskColumns, goalOf, labelOf, deskJobs, deskLabel, deskState, deskTip, filterPlan, findBosses, firstLine, fitAcross, hireCommand, hireTemplate, isBossTab, isHire, isNight, localId, mixHex, morningSummary, nightEvents, officePlan, oneLine, parseHours, parseProbe, parsePrompt, planAge, planNotes, portraitPath, screenLines, seatStep, shortPath, spaceColor, speechLine, splitTree, staffOf, standIn, tally, treeWidth, underHc, uniqueFaces, withAlpha, worktreeOf } from "./lib.js";
+import { WORKTREE_PROBE, acceptMessage, ago, backings, bossBrief, bossStage, bossTabOf, deskColumns, goalOf, labelOf, deskJobs, deskLabel, deskState, deskTip, filterPlan, findBosses, firstLine, fitAcross, isBossTab, isHire, isNight, localId, mixHex, morningSummary, nightEvents, officePlan, oneLine, parseHours, parseProbe, parsePrompt, planAge, planNotes, portraitPath, screenLines, seatStep, shortPath, spaceColor, speechLine, splitTree, staffOf, standIn, tally, treeWidth, underHc, uniqueFaces, withAlpha, workflowBosses, worktreeOf } from "./lib.js";
+import { briefFiles } from "./hiring.js";
 import { Desk } from "./desk.js";
 import { LOOKS, bossFigure, deskFigure } from "./figure.js";
 import { bossOffice, sidebarWall } from "./room.js";
@@ -49,12 +53,6 @@ import { branchesOf, nestRows, roomCount } from "./worktrees.js";
 import { LAMP } from "./card.js";
 
 const JOBS_FILE = `${appHome()}/mods/office-agents/jobs.json`;
-// The boss's playbook; on another machine a copy goes to REMOTE_PLAYBOOK there.
-const PLAYBOOK = `${appHome()}/mods/office-agents/boss.md`;
-const REMOTE_PLAYBOOK = ".config/herdr-office/boss.md";
-// What hires the boss's staff at the size of their seat (see hire.sh).
-const HIRE = `${appHome()}/mods/office-agents/hire.sh`;
-const REMOTE_HIRE = ".config/herdr-office/hire.sh";
 // The inspector's height; how often the panel reads the questions of those
 // waiting for you and the boss's screen (and the sidebar seats hires).
 const INSPECT_H = 56;
@@ -84,6 +82,8 @@ const WIDE = { deskW: 84, deskH: 70, slot: 92, label: 15, text: 11, gap: 6, pad:
 const TAPE = "#c9b48a";
 // The tube round a group of spaces (here and in Spaces).
 const GROUP_NEON = "#7fe3f0";
+// The ready-made workflow a boss runs, on its whiteboard (the Workflows button's violet).
+const FLOW_NEON = "#c6a0f6";
 // Stop, in the boss's office: a red neon tube.
 const STOP_NEON = "#ff6b5a";
 // The boss's neon: a step of its flow done; text on its dark boards, and off.
@@ -120,7 +120,9 @@ const NOTE = {
   done: { neon: "#7fe3f0", mark: "◐", text: "To review" },
   ok: { neon: "#a6da95", mark: "✓", text: "Passed review" },
   merged: { neon: "#8fa39a", mark: "✓", text: "Merged" },
+  skipped: { neon: "#8a93b8", mark: "–", text: "Skipped" },
 };
+const FAINT = new Set(["todo", "merged", "skipped"]);
 // How often a piece done in a worktree has its diff read again.
 const DIFF_EVERY = 15000;
 // After hours: what finished or waited for you while you were away (the
@@ -1137,20 +1139,28 @@ export default class Office extends View {
     for (const addr of Object.keys(this.boards ?? {})) if (!Object.values(found).includes(addr)) this.markPlan(addr, null);
   }
 
+  // Every boss and the space it leads in: each space's boss, then the bosses
+  // the Workflows panel hired (workflowBosses), found by their labels.
+  leads(sp, ps, terms) {
+    const bosses = this.bosses();
+    return [...Object.entries(bosses).map(([space, boss]) => ({ boss, space, office: true })),
+      ...Object.entries(workflowBosses({ spaces: sp, panes: ps, terminals: terms, bosses })).map(([boss, space]) => ({ boss, space, office: false }))];
+  }
+
   // Each boss's tab and hires, and where every hire sits: in the boss's tab.
   team(sp, ps, list, terms) {
     const staff = new Map(); // hire -> { space, tab, boss }
     const bosses = new Map(); // boss -> { space, tab, staff }
-    for (const [spaceId, boss] of Object.entries(this.bosses())) {
+    for (const { boss, space: spaceId, office } of this.leads(sp, ps, terms)) {
       const space = sp.find((s) => s.id === spaceId);
       if (!space) continue;
       const hires = staffOf(terms, boss);
       // A boss sent back without a pane still leads from its space's tab: the one
-      // it has, or its last hire's (a renamed Boss tab keeps its team), or the
-      // Boss tab.
-      const tab = bossTabOf(space,
-        ps.find((p) => p.terminal === boss)?.tab ?? list.find((a) => a.address === boss)?.tab,
-        hires.map((h) => (ps.find((p) => p.terminal === h) ?? list.find((a) => a.address === h))?.tab));
+      // it has, or its last hire's (a renamed Boss tab keeps its team), or, for
+      // the space's boss, the Boss tab.
+      const own = ps.find((p) => p.terminal === boss)?.tab ?? list.find((a) => a.address === boss)?.tab;
+      const hireTabs = hires.map((h) => (ps.find((p) => p.terminal === h) ?? list.find((a) => a.address === h))?.tab);
+      const tab = bossTabOf(space, own, hireTabs, office);
       if (!tab) continue;
       bosses.set(boss, { space, tab, staff: hires });
       for (const hire of hires) staff.set(hire, { space, tab, boss });
@@ -1162,11 +1172,13 @@ export default class Office extends View {
     const stages = new Map([...bosses.keys()].map((boss) => [boss, labelOf(byAddress.get(boss), "office.stage")]));
     const goals = new Map([...bosses.keys()].map((boss) => [boss, goalOf(byAddress.get(boss))]));
     const tasks = new Map([...staff.keys()].map((hire) => [hire, labelOf(byAddress.get(hire), "office.task")]));
-    // The whiteboard: each boss's plan, and the piece and folder of each hire.
+    // The whiteboard: each boss's plan and ready-made workflow (if it runs
+    // one), and the piece and folder of each hire.
     const plans = new Map([...bosses.keys()].map((boss) => [boss, labelOf(byAddress.get(boss), "office.plan", 400)]));
+    const flows = new Map([...bosses.keys()].map((boss) => [boss, labelOf(byAddress.get(boss), "office.workflow", 40)]));
     const pieces = new Map([...staff.keys()].map((hire) => [hire, labelOf(byAddress.get(hire), "office.piece")]));
     const cwds = new Map([...staff.keys()].map((hire) => [hire, byAddress.get(hire)?.cwd ?? ""]));
-    return { staff, bosses, names, say, stages, goals, tasks, plans, pieces, cwds };
+    return { staff, bosses, names, say, stages, goals, tasks, plans, flows, pieces, cwds };
   }
 
   // Sidebar, every tick: while you look at a boss's tab, its next hire without a
@@ -1175,13 +1187,13 @@ export default class Office extends View {
     const f = focused();
     if (!f?.tab) return;
     const ps = panes();
-    const boss = Object.values(this.bosses()).find((addr) => ps.some((p) => p.terminal === addr && p.tab === f.tab));
+    const terms = terminals() ?? [];
+    const boss = this.leads(spaces(), ps, terms).map((l) => l.boss).find((addr) => ps.some((p) => p.terminal === addr && p.tab === f.tab));
     if (!boss) return;
     const mine = ps.filter((p) => p.tab === f.tab);
     const step = seatStep(mine.length);
     if (!step) return;
     const live = new Set(agents().map((a) => a.address));
-    const terms = terminals() ?? [];
     const seated = new Set(ps.map((p) => p.terminal).filter(Boolean));
     const moving = shared("office.moving");
     if (moving) seated.add(moving); // the panel is moving it to another tab
@@ -1271,10 +1283,8 @@ export default class Office extends View {
     this.bossBusy = true;
     this.flash(`Hiring a boss (${pick.name})…`, "done", cx, "bossNote");
     cx.spawn(async (cx) => {
-      const playbook = await this.playbookFor(room.machine ?? null);
-      const hire = await this.fileFor(room.machine ?? null, HIRE, REMOTE_HIRE);
       const hires = known.map((k) => k.run);
-      const templates = await this.templatesFor(room.machine ?? null, [pick.run, ...hires]);
+      const { playbook, hire, templates } = await briefFiles(room.machine ?? null, [pick.run, ...hires], appHome(), { exec, readTextFile });
       // The goal stays in the box until the tab is open.
       try {
         run("tab.new", { space: room.id, name: "Boss", argv: underHc(pick.run), task: bossBrief({ goal, playbook, argv: pick.run, hires, templates, folder, space: room.name, hire, most: STAFF_CAP }) });
@@ -1287,49 +1297,6 @@ export default class Office extends View {
       cx.notify();
     });
     cx.notify();
-  }
-
-  // Where the boss reads its playbook: boss.md here; on another machine, a copy
-  // written to REMOTE_PLAYBOOK there (the text goes as an argument, never
-  // through the shell's parsing). null when there is none: the brief then
-  // carries the rules that matter most on its own.
-  playbookFor(machine) {
-    return this.fileFor(machine, PLAYBOOK, REMOTE_PLAYBOOK);
-  }
-
-  // A file of ours the boss uses (`local`), as a path on its machine: a copy at
-  // `remote` (under that machine's home) when it is another one; null when
-  // there is none.
-  async fileFor(machine, local, remote) {
-    const text = await readTextFile(local).catch(() => null);
-    if (typeof text !== "string" || !text.trim()) return null;
-    if (!machine) return local;
-    try {
-      const r = await exec("sh", ["-c", 'f="$HOME/$1"; mkdir -p "$(dirname "$f")" && printf "%s" "$2" > "$f" && printf "%s" "$f"', "sh", remote, text], { on: machine });
-      return r.code === 0 && r.stdout.trim() ? r.stdout.trim() : null;
-    } catch {
-      return null;
-    }
-  }
-
-  // The hire templates (hireTemplate) written to herdr-core's templates folder
-  // on the boss's machine, only our own office-*.md files, rewritten each hire
-  // so they follow the flags. -> { [hireCommand]: template name }, {} when they
-  // can't be written (the brief then names the commands).
-  async templatesFor(machine, argvs) {
-    const made = new Map();
-    for (const argv of argvs) {
-      const t = hireTemplate(argv);
-      if (t && ![...made.values()].some((m) => m.name === t.name)) made.set(hireCommand(argv), t);
-    }
-    if (!made.size) return {};
-    const files = [...made.values()].flatMap((t) => [t.name, t.text]);
-    try {
-      const r = await exec("sh", ["-c", 'd="$HOME/.config/herdr-core/templates"; mkdir -p "$d" || exit 1; while [ $# -ge 2 ]; do printf "%s" "$2" > "$d/$1.md" || exit 1; shift 2; done', "sh", ...files], machine ? { on: machine } : undefined);
-      return r.code === 0 ? Object.fromEntries([...made].map(([cmd, t]) => [cmd, t.name])) : {};
-    } catch {
-      return {};
-    }
   }
 
   readBoss(boss, seq, cx) {
@@ -1491,6 +1458,7 @@ export default class Office extends View {
     // the board, faint, labelled with the goal it was for (planAge).
     const age = planAge({ plan, mark: this.boards[bossAddr] });
     const goal = team.goals?.get(bossAddr) ?? "";
+    const flow = team.flows?.get(bossAddr) ?? "";
     const passed = notes.filter((n) => n.state === "ok" || n.state === "merged").length;
     const chip = (id, text, color, tip, action) => div().id(id).h(14).px(4).flex().flex_none().items_center().rounded(R.tag)
       .bg(withAlpha(neonColor(color), "26")).border(1).border_color(withAlpha(neonColor(color), "b3"))
@@ -1521,8 +1489,8 @@ export default class Office extends View {
       const c = { working: t.working, blocked: t.blocked }[n.state] ?? look.neon;
       const lit = neonColor(c);
       return v_flex().id(`wb-${i}`).relative().w(132).h(36).flex_none().px(6).py(3).gap(1).rounded(R.tag).bg(withAlpha(lit, "14"))
-        .children(neonFrame(`wb-${i}-neon`, c, R.tag, { breathe: n.state === "working" || n.state === "blocked", alpha: n.state === "todo" || n.state === "merged" ? "66" : "b3" }))
-        .when(n.state === "merged", (el) => el.opacity(0.7))
+        .children(neonFrame(`wb-${i}-neon`, c, R.tag, { breathe: n.state === "working" || n.state === "blocked", alpha: FAINT.has(n.state) ? "66" : "b3" }))
+        .when(n.state === "merged" || n.state === "skipped", (el) => el.opacity(0.7))
         .tooltip(tip)
         .when(Boolean(n.hire), (el) => el.cursor_pointer().hover((s) => s.bg(withAlpha(lit, "26"))).on_click((_e, cx) => this.pick(n.hire.address, cx)))
         .child(div().min_w(0).truncate().text_size(10.5).font_semibold().text_color("#eef1ff").child(n.piece))
@@ -1533,6 +1501,8 @@ export default class Office extends View {
       .children(neonFrame("whiteboard-neon", GROUP_NEON, R.card, { breathe: false, alpha: "66" }))
       .child(h_flex().gap(6).items_center().text_size(9).font_bold().text_color(NIGHT_TEXT)
         .child(neonSign("whiteboard-sign", "PLAN", GROUP_NEON, 2))
+        .when(Boolean(flow), (el) => el.child(div().flex_none().px(4).rounded(R.tag).border(1).border_color(withAlpha(neonColor(FLOW_NEON), "99")).text_color(neonColor(FLOW_NEON))
+          .tooltip(`The boss follows the ${flow} workflow as written: its steps are in the Workflows panel`).child(flow.toUpperCase())))
         .when(age.stale, (el) => el.child(div().flex_none().px(4).rounded(R.tag).border(1).border_color(withAlpha(gold, "99")).text_color(gold)
           .tooltip(`Sent after this plan: the boss has not written its new one yet.\nThat plan was for: ${age.previous || "an earlier goal"}`).child("OLD GOAL")))
         .child(div().flex_1().min_w(0).truncate().text_color(NIGHT_TEXT)
