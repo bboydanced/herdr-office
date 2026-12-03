@@ -414,6 +414,23 @@ ok(F.langOf("a/b.tsx") === "js" && F.langOf("Makefile") === "txt" && F.langOf("x
 ok(F.ago(0, 5) === "" && F.ago(1000, 30000) === "now" && F.ago(0 + 1, 1 + 5 * 60000) === "5m" && F.ago(1, 1 + 3 * 3600000) === "3h", "files: ago");
 ok(JSON.stringify(F.splitPath("a/b/c.js")) === '{"name":"c.js","dir":"a/b"}' && F.splitPath("c.js").dir === "", "files: split path");
 ok(F.parseAll("./a\0b/c\0\0").join() === "a,b/c" && F.parseAll(null).length === 0, "files: all files");
+ok(F.isImage("a/b.PNG") && F.isImage("x.svg") && !F.isImage("a.ts") && !F.isImage("png"), "files: pictures by extension");
+ok(F.opensOutside("index.html") && F.opensOutside("doc.PDF") && !F.opensOutside("a.md"), "files: html and pdf open outside");
+ok(F.previewName("3015617425 6176 /x/logo.png\n", "/x/logo.png")?.name === "3015617425-6176.png" && F.previewName("3015617425 6176 /x/logo.png", "x").bytes === 6176, "files: a preview is named by its content");
+ok(F.previewName("cksum: nope", "a.png") === null && F.previewName(null, "a.png") === null, "files: no checksum, no preview");
+ok(JSON.stringify(F.writersOf([{ key: "claude", name: "Claude Code", installed: true }, { key: "codex", installed: true }, { key: "gemini", installed: false }])) === '[{"key":"claude","name":"Claude Code","argv":["claude","-p"]}]', "files: only installed one-shot agents write messages");
+ok(F.writersOf(null).length === 0, "files: no agents, no writers");
+ok(F.cleanMessage("```\nfeat: a\n\nbody\n```\n") === "feat: a\n\nbody" && F.cleanMessage("Here is the commit message:\n\nfix: b") === "fix: b" && F.cleanMessage("  chore: c\r\n") === "chore: c", "files: a written message is cleaned");
+
+// A field set on `this` must not take a method's name: `this.changes = new Panel()`
+// once hid the Files tab's changes() and broke its render ("not a function").
+for (const f of ["office-files/main.js", "office-files/viewer.js", "office-files/changes/panel.js", "office-files/changes/diff.js"]) {
+  const src = readFileSync(new URL(`../mods/${f}`, import.meta.url), "utf8");
+  const methods = new Set([...src.matchAll(/^  (?:async )?([a-zA-Z_]\w*)\([^)]*\) \{/gm)].map((m) => m[1]));
+  const fields = new Set([...src.matchAll(/this\.([a-zA-Z_]\w*) = /g)].map((m) => m[1]));
+  const both = [...fields].filter((x) => methods.has(x));
+  ok(both.length === 0, `${f}: fields that hide methods: ${both.join(", ")}`);
+}
 
 console.log(`pass=${pass} fail=${fail}`);
 process.exit(fail ? 1 : 0);

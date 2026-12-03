@@ -150,13 +150,6 @@
                       }
                     },
                     {
-                      "id": "changes",
-                      "type": "block",
-                      "content": {
-                        "mod": "git-changes"
-                      }
-                    },
-                    {
                       "id": "office",
                       "type": "block",
                       "content": {

@@ -151,6 +151,8 @@ export function parseAll(text, max = 50000) {
 // ({ root, path, on, seq }), and the window that closed last.
 export const OPEN = "office-files.open";
 export const CLOSED = "office-files.closed";
+// A file another part (the diff tab) asks the panel to open in that window: { root, path, on, seq }.
+export const ASK = "office-files.ask";
 
 // `git diff --name-status -z --no-renames A...B`: what a worktree's branch
 // changed, committed. -> [{ path, mark }] (A, D or M).
@@ -177,4 +179,58 @@ export function changedDirs(paths) {
   const out = new Set();
   for (const p of paths) for (let i = p.indexOf("/"); i > 0; i = p.indexOf("/", i + 1)) out.add(p.slice(0, i));
   return out;
+}
+
+// --- previews ----------------------------------------------------------------
+
+const extOf = (path) => {
+  const name = String(path ?? "").slice(String(path ?? "").lastIndexOf("/") + 1);
+  return name.includes(".") ? name.slice(name.lastIndexOf(".") + 1).toLowerCase() : "";
+};
+const IMAGES = new Set(["png", "jpg", "jpeg", "gif", "webp", "bmp", "svg"]);
+export const isImage = (path) => IMAGES.has(extOf(path));
+// What only a browser or another app shows properly.
+const OUTSIDE = new Set(["html", "htm", "xhtml", "pdf"]);
+export const opensOutside = (path) => OUTSIDE.has(extOf(path));
+
+// image() reads only under the app's folder: a picture is copied there first,
+// named by its content, so a changed file gets a new name, never a stale one.
+export const PREVIEWS = "data/office-files/previews";
+export const MOST_PREVIEWS = 40;
+// Over this, a picture on another machine is not fetched (its base64 must fit exec's 8 MiB).
+export const MOST_REMOTE_BYTES = 6_000_000;
+// `cksum <file>` ("<crc> <bytes> <path>") -> { name, bytes }, or null.
+export function previewName(cksum, path) {
+  const m = /^(\d+)\s+(\d+)/.exec(String(cksum ?? ""));
+  return m ? { name: `${m[1]}-${m[2]}.${extOf(path) || "img"}`, bytes: Number(m[2]) } : null;
+}
+// $1 folder, $2 file: is it there already?
+export const HAVE = 'mkdir -p "$1" && test -s "$2"';
+// $1 source, $2 copy: whole or not at all.
+export const COPY = 'cp -- "$1" "$2.part" && mv -f "$2.part" "$2"';
+// $1 a base64 text file, $2 the picture.
+export const DECODE = '{ base64 -d < "$1" 2>/dev/null || base64 -D < "$1"; } > "$2.part" && mv -f "$2.part" "$2"; s=$?; rm -f "$1" "$2.part"; exit $s';
+// $1 folder, $2 how many to keep: the newest stay.
+export const PRUNE = 'cd "$1" 2>/dev/null || exit 0; ls -t | tail -n +$(($2 + 1)) | while IFS= read -r f; do rm -f -- "$f"; done';
+// $1 a file: in the browser or app the system picks for it.
+export const OPEN_OUTSIDE = 'if [ "$(uname)" = Darwin ]; then exec open "$1"; elif command -v xdg-open >/dev/null 2>&1; then exec xdg-open "$1"; else echo "No open or xdg-open here" >&2; exit 127; fi';
+
+// --- commit messages by an agent ---------------------------------------------
+
+// Agents that answer one prompt and exit, and how to ask them.
+export const WRITERS = { claude: ["claude", "-p"], gemini: ["gemini", "-p"] };
+// knownAgents() -> [{ key, name, argv }], the installed ones.
+export function writersOf(known) {
+  return (Array.isArray(known) ? known : []).filter((a) => a?.installed && WRITERS[a.key])
+    .map((a) => ({ key: a.key, name: a.name || a.key, argv: WRITERS[a.key] }));
+}
+export const MESSAGE_PROMPT = "Write the git commit message for the diff below. A subject line of at most 72 characters in the style of the recent subjects, then, only if it helps, a blank line and a short body. Reply with the message alone: no code fences, no commentary.";
+// $1 prompt, $2 what to diff against ("--cached" or "HEAD"), then the agent's argv.
+export const MESSAGE = 'p=$1; m=$2; shift 2; log=$(git --no-pager log -8 --format=%s 2>/dev/null); d=$({ git --no-pager diff $m --stat --no-color; echo; git --no-pager diff $m --no-color --no-ext-diff; } 2>/dev/null | head -c 60000); exec "$@" "$p\n\nRecent subjects:\n$log\n\nThe diff:\n$d" < /dev/null';
+// What came back, without code fences or a lead-in line.
+export function cleanMessage(text) {
+  let s = String(text ?? "").replace(/\r/g, "").trim();
+  s = s.replace(/^```[\w-]*\n([\s\S]*?)\n?```$/, "$1").trim();
+  s = s.replace(/^here(?:'s| is) (?:the|a|your) commit message[^\n]*:\n+/i, "").trim();
+  return s;
 }

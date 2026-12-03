@@ -1,4 +1,9 @@
-// Office files: the office's Files panel. Its root stays put: the repo of the
+// Office files: the office's one panel for a repository, with three tabs.
+// Changes and History are a fork of Git Changes (changes/, MIT, see
+// changes/NOTICE): stage, commit (an agent can write the message), stash, push
+// and pull; a pick opens its diff in a tab of the main area. Files is below.
+//
+// The Files tab's root stays put: the repo of the
 // space you are in (where the space was made, else its first terminal's
 // folder), not whichever pane has the focus; the pin follows the focused pane
 // instead. On top, what the agents changed: your checkout's uncommitted files,
@@ -7,15 +12,19 @@
 // git marks. Typing finds a file anywhere in the repo. A file opens in the
 // office's file window (viewer.js: read, edit, save, send to an agent).
 //
-// With props { viewer: true } this mod is that window.
+// With props { viewer: true } this mod is that window; with { role: "menu" }
+// a Changes menu, with { role: "diff" } the diff tab.
 //
 // The folder listing is Herdr's `files` mod's (Apache-2.0).
 import { View, div, svg } from "gpui-kit";
 import { Input, InputState, h_flex, v_flex } from "gpui-base";
 import { exec, focused, openOverlay, panes, props, setShared, shared, spaces, terminals, theme, watchFolder } from "herdr";
 import { LAMP, ink } from "./card.js";
-import { ALL_FILES, CLOSED, LISTING, OPEN, STAMPS, ago, changedDirs, changedList, mergeChanges, parseAll, parseListing, parseNameStatus, parseStamps, parseStatus, parseWorktrees, rankFiles, splitPath } from "./lib.js";
+import { ALL_FILES, ASK, CLOSED, LISTING, OPEN, STAMPS, ago, changedDirs, changedList, mergeChanges, parseAll, parseListing, parseNameStatus, parseStamps, parseStatus, parseWorktrees, rankFiles, splitPath } from "./lib.js";
 import { Viewer } from "./viewer.js";
+import { Panel } from "./changes/panel.js";
+import { Menu } from "./changes/menu.js";
+import { DiffView } from "./changes/diff.js";
 
 const ICON = (name) => `mods/office-files/${name}.svg`;
 const FOLLOW = "office-files.follow";
@@ -42,6 +51,8 @@ function place(follow) {
 export default class OfficeFiles extends View {
   init(_props, cx) {
     if (props()?.viewer) { this.viewer = new Viewer(cx); return; }
+    const role = props()?.role;
+    if (role === "menu" || role === "diff") { this.part = role === "menu" ? new Menu() : new DiffView(); this.part.init(cx); return; }
     this.follow = localStorage.getItem(FOLLOW) === "pane" ? "pane" : "space";
     this.tops = new Map(); // [machine, folder] -> { root, on, git }
     this.saved = new Map(); // a root -> the folders open in it
@@ -56,9 +67,18 @@ export default class OfficeFiles extends View {
       cx.notify();
     });
     this.win = null; // the file window this panel opened
+    this.asked = shared(ASK)?.seq ?? null;
     this.now = Date.now();
-    cx.timer.every(10000, (cx) => { this.now = Date.now(); this.refresh(cx); });
+    cx.timer.every(10000, (cx) => { this.now = Date.now(); if (this.shown()) this.refresh(cx); });
+    this.panel = new Panel();
+    this.panel.init(cx, {
+      render: (cx) => this.renderFiles(cx),
+      show: (cx) => this.refresh(cx),
+      open: (dir, path, on) => this.open(dir, path, on),
+    });
   }
+
+  shown() { return this.panel?.tab === "files"; }
 
   // The file window going (its ✕, a layout switch): the panel opens a new one next time.
   async close() {
@@ -181,7 +201,7 @@ export default class OfficeFiles extends View {
       try {
         while (this.ctx === ctx) {
           await watchFolder(ctx.root);
-          if (this.ctx === ctx) this.refresh(cx);
+          if (this.ctx === ctx && this.shown()) this.refresh(cx);
         }
       } catch { if (this.ctx === ctx) this.watched = null; }
     });
@@ -216,8 +236,8 @@ export default class OfficeFiles extends View {
 
   // The file window: one, over everything. While it is open it takes the next
   // file as a new tab (through OPEN), so what you are editing there stays.
-  open(dir, path) {
-    setShared(OPEN, { root: dir, path, on: this.ctx?.on ?? null, seq: Date.now() });
+  open(dir, path, on = this.ctx?.on ?? null) {
+    setShared(OPEN, { root: dir, path, on, seq: Date.now() });
     if (this.win && shared(CLOSED) !== this.win) return;
     this.win = openOverlay({ kind: "window", key: "office-file", frame: "none", mod: "office-files", props: { viewer: true }, width: 0.62, height: 0.8 });
   }
@@ -307,6 +327,16 @@ export default class OfficeFiles extends View {
 
   render(cx) {
     if (this.viewer) return this.viewer.render(cx);
+    if (this.part) return this.part.render(cx);
+    const ask = shared(ASK);
+    if (ask && ask.seq !== this.asked && typeof ask.root === "string" && typeof ask.path === "string") {
+      this.asked = ask.seq;
+      this.open(ask.root, ask.path, ask.on ?? null);
+    }
+    return this.panel.render(cx);
+  }
+
+  renderFiles(cx) {
     this.resolve(cx);
     const t = theme();
     const c = ink();
@@ -316,10 +346,10 @@ export default class OfficeFiles extends View {
     const body = !ctx ? [div().p(10).text_size(12).text_color(c.dim).child(this.resolving ? "Finding the folder…" : "No folder")]
       : this.query.trim() ? this.results(c)
       : [...this.changes(c), this.heading("ALL FILES", c), ...this.treeRows("", 0, [], c)];
-    return v_flex().id("office-files").size_full().min_h(0).overflow_hidden().bg(c.sheet).text_color(c.text).border_1().border_color(c.edge)
-      .child(h_flex().h(36).flex_none().px(10).gap(8).items_center().bg(c.tab).border_b(1).border_color(c.edge)
-        .child(div().w(7).h(4).flex_none().bg(LAMP))
-        .child(div().flex_none().text_size(10).font_bold().text_color(c.muted).child("FILES"))
+    // Under the panel's own tabs: the repo's name and the pin, no second title.
+    return v_flex().id("office-files").size_full().min_h(0).overflow_hidden().bg(c.sheet).text_color(c.text)
+      .child(h_flex().h(32).flex_none().px(10).gap(8).items_center().border_b(1).border_color(c.edge)
+        .child(svg(ICON("folder")).size(13).flex_none().text_color(LAMP))
         .child(div().flex_1().min_w(0).truncate().text_size(12).text_color(c.text).tooltip(ctx?.root ?? "").child(name))
         .child(div().id("of-pin").size(22).flex().flex_none().items_center().justify_center().cursor_pointer()
           .hover((s) => s.bg(c.hover)).bg(pinned ? "#00000000" : c.pick)

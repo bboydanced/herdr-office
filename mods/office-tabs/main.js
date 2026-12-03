@@ -164,7 +164,9 @@ export default class OfficeTabs extends View {
       ? Math.max(10, (root.traffic_lights[0] + 64) / settings().zoom - (sidebar?.hidden ? 0 : sidebar?.size?.px ?? 0))
       : 10;
     const panel = find(root, "panel"), body = find(root, "panel-body");
-    const enabled = [...(shared("workspace.panels") ?? ["files", "changes"]), "office", "workflows"];
+    // Changes is the first tab of the Files panel (office-files), not a panel of its own.
+    const herdrPanels = shared("workspace.panels") ?? ["files", "changes"];
+    const enabled = [...(herdrPanels.includes("files") || herdrPanels.includes("changes") ? ["files"] : []), "office", "workflows"];
     this.syncPanel(space, panel, body, enabled);
     this.fitPanel(panel, body);
     const panelButton = (id, label, icon) => {
@@ -185,7 +187,6 @@ export default class OfficeTabs extends View {
       .child(h_flex().id("tab-scroll").flex_1().min_w(0).h_full().items_center().gap(3).overflow_x_scrollbar().children(shown.map(item)))
       .child(button("tab-new", "+", () => openOverlay({ mod: "office-new-menu", kind: "popup", frame: "none", width: 250, height: 512 })))
       .when(enabled.includes("files"), el => el.child(panelButton("files", "Files", "mods/office-tabs/art/files.png")))
-      .when(enabled.includes("changes"), el => el.child(panelButton("changes", "Changes", "mods/office-tabs/art/changes.png")))
       .child(panelButton("office", "Office", "mods/office-tabs/art/office.png"))
       .child(panelButton("workflows", "Workflows", "mods/office-tabs/art/workflows.png"))
       .when(w?.buttons, el => el.child(button("minimize", w.platform === "windows" ? svg("mods/office-tabs/win-min.svg").size(16) : "−", () => run("window.minimize")))

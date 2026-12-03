@@ -16,13 +16,10 @@ cp -R mods/* "$H/mods/"
 herdr-app do layout.switch '{"name":"office"}'
 ```
 
-The Changes panel is [Git Changes](https://github.com/aBER0724/herdr-git-changes)
-(MIT), not the one Herdr ships, so install that mod too:
-
-```sh
-git clone https://github.com/aBER0724/herdr-git-changes
-cp -R herdr-git-changes/mods/git-changes "$H/mods/"
-```
+Changes is the first tab of the Files panel: a fork of
+[Git Changes](https://github.com/aBER0724/herdr-git-changes) (MIT) ships in
+`mods/office-files/changes/`, so there is nothing else to install. A
+`git-changes` mod you installed for an earlier version is no longer used.
 
 `herdr-app check` must pass for every mod before you switch. Never overwrite your
 own files — rename first if you already have a mod or theme called `office-*`.
@@ -438,7 +435,26 @@ of the project's `LESSONS.md` — the record of past mistakes that the boss and 
 read before starting work, through the rules in their first message and
 a line in every task.
 
-**The Files panel** (`office-files`, the top bar's `Files`) stays on the repo
+**The Files panel** (`office-files`, the top bar's `Files`) has three tabs:
+`Changes`, `Files` and `History`.
+
+- **Changes** and **History** are a fork of
+  [Git Changes](https://github.com/aBER0724/herdr-git-changes) (MIT, see
+  `mods/office-files/changes/NOTICE`): the focused pane's repo, files grouped
+  Conflicts / Tracked / Untracked with a staging checkbox each, stashes, the
+  branch with fetch / pull / push, the commit box (amend, signoff, commit &
+  push, uncommit) and the commit graph. A click opens the diff in one tab of
+  the main area (one or two columns); a picture opens as itself there
+  (`Diff` shows the diff). `Open` puts the file in the file window,
+  `Open ↗` / `Browser ↗` in the browser or app your system picks (HTML, PDF;
+  this machine only). Right-click a file for the same.
+- **✦ Write** beside `Commit` lets an agent write the message: `claude -p` or
+  `gemini -p` (whichever is installed where the repo is; `▾` picks) reads the
+  staged diff, or every tracked change when nothing is staged (at most 60 KB),
+  and the last eight subjects, and its answer fills the box for you to edit.
+  Nothing is committed until you press `Commit`.
+
+The Files tab stays on the repo
 of the space you are in (where the space was made, else its first
 terminal's folder): clicking another pane or an agent's `cd` no longer moves
 it. The pin in its header switches to following the focused pane instead.
@@ -453,7 +469,11 @@ it. The pin in its header switches to following the focused pane instead.
   left out).
 - **The file window:** a click opens the file in one window over everything
   (drag it by its tab bar), a tab per file. Code with colours and line
-  numbers; Markdown formatted (`Source` shows its text). `Edit`, then
+  numbers; Markdown formatted (`Source` shows its text); a picture (PNG, JPEG,
+  GIF, WebP, BMP, SVG) as itself, copied under
+  `~/.config/herdr-app/data/office-files/previews/` first (the 40 newest are
+  kept; from another machine up to 6 MB). `Open ↗` hands the file to the
+  browser or app your system picks, which is how HTML and PDF are seen. `Edit`, then
   `Ctrl+S` or `Save`; `Ctrl+W` closes a tab, asking first when it has unsaved
   edits. A save goes only over the text it read: when an agent wrote the file
   meanwhile, a banner says so and you pick `Keep theirs` or `Keep mine`. A
@@ -461,8 +481,7 @@ it. The pin in its header switches to following the focused pane instead.
   the lines you picked (`src/a.ts:12-30`), to an agent (bosses first), with
   an optional line of what to do; `Copy path` copies the same. Files on
   another machine are read-only here.
-- On purpose it doesn't rename, delete or create files (ask an agent), and
-  has no diff (that is `Changes`), no images or PDFs.
+- On purpose it doesn't rename, delete or create files (ask an agent).
 
 #### The boss
 
@@ -692,8 +711,18 @@ its terminal.
   worktree list`, `git diff --name-status` and `git ls-files` (for the
   filter) in the space's repo and its `.worktrees/`; it reads a file when you
   open it and every two seconds while it is in front, writes one only when you
-  save, and runs `hc send` when you send a file to an agent.
-- No mod opens a network connection of its own or reads credentials.
+  save, and runs `hc send` when you send a file to an agent. For a picture it
+  runs `cksum`, then `cp` (or `base64` on another machine) into its previews
+  folder, and removes all but the 40 newest there; `Open ↗` runs `open`
+  (macOS) or `xdg-open`. Its Changes and History tabs run the git commands of
+  [Git Changes](https://github.com/aBER0724/herdr-git-changes) — reads with
+  `--no-optional-locks`, and stage, commit, stash, discard, fetch, pull and
+  push only when you press them — and `✦ Write` runs `claude -p` or
+  `gemini -p` with the diff in its prompt, which sends that diff to the
+  agent's provider.
+- No mod opens a network connection of its own or reads credentials (git
+  fetch / pull / push and `✦ Write`'s agent reach the network, only when you
+  press them).
 - **Do not open a terminal inside a repo you do not trust.** `git status` can run
   filters from that repo's own `.git/config`. The status call keeps
   `safe.bareRepository=explicit`, which blocks bare repos hidden inside a clone,
