@@ -11,6 +11,8 @@
 // is not committed yet), last written first. Below, the folder as a tree with
 // git marks. Typing finds a file anywhere in the repo. A file opens in the
 // office's file window (viewer.js: read, edit, save, send to an agent).
+// Right-click a file or folder (or ALL FILES, for the root) for the card menu:
+// open, edit, copy its path, make, rename (typed in the row) or trash it.
 //
 // With props { viewer: true } this mod is that window; with { role: "menu" }
 // a Changes menu, with { role: "diff" } the diff tab.
@@ -20,11 +22,12 @@ import { View, div, svg } from "gpui-kit";
 import { Input, InputState, h_flex, v_flex } from "gpui-base";
 import { exec, focused, openOverlay, panes, props, setShared, shared, spaces, terminals, theme, watchFolder } from "herdr";
 import { LAMP, ink } from "./card.js";
-import { ALL_FILES, ASK, CLOSED, LISTING, OPEN, STAMPS, ago, changedDirs, changedList, mergeChanges, parseAll, parseListing, parseNameStatus, parseStamps, parseStatus, parseWorktrees, rankFiles, splitPath } from "./lib.js";
+import { ALL_FILES, ASK, CLOSED, LISTING, MOVE, NEW_FILE, NEW_FOLDER, OPEN, TRASH, joinPath, nameProblem, opensOutside, parentOf, STAMPS, ago, changedDirs, changedList, mergeChanges, parseAll, parseListing, parseNameStatus, parseStamps, parseStatus, parseWorktrees, rankFiles, splitPath } from "./lib.js";
 import { Viewer } from "./viewer.js";
 import { Panel } from "./changes/panel.js";
 import { Menu } from "./changes/menu.js";
 import { DiffView } from "./changes/diff.js";
+import { openOutside } from "./preview.js";
 
 const ICON = (name) => `mods/office-files/${name}.svg`;
 const FOLLOW = "office-files.follow";
@@ -68,6 +71,12 @@ export default class OfficeFiles extends View {
     });
     this.win = null; // the file window this panel opened
     this.asked = shared(ASK)?.seq ?? null;
+    // The name being typed in the tree: { kind: "rename" | "file" | "folder", dir, path }.
+    this.naming = null;
+    this.nameNote = null;
+    this.nameInput = InputState.new({ placeholder: "Name" });
+    this.nameInput.on("submit", (_e, cx) => this.finishNaming(cx));
+    this.nameInput.on("blur", (_e, cx) => { if (this.naming && !this.nameBusy) { this.naming = null; this.nameNote = null; cx.notify(); } });
     this.now = Date.now();
     cx.timer.every(10000, (cx) => { this.now = Date.now(); if (this.shown()) this.refresh(cx); });
     this.panel = new Panel();
@@ -236,10 +245,129 @@ export default class OfficeFiles extends View {
 
   // The file window: one, over everything. While it is open it takes the next
   // file as a new tab (through OPEN), so what you are editing there stays.
-  open(dir, path, on = this.ctx?.on ?? null) {
-    setShared(OPEN, { root: dir, path, on, seq: Date.now() });
+  open(dir, path, on = this.ctx?.on ?? null, edit = false) {
+    setShared(OPEN, { root: dir, path, on, seq: Date.now(), edit });
     if (this.win && shared(CLOSED) !== this.win) return;
     this.win = openOverlay({ kind: "window", key: "office-file", frame: "none", mod: "office-files", props: { viewer: true }, width: 0.62, height: 0.8 });
+  }
+
+  // --- the right-click menu ---------------------------------------------------
+
+  // A menu belongs to the root it opened on.
+  still(ctx) { return () => this.ctx === ctx; }
+
+  fileMenu(dir, path, cx) {
+    const ctx = this.ctx;
+    if (!ctx) return;
+    const abs = joinPath(dir, path), here = !ctx.on, inRoot = dir === ctx.root;
+    this.panel.popup([
+      { label: "Open", icon: "file", run: () => this.open(dir, path) },
+      { label: "Edit", icon: "diff", disabled: !here, run: () => this.open(dir, path, ctx.on, true) },
+      { label: opensOutside(path) ? "Open in browser" : "Open in its app", icon: "cloud", disabled: !here, run: (cx) => this.outside(abs, cx) },
+      { label: "Show in folder", icon: "folder", disabled: !here, run: (cx) => this.outside(joinPath(dir, parentOf(path)), cx) },
+      { separator: true },
+      { label: "Copy path", icon: "copy", copy: path },
+      { label: "Copy full path", icon: "copy", copy: abs },
+      { separator: true },
+      { label: "Rename…", icon: "list", disabled: !inRoot, run: (cx) => this.startNaming("rename", parentOf(path), path, cx) },
+      { label: "Delete", icon: "trash", hint: "to the trash", danger: true, disabled: !inRoot, run: (cx) => this.trash(path, cx) },
+    ], cx, 250, splitPath(path).name.toUpperCase(), this.still(ctx));
+  }
+
+  // `path` "" is the root (ALL FILES).
+  folderMenu(path, cx) {
+    const ctx = this.ctx;
+    if (!ctx) return;
+    const abs = joinPath(ctx.root, path), here = !ctx.on;
+    this.panel.popup([
+      { label: "New file…", icon: "plus", run: (cx) => this.startNaming("file", path, null, cx) },
+      { label: "New folder…", icon: "folder", run: (cx) => this.startNaming("folder", path, null, cx) },
+      { label: "Open in file manager", icon: "cloud", disabled: !here, run: (cx) => this.outside(abs, cx) },
+      { separator: true },
+      { label: "Copy path", icon: "copy", copy: path || "." },
+      { label: "Copy full path", icon: "copy", copy: abs },
+      path && { separator: true },
+      path && { label: "Rename…", icon: "list", run: (cx) => this.startNaming("rename", parentOf(path), path, cx) },
+      path && { label: "Delete", icon: "trash", hint: "to the trash", danger: true, run: (cx) => this.trash(path, cx) },
+    ], cx, 250, path ? `${splitPath(path).name.toUpperCase()}/` : "ALL FILES", this.still(ctx));
+  }
+
+  outside(abs, cx) {
+    cx.spawn(async (cx) => {
+      try { await openOutside(abs); } catch (e) { this.flashNote(firstLine(e?.message ?? e) || "Cannot open it outside", cx); }
+      cx.notify();
+    });
+  }
+
+  // A name typed in the tree: in the row itself (rename), or a new row atop the folder.
+  startNaming(kind, dir, path, cx) {
+    if (!this.ctx) return;
+    if (dir && !this.folders.has(dir)) this.toggle(dir, cx);
+    this.naming = { kind, dir, path };
+    this.nameNote = null;
+    this.nameInput.set_value(kind === "rename" ? splitPath(path).name : "");
+    this.query = "";
+    this.filter.set_value("");
+    cx.timer.after(30, () => this.nameInput.focus());
+    cx.notify();
+  }
+
+  finishNaming(cx) {
+    const n = this.naming, ctx = this.ctx;
+    if (!n || !ctx || this.nameBusy) return;
+    const name = this.nameInput.value().trim();
+    const problem = nameProblem(name);
+    if (problem) { this.nameNote = problem; cx.notify(); return; }
+    const target = joinPath(n.dir, name);
+    if (n.kind === "rename" && target === n.path) { this.naming = null; cx.notify(); return; }
+    const [script, args] = n.kind === "rename" ? [MOVE, [joinPath(ctx.root, n.path), joinPath(ctx.root, target)]]
+      : [n.kind === "file" ? NEW_FILE : NEW_FOLDER, [joinPath(ctx.root, target)]];
+    this.nameBusy = true;
+    cx.spawn(async (cx) => {
+      const r = await exec("sh", ["-c", script, "office-files", ...args], { on: ctx.on }).catch((e) => ({ code: 1, stderr: String(e?.message ?? e) }));
+      this.nameBusy = false;
+      if (this.ctx !== ctx) return;
+      if (r.code !== 0) { this.nameNote = firstLine(r.stderr) || "Couldn't do it"; this.nameInput.focus(); cx.notify(); return; }
+      this.naming = null;
+      this.nameNote = null;
+      if (n.kind === "rename" && this.folders.has(n.path)) this.toggle(n.path, cx);
+      if (n.kind === "file") this.open(ctx.root, target, ctx.on, true);
+      this.refresh(cx);
+      cx.notify();
+    });
+  }
+
+  // Into the system's trash (TRASH), never deleted for good here.
+  trash(path, cx) {
+    const ctx = this.ctx;
+    if (!ctx) return;
+    cx.spawn(async (cx) => {
+      const r = await exec("sh", ["-c", TRASH, "office-files", joinPath(ctx.root, path)], { on: ctx.on }).catch((e) => ({ code: 1, stderr: String(e?.message ?? e) }));
+      if (this.ctx !== ctx) return;
+      if (r.code !== 0) this.flashNote(firstLine(r.stderr) || `Couldn't move ${splitPath(path).name} to the trash`, cx);
+      else if (this.folders.has(path)) this.toggle(path, cx);
+      this.refresh(cx);
+      cx.notify();
+    });
+  }
+
+  // What went wrong with a menu action, for a few seconds (a refresh clears `error`).
+  flashNote(text, cx) {
+    const note = { text };
+    this.opNote = note;
+    cx.timer.after(6000, (cx) => { if (this.opNote === note) { this.opNote = null; cx.notify(); } });
+  }
+
+  // The row a name is typed in; Enter does it, Esc or a click elsewhere drops it.
+  nameRow(depth, c) {
+    const n = this.naming;
+    return v_flex().flex_none()
+      .child(h_flex().id("of-naming").h(26).flex_none().pl(6 + depth * 14).pr(8).gap(6).items_center().bg(c.pick)
+        .on_key_down((e, cx) => { if (e.key === "escape") { this.naming = null; this.nameNote = null; cx.stop_propagation(); cx.notify(); } })
+        .child(div().w(11).flex_none())
+        .child(svg(ICON(n.kind === "folder" ? "folder" : "file")).size(13).flex_none().text_color(n.kind === "folder" ? LAMP : c.dim))
+        .child(div().flex_1().min_w(0).child(Input.new(this.nameInput).w_full().text_size(12))))
+      .when(Boolean(this.nameNote), (el) => el.child(div().pl(31 + depth * 14).pb(3).text_size(10.5).text_color(c.red).child(this.nameNote)));
   }
 
   setFollow(follow, cx) {
@@ -255,15 +383,23 @@ export default class OfficeFiles extends View {
 
   // One tree line: indent, chevron or not, icon, name, its mark.
   treeRows(prefix, depth, out, c) {
+    const n = this.naming;
+    if (n && n.kind !== "rename" && n.dir === prefix) out.push(this.nameRow(depth, c));
     for (const e of this.entries.get(prefix) ?? []) {
       if (out.length >= 3000) break;
       const path = prefix ? `${prefix}/${e.name}` : e.name;
       const open = this.folders.has(path);
       const mark = e.dir ? null : this.marks[path];
+      if (n?.kind === "rename" && n.path === path) {
+        out.push(this.nameRow(depth, c));
+        if (e.dir && open) this.treeRows(path, depth + 1, out, c);
+        continue;
+      }
       out.push(h_flex().id(`of-${path}`).h(24).flex_none().pl(6 + depth * 14).pr(8).gap(6).items_center()
         .cursor_pointer().hover((s) => s.bg(c.hover)).text_size(12)
         .text_color(mark ? c.text : e.dir ? c.text : c.muted)
         .on_click((_e, cx) => (e.dir ? this.toggle(path, cx) : this.open(this.ctx.root, path)))
+        .on_mouse_down("right", (_ev, cx) => { cx.stop_propagation(); if (e.dir) this.folderMenu(path, cx); else this.fileMenu(this.ctx.root, path, cx); })
         .child(e.dir ? svg(ICON(open ? "chevron-down" : "chevron-right")).size(11).flex_none().text_color(c.dim) : div().w(11).flex_none())
         .child(svg(ICON(e.dir ? "folder" : "file")).size(13).flex_none().text_color(e.dir ? LAMP : c.dim))
         .child(div().flex_1().min_w(0).truncate().child(e.name))
@@ -278,8 +414,9 @@ export default class OfficeFiles extends View {
   fileRow(id, dir, f, c) {
     const { name, dir: folder } = splitPath(f.path);
     return h_flex().id(id).h(24).flex_none().pl(10).pr(8).gap(6).items_center().cursor_pointer().hover((s) => s.bg(c.hover)).text_size(12)
-      .tooltip(`${f.path}\nClick: open it`)
+      .tooltip(`${f.path}\nClick: open it · right-click: more`)
       .on_click(() => this.open(dir, f.path))
+      .on_mouse_down("right", (_ev, cx) => { cx.stop_propagation(); this.fileMenu(dir, f.path, cx); })
       .child(this.markText(f.mark, c))
       .child(div().flex_none().max_w(170).truncate().text_color(f.mark === "D" ? c.dim : c.text).child(name))
       .child(div().flex_1().min_w(0).truncate().text_size(10.5).text_color(c.dim).child(folder))
@@ -345,7 +482,11 @@ export default class OfficeFiles extends View {
     const name = ctx ? splitPath(ctx.root).name || ctx.root : "";
     const body = !ctx ? [div().p(10).text_size(12).text_color(c.dim).child(this.resolving ? "Finding the folder…" : "No folder")]
       : this.query.trim() ? this.results(c)
-      : [...this.changes(c), this.heading("ALL FILES", c), ...this.treeRows("", 0, [], c)];
+      : [...this.changes(c),
+        div().id("of-all").flex_none().tooltip("Right-click: a new file or folder here")
+          .on_mouse_down("right", (_ev, cx) => { cx.stop_propagation(); this.folderMenu("", cx); })
+          .child(this.heading("ALL FILES", c)),
+        ...this.treeRows("", 0, [], c)];
     // Under the panel's own tabs: the repo's name and the pin, no second title.
     return v_flex().id("office-files").size_full().min_h(0).overflow_hidden().bg(c.sheet).text_color(c.text)
       .child(h_flex().h(32).flex_none().px(10).gap(8).items_center().border_b(1).border_color(c.edge)
@@ -362,6 +503,8 @@ export default class OfficeFiles extends View {
       .child(v_flex().id("of-body").flex_1().min_h(0).py(2).overflow_y_scrollbar()
         .children(body)
         .when(Boolean(this.error), (el) => el.child(div().p(10).text_size(11.5).text_color(c.red).child(this.error)))
+        .when(Boolean(this.opNote), (el) => el.child(div().id("of-op-note").p(10).text_size(11.5).text_color(c.red).cursor_pointer().tooltip("Click to dismiss")
+          .on_click((_e, cx) => { this.opNote = null; cx.notify(); }).child(this.opNote.text)))
         .when(Boolean(ctx) && !this.query.trim() && !this.error && !this.entries.get("")?.length, (el) => el.child(div().p(10).text_size(11.5).text_color(c.dim)
           .child(ctx?.loading ? "Loading files…" : "No files"))));
   }

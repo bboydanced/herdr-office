@@ -46,7 +46,12 @@ export class Viewer {
     if (!req || req.seq === this.seen || typeof req.root !== "string" || typeof req.path !== "string") return;
     this.seen = req.seq;
     const i = this.tabs.findIndex((x) => x.root === req.root && x.path === req.path && x.on === (req.on ?? null));
-    if (i >= 0) { this.at = i; return; }
+    if (i >= 0) {
+      this.at = i;
+      // take() also runs in render: an editor is made outside it.
+      if (req.edit && !this.tabs[i].editing) { const tab = this.tabs[i]; cx.timer.after(0, (cx) => this.edit(tab, true, cx)); }
+      return;
+    }
     // Past MOST_TABS, the oldest tab with nothing unsaved goes.
     if (this.tabs.length >= MOST_TABS) {
       const old = this.tabs.findIndex((x) => !x.dirty);
@@ -55,7 +60,7 @@ export class Viewer {
     const picture = isImage(req.path);
     const tab = { id: `${req.seq}`, root: req.root, path: req.path, on: req.on ?? null, text: null, editor: null,
       editing: false, source: !isMarkdown(req.path) && !picture, dirty: false, stale: null, gone: false, error: null, loading: true, closing: false,
-      image: picture, picture: null, pictureError: null };
+      image: picture, picture: null, pictureError: null, wantEdit: Boolean(req.edit) };
     this.tabs.push(tab);
     this.at = this.tabs.length - 1;
     this.load(tab, cx);
@@ -78,6 +83,8 @@ export class Viewer {
       }
       if (tab.image && tab.picture) tab.error = null;
       tab.loading = false;
+      // Asked to open for editing (the tree's Edit, a new file).
+      if (tab.wantEdit && tab.editor && !tab.on) { tab.wantEdit = false; this.edit(tab, true, cx); }
       cx.notify();
     });
   }

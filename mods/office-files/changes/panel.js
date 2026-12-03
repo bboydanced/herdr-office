@@ -349,6 +349,12 @@ export class Panel {
   menu(items, cx, width = 250, title = "GIT") {
     if (!this.root || this.context !== key()) return;
     const root = this.root, on = this.on, context = this.context;
+    this.popup(items, cx, width, title, () => this.root === root && this.on === on && this.context === context && key() === context);
+  }
+
+  // A card menu over the pointer. `still()` is checked when an item runs: the
+  // menu belongs to what was shown when it opened (the Files tab passes its own).
+  popup(items, cx, width = 250, title = "GIT", still = () => true) {
     const actions = this.menuActions = {}, serial = ++this.menuSerial;
     const out = items.filter(Boolean).map((it, i) => {
       if (it.separator) return { separator: true };
@@ -356,7 +362,7 @@ export class Panel {
       const id = `m${serial}-${i}`;
       if (it.run) actions[id] = (cx) => {
         // Check at execution, not just receipt: takePick schedules another task.
-        if (this.menuActions !== actions || this.root !== root || this.on !== on || this.context !== context || key() !== context) return;
+        if (this.menuActions !== actions || !still()) return;
         this.menuActions = {};
         it.run(cx);
       };

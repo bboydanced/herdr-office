@@ -481,7 +481,15 @@ it. The pin in its header switches to following the focused pane instead.
   the lines you picked (`src/a.ts:12-30`), to an agent (bosses first), with
   an optional line of what to do; `Copy path` copies the same. Files on
   another machine are read-only here.
-- On purpose it doesn't rename, delete or create files (ask an agent).
+- **Right-click** a file (in the tree, the changed list or what you found)
+  for the office's card menu: `Open`, `Edit` (the file window, editing),
+  `Open in browser` / `Open in its app`, `Show in folder`, `Copy path`,
+  `Copy full path`, `Rename…` and `Delete`. A folder adds `New file…` and
+  `New folder…` (right-click `ALL FILES` for the repo's top). A name is typed
+  in the row itself: Enter does it, Esc drops it; nothing is ever put over a
+  file already there. `Delete` asks once more and only moves it to the system
+  trash (`gio trash`, `trash`, or the Finder), never deletes for good. A boss
+  worktree's files can be opened and copied, not renamed or deleted, here.
 
 #### The boss
 
@@ -711,7 +719,9 @@ its terminal.
   worktree list`, `git diff --name-status` and `git ls-files` (for the
   filter) in the space's repo and its `.worktrees/`; it reads a file when you
   open it and every two seconds while it is in front, writes one only when you
-  save, and runs `hc send` when you send a file to an agent. For a picture it
+  save, and runs `hc send` when you send a file to an agent. From the
+  right-click menu it runs `sh` with `mv` (rename), `:` / `mkdir` (new) and
+  `gio trash`, `trash` or `osascript` (delete, to the trash). For a picture it
   runs `cksum`, then `cp` (or `base64` on another machine) into its previews
   folder, and removes all but the 40 newest there; `Open ↗` runs `open`
   (macOS) or `xdg-open`. Its Changes and History tabs run the git commands of

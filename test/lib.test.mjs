@@ -422,6 +422,25 @@ ok(JSON.stringify(F.writersOf([{ key: "claude", name: "Claude Code", installed: 
 ok(F.writersOf(null).length === 0, "files: no agents, no writers");
 ok(F.cleanMessage("```\nfeat: a\n\nbody\n```\n") === "feat: a\n\nbody" && F.cleanMessage("Here is the commit message:\n\nfix: b") === "fix: b" && F.cleanMessage("  chore: c\r\n") === "chore: c", "files: a written message is cleaned");
 
+// the tree's right-click: names and the scripts behind make / rename
+ok(F.nameProblem("") && F.nameProblem("  ") && F.nameProblem("a/b") && F.nameProblem("..") && F.nameProblem("ok.ts") === null, "files: a typed name is checked");
+ok(F.parentOf("a/b/c.js") === "a/b" && F.parentOf("c.js") === "" && F.joinPath("", "x") === "x" && F.joinPath("a", "x") === "a/x", "files: parent and join");
+{
+  const { mkdtempSync, existsSync, rmSync, writeFileSync: wf } = await import("node:fs");
+  const { tmpdir } = await import("node:os");
+  const { spawnSync } = await import("node:child_process");
+  const d = mkdtempSync(`${tmpdir()}/office-files-`);
+  const sh = (script, ...args) => spawnSync("sh", ["-c", script, "office-files", ...args], { encoding: "utf8" });
+  ok(sh(F.NEW_FILE, `${d}/a.txt`).status === 0 && existsSync(`${d}/a.txt`), "files: a new file is made");
+  ok(sh(F.NEW_FILE, `${d}/a.txt`).status !== 0, "files: a new file never replaces one");
+  ok(sh(F.NEW_FOLDER, `${d}/sub`).status === 0 && sh(F.NEW_FOLDER, `${d}/sub`).status !== 0, "files: a new folder, once");
+  wf(`${d}/b.txt`, "keep me");
+  const clash = sh(F.MOVE, `${d}/a.txt`, `${d}/b.txt`);
+  ok(clash.status !== 0 && /Already there/.test(clash.stderr) && readFileSync(`${d}/b.txt`, "utf8") === "keep me", "files: a rename never goes over a file");
+  ok(sh(F.MOVE, `${d}/a.txt`, `${d}/c.txt`).status === 0 && existsSync(`${d}/c.txt`) && !existsSync(`${d}/a.txt`), "files: a rename");
+  rmSync(d, { recursive: true, force: true });
+}
+
 // A field set on `this` must not take a method's name: `this.changes = new Panel()`
 // once hid the Files tab's changes() and broke its render ("not a function").
 for (const f of ["office-files/main.js", "office-files/viewer.js", "office-files/changes/panel.js", "office-files/changes/diff.js"]) {

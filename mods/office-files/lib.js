@@ -234,3 +234,25 @@ export function cleanMessage(text) {
   s = s.replace(/^here(?:'s| is) (?:the|a|your) commit message[^\n]*:\n+/i, "").trim();
   return s;
 }
+
+// --- the tree's right-click: make, rename, trash ------------------------------
+
+// A name typed for a new or renamed entry: null when fine, else why not.
+export function nameProblem(name) {
+  const n = String(name ?? "").trim();
+  if (!n) return "Type a name";
+  if (n === "." || n === "..") return "Not a name";
+  if (n.includes("/") || n.includes("\0")) return "One name, no slashes";
+  return null;
+}
+// "a/b/c.js" -> "a/b"; "c.js" -> "".
+export const parentOf = (path) => (String(path ?? "").includes("/") ? String(path).slice(0, String(path).lastIndexOf("/")) : "");
+export const joinPath = (dir, name) => (dir ? `${dir}/${name}` : name);
+// $1 from, $2 to: never over something already there.
+export const MOVE = 'if [ -e "$2" ] || [ -L "$2" ]; then echo "Already there: ${2##*/}" >&2; exit 1; fi; mv -- "$1" "$2"';
+// $1 a new empty file.
+export const NEW_FILE = 'if [ -e "$1" ] || [ -L "$1" ]; then echo "Already there: ${1##*/}" >&2; exit 1; fi; : > "$1"';
+// $1 a new folder.
+export const NEW_FOLDER = 'if [ -e "$1" ] || [ -L "$1" ]; then echo "Already there: ${1##*/}" >&2; exit 1; fi; mkdir -- "$1"';
+// $1 into the system's trash, never deleted for good: gio (Linux), trash (macOS 14+, trash-cli), else Finder.
+export const TRASH = 'if command -v gio >/dev/null 2>&1; then exec gio trash -- "$1"; elif command -v trash >/dev/null 2>&1; then exec trash "$1"; elif [ "$(uname)" = Darwin ]; then exec osascript -e "on run argv" -e "tell application \\"Finder\\" to delete (POSIX file (item 1 of argv) as alias)" -e "end run" "$1" >/dev/null; else echo "No trash here (gio or trash): not deleted" >&2; exit 127; fi';
