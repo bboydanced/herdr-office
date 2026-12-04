@@ -457,7 +457,11 @@ a line in every task.
   the main area (one or two columns); a picture opens as itself there
   (`Diff` shows the diff). `Open` puts the file in the file window,
   `Open ↗` / `Browser ↗` in the browser or app your system picks (HTML, PDF;
-  this machine only). Right-click a file for the same.
+  this machine only). Right-click a file for the same. `Edit` (on the tab or
+  the right-click menu, or a double-click on a line) edits the file right in the diff tab, the cursor on
+  that line; `Ctrl+S` saves only over the text it read, as the file window
+  does, and `Done` goes back to the diff (this machine only). Selected text is
+  copied by itself there too.
 - **✦ Write** beside `Commit` lets an agent write the message: `claude -p` or
   `gemini -p` (whichever is installed where the repo is; `▾` picks) reads the
   staged diff, or every tracked change when nothing is staged (at most 60 KB),
@@ -483,7 +487,8 @@ it. The pin in its header switches to following the focused pane instead.
   GIF, WebP, BMP, SVG) as itself, copied under
   `~/.config/herdr-app/data/office-files/previews/` first (the 40 newest are
   kept; from another machine up to 6 MB). `Open ↗` hands the file to the
-  browser or app your system picks, which is how HTML and PDF are seen. `Edit`, then
+  browser or app your system picks, which is how HTML and PDF are seen. Text
+  you select (code or Markdown, editing too) is copied by itself. `Edit`, then
   `Ctrl+S` or `Save`; `Ctrl+W` closes a tab, asking first when it has unsaved
   edits. A save goes only over the text it read: when an agent wrote the file
   meanwhile, a banner says so and you pick `Keep theirs` or `Keep mine`. A

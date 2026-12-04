@@ -25,7 +25,7 @@ import { openOutside } from "../preview.js";
 import { LAMP, alpha, palette } from "./office.js";
 import * as G from "./git.js";
 import { icon, menuHeight } from "./menu.js";
-import { showInTab, shownIn, shownSource, getLayout, setLayout } from "./diff.js";
+import { canEdit, showInTab, shownIn, shownSource, getLayout, setLayout } from "./diff.js";
 import { History } from "./history.js";
 
 // The focused terminal's folder, or `props.folder` when opened as a pane on one repository.
@@ -157,11 +157,11 @@ export class Panel {
   isShown(item) { return itemKey(this.shown()) === itemKey(item); }
 
   // Show it in the main area: one diff tab per space, reused and renamed.
-  pick(item, cx) {
+  pick(item, cx, { edit = false } = {}) {
     const space = spaces().find((sp) => sp.active);
     if (!space || !this.root) return;
     this.note = null;
-    showInTab(space.id, item, { root: this.root, on: this.on ?? null });
+    showInTab(space.id, item, { root: this.root, on: this.on ?? null }, { edit });
     cx.notify();
   }
 
@@ -389,6 +389,7 @@ export class Panel {
     this.menu([
       { label: staged ? "Unstage" : e.conflict ? "Mark resolved" : "Stage", icon: staged ? "minus" : "plus", run: (cx) => this.act(cx, staged ? "Unstage" : "Stage", G.toggleArgs(e, this.hasHead)) },
       { label: "Show diff", icon: "diff", run: (cx) => this.pick(e, cx) },
+      { label: "Edit", icon: "square-pen", disabled: !canEdit(e, this.on), run: (cx) => this.pick(e, cx, { edit: true }) },
       this.files && { label: "Open file", icon: "file", disabled: e.status === "D", run: () => this.openFile(e) },
       { label: opensOutside(e.path) ? "Open in browser" : "Open in its app", icon: "cloud", disabled: e.status === "D" || Boolean(this.on), run: (cx) => this.openOutside(e, cx) },
       { separator: true },

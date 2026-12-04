@@ -5,16 +5,18 @@
 // wrote the file meanwhile, it says so and you keep yours or theirs. A file
 // you aren't editing follows the disk. "Send to" names the file (and the
 // lines picked) to an agent; Copy path puts it on the clipboard. Files on
-// another machine are read-only here. A picture shows as itself (an SVG has its
+// another machine are read-only here. Selected text goes to the clipboard by
+// itself, editing too. A picture shows as itself (an SVG has its
 // source a click away); "Open ↗" hands any file here to the browser or the app
 // the system picks, which is how HTML and PDF are seen.
 //
 // The window is dragged by its tab bar; everything else stops the press.
 import { div, image, svg } from "gpui-kit";
-import { Editor, EditorState, Input, InputState, Popover, TextView, h_flex, v_flex } from "gpui-base";
-import { agents, closeOverlay, hc, props, readTextFile, settings, setShared, shared, terminals, theme, writeTextFile } from "herdr";
+import { Editor, Input, InputState, Popover, TextView, h_flex, v_flex } from "gpui-base";
+import { agents, closeOverlay, hc, props, readTextFile, setShared, shared, terminals, theme } from "herdr";
 import { LAMP, ink } from "./card.js";
-import { CLOSED, OPEN, fileRef, isImage, isMarkdown, langOf, lineRange, opensOutside, refFor, splitPath } from "./lib.js";
+import { codeEditor, keepTheirs, picked, saveDoc, takeDisk } from "./editing.js";
+import { CLOSED, OPEN, fileRef, isImage, isMarkdown, lineRange, opensOutside, refFor, splitPath } from "./lib.js";
 import { cachedImage, openOutside } from "./preview.js";
 
 const ICON = (name) => `mods/office-files/${name}.svg`;
@@ -116,12 +118,7 @@ export class Viewer {
 
   makeEditor(tab, value) {
     tab.editor?.release();
-    const t = theme();
-    tab.editor = EditorState.new({
-      language: langOf(tab.path), readonly: !tab.editing, value, soft_wrap: isMarkdown(tab.path),
-      font_family: settings().font_family, font_size: 12.5,
-      syntax: { keyword: t.ansi5, string: t.ansi2, comment: t.dim, function: t.ansi4, type: t.ansi3, number: t.ansi1, constant: t.ansi6 },
-    });
+    tab.editor = codeEditor(tab.path, value, !tab.editing);
     tab.editor.on("change", (_e, cx) => {
       const dirty = tab.editing && tab.editor.value() !== tab.text;
       if (dirty !== tab.dirty) { tab.dirty = dirty; cx.notify(); }
@@ -150,13 +147,7 @@ export class Viewer {
       const text = await readTextFile(abs(tab), { on: tab.on }).catch(() => undefined);
       tab.reading = false;
       tab.readAt = Date.now();
-      if (text === undefined) return;
-      const gone = text === null;
-      if (gone !== tab.gone) { tab.gone = gone; cx.notify(); }
-      if (gone || text === tab.text || text === tab.stale) return;
-      if (tab.dirty) tab.stale = text;
-      else { tab.text = text; tab.editor ? tab.editor.set_value(text) : this.makeEditor(tab, text); }
-      cx.notify();
+      if (text !== undefined && takeDisk(tab, text)) cx.notify();
     });
   }
 
@@ -173,35 +164,36 @@ export class Viewer {
   // Over the text it read, or (yours) over what is there now.
   save(tab, cx, overwrite = false) {
     if (!tab?.editor || tab.on || this.saving || (!tab.dirty && !overwrite)) return;
-    const mine = tab.editor.value();
     this.saving = true;
     cx.notify();
     cx.spawn(async (cx) => {
-      try {
-        const expected = overwrite ? await readTextFile(abs(tab)) : tab.gone ? null : tab.text;
-        await writeTextFile(abs(tab), mine, expected);
-        tab.text = mine;
-        tab.dirty = false;
-        tab.stale = null;
-        tab.gone = false;
-        this.flash(`Saved ${splitPath(tab.path).name}`, "done", cx);
-      } catch {
-        const now = await readTextFile(abs(tab)).catch(() => null);
-        tab.stale = now ?? "";
-        this.flash("Not saved: the file changed meanwhile", "blocked", cx);
-      }
+      if (await saveDoc(tab, abs(tab), overwrite)) this.flash(`Saved ${splitPath(tab.path).name}`, "done", cx);
+      else this.flash("Not saved: the file changed meanwhile", "blocked", cx);
       this.saving = false;
       cx.notify();
     });
   }
 
+  // Copy on select.
+  autoCopy(tab, cx) {
+    if (!tab?.editor || !tab.source) return;
+    const p = picked(tab.editor), key = p && `${tab.id}:${p.key}`;
+    if (key === this.copied) return;
+    this.copied = key;
+    if (p) this.copyText(p.text, cx);
+  }
+
+  copyText(text, cx) {
+    if (!text?.trim()) return;
+    cx.write_to_clipboard(text);
+    const lines = text.replace(/\n$/, "").split("\n").length;
+    this.flash(lines > 1 ? `Copied ${lines} lines` : "Copied", "done", cx);
+    cx.notify();
+  }
+
   // Theirs: what is on disk now, your edits dropped.
   theirs(tab, cx) {
-    if (tab.stale === null) return;
-    tab.text = tab.stale;
-    tab.stale = null;
-    tab.dirty = false;
-    tab.editor.set_value(tab.text);
+    keepTheirs(tab);
     cx.notify();
   }
 
@@ -371,7 +363,8 @@ export class Viewer {
         : div().p(14).text_size(12).text_color(c.dim).child(tab.pictureError ?? "Loading…"))
       : tab.error ? div().p(14).text_size(12).text_color(c.dim).child(tab.error)
       : tab.loading || !tab.editor ? div().p(14).text_size(12).text_color(c.dim).child("Loading…")
-      : md && !tab.source ? div().id("ofv-md-view").size_full().px(18).py(10).child(TextView.markdown(`ofv-md-${tab.id}`, tab.text ?? "").scrollable(true).selectable(true).size_full())
+      : md && !tab.source ? div().id("ofv-md-view").size_full().px(18).py(10).child(TextView.markdown(`ofv-md-${tab.id}`, tab.text ?? "").scrollable(true).selectable(true).size_full()
+        .on_selection_change((sel, cx) => { if (sel?.text) this.copyText(sel.text, cx); }))
       : Editor.new(tab.editor).size_full();
     return v_flex().id("ofv").size_full().min_h(0).bg(c.sheet).text_color(c.text).border(1).border_color(c.edge)
       .track_focus(this.handle)
@@ -384,7 +377,10 @@ export class Viewer {
       .child(tabsBar)
       .child(tools)
       .when(Boolean(banner), (el) => el.child(banner))
-      .child(div().id("ofv-body").flex_1().min_h(0).overflow_hidden().on_mouse_down("left", stop).child(body));
+      .child(div().id("ofv-body").flex_1().min_h(0).overflow_hidden().on_mouse_down("left", stop)
+        // After the editor has taken the release, so the selection is settled.
+        .on_window_mouse_up("left", (_e, cx) => cx.timer.after(0, (cx) => this.autoCopy(this.tabs[this.at], cx)))
+        .child(body));
   }
 }
 
