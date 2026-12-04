@@ -3,7 +3,8 @@
 //     node test/workflows.test.mjs
 
 import * as W from "../mods/office-workflows/lib.js";
-import { briefFiles } from "../mods/office-workflows/hiring.js";
+import { bossBrief, briefFiles } from "../mods/office-workflows/hiring.js";
+import { pieceKey, planNotes } from "../mods/office-workflows/plan.js";
 import { readFileSync } from "node:fs";
 let pass = 0, fail = 0;
 const ok = (c, m) => { if (c) pass++; else { fail++; console.log("FAIL:", m); } };
@@ -115,6 +116,22 @@ ok(W.roleName("analyst") === "Analyst" && W.roleName("wizard") === "Developer", 
 ok(W.workflowGoal("bugfix", "  login crashes\r\n\n\n\nafter logout  ") === "[Workflow bugfix] login crashes\n\nafter logout", "a picked workflow tags the goal, cleaned");
 ok(W.workflowGoal(null, "add CSV export") === "add CSV export", "no workflow: the goal untagged");
 ok(W.workflowGoal("bugfix", "   ") === "" && W.workflowGoal(null, null) === "", "no goal, nothing to send");
+
+// the steps the workflow boss's brief carries
+for (const w of W.WORKFLOWS) {
+  const line = W.workflowSteps(w);
+  const plan = /office\.plan="([^"]*)"/.exec(line)?.[1] ?? "";
+  ok(!line.includes("\n") && line.startsWith(`Steps of ${w.title} (${w.id}):`), `${w.id}: steps on one line`);
+  ok(plan === w.steps.map((s) => s.piece).join(";") && planNotes(plan, []).map((n) => pieceKey(n.piece)).join() === w.steps.map((s) => pieceKey(s.piece)).join(), `${w.id}: its office.plan is every piece, in order, as the panel matches them`);
+  ok(w.steps.every((s) => line.includes(`"${s.piece}": ${s.role}, ${s.tier} tier`) && line.includes(s.gate)), `${w.id}: each step's role, tier and gate`);
+}
+const featureSteps = W.workflowSteps(W.WORKFLOWS.find((w) => w.id === "feature"));
+ok(featureSteps.includes('"ui": designer, mid tier, optional (mark it :skipped') && featureSteps.includes('after "tests" and "ui"') && featureSteps.includes('"scope": analyst, fast tier; after nothing'), "feature: optional ui, real dependencies by piece");
+ok(W.workflowSteps(null) === "" && W.workflowSteps({ steps: [] }) === "", "no workflow, no steps");
+const wbrief = bossBrief({ goal: "[Workflow bugfix] login fails", argv: ["claude"], workflow: "bugfix", steps: W.workflowSteps(W.WORKFLOWS[0]) });
+ok(!wbrief.includes("\n") && wbrief.includes('Whiteboard: office.plan="reproduce;fix;regression test;review"') && wbrief.includes("never switch to another workflow") && wbrief.includes("--piece set to its piece exactly")
+  && !wbrief.includes('office.plan="<piece>;<piece>"') && wbrief.endsWith("Goal: [Workflow bugfix] login fails"), "brief: a workflow boss gets its steps and exact pieces");
+ok(!bossBrief({ goal: "x", steps: W.workflowSteps(W.WORKFLOWS[0]) }).includes("Steps of") && bossBrief({ goal: "x", workflow: "bugfix" }).includes('office.plan="<piece>;<piece>"'), "brief: steps only for a workflow boss; without them the plan is its own");
 
 // what Hire hands a workflow boss: its playbook, hire.sh and the hires' templates
 const execs = [];

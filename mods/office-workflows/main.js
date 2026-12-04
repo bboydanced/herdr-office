@@ -17,7 +17,7 @@ import { bustFigure } from "./figure.js";
 import { bossBrief, briefFiles, underHc } from "./hiring.js";
 import { BOARD, neonColor, neonFrame, neonSign } from "./neon.js";
 import { firstLine } from "./plan.js";
-import { WORKFLOWS, readRuns, roleName, runState, selectWorkflow, stagesOf, statusView, workflowGoal } from "./lib.js";
+import { WORKFLOWS, readRuns, roleName, runState, selectWorkflow, stagesOf, statusView, workflowGoal, workflowSteps } from "./lib.js";
 
 const READ_EVERY = 2000;
 // The Office panel's look (office-agents main.js): its carpet and floor, its
@@ -161,7 +161,7 @@ export default class OfficeWorkflows extends View {
         const hires = known.map((k) => k.run);
         const { playbook, hire, templates } = await briefFiles(room.machine ?? null, [pick.run, ...hires], appHome(), { exec, readTextFile });
         const before = new Set((panes() ?? []).map((p) => p.terminal).filter(Boolean));
-        run("tab.new", { space: room.id, name: w.title, argv: underHc(pick.run), task: bossBrief({ goal: text, playbook, argv: pick.run, hires, templates, folder, space: room.name, hire, workflow: w.id }) });
+        run("tab.new", { space: room.id, name: w.title, argv: underHc(pick.run), task: bossBrief({ goal: text, playbook, argv: pick.run, hires, templates, folder, space: room.name, hire, workflow: w.id, steps: workflowSteps(w) }) });
         this.goal.set_value("");
         const boss = await this.newBoss(room.id, w.title, before, cx);
         if (boss) await hc(["label", boss, `office.workflow=${w.id}`, `office.space=${room.id}`, `office.goal=${oneLine(goal)}`, "office.stage=plan"]).catch(() => null);

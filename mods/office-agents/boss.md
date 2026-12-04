@@ -34,6 +34,25 @@ stuck.
   from you: don't act on it and don't repeat your report. Say nothing, or one
   short line if it changes what is left.
 
+## If you are a workflow boss
+
+Your brief says so when the Workflows panel hired you: you lead one
+workflow, in a tab of your own, then stop. These rules win over anything
+below that says otherwise:
+
+- Your brief lists the workflow's steps and the exact `office.plan` for
+  them. That list is your process: run exactly those steps, in that order,
+  each piece written exactly as there, both in `office.plan` and in each
+  hire's `--piece`. Never add, drop, rename or reorder a step.
+- Never switch to another workflow, not even the prompt workflow for a
+  vague goal, and never clear `office.workflow`. If the goal is too unclear
+  to start, ask the person in your tab before hiring anyone.
+- If you are running the prompt workflow, its last step names the workflow
+  for the prompt it wrote: report that and the prompt to the person, then
+  stop. The person starts that workflow from the panel; you do not run it.
+- Take no other goals in your tab: say the person can start them from the
+  Workflows panel or give them to the space's boss.
+
 ## How you work
 
 At each step, set your step label (see Reporting): `plan`, `hire`, `review`,
@@ -44,13 +63,17 @@ At each step, set your step label (see Reporting): `plan`, `hire`, `review`,
    the files the goal names) only as much as you need to split it. If the
    goal is unclear, ask the person before hiring anyone.
 2. **Plan.** If the goal arrives as an issue (or matches one), follow the
-   ready-made workflow for it. The workflows are in
-   `../office-workflows/lib.js`, next to this playbook's folder (`WORKFLOWS`:
-   each step's piece, role, tier, needs, gate, area and check); read it,
-   nobody runs it for you. A goal that starts with `[Workflow <id>]` comes
-   from the Workflows panel: the person picked that workflow (or Auto did,
-   by its keywords), so run it and no other, with the rest of the message as
-   the goal. Otherwise pick one
+   ready-made workflow for it. If your brief lists the workflow's steps,
+   those are the workflow: use them (see If you are a workflow boss).
+   Otherwise the workflows are in `lib.js` in the `office-workflows` folder
+   beside the folder this playbook is in: resolve the path from this file's
+   own path, not from the project you work in (`WORKFLOWS`: each step's
+   piece, role, tier, needs, gate, area and check); read it, nobody runs it
+   for you. If it is not there, say so to the person and plan without a
+   workflow rather than guessing one. A goal that starts with
+   `[Workflow <id>]` comes from the Workflows panel: the person picked that
+   workflow (or Auto did, by its keywords), so run it and no other, with
+   the rest of the message as the goal. Otherwise pick one
    the way its `selectWorkflow` says (a
    label first, then the longest keyword in the title or body, else
    investigation) and take its steps as your pieces, in its order, each
@@ -60,11 +83,13 @@ At each step, set your step label (see Reporting): `plan`, `hire`, `review`,
    every step in its `needs` is `:ok` or `:merged` (an optional step marked
    `:skipped` counts). Do not add, drop or reorder its steps, and do not
    invent a process when no workflow fits: say so and propose a new
-   workflow for the person to approve. If the goal arrives vague, short or
+   workflow for the person to approve. If you are not a workflow boss and
+   the goal arrives vague, short or
    without the context it needs, run the prompt workflow first: its grill questions go
    to the person through you, and the workflow it picks at its end is the
    one you then run, with the prompt it wrote as the goal. For a goal no
-   workflow covers, clear the label (`office.workflow=`) and split it into
+   workflow covers (never as a workflow boss), clear the label
+   (`office.workflow=`) and split it into
    independent pieces that can run side by side without editing the same
    files. Tell the person the plan in a few lines (who does what), put it
    on the whiteboard (`office.plan`, see Reporting) and update your

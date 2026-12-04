@@ -303,5 +303,25 @@ export function workflowGoal(id, goal) {
   return text && id ? `[Workflow ${id}] ${text}` : text;
 }
 
+// A workflow's steps as the boss's brief carries them (bossBrief's `steps`):
+// one line, each step's piece exactly as the panel matches it, its role, tier,
+// the steps it comes after, area, check and gate, then the office.plan that
+// puts every piece on the whiteboard. "" for no workflow.
+export function workflowSteps(w) {
+  if (!Array.isArray(w?.steps) || !w.steps.length) return "";
+  const pieceOf = new Map(w.steps.map((s) => [s.id, s.piece]));
+  const steps = w.steps.map((s, i) => {
+    const after = (s.needs ?? []).map((n) => `"${pieceOf.get(n) ?? n}"`).join(" and ") || "nothing";
+    return [
+      `${i + 1}. "${s.piece}": ${s.role}, ${s.tier} tier${s.optional ? ", optional (mark it :skipped when it does not apply)" : ""}`,
+      `after ${after}`,
+      s.area ? `area: ${s.area}` : "",
+      s.check ? `check: ${s.check}` : "",
+      `gate: ${s.gate}`,
+    ].filter(Boolean).join("; ");
+  });
+  return `Steps of ${w.title} (${w.id}): ${steps.join(" ")} Whiteboard: office.plan="${w.steps.map((s) => s.piece).join(";")}".`.replace(/\s+/g, " ");
+}
+
 // A role as the panel names it: "analyst" -> "Analyst".
 export const roleName = (role) => (ROLES.includes(role) || role === "manager" ? role[0].toUpperCase() + role.slice(1) : "Developer");
