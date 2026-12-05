@@ -167,7 +167,7 @@ GROUPS = [("Product", ("web-app", "api"))]
 PLAN = [("frontend-nav", "working", "developer-nav"), ("design-login", "working", "designer-login"), ("login tests", "todo", "")]
 NOTE = {"todo": ("#8a93b8", "○", "To do"), "working": (C["working"], "●", "At work")}
 # The panel buttons in the tab bar: their neon sign, lit while open.
-PANELS = [("files", "Files", "#7fe3f0", False), ("changes", "Changes", DONE_NEON, False), ("office", "Office", NEON, True)]
+PANELS = [("files", "Files", "#7fe3f0", False), ("changes", "Changes", DONE_NEON, False), ("office", "Office", NEON, True), ("workflows", "Workflows", "#c6a0f6", False)]
 
 
 def occupied(s) -> bool:

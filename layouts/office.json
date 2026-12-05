@@ -150,13 +150,6 @@
                       }
                     },
                     {
-                      "id": "changes",
-                      "type": "block",
-                      "content": {
-                        "mod": "git-changes"
-                      }
-                    },
-                    {
                       "id": "office",
                       "type": "block",
                       "content": {
@@ -164,6 +157,13 @@
                         "props": {
                           "wide": true
                         }
+                      }
+                    },
+                    {
+                      "id": "workflows",
+                      "type": "block",
+                      "content": {
+                        "mod": "office-workflows"
                       }
                     }
                   ],
