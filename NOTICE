@@ -15,6 +15,15 @@ paths, image paths and mod names renamed from traveler-* to office-*; comments
 translated to English; spaces drawn as rooms (a door per space); the agent cards and
 their HP/SP status line replaced by one shared office with a desk per pane.
 
+mods/office-files/changes is a modified copy of Git Changes 0.1.11
+(https://github.com/aBER0724/herdr-git-changes), Copyright (c) 2026 aBER, MIT
+License, with the parts it took from herdr-git-graph (MIT), Herdr's Changes mod
+(Apache-2.0) and Lucide (ISC); its LICENSE, NOTICE and LICENSES/ are kept
+beside it. Changes: mod names and shared keys renamed to office-files; a Files
+tab, picture previews, opening a file in the office's window or outside, the
+office's look (palette, folder tabs, card menus), and
+a commit message written by an agent added.
+
 The shared-office idea is inspired by herdr-office-layout
 (https://github.com/zuccs/herdr-office-layout) and Sit & Watch
 (https://github.com/funny-it-worked-last-time-gsv/herdr-sit-and-watch-layout),

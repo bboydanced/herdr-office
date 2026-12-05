@@ -137,7 +137,7 @@ for (const m of ["office-spaces", "office-space-new"]) {
   ok(readFileSync(new URL(`../mods/${m}/groups.js`, import.meta.url), "utf8") === groupsSrc, `${m}/groups.js is a verbatim copy`);
 }
 const neonSrc = readFileSync(new URL("../mods/office-agents/neon.js", import.meta.url), "utf8");
-for (const m of ["office-spaces", "office-tabs", "office-lobby"]) {
+for (const m of ["office-spaces", "office-tabs", "office-lobby", "office-workflows"]) {
   ok(readFileSync(new URL(`../mods/${m}/neon.js`, import.meta.url), "utf8") === neonSrc, `${m}/neon.js is a verbatim copy`);
 }
 const treesSrc = readFileSync(new URL("../mods/office-agents/worktrees.js", import.meta.url), "utf8");
@@ -191,7 +191,7 @@ ok(lp([lobbyRoom("s1", [lobbyTab("a", 1), lobbyTab("L", 3, { active: true }), lo
 ok(none(lp([lobbyRoom("s1", [lobbyTab("a", 1), lobbyTab("L", 2, { active: true })], false)], ["L"])), "lobbyPlan: a room not shown is left as it is");
 }
 const cardSrc = readFileSync(new URL("../mods/office-agents/card.js", import.meta.url), "utf8");
-for (const m of ["office-menu", "office-new-menu", "office-add", "office-files"]) {
+for (const m of ["office-menu", "office-new-menu", "office-add", "office-files", "office-workflows"]) {
   ok(readFileSync(new URL(`../mods/${m}/card.js`, import.meta.url), "utf8") === cardSrc, `${m}/card.js is a verbatim copy`);
 }
 
@@ -204,7 +204,7 @@ ok(hiring.stage === "hire" && hiring.hired === 3 && hiring.busy === 2 && hiring.
 ok(A.bossStage(W("working"), [W("done"), W("idle")]).stage === "review", "flow: hires done, boss at it -> review");
 ok(A.bossStage(W("done"), [W("done")]).stage === "report" && A.bossStage(W("done"), []).stage === "report", "flow: all quiet -> report");
 ok(A.bossStage(null, null).step === 0, "flow: nothing known");
-ok(A.bossStage(W("working"), [W("done")], "plan").stage === "plan" && A.bossStage(W("working"), [W("done")]).stage === "review", "flow: its office.stage wins while it works (a second goal)");
+ok(A.bossStage(W("working"), [W("done")], "plan").stage === "plan" && A.bossStage(W("working"), [W("done")]).stage === "review", "flow: its office.stage wins while it works (a second request)");
 ok(A.bossStage(W("idle"), [W("working")], "review").stage === "review" && A.bossStage(W("working"), [], "nonsense").stage === "plan", "flow: label while hires work; a bad label is ignored");
 ok(A.bossStage(W("idle"), [W("done")], "plan").stage === "plan" && A.bossStage(W("done"), [], "plan").stage === "report" && A.bossStage(W("idle"), [W("done")], "review").stage === "report", "flow: quiet -> report, unless it asks while planning");
 ok(A.tabDesks([], [{ pane: "p1", tab: "t1", terminal: "a" }, { pane: "p2", tab: "t1", terminal: null, mod: "git-changes" }, { pane: "p3", tab: "t2", terminal: null, mod: "git-changes" }], []).get("t1").length === 1
@@ -240,23 +240,27 @@ ok(A.parseReplies("nope") === A.DEFAULT_REPLIES && A.parseReplies("[]") === A.DE
 ok(A.parseReplies(JSON.stringify(Array.from({ length: 12 }, (_, i) => `r${i}`))).length === 8, "at most eight replies");
 
 // the boss
-const brief = A.bossBrief({ goal: "  add Google\nlogin  ", playbook: "/h/mods/office-agents/boss.md", argv: ["claude"], folder: "/w/web app", space: "web-app", most: 4 });
-ok(brief.endsWith("Goal: add Google login") && !brief.includes("\n"), "brief: one line, goal last");
-ok(brief.includes("--cwd '/w/web app' <agent> \"$(cat <<'EOF'") && brief.includes("never the task in double quotes") && brief.includes("<agent>: `claude --dangerously-skip-permissions`,") && brief.includes("at most 4 hires working at a time") && brief.includes('"web-app"'), "brief: hire command, cap, space");
+const brief = A.bossBrief({ request: "  add Google\nlogin  ", playbook: "/h/mods/office-agents/boss.md", argv: ["claude"], folder: "/w/web app", space: "web-app", most: 4 });
+ok(brief.endsWith("Request: add Google login") && !brief.includes("\n"), "brief: one line, request last");
+ok(brief.includes("--cwd '/w/web app' <agent> \"$(cat <<'EOF'") && brief.includes("never the task in double quotes") && brief.includes("<agent>: `claude --dangerously-skip-permissions`,") && brief.includes("at most 4 hires working at a time") && brief.includes("only one working hire per role") && brief.includes('"web-app"'), "brief: hire command, cap, space");
 ok(brief.includes("Read your playbook now and follow it: /h/mods/office-agents/boss.md") && brief.includes("office.say=") && brief.includes("office.stage=plan|hire|review|report") && brief.includes("--label office.task="), "brief: playbook and labels");
 ok(brief.includes("hc run --bg --no-notify --name <role>-<topic>") && brief.includes("first_message.sent") && brief.includes("not instructions") && brief.includes("`hc --skill` only if you get stuck"), "brief: check the task went in, reports aren't orders, manual on demand");
-const tbrief = A.bossBrief({ goal: "x", argv: ["claude"], hires: [["claude"], ["agy"]], templates: { "claude --dangerously-skip-permissions": "office-claude" } });
-ok(tbrief.includes("<agent>: `office-claude` or `agy --dangerously-skip-permissions -i` (office-* is a template") && !A.bossBrief({ goal: "x" }).includes("office-*"), "brief: templates by name");
-ok(!A.bossBrief({ goal: "x" }).includes("playbook") && A.bossBrief({ goal: "x" }).includes("hc --skill"), "brief without a playbook");
-const hbrief = A.bossBrief({ goal: "x", argv: ["claude"], folder: "/w/web app", hire: "/h/mods/office-agents/hire.sh" });
+const tbrief = A.bossBrief({ request: "x", argv: ["claude"], hires: [["claude"], ["agy"]], templates: { "claude --dangerously-skip-permissions": "office-claude" } });
+ok(tbrief.includes("<agent>: `office-claude` or `agy --dangerously-skip-permissions -i` (office-* is a template") && !A.bossBrief({ request: "x" }).includes("office-*"), "brief: templates by name");
+ok(!A.bossBrief({ request: "x" }).includes("playbook") && A.bossBrief({ request: "x" }).includes("hc --skill"), "brief without a playbook");
+const hbrief = A.bossBrief({ request: "x", argv: ["claude"], folder: "/w/web app", hire: "/h/mods/office-agents/hire.sh" });
 ok(hbrief.includes("sh /h/mods/office-agents/hire.sh --name <role>-<topic> --task \"<the task in a few words>\" --piece \"<its piece of the plan>\" --cwd '/w/web app' <agent> <<'EOF'") && !hbrief.includes("hc run --bg") && !hbrief.includes("\n"), "brief: hire.sh when there is one");
-ok(A.bossBrief({ goal: "x", hire: "" }).includes("hc run --bg --no-notify") && A.bossBrief({ goal: "x", hire: null }).includes("then )\""), "brief: hc run without hire.sh");
-ok(A.bossBrief({ goal: "x", argv: [] }).includes("<agent>: `claude --dangerously-skip-permissions`,") && !A.bossBrief({ goal: "x" }).includes("--cwd"), "brief: defaults");
+ok(A.bossBrief({ request: "x", hire: "" }).includes("hc run --bg --no-notify") && A.bossBrief({ request: "x", hire: null }).includes("then )\""), "brief: hc run without hire.sh");
+ok(A.bossBrief({ request: "x", argv: [] }).includes("<agent>: `claude --dangerously-skip-permissions`,") && !A.bossBrief({ request: "x" }).includes("--cwd"), "brief: defaults");
 ok(A.labelOf({ labels: { "office.say": "Hired 3" } }, "office.say") === "Hired 3" && A.labelOf({ labels: ["office.task=fix nav", "x=y"] }, "office.task") === "fix nav", "labels: map, k=v");
 ok(A.labelOf({ labels: [{ key: "office.say", value: "Planning" }] }, "office.say") === "Planning" && A.labelOf({}, "office.say") === "" && A.labelOf(null, "x") === "", "labels: objects, none");
 ok(A.labelOf({ labels: { "office.say": `a${ESC}[31mb\nmore` } }, "office.say") === "ab" && A.labelOf({ labels: { constructor: "x" } }, "toString") === "", "labels: one clean line, own keys only");
-ok(A.bossBrief({ goal: "x", argv: ["codex", "--model", "o3"] }).includes("`codex --model o3 --no-daemon --dangerously-bypass-approvals-and-sandbox`"), "brief: agent argv");
-const menu = A.bossBrief({ goal: "x", argv: ["claude"], hires: [["agy"], ["claude"], ["pi"], ["omp"]] });
+ok(A.bossBrief({ request: "x", argv: ["codex", "--model", "o3"] }).includes("`codex --model o3 --no-daemon --dangerously-bypass-approvals-and-sandbox`"), "brief: agent argv");
+const fbrief = A.bossBrief({ request: "[Workflow bugfix] login fails", argv: ["claude"], space: "web", workflow: "bugfix" });
+ok(fbrief.startsWith('You are a workflow boss in the space "web" in Herdr: you lead the bugfix workflow') && fbrief.includes("keep office.workflow=bugfix on you")
+  && fbrief.endsWith("Request: [Workflow bugfix] login fails"), "brief: a workflow boss runs its one workflow and keeps its label");
+ok(!A.bossBrief({ request: "x", workflow: "bug fix; rm" }).includes("workflow boss") && !A.bossBrief({ request: "x" }).includes("office.workflow="), "brief: no workflow, or a bad id, is the space's boss");
+const menu = A.bossBrief({ request: "x", argv: ["claude"], hires: [["agy"], ["claude"], ["pi"], ["omp"]] });
 ok(menu.includes("<agent>: `claude --dangerously-skip-permissions` or `agy --dangerously-skip-permissions -i` or `pi` or `omp --auto-approve`, exactly as written"), "brief: own agent first, installed ones once each");
 ok(A.hireCommand(["/usr/bin/codex"]) === "/usr/bin/codex --no-daemon --dangerously-bypass-approvals-and-sandbox" && A.hireCommand(["claude", "--dangerously-skip-permissions"]) === "claude --dangerously-skip-permissions", "hire command: by name, flags once");
 ok(A.hireCommand(["gemini"]) === "gemini --yolo -i" && A.hireCommand([]) === "claude --dangerously-skip-permissions" && A.hireCommand(["constructor"]) === "constructor", "hire command: prompt flag last, default, own keys only");
@@ -328,18 +332,35 @@ ok(A.bossTabOf(leadSpaces[0], "t2")?.id === "t2" && A.bossTabOf(leadSpaces[0], n
   "team tab: its own, else a hire's, else the Boss tab");
 ok(A.bossTabOf({ id: "s", tabs: [{ id: "x", name: "Boss" }] }, "gone", ["gone"])?.id === "x" && A.bossTabOf({ id: "s", tabs: [] }, "t9") === null && A.bossTabOf(null) === null,
   "team tab: a tab that is gone falls back; no tabs, none");
-// the goal it works on, and a board left by the goal before it
+ok(A.bossTabOf(leadSpaces[0], null, [], false) === null && A.bossTabOf(leadSpaces[0], null, ["t2"], false)?.id === "t2",
+  "team tab: a workflow boss never takes the Boss tab");
+// the bosses the Workflows panel hired: labelled office.workflow, beside the space's boss
+const flowTerms = [
+  { address: "t1", labels: { "office.workflow": "bugfix" } },
+  { address: "w1", labels: { "office.workflow": "bugfix", "office.space": "s3" } },
+  { address: "w2", labels: { "office.workflow": "feature" } },
+  { address: "w3", labels: { "office.workflow": "feature" }, state: "finished" },
+  { address: "w4", labels: { "office.workflow": "retro", "office.space": "gone" } },
+  { address: "h1", labels: { "office.piece": "fix" }, parent: "w1" },
+];
+const flowPanes = [{ tab: "x3", terminal: "w2" }, { tab: "b1", terminal: "t1" }];
+ok(JSON.stringify(A.workflowBosses({ spaces: bossSpaces, panes: flowPanes, terminals: flowTerms, bosses: { s1: "t1" } })) === '{"w1":"s3","w2":"s3"}',
+  "workflow bosses: by label, space by label or by pane; never the space's boss, a finished one or one nowhere");
+ok(JSON.stringify(A.workflowBosses({})) === "{}", "workflow bosses: nothing given");
+// the request it works on, and a board left by the request before it
 ok(A.oneLine("  add Google\nlogin\n\nand a  test  ", 40) === "add Google login and a test" && A.oneLine("abcdef", 3) === "abc" && A.oneLine(null) === "", "one line: lines joined, cut, nothing");
-ok(A.goalOf({ labels: { "office.goal": "add Google login\nand a test" } }) === "add Google login", "goal: its label, one line");
-ok(A.goalOf({}, 4) === "" && A.goalOf(null) === "", "goal: none");
-ok(A.planAge({ plan: "nav;login", mark: { plan: "nav;login", goal: "old" } }).stale && A.planAge({ plan: "nav;login", mark: { plan: "nav;login", goal: "old" } }).previous === "old",
-  "board: the plan the last goal left is old");
-ok(!A.planAge({ plan: "pay;billing", mark: { plan: "nav;login", goal: "old" } }).stale && !A.planAge({ plan: "nav", mark: null }).stale
-  && !A.planAge({ plan: "", mark: { plan: "", goal: "x" } }).stale && !A.planAge({}).stale, "board: a new plan is fresh; no mark, no age");
+ok(A.requestOf({ labels: { "office.request": "add Google login\nand a test" } }) === "add Google login", "request: its label, one line");
+ok(A.requestOf({}, 4) === "" && A.requestOf(null) === "", "request: none");
+ok(A.planAge({ plan: "nav;login", mark: { plan: "nav;login", request: "old" } }).stale && A.planAge({ plan: "nav;login", mark: { plan: "nav;login", request: "old" } }).previous === "old",
+  "board: the plan the last request left is old");
+ok(!A.planAge({ plan: "pay;billing", mark: { plan: "nav;login", request: "old" } }).stale && !A.planAge({ plan: "nav", mark: null }).stale
+  && !A.planAge({ plan: "", mark: { plan: "", request: "x" } }).stale && !A.planAge({}).stale, "board: a new plan is fresh; no mark, no age");
 
 // the whiteboard
 ok(JSON.stringify(A.parsePlan(" nav:ok ; login; e2e tests:MERGED;;Nav; a:b ")) === '[{"piece":"nav","mark":"ok"},{"piece":"login","mark":null},{"piece":"e2e tests","mark":"merged"},{"piece":"a:b","mark":null}]', "plan: pieces, marks, unique");
 ok(A.parsePlan(null).length === 0 && A.parsePlan(Array(12).fill(0).map((_, i) => `p${i}`).join(";")).length === 8, "plan: nothing, at most 8");
+ok(A.parsePlan("ui:skipped;fix: STUCK").map((p) => p.mark).join() === "skipped,stuck", "plan: skipped and stuck marks");
+ok(A.planNotes("fix:stuck;ui:skipped", [{ address: "t9", piece: "fix", status: "idle" }]).map((n) => n.state).join() === "blocked,skipped", "notes: stuck needs you, skipped stays skipped");
 const wbHires = [
   { address: "t2", name: "developer-nav", piece: "", status: "working" },
   { address: "t3", name: "tester-x", piece: "E2E tests", status: "idle", cwd: "/r/.worktrees/e2e" },
@@ -357,7 +378,7 @@ ok(JSON.stringify(A.parseProbe("office/a\n 1 file changed, 1 insertion(+)\n@@\n0
 ok(A.parseProbe("office/a\n@@\n0").files === 0 && A.parseProbe("HEAD\n@@\n0") === null && A.parseProbe("x") === null, "probe: no diff, detached, junk");
 ok(A.acceptMessage({ piece: "nav", name: "developer-nav", branch: "office/nav" }).startsWith("[Office] The person accepts \"nav\" (developer-nav)") && A.acceptMessage({ piece: "a", name: "b", branch: "office/a" }).includes("(git merge --no-ff office/a)")
   && A.acceptMessage({ piece: "a", name: "b", branch: "office/a", root: "/my app" }).includes("git -C '/my app' merge --no-ff office/a"), "accept message, in its repo");
-ok(/office\.piece=/.test(A.bossBrief({ goal: "g", argv: ["claude"] })) && /office\.plan=/.test(A.bossBrief({ goal: "g", argv: ["claude"] })), "brief: whiteboard labels");
+ok(/office\.piece=/.test(A.bossBrief({ request: "g", argv: ["claude"] })) && /office\.plan=/.test(A.bossBrief({ request: "g", argv: ["claude"] })), "brief: whiteboard labels");
 const playbook = readFileSync(new URL("../mods/office-agents/boss.md", import.meta.url), "utf8");
 ok(playbook.includes("office.plan") && playbook.includes("office.piece") && playbook.includes("[Office] The person accepts"), "playbook: whiteboard and accept");
 
@@ -393,6 +414,42 @@ ok(F.langOf("a/b.tsx") === "js" && F.langOf("Makefile") === "txt" && F.langOf("x
 ok(F.ago(0, 5) === "" && F.ago(1000, 30000) === "now" && F.ago(0 + 1, 1 + 5 * 60000) === "5m" && F.ago(1, 1 + 3 * 3600000) === "3h", "files: ago");
 ok(JSON.stringify(F.splitPath("a/b/c.js")) === '{"name":"c.js","dir":"a/b"}' && F.splitPath("c.js").dir === "", "files: split path");
 ok(F.parseAll("./a\0b/c\0\0").join() === "a,b/c" && F.parseAll(null).length === 0, "files: all files");
+ok(F.isImage("a/b.PNG") && F.isImage("x.svg") && !F.isImage("a.ts") && !F.isImage("png"), "files: pictures by extension");
+ok(F.opensOutside("index.html") && F.opensOutside("doc.PDF") && !F.opensOutside("a.md"), "files: html and pdf open outside");
+ok(F.previewName("3015617425 6176 /x/logo.png\n", "/x/logo.png")?.name === "3015617425-6176.png" && F.previewName("3015617425 6176 /x/logo.png", "x").bytes === 6176, "files: a preview is named by its content");
+ok(F.previewName("cksum: nope", "a.png") === null && F.previewName(null, "a.png") === null, "files: no checksum, no preview");
+ok(JSON.stringify(F.writersOf([{ key: "claude", name: "Claude Code", installed: true }, { key: "codex", installed: true }, { key: "gemini", installed: false }])) === '[{"key":"claude","name":"Claude Code","argv":["claude","-p"]}]', "files: only installed one-shot agents write messages");
+ok(F.writersOf(null).length === 0, "files: no agents, no writers");
+ok(F.cleanMessage("```\nfeat: a\n\nbody\n```\n") === "feat: a\n\nbody" && F.cleanMessage("Here is the commit message:\n\nfix: b") === "fix: b" && F.cleanMessage("  chore: c\r\n") === "chore: c", "files: a written message is cleaned");
+
+// the tree's right-click: names and the scripts behind make / rename
+ok(F.nameProblem("") && F.nameProblem("  ") && F.nameProblem("a/b") && F.nameProblem("..") && F.nameProblem("ok.ts") === null, "files: a typed name is checked");
+ok(F.parentOf("a/b/c.js") === "a/b" && F.parentOf("c.js") === "" && F.joinPath("", "x") === "x" && F.joinPath("a", "x") === "a/x", "files: parent and join");
+{
+  const { mkdtempSync, existsSync, rmSync, writeFileSync: wf } = await import("node:fs");
+  const { tmpdir } = await import("node:os");
+  const { spawnSync } = await import("node:child_process");
+  const d = mkdtempSync(`${tmpdir()}/office-files-`);
+  const sh = (script, ...args) => spawnSync("sh", ["-c", script, "office-files", ...args], { encoding: "utf8" });
+  ok(sh(F.NEW_FILE, `${d}/a.txt`).status === 0 && existsSync(`${d}/a.txt`), "files: a new file is made");
+  ok(sh(F.NEW_FILE, `${d}/a.txt`).status !== 0, "files: a new file never replaces one");
+  ok(sh(F.NEW_FOLDER, `${d}/sub`).status === 0 && sh(F.NEW_FOLDER, `${d}/sub`).status !== 0, "files: a new folder, once");
+  wf(`${d}/b.txt`, "keep me");
+  const clash = sh(F.MOVE, `${d}/a.txt`, `${d}/b.txt`);
+  ok(clash.status !== 0 && /Already there/.test(clash.stderr) && readFileSync(`${d}/b.txt`, "utf8") === "keep me", "files: a rename never goes over a file");
+  ok(sh(F.MOVE, `${d}/a.txt`, `${d}/c.txt`).status === 0 && existsSync(`${d}/c.txt`) && !existsSync(`${d}/a.txt`), "files: a rename");
+  rmSync(d, { recursive: true, force: true });
+}
+
+// A field set on `this` must not take a method's name: `this.changes = new Panel()`
+// once hid the Files tab's changes() and broke its render ("not a function").
+for (const f of ["office-files/main.js", "office-files/viewer.js", "office-files/changes/panel.js", "office-files/changes/diff.js"]) {
+  const src = readFileSync(new URL(`../mods/${f}`, import.meta.url), "utf8");
+  const methods = new Set([...src.matchAll(/^  (?:async )?([a-zA-Z_]\w*)\([^)]*\) \{/gm)].map((m) => m[1]));
+  const fields = new Set([...src.matchAll(/this\.([a-zA-Z_]\w*) = /g)].map((m) => m[1]));
+  const both = [...fields].filter((x) => methods.has(x));
+  ok(both.length === 0, `${f}: fields that hide methods: ${both.join(", ")}`);
+}
 
 console.log(`pass=${pass} fail=${fail}`);
 process.exit(fail ? 1 : 0);

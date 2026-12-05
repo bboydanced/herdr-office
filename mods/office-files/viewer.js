@@ -5,14 +5,17 @@
 // wrote the file meanwhile, it says so and you keep yours or theirs. A file
 // you aren't editing follows the disk. "Send to" names the file (and the
 // lines picked) to an agent; Copy path puts it on the clipboard. Files on
-// another machine are read-only here.
+// another machine are read-only here. A picture shows as itself (an SVG has its
+// source a click away); "Open ↗" hands any file here to the browser or the app
+// the system picks, which is how HTML and PDF are seen.
 //
 // The window is dragged by its tab bar; everything else stops the press.
-import { div, svg } from "gpui-kit";
+import { div, image, svg } from "gpui-kit";
 import { Editor, EditorState, Input, InputState, Popover, TextView, h_flex, v_flex } from "gpui-base";
 import { agents, closeOverlay, hc, props, readTextFile, settings, setShared, shared, terminals, theme, writeTextFile } from "herdr";
 import { LAMP, ink } from "./card.js";
-import { CLOSED, OPEN, fileRef, isMarkdown, langOf, lineRange, refFor, splitPath } from "./lib.js";
+import { CLOSED, OPEN, fileRef, isImage, isMarkdown, langOf, lineRange, opensOutside, refFor, splitPath } from "./lib.js";
+import { cachedImage, openOutside } from "./preview.js";
 
 const ICON = (name) => `mods/office-files/${name}.svg`;
 const MOST_TABS = 12;
@@ -23,7 +26,7 @@ const stop = (_e, cx) => cx.stop_propagation();
 export class Viewer {
   constructor(cx) {
     this.overlay = props()?.overlay ?? null;
-    this.tabs = []; // [{ id, root, path, on, text, editor, editing, source, dirty, stale, gone, error, loading, closing }]
+    this.tabs = []; // [{ id, root, path, on, text, editor, editing, source, dirty, stale, gone, error, loading, closing, image, picture, pictureError }]
     this.at = 0;
     this.seen = null; // the OPEN taken last
     this.note = null; // { text, tone }
@@ -43,14 +46,21 @@ export class Viewer {
     if (!req || req.seq === this.seen || typeof req.root !== "string" || typeof req.path !== "string") return;
     this.seen = req.seq;
     const i = this.tabs.findIndex((x) => x.root === req.root && x.path === req.path && x.on === (req.on ?? null));
-    if (i >= 0) { this.at = i; return; }
+    if (i >= 0) {
+      this.at = i;
+      // take() also runs in render: an editor is made outside it.
+      if (req.edit && !this.tabs[i].editing) { const tab = this.tabs[i]; cx.timer.after(0, (cx) => this.edit(tab, true, cx)); }
+      return;
+    }
     // Past MOST_TABS, the oldest tab with nothing unsaved goes.
     if (this.tabs.length >= MOST_TABS) {
       const old = this.tabs.findIndex((x) => !x.dirty);
       if (old >= 0) this.drop(old);
     }
+    const picture = isImage(req.path);
     const tab = { id: `${req.seq}`, root: req.root, path: req.path, on: req.on ?? null, text: null, editor: null,
-      editing: false, source: !isMarkdown(req.path), dirty: false, stale: null, gone: false, error: null, loading: true, closing: false };
+      editing: false, source: !isMarkdown(req.path) && !picture, dirty: false, stale: null, gone: false, error: null, loading: true, closing: false,
+      image: picture, picture: null, pictureError: null, wantEdit: Boolean(req.edit) };
     this.tabs.push(tab);
     this.at = this.tabs.length - 1;
     this.load(tab, cx);
@@ -58,6 +68,11 @@ export class Viewer {
 
   load(tab, cx) {
     cx.spawn(async (cx) => {
+      if (tab.image) {
+        await this.showPicture(tab);
+        // Only an SVG has text worth reading too.
+        if (!/\.svg$/i.test(tab.path)) { tab.loading = false; cx.notify(); return; }
+      }
       try {
         const text = await readTextFile(abs(tab), { on: tab.on });
         if (text === null) tab.error = "This file is not there (any more)";
@@ -66,7 +81,35 @@ export class Viewer {
       } catch {
         tab.error = "Cannot read this file (binary, over 1 MB, or unreadable)";
       }
+      if (tab.image && tab.picture) tab.error = null;
       tab.loading = false;
+      // Asked to open for editing (the tree's Edit, a new file).
+      if (tab.wantEdit && tab.editor && !tab.on) { tab.wantEdit = false; this.edit(tab, true, cx); }
+      cx.notify();
+    });
+  }
+
+  // The picture's copy under the app's folder; true when it changed.
+  async showPicture(tab) {
+    try {
+      const picture = await cachedImage(abs(tab), tab.on);
+      const changed = picture !== tab.picture || tab.pictureError !== null;
+      tab.picture = picture;
+      tab.pictureError = null;
+      return changed;
+    } catch (e) {
+      const error = firstLine(e?.message ?? e) || "Cannot show this picture";
+      const changed = error !== tab.pictureError;
+      tab.pictureError = error;
+      return changed;
+    }
+  }
+
+  outside(tab, cx) {
+    if (tab.on) return this.flash("Files on another machine open there, not here", "blocked", cx);
+    cx.spawn(async (cx) => {
+      try { await openOutside(abs(tab)); this.flash(`Opened ${splitPath(tab.path).name} outside`, "done", cx); }
+      catch (e) { this.flash(firstLine(e?.message ?? e) || "Cannot open it outside", "blocked", cx); }
       cx.notify();
     });
   }
@@ -93,13 +136,17 @@ export class Viewer {
 
   // The tab in front follows the disk: read again every two seconds (six on
   // another machine). Unedited, it takes the new text; with your edits, it
-  // keeps them and says the file changed.
+  // keeps them and says the file changed. A picture is copied again when its
+  // content changed.
   follow(cx) {
     const tab = this.tabs[this.at];
-    if (!tab || tab.loading || tab.reading || tab.error) return;
+    if (!tab || tab.loading || tab.reading) return;
     if (tab.on && Date.now() - (tab.readAt ?? 0) < 6000) return;
+    if (!tab.image && tab.error) return;
     tab.reading = true;
     cx.spawn(async (cx) => {
+      if (tab.image && await this.showPicture(tab)) cx.notify();
+      if (!tab.editor) { tab.reading = false; tab.readAt = Date.now(); return; }
       const text = await readTextFile(abs(tab), { on: tab.on }).catch(() => undefined);
       tab.reading = false;
       tab.readAt = Date.now();
@@ -295,12 +342,17 @@ export class Viewer {
       .when(Boolean(this.note), (el) => el.child(div().flex_none().max_w(260).truncate().text_size(11).text_color(t[this.note.tone] ?? c.muted).child(this.note.text)))
       .when(md && !tab.editing && Boolean(tab.editor), (el) => el.child(this.button("ofv-md", tab.source ? "Preview" : "Source",
         tab.source ? "Show it formatted" : "Show its Markdown source", (cx) => { tab.source = !tab.source; cx.notify(); })))
+      .when(tab.image && !tab.editing && Boolean(tab.editor), (el) => el.child(this.button("ofv-pic", tab.source ? "Picture" : "Source",
+        tab.source ? "Show the picture" : "Show its SVG source", (cx) => { tab.source = !tab.source; cx.notify(); })))
       .when(Boolean(tab.editor) && !tab.editing, (el) => el.child(this.button("ofv-edit", "Edit",
         remote ? "Files on another machine are read-only here" : "Edit this file (Ctrl+S saves)", (cx) => this.edit(tab, true, cx), { icon: "square-pen", enabled: !remote })))
       .when(tab.editing, (el) => el
         .child(this.button("ofv-save", this.saving ? "Saving…" : "Save", "Save (Ctrl+S)", (cx) => this.save(tab, cx), { on: tab.dirty, enabled: tab.dirty && !this.saving }))
         .child(this.button("ofv-done", "Done", tab.dirty ? "Save or drop your edits first" : "Back to reading", (cx) => this.edit(tab, false, cx), { enabled: !tab.dirty })))
-      .when(Boolean(tab.editor), (el) => el.child(this.sendMenu(tab, c)))
+      .when(Boolean(tab.editor) || tab.image, (el) => el.child(this.sendMenu(tab, c)))
+      .child(this.button("ofv-out", opensOutside(tab.path) ? "Browser ↗" : "Open ↗",
+        remote ? "Files on another machine open there, not here" : opensOutside(tab.path) ? "Open it in the browser (or the app your system picks)" : "Open it in the app your system picks",
+        (cx) => this.outside(tab, cx), { enabled: !remote }))
       .child(this.button("ofv-copy", "Copy path", "Copy its full path (with the lines you picked)", (cx) => {
         cx.write_to_clipboard(this.ref(tab, null));
         this.flash("Path copied", "done", cx);
@@ -313,7 +365,11 @@ export class Viewer {
       : tab.gone ? h_flex().h(28).flex_none().px(10).items_center().border_b(1).border_color(c.edge).text_size(11.5).text_color(c.dim)
         .child(tab.dirty ? "The file was removed: Save puts it back" : "The file was removed")
       : null;
-    const body = tab.error ? div().p(14).text_size(12).text_color(c.dim).child(tab.error)
+    const picture = tab.image && !tab.source;
+    const body = picture ? (tab.picture
+        ? div().id("ofv-picture").size_full().p(14).flex().items_center().justify_center().bg(c.tag).child(image(tab.picture).size_full())
+        : div().p(14).text_size(12).text_color(c.dim).child(tab.pictureError ?? "Loading…"))
+      : tab.error ? div().p(14).text_size(12).text_color(c.dim).child(tab.error)
       : tab.loading || !tab.editor ? div().p(14).text_size(12).text_color(c.dim).child("Loading…")
       : md && !tab.source ? div().id("ofv-md-view").size_full().px(18).py(10).child(TextView.markdown(`ofv-md-${tab.id}`, tab.text ?? "").scrollable(true).selectable(true).size_full())
       : Editor.new(tab.editor).size_full();

@@ -16,13 +16,10 @@ cp -R mods/* "$H/mods/"
 herdr-app do layout.switch '{"name":"office"}'
 ```
 
-The Changes panel is [Git Changes](https://github.com/aBER0724/herdr-git-changes)
-(MIT), not the one Herdr ships, so install that mod too:
-
-```sh
-git clone https://github.com/aBER0724/herdr-git-changes
-cp -R herdr-git-changes/mods/git-changes "$H/mods/"
-```
+Changes is the first tab of the Files panel: a fork of
+[Git Changes](https://github.com/aBER0724/herdr-git-changes) (MIT) ships in
+`mods/office-files/changes/`, so there is nothing else to install. A
+`git-changes` mod you installed for an earlier version is no longer used.
 
 `herdr-app check` must pass for every mod before you switch. Never overwrite your
 own files — rename first if you already have a mod or theme called `office-*`.
@@ -52,7 +49,7 @@ herdr-app do layout.switch '{"name":"main"}'
 rm -rf "$H"/mods/office-agents "$H"/mods/office-chrome "$H"/mods/office-spaces \
        "$H"/mods/office-tabs "$H"/mods/office-add "$H"/mods/office-space-new \
        "$H"/mods/office-menu "$H"/mods/office-new-menu "$H"/mods/office-files \
-       "$H"/mods/office-lobby
+       "$H"/mods/office-lobby "$H"/mods/office-workflows
 rm -rf "$H"/data/office-agents "$H"/data/office-chrome "$H"/data/office-spaces \
        "$H"/data/office-tabs "$H"/data/office "$H"/data/office-add "$H"/data/office-space-new
 rm -f "$H"/layouts/office.json "$H"/layouts/office.png "$H"/themes/office-night.json
@@ -265,7 +262,7 @@ bottom:
    night windows onto the city, a neon `OA` sign, a neon clock, chart and
    plants, a printer on a cabinet, bookcases, a sideboard and a sofa (only what the panel's
    width shows is drawn). On its wall its nameplate, which is also the
-   `SPACES` picker for where the goal goes (`BOSS ● <space>` once the space has
+   `SPACES` picker for where the request goes (`BOSS ● <space>` once the space has
    a boss, else only the space), a dark board edged in a neon tube of the
    space's colour (lit full and breathing while open), opening a dark card in
    the same tube with `SPACES` on it as a small neon sign, the picked line lit
@@ -275,14 +272,14 @@ bottom:
    behind ticked in green, the one it is on lit in a tube (amber at work, red
    while someone waits for you, breathing while live), the rest off.
    The step is the one the boss says it is on (its `office.stage` label, set
-   back to `plan` when a goal goes from the panel) while it or its hires are at
+   back to `plan` when a request goes from the panel) while it or its hires are at
    it; without one it is read from their statuses: working with no hire yet
    is Plan, hires at work is Hired, hires finished while the boss works is
    Review. All quiet is Report. The same strip sits on that space's rug on the
    floor, and nowhere else. The boss stands on the rug by the window; on the
    graphite floor its **whiteboard** (see below), its latest line, then, while
    the space has no boss, the `ORCHESTRATOR` picker (the same board and card
-   in pink neon, as tall as the goal box) and the goal box. `▴` folds it
+   in pink neon, as tall as the request box) and the request box. `▴` folds it
    to one line (its face, its latest line, its team), `▾` brings it back.
 3. **The morning memo** after a night with news (see After hours), then
    **Needs you**, while an agent waits for you (see below).
@@ -345,8 +342,8 @@ the boss `[Office] The person accepts "<piece>" …`, your agreement to merge
 that branch with `git merge --no-ff`, remove the worktree and branch, mark the
 piece `:merged` and report.
 
-A new goal to a boss that already had a plan leaves that plan behind: the
-board keeps its notes, faint and marked **`OLD GOAL`** (hover: the goal they
+A new request to a boss that already had a plan leaves that plan behind: the
+board keeps its notes, faint and marked **`OLD REQUEST`** (hover: the request they
 were for), until the boss writes its next plan, which is fresh again. Nothing
 is cleared, so a team still working on the old pieces keeps its board.
 
@@ -368,7 +365,96 @@ keyboard-chosen line highlighted with a lamp-amber edge, keys on little tags,
 (`office-menu`), the tab bar's `+` (`office-new-menu`), `+ Tab` / `Add desk`
 (`office-add`), the boss's pickers and the group dialog's list.
 
-**The Files panel** (`office-files`, the top bar's `Files`) stays on the repo
+**The Workflows panel** (`office-workflows`, the top bar's `Workflows`) holds the
+boss's ready-made processes — bugfix, feature, clean code, optimize
+code, security check, refactor, prompt engineering, retro & lessons,
+investigation.
+A request that arrives vague first runs the prompt workflow: grill the
+person for what is missing, gather the context from the project, write a
+short prompt, then pick the workflow that runs it.
+When a request arrives as an issue, the boss picks one workflow (a label first,
+then the longest keyword in the title or body, matched as whole words —
+`add` is not in `address` — else investigation, which changes nothing) and
+runs its steps as written instead of inventing a process: each step hires
+its role, waits at its gate, and shows in the panel as that agent at work,
+with where it stands (waiting, ready, working, in review, needs you, done,
+skipped) and how often it was sent back (`↺2`).
+The panel wears the Office panel's look — its carpet and floor, its chrome
+header, dark boards edged in neon. In the header you pick a workflow (a
+violet neon picker; Auto picks by the request's keywords, and the card says
+which as you type), and only that one shows, on a board: its sign, its
+flow — `scope → build ∥ ui (optional) → tests → review`, `∥` for steps that
+work side by side — its steps (hover one for its gate, what it waits on and
+its check), the box for the request, and the agent that leads the run (a cyan
+picker of the agents installed on the space's machine — Claude Code, pi,
+Antigravity… — kept across restarts). **Hire** (or Ctrl+Enter) runs it on
+its own, apart from the Office panel: a new tab named after the workflow
+in the space you are in, the agent you picked as a workflow boss, its
+brief (the same playbook and hire helpers as the space's boss,
+`hiring.js`) and the request tagged `[Workflow bugfix] …`, which it runs and
+no other. The panel then labels that terminal (`office.workflow`,
+`office.space`, `office.request`), so its run shows below at once; each Hire
+is a new boss, so runs go side by side. The Office panel only finds these
+bosses by their `office.workflow` label: their hires get desks in the
+workflow's tab and panes beside their boss, while its band, Tell box and
+whiteboard stay with the space's own boss.
+Below, under a RUNS sign, every run on a board edged in where it stands:
+its workflow, `RUNNING`, `NEEDS YOU` or `DONE`, how many steps are done and
+a thin progress bar, its request, and its boss — a click on the boss, or on a
+step with a hire, opens their desk window, the same one the whiteboard
+opens. A boss on a workflow also shows it on its whiteboard, a violet tag
+by the PLAN sign.
+Everything goes through hc, the way the office already talks: the boss
+keeps its run in its own labels — `office.workflow=<id>` and its whiteboard
+`office.plan`, marked `:ok`, `:merged`, `:skipped` or `:stuck` — and its
+hires carry `office.piece`; the panel reads those labels every two seconds
+(`readRuns` in `mods/office-workflows/lib.js`). Each boss carries its own
+labels, so several bosses run side by side and the panel shows every live
+run. Before hiring, a boss looks at the other runs in its folder (`hc ls`,
+`hc get --json`): if one is editing the area its own run needs, it works in
+its own worktree, asks that boss (`hc send`), or asks the person which run
+goes first.
+A failed check sends a piece back with structured feedback (FAILED /
+EXPECTED / SAW / FENCE / DEAD ENDS), and the boss records it on the hire
+(`office.sendbacks`, `office.saw`); the same SAW twice, or three send-backs,
+marks the piece `:stuck` and escalates to the person instead of burning more
+attempts. Steps declare only real dependencies, and no two steps of one role
+can work at once (one working hire per role; `validateWorkflows` checks
+it); a step that does not apply (a feature with no UI) is marked skipped,
+not left hanging. Retro lessons land on the layer that owns them
+(harness, loop, graph or memory) as constraints, not advice.
+Each step also names a tier — `fast` for quick, cheap work, `mid` for the
+building, `strong` for tests and review — and the boss hires the agent
+that fits it, falls back to the tier's next agent when a hire cannot start
+or dies, and keeps a finished hire for the next piece of its role in the
+same run, so the context it gathered is not gathered twice.
+Four of them are maintenance workflows — clean code, optimize code,
+security check, and retro & lessons — and they run only when the person
+asks for one, never on a schedule. The retro workflow is the only writer
+of the project's `LESSONS.md` — the record of past mistakes that the boss and every hire
+read before starting work, through the rules in their first message and
+a line in every task.
+
+**The Files panel** (`office-files`, the top bar's `Files`) has three tabs:
+`Changes`, `Files` and `History`.
+
+- **Changes** and **History** are a fork of
+  [Git Changes](https://github.com/aBER0724/herdr-git-changes) (MIT, see
+  `mods/office-files/changes/NOTICE`): the focused pane's repo, files grouped
+  Conflicts / Tracked / Untracked with a staging checkbox each, stashes, the
+  branch with fetch / pull / push, the commit box (amend, signoff, commit &
+  push, uncommit) and the commit graph. A click opens the diff in one tab of
+  the main area (one or two columns); a picture opens as itself there
+  (`Diff` shows the diff). `Open` puts the file in the file window,
+  `Open ↗` / `Browser ↗` in the browser or app your system picks (HTML, PDF;
+  this machine only). Right-click a file for the same.
+- **✦ Write** beside `Commit` lets an agent write the message: `claude -p` or
+  `gemini -p` (whichever is installed where the repo is; `▾` picks) reads the
+  staged diff, or every tracked change when nothing is staged (at most 60 KB),
+  and the last eight subjects, and its answer fills the box for you to edit.
+  Nothing is committed until you press `Commit`.
+
+The Files tab stays on the repo
 of the space you are in (where the space was made, else its first
 terminal's folder): clicking another pane or an agent's `cd` no longer moves
 it. The pin in its header switches to following the focused pane instead.
@@ -383,7 +469,11 @@ it. The pin in its header switches to following the focused pane instead.
   left out).
 - **The file window:** a click opens the file in one window over everything
   (drag it by its tab bar), a tab per file. Code with colours and line
-  numbers; Markdown formatted (`Source` shows its text). `Edit`, then
+  numbers; Markdown formatted (`Source` shows its text); a picture (PNG, JPEG,
+  GIF, WebP, BMP, SVG) as itself, copied under
+  `~/.config/herdr-app/data/office-files/previews/` first (the 40 newest are
+  kept; from another machine up to 6 MB). `Open ↗` hands the file to the
+  browser or app your system picks, which is how HTML and PDF are seen. `Edit`, then
   `Ctrl+S` or `Save`; `Ctrl+W` closes a tab, asking first when it has unsaved
   edits. A save goes only over the text it read: when an agent wrote the file
   meanwhile, a banner says so and you pick `Keep theirs` or `Keep mine`. A
@@ -391,34 +481,41 @@ it. The pin in its header switches to following the focused pane instead.
   the lines you picked (`src/a.ts:12-30`), to an agent (bosses first), with
   an optional line of what to do; `Copy path` copies the same. Files on
   another machine are read-only here.
-- On purpose it doesn't rename, delete or create files (ask an agent), and
-  has no diff (that is `Changes`), no images or PDFs.
+- **Right-click** a file (in the tree, the changed list or what you found)
+  for the office's card menu: `Open`, `Edit` (the file window, editing),
+  `Open in browser` / `Open in its app`, `Show in folder`, `Copy path`,
+  `Copy full path`, `Rename…` and `Delete`. A folder adds `New file…` and
+  `New folder…` (right-click `ALL FILES` for the repo's top). A name is typed
+  in the row itself: Enter does it, Esc drops it; nothing is ever put over a
+  file already there. `Delete` asks once more and only moves it to the system
+  trash (`gio trash`, `trash`, or the Finder), never deletes for good. A boss
+  worktree's files can be opened and copied, not renamed or deleted, here.
 
 #### The boss
 
-The boss is a team lead you give goals to; it hires agents to do the work.
+The boss is a team lead you give requests to; it hires agents to do the work.
 Each space has its own, in a tab named `Boss`; the panel shows one, for the
 space picked in the first dropdown (the space you are in, until you pick
 another; the list marks the spaces that have a boss).
 
-- **The goal box** (a dark board in a faint cyan tube) takes several lines and
+- **The request box** (a dark board in a faint cyan tube) takes several lines and
   grows to six as you type or paste (a spec, a list of steps); `Ctrl+Enter` or
   the button (`Hire ⏎` / `Tell ⏎`, a lit amber neon sign, dim while busy)
-  sends it. Later goals
+  sends it. Later requests
   reach the boss as pasted, lines and all; the first one goes in the boss's
   one-line brief, so its line breaks become spaces.
-- **Which goal it is on** shows under the box (`On: add Google login`), from the
-  boss's `office.goal` label, set each time you send one, so you can come back
-  later and see what the team was asked to do. The last goal you sent to a space
-  stays in `localStorage` (`office.goals`, five per space): with the box empty and
-  no goal yet, it waits there as `Last: …` with **`Use it`** to put it back.
+- **Which request it is on** shows under the box (`On: add Google login`), from the
+  boss's `office.request` label, set each time you send one, so you can come back
+  later and see what the team was asked to do. The last request you sent to a space
+  stays in `localStorage` (`office.requests`, five per space): with the box empty and
+  no request yet, it waits there as `Last: …` with **`Use it`** to put it back.
 - **`■ Stop`** (on the wall, and in the folded band) stops what is typing: the
   boss and its hires at work, each with `hc interrupt`. A boss waiting for your
   answer is left alone: answer it, or close its terminal.
-- **The first goal** for a room hires the boss: `Hire ⏎` opens a `Boss` tab in
+- **The first request** for a room hires the boss: `Hire ⏎` opens a `Boss` tab in
   that space running the orchestrator picked in the second dropdown (the
   agents installed there; Claude Code by default, shown only while the space
-  has no boss) with a short brief and your goal as its first message. The brief
+  has no boss) with a short brief and your request as its first message. The brief
   points it at its **playbook** and repeats the rules that matter most, in
   case it can't read it.
 - **The playbook**, `mods/office-agents/boss.md`, is the job in full; edit it
@@ -432,7 +529,7 @@ another; the list marks the spaces that have a boss).
   working at a time unless you ask for more; the task goes in a quoted heredoc
   (never double quotes, where backticks and `$` would run), and the boss checks
   `first_message.sent` to know it went in; what each role is for, and the
-  parts every task has (goal, area, what not to touch, the check to run, who
+  parts every task has (request, area, what not to touch, the check to run, who
   to report to, the rules, the summary to finish with); hires start no agents
   of their own; checks and other slow commands run as `job-…` terminals
   (`hc run --bg --rm`, then `hc wait`), so the boss stays reachable and a job
@@ -457,11 +554,11 @@ another; the list marks the spaces that have a boss).
   `report`), which lights the flow strip, and its plan in `office.plan`
   (`nav:ok;login;e2e tests`, `:ok` once reviewed, `:merged` once merged), the
   whiteboard; each hire carries `office.task`, the line under its desk, and
-  `office.piece`, its note on the whiteboard. The panel writes `office.goal`
-  itself when you send a goal, so the office knows which goal the plan is for.
+  `office.piece`, its note on the whiteboard. The panel writes `office.request`
+  itself when you send a request, so the office knows which request the plan is for.
   Without labels the office falls back to their screens and titles.
 - **Which terminal is the boss:** the agent in the `Boss` tab that nobody
-  started (never a plain shell: a goal sent to one would run as a command).
+  started (never a plain shell: a request sent to one would run as a command).
   Once found it is labelled `office.role=boss` and `office.space=<space id>`,
   so it stays the boss when you send it back without a pane or rename its tab.
   Its team leads from the tab the boss sits in; if it has no pane, from the tab
@@ -469,7 +566,7 @@ another; the list marks the spaces that have a boss).
   team off the floor.
   A `Boss` tab with no boss running in it (still starting, or its agent gone)
   hires nobody new: wait, or close the tab to hire again.
-- **Later goals** go to the boss you already have (`Tell ⏎`, `hc send`).
+- **Later requests** go to the boss you already have (`Tell ⏎`, `hc send`).
 - **Its hires** are its children in herdr-core: they get a desk in its
   cubicle at once, each with a face of its own (a hire's name says what it is
   for, never which face it wears, so four developers are four people), the
@@ -591,7 +688,7 @@ its terminal.
   `docs.json` (for the splits; it writes nothing and shows nothing else from
   it). In the Office panel it runs `hc read` on the agents waiting for you and
   the boss (only while the panel shows the office), `hc send` when you send a
-  goal or click a quick reply, `hc keys` when you click an answer and `hc
+  request or click a quick reply, `hc keys` when you click an answer and `hc
   interrupt` when you press Stop; what it reads is drawn, never saved. A desk
   dragged to another tab runs `pane.move`, or else `terminal.park`, `hc label`
   (`herdr.space`, `herdr.tab`) and `hc keep` on that terminal. A click
@@ -622,8 +719,20 @@ its terminal.
   worktree list`, `git diff --name-status` and `git ls-files` (for the
   filter) in the space's repo and its `.worktrees/`; it reads a file when you
   open it and every two seconds while it is in front, writes one only when you
-  save, and runs `hc send` when you send a file to an agent.
-- No mod opens a network connection of its own or reads credentials.
+  save, and runs `hc send` when you send a file to an agent. From the
+  right-click menu it runs `sh` with `mv` (rename), `:` / `mkdir` (new) and
+  `gio trash`, `trash` or `osascript` (delete, to the trash). For a picture it
+  runs `cksum`, then `cp` (or `base64` on another machine) into its previews
+  folder, and removes all but the 40 newest there; `Open ↗` runs `open`
+  (macOS) or `xdg-open`. Its Changes and History tabs run the git commands of
+  [Git Changes](https://github.com/aBER0724/herdr-git-changes) — reads with
+  `--no-optional-locks`, and stage, commit, stash, discard, fetch, pull and
+  push only when you press them — and `✦ Write` runs `claude -p` or
+  `gemini -p` with the diff in its prompt, which sends that diff to the
+  agent's provider.
+- No mod opens a network connection of its own or reads credentials (git
+  fetch / pull / push and `✦ Write`'s agent reach the network, only when you
+  press them).
 - **Do not open a terminal inside a repo you do not trust.** `git status` can run
   filters from that repo's own `.git/config`. The status call keeps
   `safe.bareRepository=explicit`, which blocks bare repos hidden inside a clone,
