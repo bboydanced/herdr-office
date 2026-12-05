@@ -357,7 +357,7 @@ export function spaceColor(theme, colors, id) {
 // are at it; without one, it is read from their statuses: no hire yet while it
 // works is planning; hires at work (or waiting) is hiring; hires finished while
 // it still works is reviewing. All quiet is reporting, unless it never had a
-// team and isn't done (it waits for a goal, or asks about one), or says plan.
+// team and isn't done (it waits for a request, or asks about one), or says plan.
 // -> { stage, step (0..3), live (the boss is at it), hired, busy, blocked }.
 export const BOSS_STAGES = ["plan", "hire", "review", "report"];
 export function bossStage(boss, crew, said) {
@@ -445,7 +445,7 @@ export function bossTabOf(space, bossTab, hireTabs, bossTabToo = true) {
 // Every space's boss: { space id: terminal address }. First a live agent labelled
 // office.role=boss with that space in office.space (labelled once found, so a boss
 // sent back without a pane or a renamed tab keeps it); else the agent nobody
-// started in the space's "Boss" tab. Never a shell: a goal sent to one would run
+// started in the space's "Boss" tab. Never a shell: a request sent to one would run
 // as a command. `prev` (the last answer) wins ties.
 export function findBosses({ spaces, panes, terminals, agents, prev } = {}) {
   const live = (terminals ?? []).filter((t) => t && typeof t.address === "string" && t.state !== "finished");
@@ -578,23 +578,23 @@ export function acceptMessage({ piece, name, branch, root }) {
   return `[Office] The person accepts "${piece}" (${name}) and agrees to merge it: merge ${branch} into the checked-out branch${root ? ` of ${root}` : ""} now (${git} merge --no-ff ${branch}), then remove its worktree and branch as your playbook says, mark the piece :merged in office.plan and report. If the merge conflicts, stop and ask.`;
 }
 
-// A goal written to a label: its lines joined with spaces, cut at `max`. A label
+// A request written to a label: its lines joined with spaces, cut at `max`. A label
 // is one line and has room for a sentence, not a pasted spec.
 export const oneLine = (text, max = 200) => (typeof text === "string" ? text.replace(/\s+/g, " ").trim().slice(0, max) : "");
 
-// The goal a boss is working on, as it was given: its office.goal label, one
-// line. A long goal (a pasted spec) is cut at `max`, for the room a label gets.
-export const goalOf = (term, max = 200) => labelOf(term, "office.goal", max);
+// The request a boss is working on, as it was given: its office.request label, one
+// line. A long request (a pasted spec) is cut at `max`, for the room a label gets.
+export const requestOf = (term, max = 200) => labelOf(term, "office.request", max);
 
-// The whiteboard of a goal the boss has moved on from: when a new goal goes to
+// The whiteboard of a request the boss has moved on from: when a new request goes to
 // a boss that already had a plan, the office marks that plan (`mark`: the plan
-// as it was, and the goal it was for). The plan is old while it is still the
+// as it was, and the request it was for). The plan is old while it is still the
 // marked one; as soon as the boss writes its next plan it is fresh again, so
-// nothing has to be cleared. -> { stale, previous } (previous: that goal, "").
+// nothing has to be cleared. -> { stale, previous } (previous: that request, "").
 export function planAge({ plan, mark } = {}) {
   const text = typeof plan === "string" ? plan : "";
   const was = typeof mark?.plan === "string" ? mark.plan : "";
-  const previous = typeof mark?.goal === "string" ? mark.goal : "";
+  const previous = typeof mark?.request === "string" ? mark.request : "";
   return { stale: Boolean(text && was && text === was), previous };
 }
 

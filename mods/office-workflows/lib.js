@@ -101,9 +101,9 @@ export const WORKFLOWS = [
     id: "prompt", title: "Prompt engineering", labels: ["prompt"],
     keywords: ["prompt engineering", "grill", "viết prompt", "write a prompt", "tối ưu prompt"],
     steps: [
-      { id: "grill", piece: "grill", role: "analyst", tier: "fast", needs: [], gate: "The person has answered a short set of pointed questions (asked through the boss, at most five, in one round); what is still unknown is listed, not guessed.", area: "the goal as given, nothing else", check: "none (questions for the person)" },
-      { id: "context", piece: "gather context", role: "analyst", tier: "fast", needs: ["grill"], gate: "The context comes from the actual project files the goal and the grill answers name, each fact with its source; no files changed.", area: "the files the goal and the grill answers name and their neighbours", check: "none (a report)" },
-      { id: "prompt", piece: "write prompt", role: "writer", tier: "mid", needs: ["grill", "context"], gate: "A short prompt is written: the goal, the context, the constraints and the check that proves it done, nothing more.", area: "the context report", check: "the prompt read back against the grill answers" },
+      { id: "grill", piece: "grill", role: "analyst", tier: "fast", needs: [], gate: "The person has answered a short set of pointed questions (asked through the boss, at most five, in one round); what is still unknown is listed, not guessed.", area: "the request as given, nothing else", check: "none (questions for the person)" },
+      { id: "context", piece: "gather context", role: "analyst", tier: "fast", needs: ["grill"], gate: "The context comes from the actual project files the request and the grill answers name, each fact with its source; no files changed.", area: "the files the request and the grill answers name and their neighbours", check: "none (a report)" },
+      { id: "prompt", piece: "write prompt", role: "writer", tier: "mid", needs: ["grill", "context"], gate: "A short prompt is written: the request, the context, the constraints and the check that proves it done, nothing more.", area: "the context report", check: "the prompt read back against the grill answers" },
       { id: "route", piece: "pick template", role: "analyst", tier: "fast", needs: ["prompt"], gate: "One workflow is named for the prompt, or none fits and a new one is proposed to the person.", area: "the finished prompt", check: "the chosen workflow's labels and keywords" },
     ],
   },
@@ -205,7 +205,7 @@ const FROM_NOTE = { todo: "waiting", hired: "working", working: "working", block
 // office.workflow names a workflow is a boss running it; its office.plan and
 // its hires (office.piece, office.sendbacks, their status) say where each step
 // stands. statusOf(address) -> an agent's status (working, blocked, idle,
-// done) or null. -> [{ workflow, title, boss, name, space, goal,
+// done) or null. -> [{ workflow, title, boss, name, space, request,
 // steps: [{ id, piece, role, tier, gate, needs, optional, status, ready, hire,
 // terminal, sendbacks }] }] (hire: its name to show; terminal: its address).
 export function readRuns(terminals, statusOf = () => null, list = WORKFLOWS) {
@@ -236,7 +236,7 @@ export function readRuns(terminals, statusOf = () => null, list = WORKFLOWS) {
     const ready = new Set(readySteps({ steps }));
     runs.push({
       workflow: w.id, title: w.title, boss: t.address, name: typeof t.name === "string" ? t.name : "",
-      space: labelOf(t, "office.space") || null, goal: labelOf(t, "office.goal", 200),
+      space: labelOf(t, "office.space") || null, request: labelOf(t, "office.request", 200),
       steps: steps.map((s) => ({ ...s, ready: ready.has(s.id) })),
     });
   }
@@ -295,11 +295,11 @@ export function statusView(status, ready = false) {
   }
 }
 
-// What the Workflows panel sends the boss: the goal tagged with the workflow
+// What the Workflows panel sends the boss: the request tagged with the workflow
 // the person picked ("[Workflow bugfix] …", boss.md runs that one), or
-// untagged when the boss is to pick. "" without a goal.
-export function workflowGoal(id, goal) {
-  const text = String(goal ?? "").replace(/\r\n?/g, "\n").replace(/[ \t]+$/gm, "").replace(/\n{3,}/g, "\n\n").trim();
+// untagged when the boss is to pick. "" without a request.
+export function workflowRequest(id, request) {
+  const text = String(request ?? "").replace(/\r\n?/g, "\n").replace(/[ \t]+$/gm, "").replace(/\n{3,}/g, "\n\n").trim();
   return text && id ? `[Workflow ${id}] ${text}` : text;
 }
 

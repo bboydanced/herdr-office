@@ -41,7 +41,7 @@ ok(dflt.workflow.id === "investigation" && dflt.by === "default", "no signal -> 
 // a run, read from the labels the boss and its hires keep with hc label
 const T = (address, labels, extra = {}) => ({ address, name: address, labels, ...extra });
 const runOf = (workflow, plan, hires = [], status = {}) => W.readRuns([
-  T("t1", { "office.workflow": workflow, "office.plan": plan, "office.space": "s1", "office.goal": "the goal" }),
+  T("t1", { "office.workflow": workflow, "office.plan": plan, "office.space": "s1", "office.request": "the request" }),
   ...hires.map(([address, labels, extra]) => T(address, labels, { parent: "t1", ...(extra ?? {}) })),
 ], (a) => status[a] ?? null)[0];
 const ids = (run, f) => run.steps.filter(f).map((s) => s.id).join();
@@ -54,7 +54,7 @@ ok(ids(runOf("prompt", "grill:ok;gather context:ok;write prompt;pick template"),
 
 const run = runOf("bugfix", "reproduce:ok;fix;regression test;review",
   [["t2", { "office.piece": "fix", "office.sendbacks": "2", "office.saw": "302 -> /dashboard" }]], { t2: "working" });
-ok(run.workflow === "bugfix" && run.boss === "t1" && run.space === "s1" && run.goal === "the goal", "a run knows its workflow, boss, space and goal");
+ok(run.workflow === "bugfix" && run.boss === "t1" && run.space === "s1" && run.request === "the request", "a run knows its workflow, boss, space and request");
 ok(run.steps.map((s) => s.status).join() === "ok,working,waiting,waiting", "where each step stands");
 ok(run.steps[1].hire === "t2" && run.steps[1].sendbacks === 2, "the hire on a step and how often it was sent back");
 ok(run.steps[0].tier === "fast" && run.steps[2].tier === "strong" && run.steps[1].gate.length > 0, "a run carries its steps' tiers and gates");
@@ -112,10 +112,10 @@ ok(W.statusView("blocked").label === "Needs you" && W.statusView("ok").tone === 
 ok(W.statusView("waiting", true).label === "Ready" && W.statusView("waiting").label === "Waiting", "a waiting step whose needs are met is ready");
 ok(W.roleName("analyst") === "Analyst" && W.roleName("wizard") === "Developer", "role names");
 
-// the goal Hire hands the workflow boss
-ok(W.workflowGoal("bugfix", "  login crashes\r\n\n\n\nafter logout  ") === "[Workflow bugfix] login crashes\n\nafter logout", "a picked workflow tags the goal, cleaned");
-ok(W.workflowGoal(null, "add CSV export") === "add CSV export", "no workflow: the goal untagged");
-ok(W.workflowGoal("bugfix", "   ") === "" && W.workflowGoal(null, null) === "", "no goal, nothing to send");
+// the request Hire hands the workflow boss
+ok(W.workflowRequest("bugfix", "  login crashes\r\n\n\n\nafter logout  ") === "[Workflow bugfix] login crashes\n\nafter logout", "a picked workflow tags the request, cleaned");
+ok(W.workflowRequest(null, "add CSV export") === "add CSV export", "no workflow: the request untagged");
+ok(W.workflowRequest("bugfix", "   ") === "" && W.workflowRequest(null, null) === "", "no request, nothing to send");
 
 // the steps the workflow boss's brief carries
 for (const w of W.WORKFLOWS) {
@@ -128,10 +128,10 @@ for (const w of W.WORKFLOWS) {
 const featureSteps = W.workflowSteps(W.WORKFLOWS.find((w) => w.id === "feature"));
 ok(featureSteps.includes('"ui": designer, mid tier, optional (mark it :skipped') && featureSteps.includes('after "tests" and "ui"') && featureSteps.includes('"scope": analyst, fast tier; after nothing'), "feature: optional ui, real dependencies by piece");
 ok(W.workflowSteps(null) === "" && W.workflowSteps({ steps: [] }) === "", "no workflow, no steps");
-const wbrief = bossBrief({ goal: "[Workflow bugfix] login fails", argv: ["claude"], workflow: "bugfix", steps: W.workflowSteps(W.WORKFLOWS[0]) });
+const wbrief = bossBrief({ request: "[Workflow bugfix] login fails", argv: ["claude"], workflow: "bugfix", steps: W.workflowSteps(W.WORKFLOWS[0]) });
 ok(!wbrief.includes("\n") && wbrief.includes('Whiteboard: office.plan="reproduce;fix;regression test;review"') && wbrief.includes("never switch to another workflow") && wbrief.includes("--piece set to its piece exactly")
-  && !wbrief.includes('office.plan="<piece>;<piece>"') && wbrief.endsWith("Goal: [Workflow bugfix] login fails"), "brief: a workflow boss gets its steps and exact pieces");
-ok(!bossBrief({ goal: "x", steps: W.workflowSteps(W.WORKFLOWS[0]) }).includes("Steps of") && bossBrief({ goal: "x", workflow: "bugfix" }).includes('office.plan="<piece>;<piece>"'), "brief: steps only for a workflow boss; without them the plan is its own");
+  && !wbrief.includes('office.plan="<piece>;<piece>"') && wbrief.endsWith("Request: [Workflow bugfix] login fails"), "brief: a workflow boss gets its steps and exact pieces");
+ok(!bossBrief({ request: "x", steps: W.workflowSteps(W.WORKFLOWS[0]) }).includes("Steps of") && bossBrief({ request: "x", workflow: "bugfix" }).includes('office.plan="<piece>;<piece>"'), "brief: steps only for a workflow boss; without them the plan is its own");
 
 // what Hire hands a workflow boss: its playbook, hire.sh and the hires' templates
 const execs = [];

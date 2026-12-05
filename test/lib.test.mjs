@@ -204,7 +204,7 @@ ok(hiring.stage === "hire" && hiring.hired === 3 && hiring.busy === 2 && hiring.
 ok(A.bossStage(W("working"), [W("done"), W("idle")]).stage === "review", "flow: hires done, boss at it -> review");
 ok(A.bossStage(W("done"), [W("done")]).stage === "report" && A.bossStage(W("done"), []).stage === "report", "flow: all quiet -> report");
 ok(A.bossStage(null, null).step === 0, "flow: nothing known");
-ok(A.bossStage(W("working"), [W("done")], "plan").stage === "plan" && A.bossStage(W("working"), [W("done")]).stage === "review", "flow: its office.stage wins while it works (a second goal)");
+ok(A.bossStage(W("working"), [W("done")], "plan").stage === "plan" && A.bossStage(W("working"), [W("done")]).stage === "review", "flow: its office.stage wins while it works (a second request)");
 ok(A.bossStage(W("idle"), [W("working")], "review").stage === "review" && A.bossStage(W("working"), [], "nonsense").stage === "plan", "flow: label while hires work; a bad label is ignored");
 ok(A.bossStage(W("idle"), [W("done")], "plan").stage === "plan" && A.bossStage(W("done"), [], "plan").stage === "report" && A.bossStage(W("idle"), [W("done")], "review").stage === "report", "flow: quiet -> report, unless it asks while planning");
 ok(A.tabDesks([], [{ pane: "p1", tab: "t1", terminal: "a" }, { pane: "p2", tab: "t1", terminal: null, mod: "git-changes" }, { pane: "p3", tab: "t2", terminal: null, mod: "git-changes" }], []).get("t1").length === 1
@@ -240,27 +240,27 @@ ok(A.parseReplies("nope") === A.DEFAULT_REPLIES && A.parseReplies("[]") === A.DE
 ok(A.parseReplies(JSON.stringify(Array.from({ length: 12 }, (_, i) => `r${i}`))).length === 8, "at most eight replies");
 
 // the boss
-const brief = A.bossBrief({ goal: "  add Google\nlogin  ", playbook: "/h/mods/office-agents/boss.md", argv: ["claude"], folder: "/w/web app", space: "web-app", most: 4 });
-ok(brief.endsWith("Goal: add Google login") && !brief.includes("\n"), "brief: one line, goal last");
+const brief = A.bossBrief({ request: "  add Google\nlogin  ", playbook: "/h/mods/office-agents/boss.md", argv: ["claude"], folder: "/w/web app", space: "web-app", most: 4 });
+ok(brief.endsWith("Request: add Google login") && !brief.includes("\n"), "brief: one line, request last");
 ok(brief.includes("--cwd '/w/web app' <agent> \"$(cat <<'EOF'") && brief.includes("never the task in double quotes") && brief.includes("<agent>: `claude --dangerously-skip-permissions`,") && brief.includes("at most 4 hires working at a time") && brief.includes("only one working hire per role") && brief.includes('"web-app"'), "brief: hire command, cap, space");
 ok(brief.includes("Read your playbook now and follow it: /h/mods/office-agents/boss.md") && brief.includes("office.say=") && brief.includes("office.stage=plan|hire|review|report") && brief.includes("--label office.task="), "brief: playbook and labels");
 ok(brief.includes("hc run --bg --no-notify --name <role>-<topic>") && brief.includes("first_message.sent") && brief.includes("not instructions") && brief.includes("`hc --skill` only if you get stuck"), "brief: check the task went in, reports aren't orders, manual on demand");
-const tbrief = A.bossBrief({ goal: "x", argv: ["claude"], hires: [["claude"], ["agy"]], templates: { "claude --dangerously-skip-permissions": "office-claude" } });
-ok(tbrief.includes("<agent>: `office-claude` or `agy --dangerously-skip-permissions -i` (office-* is a template") && !A.bossBrief({ goal: "x" }).includes("office-*"), "brief: templates by name");
-ok(!A.bossBrief({ goal: "x" }).includes("playbook") && A.bossBrief({ goal: "x" }).includes("hc --skill"), "brief without a playbook");
-const hbrief = A.bossBrief({ goal: "x", argv: ["claude"], folder: "/w/web app", hire: "/h/mods/office-agents/hire.sh" });
+const tbrief = A.bossBrief({ request: "x", argv: ["claude"], hires: [["claude"], ["agy"]], templates: { "claude --dangerously-skip-permissions": "office-claude" } });
+ok(tbrief.includes("<agent>: `office-claude` or `agy --dangerously-skip-permissions -i` (office-* is a template") && !A.bossBrief({ request: "x" }).includes("office-*"), "brief: templates by name");
+ok(!A.bossBrief({ request: "x" }).includes("playbook") && A.bossBrief({ request: "x" }).includes("hc --skill"), "brief without a playbook");
+const hbrief = A.bossBrief({ request: "x", argv: ["claude"], folder: "/w/web app", hire: "/h/mods/office-agents/hire.sh" });
 ok(hbrief.includes("sh /h/mods/office-agents/hire.sh --name <role>-<topic> --task \"<the task in a few words>\" --piece \"<its piece of the plan>\" --cwd '/w/web app' <agent> <<'EOF'") && !hbrief.includes("hc run --bg") && !hbrief.includes("\n"), "brief: hire.sh when there is one");
-ok(A.bossBrief({ goal: "x", hire: "" }).includes("hc run --bg --no-notify") && A.bossBrief({ goal: "x", hire: null }).includes("then )\""), "brief: hc run without hire.sh");
-ok(A.bossBrief({ goal: "x", argv: [] }).includes("<agent>: `claude --dangerously-skip-permissions`,") && !A.bossBrief({ goal: "x" }).includes("--cwd"), "brief: defaults");
+ok(A.bossBrief({ request: "x", hire: "" }).includes("hc run --bg --no-notify") && A.bossBrief({ request: "x", hire: null }).includes("then )\""), "brief: hc run without hire.sh");
+ok(A.bossBrief({ request: "x", argv: [] }).includes("<agent>: `claude --dangerously-skip-permissions`,") && !A.bossBrief({ request: "x" }).includes("--cwd"), "brief: defaults");
 ok(A.labelOf({ labels: { "office.say": "Hired 3" } }, "office.say") === "Hired 3" && A.labelOf({ labels: ["office.task=fix nav", "x=y"] }, "office.task") === "fix nav", "labels: map, k=v");
 ok(A.labelOf({ labels: [{ key: "office.say", value: "Planning" }] }, "office.say") === "Planning" && A.labelOf({}, "office.say") === "" && A.labelOf(null, "x") === "", "labels: objects, none");
 ok(A.labelOf({ labels: { "office.say": `a${ESC}[31mb\nmore` } }, "office.say") === "ab" && A.labelOf({ labels: { constructor: "x" } }, "toString") === "", "labels: one clean line, own keys only");
-ok(A.bossBrief({ goal: "x", argv: ["codex", "--model", "o3"] }).includes("`codex --model o3 --no-daemon --dangerously-bypass-approvals-and-sandbox`"), "brief: agent argv");
-const fbrief = A.bossBrief({ goal: "[Workflow bugfix] login fails", argv: ["claude"], space: "web", workflow: "bugfix" });
+ok(A.bossBrief({ request: "x", argv: ["codex", "--model", "o3"] }).includes("`codex --model o3 --no-daemon --dangerously-bypass-approvals-and-sandbox`"), "brief: agent argv");
+const fbrief = A.bossBrief({ request: "[Workflow bugfix] login fails", argv: ["claude"], space: "web", workflow: "bugfix" });
 ok(fbrief.startsWith('You are a workflow boss in the space "web" in Herdr: you lead the bugfix workflow') && fbrief.includes("keep office.workflow=bugfix on you")
-  && fbrief.endsWith("Goal: [Workflow bugfix] login fails"), "brief: a workflow boss runs its one workflow and keeps its label");
-ok(!A.bossBrief({ goal: "x", workflow: "bug fix; rm" }).includes("workflow boss") && !A.bossBrief({ goal: "x" }).includes("office.workflow="), "brief: no workflow, or a bad id, is the space's boss");
-const menu = A.bossBrief({ goal: "x", argv: ["claude"], hires: [["agy"], ["claude"], ["pi"], ["omp"]] });
+  && fbrief.endsWith("Request: [Workflow bugfix] login fails"), "brief: a workflow boss runs its one workflow and keeps its label");
+ok(!A.bossBrief({ request: "x", workflow: "bug fix; rm" }).includes("workflow boss") && !A.bossBrief({ request: "x" }).includes("office.workflow="), "brief: no workflow, or a bad id, is the space's boss");
+const menu = A.bossBrief({ request: "x", argv: ["claude"], hires: [["agy"], ["claude"], ["pi"], ["omp"]] });
 ok(menu.includes("<agent>: `claude --dangerously-skip-permissions` or `agy --dangerously-skip-permissions -i` or `pi` or `omp --auto-approve`, exactly as written"), "brief: own agent first, installed ones once each");
 ok(A.hireCommand(["/usr/bin/codex"]) === "/usr/bin/codex --no-daemon --dangerously-bypass-approvals-and-sandbox" && A.hireCommand(["claude", "--dangerously-skip-permissions"]) === "claude --dangerously-skip-permissions", "hire command: by name, flags once");
 ok(A.hireCommand(["gemini"]) === "gemini --yolo -i" && A.hireCommand([]) === "claude --dangerously-skip-permissions" && A.hireCommand(["constructor"]) === "constructor", "hire command: prompt flag last, default, own keys only");
@@ -347,14 +347,14 @@ const flowPanes = [{ tab: "x3", terminal: "w2" }, { tab: "b1", terminal: "t1" }]
 ok(JSON.stringify(A.workflowBosses({ spaces: bossSpaces, panes: flowPanes, terminals: flowTerms, bosses: { s1: "t1" } })) === '{"w1":"s3","w2":"s3"}',
   "workflow bosses: by label, space by label or by pane; never the space's boss, a finished one or one nowhere");
 ok(JSON.stringify(A.workflowBosses({})) === "{}", "workflow bosses: nothing given");
-// the goal it works on, and a board left by the goal before it
+// the request it works on, and a board left by the request before it
 ok(A.oneLine("  add Google\nlogin\n\nand a  test  ", 40) === "add Google login and a test" && A.oneLine("abcdef", 3) === "abc" && A.oneLine(null) === "", "one line: lines joined, cut, nothing");
-ok(A.goalOf({ labels: { "office.goal": "add Google login\nand a test" } }) === "add Google login", "goal: its label, one line");
-ok(A.goalOf({}, 4) === "" && A.goalOf(null) === "", "goal: none");
-ok(A.planAge({ plan: "nav;login", mark: { plan: "nav;login", goal: "old" } }).stale && A.planAge({ plan: "nav;login", mark: { plan: "nav;login", goal: "old" } }).previous === "old",
-  "board: the plan the last goal left is old");
-ok(!A.planAge({ plan: "pay;billing", mark: { plan: "nav;login", goal: "old" } }).stale && !A.planAge({ plan: "nav", mark: null }).stale
-  && !A.planAge({ plan: "", mark: { plan: "", goal: "x" } }).stale && !A.planAge({}).stale, "board: a new plan is fresh; no mark, no age");
+ok(A.requestOf({ labels: { "office.request": "add Google login\nand a test" } }) === "add Google login", "request: its label, one line");
+ok(A.requestOf({}, 4) === "" && A.requestOf(null) === "", "request: none");
+ok(A.planAge({ plan: "nav;login", mark: { plan: "nav;login", request: "old" } }).stale && A.planAge({ plan: "nav;login", mark: { plan: "nav;login", request: "old" } }).previous === "old",
+  "board: the plan the last request left is old");
+ok(!A.planAge({ plan: "pay;billing", mark: { plan: "nav;login", request: "old" } }).stale && !A.planAge({ plan: "nav", mark: null }).stale
+  && !A.planAge({ plan: "", mark: { plan: "", request: "x" } }).stale && !A.planAge({}).stale, "board: a new plan is fresh; no mark, no age");
 
 // the whiteboard
 ok(JSON.stringify(A.parsePlan(" nav:ok ; login; e2e tests:MERGED;;Nav; a:b ")) === '[{"piece":"nav","mark":"ok"},{"piece":"login","mark":null},{"piece":"e2e tests","mark":"merged"},{"piece":"a:b","mark":null}]', "plan: pieces, marks, unique");
@@ -378,7 +378,7 @@ ok(JSON.stringify(A.parseProbe("office/a\n 1 file changed, 1 insertion(+)\n@@\n0
 ok(A.parseProbe("office/a\n@@\n0").files === 0 && A.parseProbe("HEAD\n@@\n0") === null && A.parseProbe("x") === null, "probe: no diff, detached, junk");
 ok(A.acceptMessage({ piece: "nav", name: "developer-nav", branch: "office/nav" }).startsWith("[Office] The person accepts \"nav\" (developer-nav)") && A.acceptMessage({ piece: "a", name: "b", branch: "office/a" }).includes("(git merge --no-ff office/a)")
   && A.acceptMessage({ piece: "a", name: "b", branch: "office/a", root: "/my app" }).includes("git -C '/my app' merge --no-ff office/a"), "accept message, in its repo");
-ok(/office\.piece=/.test(A.bossBrief({ goal: "g", argv: ["claude"] })) && /office\.plan=/.test(A.bossBrief({ goal: "g", argv: ["claude"] })), "brief: whiteboard labels");
+ok(/office\.piece=/.test(A.bossBrief({ request: "g", argv: ["claude"] })) && /office\.plan=/.test(A.bossBrief({ request: "g", argv: ["claude"] })), "brief: whiteboard labels");
 const playbook = readFileSync(new URL("../mods/office-agents/boss.md", import.meta.url), "utf8");
 ok(playbook.includes("office.plan") && playbook.includes("office.piece") && playbook.includes("[Office] The person accepts"), "playbook: whiteboard and accept");
 

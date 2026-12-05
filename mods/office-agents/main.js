@@ -26,9 +26,9 @@
 // where they are. With props { desk } this mod is that window's header.
 //
 // The boss: in a band at the top of the panel stands the team lead you give
-// goals to, one per space (a tab named "Boss"). The first goal for a space hires
+// requests to, one per space (a tab named "Boss"). The first request for a space hires
 // one (tab.new with the agent you pick and bossBrief as its first message, which
-// points it at its playbook, boss.md); later goals go to it (`hc send`). It
+// points it at its playbook, boss.md); later requests go to it (`hc send`). It
 // reports in labels: its own office.say is its speech bubble, each hire's
 // office.task the line under its desk. It hires its staff with `hc run`: they are its
 // children, get a desk in its cubicle (and roles from their names), and the
@@ -41,7 +41,7 @@
 import { View, div, image, svg } from "gpui-kit";
 import { Input, InputState, Popover, Textarea, TextareaState, h_flex, v_flex } from "gpui-base";
 import { agents, appHome, closeOverlay, commands, exec, focused, hc, home, knownAgents, layout, openOverlay, panes, props, readTextFile, run, setAgentOrder, setShared, shared, spaces, terminals, theme } from "herdr";
-import { WORKTREE_PROBE, acceptMessage, ago, backings, bossBrief, bossStage, bossTabOf, deskColumns, goalOf, labelOf, deskJobs, deskLabel, deskState, deskTip, filterPlan, findBosses, firstLine, fitAcross, isBossTab, isHire, isNight, localId, mixHex, morningSummary, nightEvents, officePlan, oneLine, parseHours, parseProbe, parsePrompt, planAge, planNotes, portraitPath, screenLines, seatStep, shortPath, spaceColor, speechLine, splitTree, staffOf, standIn, tally, treeWidth, underHc, uniqueFaces, withAlpha, workflowBosses, worktreeOf } from "./lib.js";
+import { WORKTREE_PROBE, acceptMessage, ago, backings, bossBrief, bossStage, bossTabOf, deskColumns, requestOf, labelOf, deskJobs, deskLabel, deskState, deskTip, filterPlan, findBosses, firstLine, fitAcross, isBossTab, isHire, isNight, localId, mixHex, morningSummary, nightEvents, officePlan, oneLine, parseHours, parseProbe, parsePrompt, planAge, planNotes, portraitPath, screenLines, seatStep, shortPath, spaceColor, speechLine, splitTree, staffOf, standIn, tally, treeWidth, underHc, uniqueFaces, withAlpha, workflowBosses, worktreeOf } from "./lib.js";
 import { briefFiles } from "./hiring.js";
 import { Desk } from "./desk.js";
 import { LOOKS, bossFigure, deskFigure } from "./figure.js";
@@ -96,16 +96,16 @@ const lively = (el, id, status) => (status === "working" ? el.id(id).loop("top",
 const MOST_ACROSS = 3;
 const FILTERS = [["all", "All"], ["working", "Working"], ["blocked", "Needs you"], ["done", "Done"]];
 // The boss: standing, 64x88 points (bossFigure). Its band: the boss on the
-// left; what it says, the rooms row and the goal box beside it; folded, one line.
+// left; what it says, the rooms row and the request box beside it; folded, one line.
 // The boss's office (room.js, 900x136 points): its wall down to WALL_H, then
-// the floor it stands on. The band grows with the goal box; the floor's colour
+// the floor it stands on. The band grows with the request box; the floor's colour
 // carries on below the picture.
 const BAND_H = 136;
 const WALL_H = 64;
 const BOSS_FLOOR = CARPET;
 // How a boss works, in order (bossStage): what each step means.
 const FLOW_TIPS = [
-  "Plan: reads your goal and splits it into pieces that can run side by side",
+  "Plan: reads your request and splits it into pieces that can run side by side",
   "Hire: one coding agent per piece, at most 4 at work at once and one per role",
   "Review: reads each agent's changes and runs the check before calling it done",
   "Report: tells you what was done, and asks before anything destructive",
@@ -139,11 +139,11 @@ const DEFAULT_BOSS = "claude";
 const BAND_FOLDED_H = 34;
 // How many hires the boss is told it may have at a time.
 const STAFF_CAP = 4;
-// The goals recently given, per space, so a goal you sent is still there when
-// you come back (and a long spec can be pasted again): { [space id]: [goal] }.
-const GOALS = "office.goals";
-const GOALS_KEPT = 5;
-// Each boss's plan as the goal before the current one left it: { address: { plan, goal } }.
+// The requests recently given, per space, so a request you sent is still there when
+// you come back (and a long spec can be pasted again): { [space id]: [request] }.
+const REQUESTS = "office.requests";
+const REQUESTS_KEPT = 5;
+// Each boss's plan as the request before the current one left it: { address: { plan, request } }.
 const BOARDS = "office.boards";
 
 function find(node, id) {
@@ -286,13 +286,13 @@ export default class Office extends View {
       this.deskWindow = null; // the open desk window's overlay id
       this.bandFolded = localStorage.getItem("office.bossBand") === "folded";
       // What is on its way, each on its own so one never silently blocks another.
-      this.bossBusy = false; // a goal to the boss, or a boss being hired
+      this.bossBusy = false; // a request to the boss, or a boss being hired
       this.answering = false; // a key pressed for "Needs you"
       this.bossRoom = localStorage.getItem("office.bossRoom") || null; // a space id
       this.bossPick = localStorage.getItem("office.bossAgent") || null; // a program key
       this.picking = null; // the boss band's open picker: "room" | "agent" | null
-      this.goals = readJson(GOALS, {}); // space id -> the goals given there, newest first
-      this.boards = readJson(BOARDS, {}); // boss address -> the plan its last goal left
+      this.requests = readJson(REQUESTS, {}); // space id -> the requests given there, newest first
+      this.boards = readJson(BOARDS, {}); // boss address -> the plan its last request left
       this.stopping = false; // a Stop on its way to the boss
       this.known = {}; // machine ("" here) -> installed agents (knownAgents)
       this.loadingKnown = new Set();
@@ -1128,11 +1128,11 @@ export default class Office extends View {
       const term = terms.find((t) => t?.address === addr);
       if (this.marked.has(addr) || labelOf(term, "office.role") === "boss") continue;
       this.marked.add(addr);
-      // A boss hired here gets the goal it was hired with, so the band says what
+      // A boss hired here gets the request it was hired with, so the band says what
       // it is on before it has said anything itself.
-      const first = this.goals[space]?.[0] ?? "";
+      const first = this.requests[space]?.[0] ?? "";
       cx.spawn(async () => {
-        await hc(["label", addr, "office.role=boss", `office.space=${space}`, ...(first ? [`office.goal=${oneLine(first)}`] : [])]).catch(() => null);
+        await hc(["label", addr, "office.role=boss", `office.space=${space}`, ...(first ? [`office.request=${oneLine(first)}`] : [])]).catch(() => null);
       });
     }
     // A boss that is gone takes its board's mark with it.
@@ -1170,7 +1170,7 @@ export default class Office extends View {
     // What the bosses say and what their hires do, as they label themselves.
     const say = new Map([...bosses.keys()].map((boss) => [boss, labelOf(byAddress.get(boss), "office.say")]));
     const stages = new Map([...bosses.keys()].map((boss) => [boss, labelOf(byAddress.get(boss), "office.stage")]));
-    const goals = new Map([...bosses.keys()].map((boss) => [boss, goalOf(byAddress.get(boss))]));
+    const requests = new Map([...bosses.keys()].map((boss) => [boss, requestOf(byAddress.get(boss))]));
     const tasks = new Map([...staff.keys()].map((hire) => [hire, labelOf(byAddress.get(hire), "office.task")]));
     // The whiteboard: each boss's plan and ready-made workflow (if it runs
     // one), and the piece and folder of each hire.
@@ -1178,7 +1178,7 @@ export default class Office extends View {
     const flows = new Map([...bosses.keys()].map((boss) => [boss, labelOf(byAddress.get(boss), "office.workflow", 40)]));
     const pieces = new Map([...staff.keys()].map((hire) => [hire, labelOf(byAddress.get(hire), "office.piece")]));
     const cwds = new Map([...staff.keys()].map((hire) => [hire, byAddress.get(hire)?.cwd ?? ""]));
-    return { staff, bosses, names, say, stages, goals, tasks, plans, flows, pieces, cwds };
+    return { staff, bosses, names, say, stages, requests, tasks, plans, flows, pieces, cwds };
   }
 
   // Sidebar, every tick: while you look at a boss's tab, its next hire without a
@@ -1209,7 +1209,7 @@ export default class Office extends View {
     if (f.pane) run("pane.focus", { pane: f.pane });
   }
 
-  // Panel: the space goals go to (picked, else the one you are in).
+  // Panel: the space requests go to (picked, else the one you are in).
   room(sp) {
     return sp.find((s) => s.id === this.bossRoom) ?? sp.find((s) => s.active) ?? sp[0] ?? null;
   }
@@ -1228,13 +1228,13 @@ export default class Office extends View {
     });
   }
 
-  // A goal for the room's boss: sent to it, or, with no boss yet, a boss hired
-  // in a new "Boss" tab with the brief and the goal as its first message.
-  // Worked out afresh rather than read from what was last shared, so a goal never
+  // A request for the room's boss: sent to it, or, with no boss yet, a boss hired
+  // in a new "Boss" tab with the brief and the request as its first message.
+  // Worked out afresh rather than read from what was last shared, so a request never
   // goes to a boss that is gone and never hires a second one.
   assign(cx) {
-    const goal = (this.bossInput?.value() ?? "").replace(/\r\n?/g, "\n").replace(/[ \t]+$/gm, "").replace(/\n{3,}/g, "\n\n").trim();
-    if (!goal || this.bossBusy) return;
+    const request = (this.bossInput?.value() ?? "").replace(/\r\n?/g, "\n").replace(/[ \t]+$/gm, "").replace(/\n{3,}/g, "\n\n").trim();
+    if (!request || this.bossBusy) return;
     const sp = spaces();
     const ps = panes();
     const list = agents();
@@ -1245,21 +1245,21 @@ export default class Office extends View {
       if (list.find((a) => a.address === boss)?.status === "blocked") {
         return this.flash("The boss waits for your answer first", "blocked", cx, "bossNote");
       }
-      // The plan it had is marked as the old goal's once this goal is in, so its
-      // notes never read as this goal's work; a new plan replaces it (planAge).
+      // The plan it had is marked as the old request's once this request is in, so its
+      // notes never read as this request's work; a new plan replaces it (planAge).
       const term = (terminals() ?? []).find((t) => t?.address === boss);
       const was = labelOf(term, "office.plan", 400);
       this.bossBusy = true;
       cx.spawn(async (cx) => {
         try {
-          const r = await hc(["send", boss, "--", goal]);
+          const r = await hc(["send", boss, "--", request]);
           if (r.code === 0) {
             this.bossInput.set_value("");
-            this.rememberGoal(room.id, goal);
-            this.markPlan(boss, was ? { plan: was, goal: goalOf(term) } : null);
+            this.rememberRequest(room.id, request);
+            this.markPlan(boss, was ? { plan: was, request: requestOf(term) } : null);
             this.flash("Sent to the boss", "done", cx, "bossNote");
-            // A goal from here starts the flow over: Plan, until the boss says otherwise.
-            await hc(["label", boss, "office.stage=plan", `office.goal=${oneLine(goal)}`]).catch(() => null);
+            // A request from here starts the flow over: Plan, until the boss says otherwise.
+            await hc(["label", boss, "office.stage=plan", `office.request=${oneLine(request)}`]).catch(() => null);
           }
           else this.flash(firstLine(r.stderr) || firstLine(r.stdout) || "Couldn't reach the boss", "blocked", cx, "bossNote");
         } catch (e) {
@@ -1285,11 +1285,11 @@ export default class Office extends View {
     cx.spawn(async (cx) => {
       const hires = known.map((k) => k.run);
       const { playbook, hire, templates } = await briefFiles(room.machine ?? null, [pick.run, ...hires], appHome(), { exec, readTextFile });
-      // The goal stays in the box until the tab is open.
+      // The request stays in the box until the tab is open.
       try {
-        run("tab.new", { space: room.id, name: "Boss", argv: underHc(pick.run), task: bossBrief({ goal, playbook, argv: pick.run, hires, templates, folder, space: room.name, hire, most: STAFF_CAP }) });
+        run("tab.new", { space: room.id, name: "Boss", argv: underHc(pick.run), task: bossBrief({ request, playbook, argv: pick.run, hires, templates, folder, space: room.name, hire, most: STAFF_CAP }) });
         this.bossInput.set_value("");
-        this.rememberGoal(room.id, goal);
+        this.rememberRequest(room.id, request);
       } catch (e) {
         this.flash(firstLine(String(e?.message ?? e)) || "Couldn't open the Boss tab", "blocked", cx, "bossNote");
       }
@@ -1323,16 +1323,16 @@ export default class Office extends View {
     localStorage.setItem("office.bossBand", folded ? "folded" : "open");
   }
 
-  // The goals given in a space, newest first: the last one stands in the box
+  // The requests given in a space, newest first: the last one stands in the box
   // until the next, so it is still there after the text was cleared.
-  rememberGoal(spaceId, goal) {
-    const text = String(goal ?? "").trim();
+  rememberRequest(spaceId, request) {
+    const text = String(request ?? "").trim();
     if (!spaceId || !text) return;
-    this.goals = { ...this.goals, [spaceId]: [text, ...(this.goals[spaceId] ?? []).filter((g) => g !== text)].slice(0, GOALS_KEPT) };
-    localStorage.setItem(GOALS, JSON.stringify(this.goals));
+    this.requests = { ...this.requests, [spaceId]: [text, ...(this.requests[spaceId] ?? []).filter((g) => g !== text)].slice(0, REQUESTS_KEPT) };
+    localStorage.setItem(REQUESTS, JSON.stringify(this.requests));
   }
 
-  // The whiteboard a new goal left behind, per boss: { plan, goal }. The office's
+  // The whiteboard a new request left behind, per boss: { plan, request }. The office's
   // own bookkeeping, never a label the boss has to keep; null drops it.
   markPlan(boss, mark) {
     if (!boss) return;
@@ -1454,10 +1454,10 @@ export default class Office extends View {
     const notes = planNotes(plan, hires).map((n) => ({ ...n, wt: n.hire ? worktreeOf(n.hire.cwd) : null }));
     this.boardNow = { boss: bossAddr, machine: room.machine ?? null, notes };
     if (!notes.length) return null;
-    // A goal sent after this plan was written leaves it behind: it is still on
-    // the board, faint, labelled with the goal it was for (planAge).
+    // A request sent after this plan was written leaves it behind: it is still on
+    // the board, faint, labelled with the request it was for (planAge).
     const age = planAge({ plan, mark: this.boards[bossAddr] });
-    const goal = team.goals?.get(bossAddr) ?? "";
+    const request = team.requests?.get(bossAddr) ?? "";
     const flow = team.flows?.get(bossAddr) ?? "";
     const passed = notes.filter((n) => n.state === "ok" || n.state === "merged").length;
     const chip = (id, text, color, tip, action) => div().id(id).h(14).px(4).flex().flex_none().items_center().rounded(R.tag)
@@ -1504,16 +1504,16 @@ export default class Office extends View {
         .when(Boolean(flow), (el) => el.child(div().flex_none().px(4).rounded(R.tag).border(1).border_color(withAlpha(neonColor(FLOW_NEON), "99")).text_color(neonColor(FLOW_NEON))
           .tooltip(`The boss follows the ${flow} workflow as written: its steps are in the Workflows panel`).child(flow.toUpperCase())))
         .when(age.stale, (el) => el.child(div().flex_none().px(4).rounded(R.tag).border(1).border_color(withAlpha(gold, "99")).text_color(gold)
-          .tooltip(`Sent after this plan: the boss has not written its new one yet.\nThat plan was for: ${age.previous || "an earlier goal"}`).child("OLD GOAL")))
+          .tooltip(`Sent after this plan: the boss has not written its new one yet.\nThat plan was for: ${age.previous || "an earlier request"}`).child("OLD REQUEST")))
         .child(div().flex_1().min_w(0).truncate().text_color(NIGHT_TEXT)
-          .when(Boolean(goal), (el) => el.tooltip(`The goal the boss works on: ${goal}`).child(`for: ${goal} · `))
+          .when(Boolean(request), (el) => el.tooltip(`The request the boss works on: ${request}`).child(`for: ${request} · `))
           .child(`${passed}/${notes.length} passed review`)))
       .child(h_flex().flex_wrap().gap(4).children(notes.map((n, i) => note(n, i))).when(age.stale, (el) => el.opacity(0.55)));
   }
 
-  // The boss's office: its back wall with its nameplate (where the goal goes)
+  // The boss's office: its back wall with its nameplate (where the request goes)
   // and what it does pinned on it, the boss standing on the left; on the floor
-  // what it says, then who leads a new team and the goal itself. Folded: its
+  // what it says, then who leads a new team and the request itself. Folded: its
   // face and its line. `width`: the panel's, what shows of the room.
   bossBand(t, sp, list, team, width) {
     this.boardNow = null;
@@ -1530,16 +1530,16 @@ export default class Office extends View {
     const state = boss?.status ?? "idle";
     // What it says: its office.say label, else its screen's last line.
     const said = (bossAddr && team.say.get(bossAddr)) || (bossAddr && this.bossSay?.key === bossAddr ? this.bossSay.line : "");
-    const line = this.bossNote?.text ?? (said || (bossAddr ? (boss ? deskLabel({ agent: boss }) : "Getting ready…") : "No boss here yet · a goal below hires one"));
+    const line = this.bossNote?.text ?? (said || (bossAddr ? (boss ? deskLabel({ agent: boss }) : "Getting ready…") : "No boss here yet · a request below hires one"));
     const lineColor = this.bossNote ? t[this.bossNote.tone] ?? t.foreground : bossAddr ? t.foreground : t.dim;
-    // The goal it was given: the box keeps your last one for this space until you
+    // The request it was given: the box keeps your last one for this space until you
     // send another, and the label says what it is working on now.
-    const goal = bossAddr ? team.goals?.get(bossAddr) ?? "" : "";
-    const remembered = this.goals[room?.id ?? ""]?.[0] ?? "";
+    const request = bossAddr ? team.requests?.get(bossAddr) ?? "" : "";
+    const remembered = this.requests[room?.id ?? ""]?.[0] ?? "";
     // What Stop may stop: a boss at work (not one waiting for your answer), and
     // its hires at work.
     const stoppable = [...(boss?.status === "working" ? [bossAddr] : []), ...crew.filter((a) => a.status === "working").map((a) => a.address)];
-    const tip = bossAddr ? "The boss · click for details, double-click for its terminal" : "The boss: give it a goal and it hires the team";
+    const tip = bossAddr ? "The boss · click for details, double-click for its terminal" : "The boss: give it a request and it hires the team";
     const onBoss = (e, cx) => {
       if (bossAddr) return e.click_count >= 2 ? run("agent.focus", { terminal: bossAddr }) : this.pick(bossAddr, cx);
       if (this.bandFolded) { this.foldBand(false); cx.notify(); }
@@ -1573,12 +1573,12 @@ export default class Office extends View {
     const colors = shared("space.colors") ?? {};
     const swatch = (s) => div().size(8).flex_none().bg(spaceColor(t, colors, s.id));
     const roomName = (s) => div().min_w(0).truncate().child(s.name);
-    // Where the goal goes, on the boss's nameplate: BOSS and its status when the
+    // Where the request goes, on the boss's nameplate: BOSS and its status when the
     // space has one, else only the space. Open, every space, the ones with a boss marked.
     const plate = bossAddr
       ? [div().flex_none().font_bold().text_color(neonColor(NEON)).child("BOSS"), div().size(6).flex_none().rounded(3).bg(t[state] ?? t.dim), roomName(room)]
       : [swatch(room), roomName(room)];
-    const rooms = room ? this.picker("room", t, plate, bossAddr ? "The space the goal goes to, and its boss" : "The space the goal goes to: no boss there yet",
+    const rooms = room ? this.picker("room", t, plate, bossAddr ? "The space the request goes to, and its boss" : "The space the request goes to: no boss there yet",
       sp.map((s) => ({ key: s.id, on: s.id === room.id,
         label: [swatch(s), div().flex_1().min_w(0).truncate().child(s.name),
           div().flex_none().px(4).rounded(R.tag).text_size(9.5).font_bold()
@@ -1613,25 +1613,25 @@ export default class Office extends View {
         .child(h_flex().h(22).items_center().overflow_hidden()
           .when(Boolean(flow), (el) => el.child(this.flowNotes("band", flow, t))))
         .when(Boolean(board), (el) => el.child(board))
-        // On the floor: what it says, then the goal.
+        // On the floor: what it says, then the request.
         .child(div().h(18).mt(4).min_w(0).truncate().text_size(11.5).text_color(lineColor).child(line))
         .child(h_flex().gap(6).items_start()
           .when(Boolean(agentsPick), (el) => el.child(agentsPick))
           .child(v_flex().flex_1().min_w(120).gap(2)
-            .child(div().id("boss-goal").relative().min_h(28).px(8).py(3).rounded(R.control).bg(withAlpha(BOARD, "e6"))
-              .children(neonFrame("boss-goal-neon", GROUP_NEON, R.control, { breathe: false, alpha: "66" }))
+            .child(div().id("boss-request").relative().min_h(28).px(8).py(3).rounded(R.control).bg(withAlpha(BOARD, "e6"))
+              .children(neonFrame("boss-request-neon", GROUP_NEON, R.control, { breathe: false, alpha: "66" }))
               .cursor_text().on_click(() => this.bossInput.focus())
               .child(Textarea.new(this.bossInput).w_full().text_size(12)))
-            // The goal it works on now (its office.goal label); the box empty,
-            // your last goal for this space waits here to be sent again.
-            .when(Boolean(goal) && !(this.bossInput?.value() ?? "").trim(), (el) => el
+            // The request it works on now (its office.request label); the box empty,
+            // your last request for this space waits here to be sent again.
+            .when(Boolean(request) && !(this.bossInput?.value() ?? "").trim(), (el) => el
               .child(div().px(2).min_w(0).truncate().text_size(10).text_color("#a9b8c6")
-                .tooltip(`The goal the boss works on: ${goal}`).child(`On: ${goal}`)))
-            .when(Boolean(remembered) && !goal && !(this.bossInput?.value() ?? "").trim(), (el) => el
+                .tooltip(`The request the boss works on: ${request}`).child(`On: ${request}`)))
+            .when(Boolean(remembered) && !request && !(this.bossInput?.value() ?? "").trim(), (el) => el
               .child(h_flex().px(2).gap(4).items_center()
                 .child(div().flex_1().min_w(0).truncate().text_size(10).text_color(t.dim).child(`Last: ${oneLine(remembered)}`))
-                .child(div().id("boss-goal-again").flex_none().text_size(10).text_color(t.accent).cursor_pointer()
-                  .tooltip("Put your last goal back in the box")
+                .child(div().id("boss-request-again").flex_none().text_size(10).text_color(t.accent).cursor_pointer()
+                  .tooltip("Put your last request back in the box")
                   .on_click((_e, cx) => { this.bossInput?.set_value(remembered); cx.stop_propagation(); cx.notify(); })
                   .child("Use it")))))
           // Hire / Tell: a lit sign in the accent (amber), dim while it is busy.
@@ -1641,7 +1641,7 @@ export default class Office extends View {
             .children(neonFrame("boss-assign-neon", t.accent, R.control, { breathe: false, alpha: this.bossBusy ? "59" : "ff" }))
             .hover((s) => s.bg(NIGHT_HOVER))
             .text_size(12).font_bold().text_color(this.bossBusy ? NIGHT_OFF : neonColor(t.accent)).cursor_pointer()
-            .tooltip(bossAddr ? "Send the goal to the boss (Ctrl+Enter)" : `Hire ${pick?.name ?? "an agent"} as the boss with this goal (Ctrl+Enter)`)
+            .tooltip(bossAddr ? "Send the request to the boss (Ctrl+Enter)" : `Hire ${pick?.name ?? "an agent"} as the boss with this request (Ctrl+Enter)`)
             .on_click((_e, cx) => this.assign(cx)).child(bossAddr ? "Tell ⏎" : "Hire ⏎"))));
   }
 

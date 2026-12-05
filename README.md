@@ -262,7 +262,7 @@ bottom:
    night windows onto the city, a neon `OA` sign, a neon clock, chart and
    plants, a printer on a cabinet, bookcases, a sideboard and a sofa (only what the panel's
    width shows is drawn). On its wall its nameplate, which is also the
-   `SPACES` picker for where the goal goes (`BOSS ● <space>` once the space has
+   `SPACES` picker for where the request goes (`BOSS ● <space>` once the space has
    a boss, else only the space), a dark board edged in a neon tube of the
    space's colour (lit full and breathing while open), opening a dark card in
    the same tube with `SPACES` on it as a small neon sign, the picked line lit
@@ -272,14 +272,14 @@ bottom:
    behind ticked in green, the one it is on lit in a tube (amber at work, red
    while someone waits for you, breathing while live), the rest off.
    The step is the one the boss says it is on (its `office.stage` label, set
-   back to `plan` when a goal goes from the panel) while it or its hires are at
+   back to `plan` when a request goes from the panel) while it or its hires are at
    it; without one it is read from their statuses: working with no hire yet
    is Plan, hires at work is Hired, hires finished while the boss works is
    Review. All quiet is Report. The same strip sits on that space's rug on the
    floor, and nowhere else. The boss stands on the rug by the window; on the
    graphite floor its **whiteboard** (see below), its latest line, then, while
    the space has no boss, the `ORCHESTRATOR` picker (the same board and card
-   in pink neon, as tall as the goal box) and the goal box. `▴` folds it
+   in pink neon, as tall as the request box) and the request box. `▴` folds it
    to one line (its face, its latest line, its team), `▾` brings it back.
 3. **The morning memo** after a night with news (see After hours), then
    **Needs you**, while an agent waits for you (see below).
@@ -342,8 +342,8 @@ the boss `[Office] The person accepts "<piece>" …`, your agreement to merge
 that branch with `git merge --no-ff`, remove the worktree and branch, mark the
 piece `:merged` and report.
 
-A new goal to a boss that already had a plan leaves that plan behind: the
-board keeps its notes, faint and marked **`OLD GOAL`** (hover: the goal they
+A new request to a boss that already had a plan leaves that plan behind: the
+board keeps its notes, faint and marked **`OLD REQUEST`** (hover: the request they
 were for), until the boss writes its next plan, which is fresh again. Nothing
 is cleared, so a team still working on the old pieces keeps its board.
 
@@ -369,10 +369,10 @@ keyboard-chosen line highlighted with a lamp-amber edge, keys on little tags,
 boss's ready-made processes — bugfix, feature, clean code, optimize
 code, security check, refactor, prompt engineering, retro & lessons,
 investigation.
-A goal that arrives vague first runs the prompt workflow: grill the
+A request that arrives vague first runs the prompt workflow: grill the
 person for what is missing, gather the context from the project, write a
 short prompt, then pick the workflow that runs it.
-When a goal arrives as an issue, the boss picks one workflow (a label first,
+When a request arrives as an issue, the boss picks one workflow (a label first,
 then the longest keyword in the title or body, matched as whole words —
 `add` is not in `address` — else investigation, which changes nothing) and
 runs its steps as written instead of inventing a process: each step hires
@@ -381,26 +381,26 @@ with where it stands (waiting, ready, working, in review, needs you, done,
 skipped) and how often it was sent back (`↺2`).
 The panel wears the Office panel's look — its carpet and floor, its chrome
 header, dark boards edged in neon. In the header you pick a workflow (a
-violet neon picker; Auto picks by the goal's keywords, and the card says
+violet neon picker; Auto picks by the request's keywords, and the card says
 which as you type), and only that one shows, on a board: its sign, its
 flow — `scope → build ∥ ui (optional) → tests → review`, `∥` for steps that
 work side by side — its steps (hover one for its gate, what it waits on and
-its check), the box for the goal, and the agent that leads the run (a cyan
+its check), the box for the request, and the agent that leads the run (a cyan
 picker of the agents installed on the space's machine — Claude Code, pi,
 Antigravity… — kept across restarts). **Hire** (or Ctrl+Enter) runs it on
 its own, apart from the Office panel: a new tab named after the workflow
 in the space you are in, the agent you picked as a workflow boss, its
 brief (the same playbook and hire helpers as the space's boss,
-`hiring.js`) and the goal tagged `[Workflow bugfix] …`, which it runs and
+`hiring.js`) and the request tagged `[Workflow bugfix] …`, which it runs and
 no other. The panel then labels that terminal (`office.workflow`,
-`office.space`, `office.goal`), so its run shows below at once; each Hire
+`office.space`, `office.request`), so its run shows below at once; each Hire
 is a new boss, so runs go side by side. The Office panel only finds these
 bosses by their `office.workflow` label: their hires get desks in the
 workflow's tab and panes beside their boss, while its band, Tell box and
 whiteboard stay with the space's own boss.
 Below, under a RUNS sign, every run on a board edged in where it stands:
 its workflow, `RUNNING`, `NEEDS YOU` or `DONE`, how many steps are done and
-a thin progress bar, its goal, and its boss — a click on the boss, or on a
+a thin progress bar, its request, and its boss — a click on the boss, or on a
 step with a hire, opens their desk window, the same one the whiteboard
 opens. A boss on a workflow also shows it on its whiteboard, a violet tag
 by the PLAN sign.
@@ -493,29 +493,29 @@ it. The pin in its header switches to following the focused pane instead.
 
 #### The boss
 
-The boss is a team lead you give goals to; it hires agents to do the work.
+The boss is a team lead you give requests to; it hires agents to do the work.
 Each space has its own, in a tab named `Boss`; the panel shows one, for the
 space picked in the first dropdown (the space you are in, until you pick
 another; the list marks the spaces that have a boss).
 
-- **The goal box** (a dark board in a faint cyan tube) takes several lines and
+- **The request box** (a dark board in a faint cyan tube) takes several lines and
   grows to six as you type or paste (a spec, a list of steps); `Ctrl+Enter` or
   the button (`Hire ⏎` / `Tell ⏎`, a lit amber neon sign, dim while busy)
-  sends it. Later goals
+  sends it. Later requests
   reach the boss as pasted, lines and all; the first one goes in the boss's
   one-line brief, so its line breaks become spaces.
-- **Which goal it is on** shows under the box (`On: add Google login`), from the
-  boss's `office.goal` label, set each time you send one, so you can come back
-  later and see what the team was asked to do. The last goal you sent to a space
-  stays in `localStorage` (`office.goals`, five per space): with the box empty and
-  no goal yet, it waits there as `Last: …` with **`Use it`** to put it back.
+- **Which request it is on** shows under the box (`On: add Google login`), from the
+  boss's `office.request` label, set each time you send one, so you can come back
+  later and see what the team was asked to do. The last request you sent to a space
+  stays in `localStorage` (`office.requests`, five per space): with the box empty and
+  no request yet, it waits there as `Last: …` with **`Use it`** to put it back.
 - **`■ Stop`** (on the wall, and in the folded band) stops what is typing: the
   boss and its hires at work, each with `hc interrupt`. A boss waiting for your
   answer is left alone: answer it, or close its terminal.
-- **The first goal** for a room hires the boss: `Hire ⏎` opens a `Boss` tab in
+- **The first request** for a room hires the boss: `Hire ⏎` opens a `Boss` tab in
   that space running the orchestrator picked in the second dropdown (the
   agents installed there; Claude Code by default, shown only while the space
-  has no boss) with a short brief and your goal as its first message. The brief
+  has no boss) with a short brief and your request as its first message. The brief
   points it at its **playbook** and repeats the rules that matter most, in
   case it can't read it.
 - **The playbook**, `mods/office-agents/boss.md`, is the job in full; edit it
@@ -529,7 +529,7 @@ another; the list marks the spaces that have a boss).
   working at a time unless you ask for more; the task goes in a quoted heredoc
   (never double quotes, where backticks and `$` would run), and the boss checks
   `first_message.sent` to know it went in; what each role is for, and the
-  parts every task has (goal, area, what not to touch, the check to run, who
+  parts every task has (request, area, what not to touch, the check to run, who
   to report to, the rules, the summary to finish with); hires start no agents
   of their own; checks and other slow commands run as `job-…` terminals
   (`hc run --bg --rm`, then `hc wait`), so the boss stays reachable and a job
@@ -554,11 +554,11 @@ another; the list marks the spaces that have a boss).
   `report`), which lights the flow strip, and its plan in `office.plan`
   (`nav:ok;login;e2e tests`, `:ok` once reviewed, `:merged` once merged), the
   whiteboard; each hire carries `office.task`, the line under its desk, and
-  `office.piece`, its note on the whiteboard. The panel writes `office.goal`
-  itself when you send a goal, so the office knows which goal the plan is for.
+  `office.piece`, its note on the whiteboard. The panel writes `office.request`
+  itself when you send a request, so the office knows which request the plan is for.
   Without labels the office falls back to their screens and titles.
 - **Which terminal is the boss:** the agent in the `Boss` tab that nobody
-  started (never a plain shell: a goal sent to one would run as a command).
+  started (never a plain shell: a request sent to one would run as a command).
   Once found it is labelled `office.role=boss` and `office.space=<space id>`,
   so it stays the boss when you send it back without a pane or rename its tab.
   Its team leads from the tab the boss sits in; if it has no pane, from the tab
@@ -566,7 +566,7 @@ another; the list marks the spaces that have a boss).
   team off the floor.
   A `Boss` tab with no boss running in it (still starting, or its agent gone)
   hires nobody new: wait, or close the tab to hire again.
-- **Later goals** go to the boss you already have (`Tell ⏎`, `hc send`).
+- **Later requests** go to the boss you already have (`Tell ⏎`, `hc send`).
 - **Its hires** are its children in herdr-core: they get a desk in its
   cubicle at once, each with a face of its own (a hire's name says what it is
   for, never which face it wears, so four developers are four people), the
@@ -688,7 +688,7 @@ its terminal.
   `docs.json` (for the splits; it writes nothing and shows nothing else from
   it). In the Office panel it runs `hc read` on the agents waiting for you and
   the boss (only while the panel shows the office), `hc send` when you send a
-  goal or click a quick reply, `hc keys` when you click an answer and `hc
+  request or click a quick reply, `hc keys` when you click an answer and `hc
   interrupt` when you press Stop; what it reads is drawn, never saved. A desk
   dragged to another tab runs `pane.move`, or else `terminal.park`, `hc label`
   (`herdr.space`, `herdr.tab`) and `hc keep` on that terminal. A click

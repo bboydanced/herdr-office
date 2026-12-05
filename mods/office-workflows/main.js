@@ -1,14 +1,14 @@
 // Office workflows: the Workflows panel, in the office's own look (the Office
 // panel's carpet and floor, its chrome header, dark boards edged in neon).
 // On top, a workflow to run: pick one in the header — or Auto, which picks by
-// the goal's keywords as you type — and its card shows its flow, its steps, a
-// box for the goal and the agent to lead it. Hire starts a boss of its own for
+// the request's keywords as you type — and its card shows its flow, its steps, a
+// box for the request and the agent to lead it. Hire starts a boss of its own for
 // that run, apart from the space's boss: a new tab named after the workflow in
 // the space you are in, the agent with the boss's brief (hiring.js) and the
-// goal tagged "[Workflow <id>]", labelled office.workflow so the office finds
+// request tagged "[Workflow <id>]", labelled office.workflow so the office finds
 // it and seats its hires. Below, every run the bosses are on, read from their
 // hc labels (office.workflow, office.plan, and office.piece / office.sendbacks
-// on their hires): where it stands, its goal and boss, and each step as the
+// on their hires): where it stands, its request and boss, and each step as the
 // agent on it; a click opens their desk.
 import { View, div, image, svg } from "gpui-kit";
 import { Popover, Textarea, TextareaState, h_flex, v_flex } from "gpui-base";
@@ -17,7 +17,7 @@ import { bustFigure } from "./figure.js";
 import { bossBrief, briefFiles, underHc } from "./hiring.js";
 import { BOARD, neonColor, neonFrame, neonSign } from "./neon.js";
 import { firstLine } from "./plan.js";
-import { WORKFLOWS, readRuns, roleName, runState, selectWorkflow, stagesOf, statusView, workflowGoal, workflowSteps } from "./lib.js";
+import { WORKFLOWS, readRuns, roleName, runState, selectWorkflow, stagesOf, statusView, workflowRequest, workflowSteps } from "./lib.js";
 
 const READ_EVERY = 2000;
 // The Office panel's look (office-agents main.js): its carpet and floor, its
@@ -72,11 +72,11 @@ export default class OfficeWorkflows extends View {
     this.note = null; // { text, tone }: what Hire just did
     this.known = {}; // machine ("" here) -> the agents installed there
     this.loadingKnown = new Set();
-    this.goal = TextareaState.new({ placeholder: "Goal or issue · Ctrl+Enter" });
-    this.goal.set_auto_grow(2, 6);
-    this.goal.on("submit", (e, cx) => { if (e?.secondary) this.hire(cx); });
+    this.request = TextareaState.new({ placeholder: "Request or issue · Ctrl+Enter" });
+    this.request.set_auto_grow(2, 6);
+    this.request.on("submit", (e, cx) => { if (e?.secondary) this.hire(cx); });
     // Auto shows the workflow it picks as you type.
-    this.goal.on("change", (_e, cx) => { if (this.pick === AUTO) cx.notify(); });
+    this.request.on("change", (_e, cx) => { if (this.pick === AUTO) cx.notify(); });
     // Labels change outside Herdr's own events: read them each tick and
     // redraw only when a run moved.
     this.seen = "";
@@ -119,7 +119,7 @@ export default class OfficeWorkflows extends View {
     return known.find((k) => k.key === this.agentPick) ?? known.find((k) => k.key === DEFAULT_BOSS) ?? known[0] ?? null;
   }
 
-  // The workflow Hire runs: the one picked, or Auto's pick for the goal.
+  // The workflow Hire runs: the one picked, or Auto's pick for the request.
   flowFor(text) {
     if (this.pick !== AUTO) return { workflow: WORKFLOWS.find((w) => w.id === this.pick) ?? WORKFLOWS[0], by: "picked" };
     return selectWorkflow({ title: text });
@@ -139,13 +139,13 @@ export default class OfficeWorkflows extends View {
 
   // Hire: a boss of its own for this run, in a new tab named after the
   // workflow in the space you are in: the agent picked, with the boss's brief
-  // and the goal tagged "[Workflow <id>]" as its first message. Its terminal is
-  // then labelled (office.workflow, office.space, office.goal), so its run
+  // and the request tagged "[Workflow <id>]" as its first message. Its terminal is
+  // then labelled (office.workflow, office.space, office.request), so its run
   // shows here and the office seats its hires, before it has said a word.
   hire(cx) {
-    const goal = this.goal.value() ?? "";
-    const w = this.flowFor(goal).workflow;
-    const text = workflowGoal(w.id, goal);
+    const request = this.request.value() ?? "";
+    const w = this.flowFor(request).workflow;
+    const text = workflowRequest(w.id, request);
     if (!text || this.busy) return;
     const room = this.room();
     if (!room) return this.flash("Open a space first", "blocked", cx);
@@ -161,10 +161,10 @@ export default class OfficeWorkflows extends View {
         const hires = known.map((k) => k.run);
         const { playbook, hire, templates } = await briefFiles(room.machine ?? null, [pick.run, ...hires], appHome(), { exec, readTextFile });
         const before = new Set((panes() ?? []).map((p) => p.terminal).filter(Boolean));
-        run("tab.new", { space: room.id, name: w.title, argv: underHc(pick.run), task: bossBrief({ goal: text, playbook, argv: pick.run, hires, templates, folder, space: room.name, hire, workflow: w.id, steps: workflowSteps(w) }) });
-        this.goal.set_value("");
+        run("tab.new", { space: room.id, name: w.title, argv: underHc(pick.run), task: bossBrief({ request: text, playbook, argv: pick.run, hires, templates, folder, space: room.name, hire, workflow: w.id, steps: workflowSteps(w) }) });
+        this.request.set_value("");
         const boss = await this.newBoss(room.id, w.title, before, cx);
-        if (boss) await hc(["label", boss, `office.workflow=${w.id}`, `office.space=${room.id}`, `office.goal=${oneLine(goal)}`, "office.stage=plan"]).catch(() => null);
+        if (boss) await hc(["label", boss, `office.workflow=${w.id}`, `office.space=${room.id}`, `office.request=${oneLine(request)}`, "office.stage=plan"]).catch(() => null);
         this.flash(boss ? `${w.title} boss hired in ${room.name}` : `${w.title} boss hired: its run shows once it labels itself`, "done", cx);
       } catch (e) {
         this.flash(firstLine(String(e?.message ?? e)) || "Couldn't open its tab", "blocked", cx);
@@ -284,17 +284,17 @@ export default class OfficeWorkflows extends View {
   }
 
   // The picked workflow on a dark board: its sign, how it is picked, its flow
-  // (steps side by side marked ∥), its steps, the goal box, then the agent to
+  // (steps side by side marked ∥), its steps, the request box, then the agent to
   // lead it, where it goes and Hire.
   workflowCard(t, room, known) {
-    const text = this.goal.value() ?? "";
+    const text = this.request.value() ?? "";
     const auto = this.pick === AUTO;
     const { workflow: w, by } = this.flowFor(text);
     const lead = this.agentOf(known);
     const lit = neonColor(FLOW_NEON);
     const accent = t.accent ?? "#f5c47a";
     const why = !auto ? `${plural(w.steps.length, "step")} · Auto picks it for ${(w.keywords ?? []).slice(0, 3).join(", ")}…`
-      : !text.trim() ? "Type the goal: Auto picks by its keywords, else Investigation"
+      : !text.trim() ? "Type the request: Auto picks by its keywords, else Investigation"
       : by === "keyword" ? `Auto picks ${w.title}, by keyword` : "Nothing matched: Auto only investigates";
     const where = !room ? "Open a space first"
       : `A boss of its own in ${room.name}: a ${w.title} tab beside the space's boss`;
@@ -345,10 +345,10 @@ export default class OfficeWorkflows extends View {
         .tooltip(`Keywords: ${(w.keywords ?? []).join(", ")}`).child(why))
       .child(flow)
       .child(v_flex().gap(0).children(steps))
-      .child(div().id("ow-goal").relative().mt(2).min_h(28).px(8).py(3).rounded(R.control).bg(alpha(BOARD, "e6"))
-        .children(neonFrame("ow-goal-neon", GROUP_NEON, R.control, { breathe: false, alpha: "66" }))
-        .cursor_text().on_click(() => this.goal.focus())
-        .child(Textarea.new(this.goal).w_full().text_size(12)))
+      .child(div().id("ow-request").relative().mt(2).min_h(28).px(8).py(3).rounded(R.control).bg(alpha(BOARD, "e6"))
+        .children(neonFrame("ow-request-neon", GROUP_NEON, R.control, { breathe: false, alpha: "66" }))
+        .cursor_text().on_click(() => this.request.focus())
+        .child(Textarea.new(this.request).w_full().text_size(12)))
       .child(h_flex().gap(8).items_center()
         .child(agentPicker)
         .child(div().flex_1().min_w(0).truncate().text_size(10.5)
@@ -358,7 +358,7 @@ export default class OfficeWorkflows extends View {
   }
 
   // A run on a dark board edged in where it stands: its workflow, its state
-  // and progress, its goal, its boss (a click opens the boss's desk), then
+  // and progress, its request, its boss (a click opens the boss's desk), then
   // its steps.
   runCard(run, t) {
     const st = runState(run);
@@ -376,7 +376,7 @@ export default class OfficeWorkflows extends View {
         .child(div().flex_none().text_size(10.5).text_color(NIGHT_OFF).child(`${st.done}/${st.total}`)))
       .child(h_flex().h(3).flex_none().rounded(2).overflow_hidden().bg(alpha(NIGHT_OFF, "40"))
         .child(div().h_full().w(`${pct}%`).bg(color)))
-      .when(Boolean(run.goal), (el) => el.child(div().pt(2).min_w(0).truncate().text_size(12).text_color(NIGHT_TEXT).child(run.goal)))
+      .when(Boolean(run.request), (el) => el.child(div().pt(2).min_w(0).truncate().text_size(12).text_color(NIGHT_TEXT).child(run.request)))
       .child(h_flex().id(`${id}-boss`).h(22).px(4).gap(6).items_center().rounded(R.control).cursor_pointer().hover((s) => s.bg(NIGHT_HOVER))
         .tooltip(`${where}\nClick: the boss's desk`)
         .on_click(() => this.openDesk(run.boss, "manager"))
