@@ -1,0 +1,157 @@
+// Usage collector for the Office sidebar's usage meter. A plain Node script (no dependencies)
+// the office-agents mod runs every few minutes; it reads the session logs Claude Code and
+// Codex already keep on this machine and prints one JSON document: tokens and estimated
+// cost per day, per CLI, per model, for the last 8 days. Nothing leaves the machine.
+//
+//   node usage-collect.mjs [--days 8] [--home <dir>]
+//
+// Prices come from usage-prices.json beside this file (USD per 1M tokens); a model with no
+// price entry still has its tokens counted, with cost null — the sidebar shows tokens only.
+// The pure functions are exported for test/usage.test.mjs.
+
+import { existsSync, readFileSync, readdirSync, statSync } from "node:fs";
+import { homedir } from "node:os";
+import { dirname, join } from "node:path";
+import { fileURLToPath } from "node:url";
+
+export const dayKey = (ts) => {
+  const d = new Date(ts);
+  if (Number.isNaN(d.getTime())) return null;
+  const p = (n) => String(n).padStart(2, "0");
+  return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}`;
+};
+
+// One Claude Code log line -> a usage event, or null. Assistant messages carry the usage;
+// the same message can be logged more than once, so callers dedupe by id.
+export function claudeUsage(obj) {
+  if (obj?.type !== "assistant" || !obj.message?.usage) return null;
+  const u = obj.message.usage;
+  return {
+    cli: "claude",
+    ts: obj.timestamp,
+    model: obj.message.model || "unknown",
+    id: obj.message.id || null,
+    input: u.input_tokens || 0,
+    output: u.output_tokens || 0,
+    cacheRead: u.cache_read_input_tokens || 0,
+    cacheWrite: u.cache_creation_input_tokens || 0,
+  };
+}
+
+// One Codex log line -> a usage event, or null. token_count events carry the last turn's
+// usage; the model comes from the file's latest turn_context (the collector tracks it).
+export function codexUsage(obj, model) {
+  if (obj?.type !== "event_msg" || obj.payload?.type !== "token_count") return null;
+  const u = obj.payload.info?.last_token_usage;
+  if (!u) return null;
+  const cached = u.cached_input_tokens || 0;
+  return {
+    cli: "codex",
+    ts: obj.timestamp,
+    model: model || "codex",
+    id: null,
+    input: Math.max(0, (u.input_tokens || 0) - cached),
+    output: u.output_tokens || 0,
+    cacheRead: cached,
+    cacheWrite: 0,
+  };
+}
+
+export const tokensOf = (e) => e.input + e.output + e.cacheRead + e.cacheWrite;
+
+// USD cost of one event, or null when the model has no price entry.
+export function costOf(e, prices) {
+  const p = prices?.[e.model];
+  if (!p) return null;
+  const m = 1_000_000;
+  return (e.input * p.input + e.output * p.output + e.cacheRead * (p.cacheRead ?? p.input * 0.1) + e.cacheWrite * (p.cacheWrite ?? p.input * 1.25)) / m;
+}
+
+// events -> [{ date, clis: { claude: { tokens, cost, models: { model: { tokens, cost } } } } }],
+// newest day first. cost is null when no event that day had a priced model.
+export function aggregate(events, prices) {
+  const days = new Map();
+  for (const e of events) {
+    const date = dayKey(e.ts);
+    if (!date) continue;
+    if (!days.has(date)) days.set(date, new Map());
+    const clis = days.get(date);
+    if (!clis.has(e.cli)) clis.set(e.cli, { tokens: 0, cost: 0, priced: false, models: new Map() });
+    const c = clis.get(e.cli);
+    const cost = costOf(e, prices);
+    const t = tokensOf(e);
+    c.tokens += t;
+    if (cost !== null) { c.cost += cost; c.priced = true; }
+    if (!c.models.has(e.model)) c.models.set(e.model, { tokens: 0, cost: 0, priced: false });
+    const m = c.models.get(e.model);
+    m.tokens += t;
+    if (cost !== null) { m.cost += cost; m.priced = true; }
+  }
+  return [...days.entries()]
+    .sort((a, b) => (a[0] < b[0] ? 1 : -1))
+    .map(([date, clis]) => ({
+      date,
+      clis: Object.fromEntries([...clis.entries()].map(([cli, c]) => [cli, {
+        tokens: c.tokens,
+        cost: c.priced ? c.cost : null,
+        models: Object.fromEntries([...c.models.entries()].map(([model, m]) => [model, { tokens: m.tokens, cost: m.priced ? m.cost : null }])),
+      }])),
+    }));
+}
+
+function* jsonlFiles(root, sinceMs) {
+  if (!existsSync(root)) return;
+  const walk = function* (dir) {
+    for (const name of readdirSync(dir)) {
+      const p = join(dir, name);
+      const st = statSync(p);
+      if (st.isDirectory()) yield* walk(p);
+      else if (name.endsWith(".jsonl") && st.mtimeMs >= sinceMs) yield p;
+    }
+  };
+  yield* walk(root);
+}
+
+function readEvents(file, parse) {
+  const out = [];
+  let text;
+  try { text = readFileSync(file, "utf8"); } catch { return out; }
+  let model = null;
+  for (const line of text.split("\n")) {
+    if (!line.trim()) continue;
+    let obj;
+    try { obj = JSON.parse(line); } catch { continue; }
+    if (obj?.type === "turn_context" && obj.payload?.model) model = obj.payload.model;
+    const ev = parse(obj, model);
+    if (ev) out.push(ev);
+  }
+  return out;
+}
+
+export function collect(homeDir, days = 8, prices = {}) {
+  const since = Date.now() - days * 86_400_000;
+  const events = [];
+  const seen = new Set();
+  for (const f of jsonlFiles(join(homeDir, ".claude", "projects"), since)) {
+    for (const ev of readEvents(f, (o) => claudeUsage(o))) {
+      if (ev.id) { if (seen.has(ev.id)) continue; seen.add(ev.id); }
+      events.push(ev);
+    }
+  }
+  for (const f of jsonlFiles(join(homeDir, ".codex", "sessions"), since)) {
+    events.push(...readEvents(f, (o, m) => codexUsage(o, m)));
+  }
+  const cutoff = dayKey(new Date(since));
+  return { generatedAt: new Date().toISOString(), days: aggregate(events, prices).filter((d) => d.date >= cutoff) };
+}
+
+const isMain = process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1];
+if (isMain) {
+  const args = process.argv.slice(2);
+  const opt = (name, dflt) => { const i = args.indexOf(name); return i >= 0 ? args[i + 1] : dflt; };
+  const here = dirname(fileURLToPath(import.meta.url));
+  let prices = {};
+  try { prices = JSON.parse(readFileSync(join(here, "usage-prices.json"), "utf8")); } catch {}
+  const out = collect(opt("--home", homedir()), Number(opt("--days", "8")) || 8, prices);
+  process.stdout.write(JSON.stringify(out));
+}

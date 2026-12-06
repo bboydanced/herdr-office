@@ -51,6 +51,7 @@ import { lobbyTabs } from "./lobby.js";
 import { groupOf, loadGroups, planGroups, saveGroups } from "./groups.js";
 import { branchesOf, nestRows, roomCount } from "./worktrees.js";
 import { LAMP } from "./card.js";
+import { fmtCost, fmtTokens, usageRows, weekTip } from "./usage.js";
 
 const JOBS_FILE = `${appHome()}/mods/office-agents/jobs.json`;
 // The inspector's height; how often the panel reads the questions of those
@@ -128,6 +129,11 @@ const DIFF_EVERY = 15000;
 // After hours: what finished or waited for you while you were away (the
 // sidebar writes it, the panel's morning memo reads it), and the switch.
 const NIGHT_LOG = "office.nightLog";
+// The usage meter (usage.js + usage-collect.mjs): the sidebar runs the collector every
+// USAGE_EVERY and shares the result; the list draws it under the staff.
+const USAGE_KEY = "office.usage";
+const USAGE_EVERY = 300000;
+const COLLECTOR = `${appHome()}/mods/office-agents/usage-collect.mjs`;
 const AFTER_HOURS = "office.afterHours";
 const readJson = (key, fallback) => { try { return JSON.parse(localStorage.getItem(key)) ?? fallback; } catch { return fallback; } };
 const afterHoursOn = () => shared(AFTER_HOURS) ?? localStorage.getItem(AFTER_HOURS) !== "off";
@@ -323,6 +329,8 @@ export default class Office extends View {
       this.seen = null; // address -> status, a tick ago
       if (!Array.isArray(shared(NIGHT_LOG))) setShared(NIGHT_LOG, readJson(NIGHT_LOG, []));
       cx.timer.every(READ_EVERY, () => { this.seat(); this.watchNight(); });
+      cx.timer.every(USAGE_EVERY, () => this.collectUsage(cx));
+      this.collectUsage(cx);
     }
     cx.spawn(async (cx) => {
       const text = await readTextFile(JOBS_FILE).catch(() => null);
@@ -772,7 +780,42 @@ export default class Office extends View {
       .child(this.wall())
       .child(v_flex().id("office-agent-rows").flex_1().min_h(0).px(8).pt(4).pb(14).gap(1).bg(withAlpha(t.canvas, "d9")).overflow_y_scrollbar()
         .children(deck.flatMap((part) => (part.band ? [band(part)] : part.rows.flatMap((r) => r.staff.map((d) => row(r, d))))))
-        .when(!deck.length, (el) => el.child(div().p(8).text_size(11.5).text_color(t.dim).child("Nobody in yet. Open a space to start."))));
+        .when(!deck.length, (el) => el.child(div().p(8).text_size(11.5).text_color(t.dim).child("Nobody in yet. Open a space to start."))))
+      .when(this.usageBlock(t) !== null, (el) => el.child(this.usageBlock(t)));
+  }
+
+  // Run the usage collector (a Node script reading the CLIs' own session logs on this
+  // machine) and share the result, when it changed. Silent when node or the logs are absent.
+  collectUsage(cx) {
+    cx.spawn(async (cx) => {
+      const r = await exec("node", [COLLECTOR], { timeout: 60000 }).catch(() => null);
+      if (!r || r.code !== 0 || !r.stdout) return;
+      let data;
+      try { data = JSON.parse(r.stdout); } catch { return; }
+      if (JSON.stringify(shared(USAGE_KEY)?.days ?? null) === JSON.stringify(data.days ?? null)) return;
+      setShared(USAGE_KEY, data);
+      cx.notify();
+    });
+  }
+
+  // "Usage · today": one row per CLI with tokens today — a bar against its busiest day
+  // this week, the token count and the estimated cost. Null when nothing was collected.
+  usageBlock(t) {
+    const d = new Date();
+    const p = (n) => String(n).padStart(2, "0");
+    const rows = usageRows(shared(USAGE_KEY), `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}`);
+    if (!rows.length) return null;
+    const barW = Math.max(20, (Number.isFinite(this.sideW) ? this.sideW : 300) - 196);
+    return v_flex().id("office-usage").flex_none().gap(3).px(10).pt(6).pb(8).bg(t.chrome)
+      .child(div().text_size(10).font_semibold().text_color(t.dim).child("USAGE · TODAY"))
+      .children(rows.map((r) => h_flex().gap(6).items_center()
+        .tooltip(`Estimated from the CLI's own session logs on this machine.\n${weekTip(r)}`)
+        .child(div().w(46).flex_none().text_size(10.5).text_color(t.foreground).child(r.label))
+        .child(div().w(barW).h(5).flex_none().rounded(2).bg(t.raised)
+          .child(div().w(Math.max(2, Math.round(barW * r.frac))).h(5).rounded(2).bg(t.accent)))
+        .child(div().flex_1())
+        .child(div().flex_none().text_size(10.5).text_color(t.foreground).child(fmtTokens(r.tokens)))
+        .child(div().w(40).flex_none().text_size(10).text_color(t.dim).child(fmtCost(r.cost)))));
   }
 
   // A rail too narrow for the list: one face per agent, framed in its status colour.
