@@ -750,10 +750,13 @@ its terminal.
 
 ### The usage meter
 
-A thin strip under the sidebar's footer shows **Usage · today**: one horizontal row —
-for each of Claude Code, Codex and Antigravity (agy), the tokens it has used today and
-what they would cost at list prices (hover for the last 7 days). On a day with no usage
-yet it shows the most recent day instead, labelled by its date.
+The status bar — beside Herdr's own "This computer · branch · agent" readout — shows
+**Usage · today**: for each of Claude Code, Codex and Antigravity (agy), the tokens it
+has used today and what they would cost at list prices. Hover a CLI for the detail: the
+day's per-model split, the last 7 days, and — for Codex, whose logs carry them — its
+rate-limit windows with their reset times (Claude's and agy's logs hold no quota data,
+so nothing is shown for them). On a day with no usage yet the bar shows the most recent
+day instead, labelled by its date.
 A small Node collector (`mods/office-agents/usage-collect.mjs`, run by the sidebar every
 five minutes) reads the logs those CLIs already keep on your machine —
 `~/.claude/projects`, `~/.codex/sessions` and the Antigravity transcripts under

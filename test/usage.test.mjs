@@ -58,12 +58,23 @@ ok(C.agyModelFrom({ type: "USER_INPUT", content: "hello" }, "gemini-4-neon") ===
 const adays = C.aggregate([aev], { "gemini-4-neon": { input: 3, output: 15, cacheRead: 0.15 } });
 ok(adays[0].clis.agy.tokens === 5920 && near(adays[0].clis.agy.cost, (800 * 3 + 120 * 15 + 5000 * 0.15) / 1e6), "agy aggregates with gemini prices");
 
-// the footer strip: pre-formatted, today first, latest day as fallback
-const strip = U.usageStrip(data, today);
-ok(strip && strip.label === "USAGE · TODAY" && strip.items.length === 2 && strip.items[0].text.includes("·"), "strip: today, formatted items");
-const old = U.usageStrip(data, "2026-12-07");
-ok(old && old.label === "USAGE · 12-06" && old.items.length === 2, "strip: falls back to the latest day, labelled by date");
-ok(U.usageStrip({ days: [] }, today) === null && U.usageStrip(null, today) === null, "strip: null when nothing was collected");
+// the status bar payload: compact items, detail in the tooltip, latest-day fallback
+const bar = U.usageBar(data, today);
+ok(bar && bar.label === "USAGE · TODAY" && bar.items.length === 2 && bar.items[0].text.includes("·"), "bar: today, formatted items");
+ok(bar.items[0].tip.includes("claude-sonnet-4-5") && bar.items[0].tip.includes("7 days"), "bar tooltip: models and the week");
+const old = U.usageBar(data, "2026-12-07");
+ok(old && old.label === "USAGE · 12-06" && old.items.length === 2, "bar: falls back to the latest day, labelled by date");
+ok(U.usageBar({ days: [] }, today) === null && U.usageBar(null, today) === null, "bar: null when nothing was collected");
+
+// codex rate limits: newest wins, resets normalise, tooltip shows them
+const limObj = { type: "event_msg", timestamp: "2026-12-06T05:00:00Z", payload: { type: "token_count", info: { rate_limits: { primary: { used_percent: 42, window_minutes: 300, resets_at: 1765000000 }, secondary: { used_percent: 18, window_minutes: 10080, resets_at: "2026-12-08T09:00:00Z" } } } } };
+const lim = C.codexLimits(limObj);
+ok(lim && lim.primary.usedPct === 42 && lim.primary.resetsAt.startsWith("20") && lim.secondary.windowMins === 10080, "codex limits parsed and normalised");
+ok(C.codexLimits(claudeLine) === null && C.codexLimits({ type: "event_msg", payload: { type: "token_count", info: {} } }) === null, "no limits -> null");
+const withLim = { days: data.days, limits: { codex: lim } };
+const codexItem = U.usageBar(withLim, today).items.find((i) => i.cli === "codex");
+ok(codexItem.tip.includes("42% used") && codexItem.tip.includes("resets"), "bar tooltip: codex resets shown");
+ok(U.fmtReset(new Date(Date.now() + 2 * 3600_000).toISOString()).includes(":"), "fmtReset: today is a bare time");
 
 console.log(`usage: ${pass} passed, ${fail} failed`);
 process.exit(fail ? 1 : 0);

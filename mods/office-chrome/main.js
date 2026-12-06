@@ -34,14 +34,15 @@ export default class WorkspaceChrome extends View {
     const t = theme();
     const collapsed = narrow();
     if (props()?.usage) {
-      // The usage strip: a horizontal row under the footer, fed by office-agents'
-      // collector through the shared "office.usageStrip" (pre-formatted there).
-      const strip = shared("office.usageStrip");
-      if (collapsed || !strip?.items?.length) return v_flex().size_full().bg(t.chrome);
-      return h_flex().size_full().px(10).gap(7).items_center().overflow_hidden().bg(t.chrome).border_t(1).border_color(t.border)
-        .child(div().flex_none().text_size(9).font_bold().text_color(t.dim).child(strip.label))
-        .children(strip.items.map((it) => h_flex().flex_none().gap(4).items_center()
-          .tooltip(`Estimated from the CLI's own session logs on this machine.\n${it.tip ?? ""}`)
+      // The usage bar: the office's block in the status bar, right of workspace-status.
+      // Fed by office-agents' collector through the shared "office.usageBar"
+      // (pre-formatted there, detail and all — this block only draws it).
+      const bar = shared("office.usageBar");
+      if (!bar?.items?.length) return v_flex().size_full().bg(t.chrome);
+      return h_flex().size_full().px(10).gap(7).items_center().overflow_hidden().bg(t.chrome)
+        .child(div().flex_none().text_size(9).font_bold().text_color(t.dim).child(bar.label))
+        .children(bar.items.map((it) => h_flex().flex_none().gap(4).items_center()
+          .tooltip(it.tip ?? "")
           .child(div().text_size(10.5).font_semibold().text_color(t.foreground).child(it.label))
           .child(div().text_size(10.5).text_color(t.dim).child(it.text))));
     }

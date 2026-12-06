@@ -45,24 +45,47 @@ export const weekTip = (row) => row.week
   .map((d) => `${d.date.slice(5)}: ${fmtTokens(d.tokens)}${d.cost !== null ? ` (${fmtCost(d.cost)})` : ""}`)
   .join(" · ");
 
-// The footer strip's payload: pre-formatted, so office-chrome only has to draw it.
-// Today's rows; when today has nothing yet, the most recent day with any usage,
-// labelled by its date — an empty strip would look like a broken one.
-export function usageStrip(data, today) {
+// A rate-limit reset, the short way: "14:20" today, "Mon 14:20" this week, else a date.
+export const fmtReset = (ts) => {
+  const d = new Date(ts);
+  if (Number.isNaN(d.getTime())) return "";
+  const p = (n) => String(n).padStart(2, "0");
+  const hm = `${p(d.getHours())}:${p(d.getMinutes())}`;
+  const now = new Date();
+  if (d.toDateString() === now.toDateString()) return hm;
+  if (d.getTime() - now.getTime() < 7 * 86_400_000 && d.getTime() > now.getTime()) return `${["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"][d.getDay()]} ${hm}`;
+  return `${p(d.getMonth() + 1)}-${p(d.getDate())} ${hm}`;
+};
+
+const windowLabel = (mins) => (mins == null ? "window" : mins < 1440 ? `${Math.round(mins / 60)}h window` : `${Math.round(mins / 1440)}d window`);
+
+// The status bar's payload: compact items for the bar itself, and per CLI a tooltip
+// with the detail — the day's models, the week, and rate-limit resets where the
+// CLI's own logs carry them (Codex does; Claude's and agy's logs do not, so nothing
+// is invented for them). Today first; the latest day with usage as the fallback.
+export function usageBar(data, today) {
   const days = data?.days ?? [];
-  const label = (date) => (date === today ? "USAGE · TODAY" : `USAGE · ${date.slice(5)}`);
   for (const date of [today, ...days.map((d) => d.date)]) {
     const rows = usageRows(data, date);
-    if (rows.length) {
+    if (!rows.length) continue;
+    const day = days.find((d) => d.date === date);
+    const items = rows.map((r) => {
+      const models = Object.entries(day?.clis?.[r.cli]?.models ?? {})
+        .sort((a, b) => b[1].tokens - a[1].tokens)
+        .map(([m, v]) => `  ${m}: ${fmtTokens(v.tokens)}${v.cost !== null ? ` · ${fmtCost(v.cost)}` : ""}`);
+      const lines = [`${r.label} · ${date === today ? "today" : date}: ${fmtTokens(r.tokens)} tokens${r.cost !== null ? ` · ${fmtCost(r.cost)} est.` : ""}`, ...models, `  7 days — ${weekTip(r)}`];
+      const lim = r.cli === "codex" ? data?.limits?.codex : null;
+      for (const w of [lim?.primary, lim?.secondary]) {
+        if (w && w.usedPct !== null && w.resetsAt) lines.push(`  ${windowLabel(w.windowMins)}: ${Math.round(w.usedPct)}% used · resets ${fmtReset(w.resetsAt)}`);
+      }
       return {
-        label: label(date),
-        items: rows.map((r) => ({
-          label: r.label,
-          text: r.cost !== null && r.cost !== undefined ? `${fmtTokens(r.tokens)} · ${fmtCost(r.cost)}` : fmtTokens(r.tokens),
-          tip: weekTip(r),
-        })),
+        cli: r.cli,
+        label: r.label,
+        text: r.cost !== null && r.cost !== undefined ? `${fmtTokens(r.tokens)} · ${fmtCost(r.cost)}` : fmtTokens(r.tokens),
+        tip: lines.join("\n"),
       };
-    }
+    });
+    return { label: date === today ? "USAGE · TODAY" : `USAGE · ${date.slice(5)}`, items };
   }
   return null;
 }

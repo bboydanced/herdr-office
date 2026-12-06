@@ -97,6 +97,21 @@ export function agyModelFrom(obj, current) {
   return m ? agyModelKey(m[1]) || current : current;
 }
 
+// Codex token_count events also carry the account's rate limits (recent versions):
+// the newest one wins. resets_at arrives as epoch seconds or an ISO string; both
+// normalise to an ISO timestamp. Returns null when the event has none.
+export function codexLimits(obj) {
+  const rl = obj?.payload?.info?.rate_limits;
+  if (!rl || (obj?.type !== "event_msg" || obj.payload?.type !== "token_count")) return null;
+  const norm = (w) => {
+    if (!w) return null;
+    let at = w.resets_at;
+    if (typeof at === "number") at = new Date(at < 1e12 ? at * 1000 : at).toISOString();
+    return { usedPct: typeof w.used_percent === "number" ? w.used_percent : null, windowMins: w.window_minutes ?? null, resetsAt: at ?? null };
+  };
+  return { at: obj.timestamp, primary: norm(rl.primary), secondary: norm(rl.secondary) };
+}
+
 export const tokensOf = (e) => e.input + e.output + e.cacheRead + e.cacheWrite;
 
 // USD cost of one event, or null when the model has no price entry.
@@ -150,6 +165,26 @@ function* jsonlFiles(root, sinceMs) {
     }
   };
   yield* walk(root);
+}
+
+// A Codex session file: its usage events plus the newest rate limits it mentions.
+function readCodexFile(file) {
+  const events = [];
+  let limits = null;
+  let text;
+  try { text = readFileSync(file, "utf8"); } catch { return { events, limits }; }
+  let model = null;
+  for (const line of text.split("\n")) {
+    if (!line.trim()) continue;
+    let obj;
+    try { obj = JSON.parse(line); } catch { continue; }
+    if (obj?.type === "turn_context" && obj.payload?.model) model = obj.payload.model;
+    const ev = codexUsage(obj, model);
+    if (ev) events.push(ev);
+    const lim = codexLimits(obj);
+    if (lim && (!limits || String(lim.at) > String(limits.at))) limits = lim;
+  }
+  return { events, limits };
 }
 
 function readEvents(file, parse) {
@@ -209,14 +244,19 @@ export function collect(homeDir, days = 8, prices = {}) {
       events.push(ev);
     }
   }
+  let limits = null;
   for (const f of jsonlFiles(join(homeDir, ".codex", "sessions"), since)) {
-    events.push(...readEvents(f, (o, m) => codexUsage(o, m)));
+    const got = readCodexFile(f);
+    events.push(...got.events);
+    if (got.limits && (!limits || String(got.limits.at) > String(limits.at))) limits = got.limits;
   }
   for (const brain of [join(homeDir, ".gemini", "antigravity-cli", "brain"), join(homeDir, ".gemini", "antigravity", "brain")]) {
     for (const f of agyTranscript(brain, since)) events.push(...readAgyEvents(f));
   }
   const cutoff = dayKey(new Date(since));
-  return { generatedAt: new Date().toISOString(), days: aggregate(events, prices).filter((d) => d.date >= cutoff) };
+  const out = { generatedAt: new Date().toISOString(), days: aggregate(events, prices).filter((d) => d.date >= cutoff) };
+  if (limits) out.limits = { codex: limits };
+  return out;
 }
 
 const isMain = process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1];

@@ -51,7 +51,7 @@ import { lobbyTabs } from "./lobby.js";
 import { groupOf, loadGroups, planGroups, saveGroups } from "./groups.js";
 import { branchesOf, nestRows, roomCount } from "./worktrees.js";
 import { LAMP } from "./card.js";
-import { usageStrip } from "./usage.js";
+import { usageBar } from "./usage.js";
 
 const JOBS_FILE = `${appHome()}/mods/office-agents/jobs.json`;
 // The inspector's height; how often the panel reads the questions of those
@@ -130,10 +130,10 @@ const DIFF_EVERY = 15000;
 // sidebar writes it, the panel's morning memo reads it), and the switch.
 const NIGHT_LOG = "office.nightLog";
 // The usage meter (usage.js + usage-collect.mjs): the sidebar runs the collector every
-// USAGE_EVERY and shares the result plus a pre-formatted strip, which office-chrome
-// draws as a horizontal row under the sidebar's footer.
+// USAGE_EVERY and shares the result plus a pre-formatted bar payload, which
+// office-chrome draws in the status bar, right of the sidebar's footer.
 const USAGE_KEY = "office.usage";
-const USAGE_STRIP = "office.usageStrip";
+const USAGE_BAR = "office.usageBar";
 const USAGE_EVERY = 300000;
 const COLLECTOR = `${appHome()}/mods/office-agents/usage-collect.mjs`;
 const AFTER_HOURS = "office.afterHours";
@@ -797,7 +797,7 @@ export default class Office extends View {
       setShared(USAGE_KEY, data);
       const d = new Date();
       const p = (n) => String(n).padStart(2, "0");
-      setShared(USAGE_STRIP, usageStrip(data, `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}`));
+      setShared(USAGE_BAR, usageBar(data, `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}`));
       cx.notify();
     });
   }
