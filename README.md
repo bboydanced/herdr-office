@@ -750,12 +750,15 @@ its terminal.
 
 ### The usage meter
 
-Under the staff list, the sidebar shows **Usage · today**: for each of Claude Code and
-Codex, the tokens it has used today and what they would cost at list prices, with a bar
-against its busiest day this week (hover for the last 7 days). A small Node collector
-(`mods/office-agents/usage-collect.mjs`, run by the sidebar every five minutes) reads the
-session logs those CLIs already keep on your machine — `~/.claude/projects` and
-`~/.codex/sessions` — and nothing leaves the machine. Prices live in
+Under the staff list, the sidebar shows **Usage · today**: for each of Claude Code,
+Codex and Antigravity (agy), the tokens it has used today and what they would cost at
+list prices, with a bar against its busiest day this week (hover for the last 7 days).
+A small Node collector (`mods/office-agents/usage-collect.mjs`, run by the sidebar every
+five minutes) reads the logs those CLIs already keep on your machine —
+`~/.claude/projects`, `~/.codex/sessions` and the Antigravity transcripts under
+`~/.gemini/antigravity-cli/brain` and `~/.gemini/antigravity/brain` — and nothing
+leaves the machine. For agy only steps with native token counters are counted, never
+estimates. Prices live in
 `mods/office-agents/usage-prices.json`; edit them freely. A model with no price entry is
 counted in tokens, without a cost.
 

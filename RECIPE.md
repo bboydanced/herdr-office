@@ -83,8 +83,8 @@ merges always wait for your approval.
 - `mods/office-browser` — a link handler: cmd-clicked URLs open in
   terminal-browser in a pane beside the click, when it is installed
 - Inside `mods/office-agents`: `usage-collect.mjs`, a Node collector that
-  reads the Claude Code and Codex session logs on the machine and feeds
-  the sidebar's usage meter (tokens and estimated cost today)
+  reads the Claude Code, Codex and Antigravity session logs on the machine
+  and feeds the sidebar's usage meter (tokens and estimated cost today)
 
 ## Install
 
@@ -123,9 +123,11 @@ spelled out in the README.
 - Hires run shell commands through `hc` jobs for checks (test runs and the
   like) — the commands come from the workflow's `check` fields and the
   project's own tooling.
-- The usage meter's collector (Node) reads the session logs Claude Code
-  and Codex already keep on your machine (`~/.claude/projects`,
-  `~/.codex/sessions`) every five minutes. It sends nothing anywhere.
+- The usage meter's collector (Node) reads the session logs Claude Code,
+  Codex and Antigravity already keep on your machine (`~/.claude/projects`,
+  `~/.codex/sessions`, `~/.gemini/antigravity-cli/brain`,
+  `~/.gemini/antigravity/brain`) every five minutes. It sends nothing
+  anywhere.
 - The Files panel's Search tab runs ripgrep (`rg`) where the repo lives,
   and its Replace rewrites files in place with perl — only after showing
   you the plan, and only in files git calls clean.

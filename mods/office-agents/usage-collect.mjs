@@ -1,7 +1,9 @@
 // Usage collector for the Office sidebar's usage meter. A plain Node script (no dependencies)
-// the office-agents mod runs every few minutes; it reads the session logs Claude Code and
-// Codex already keep on this machine and prints one JSON document: tokens and estimated
-// cost per day, per CLI, per model, for the last 8 days. Nothing leaves the machine.
+// the office-agents mod runs every few minutes; it reads the session logs Claude Code, Codex
+// and Antigravity (agy) already keep on this machine and prints one JSON document: tokens
+// and estimated cost per day, per CLI, per model, for the last 8 days. Nothing leaves the
+// machine. The agy transcript format follows the reverse-engineered schema in the
+// agy-token-stats project (MIT): PLANNER_RESPONSE steps carry native token counters.
 //
 //   node usage-collect.mjs [--days 8] [--home <dir>]
 //
@@ -55,6 +57,44 @@ export function codexUsage(obj, model) {
     cacheRead: cached,
     cacheWrite: 0,
   };
+}
+
+// One Antigravity transcript step -> a usage event, or null. Only PLANNER_RESPONSE steps
+// with native counters count; a step without them is skipped, never estimated. agy's
+// input_tokens is the uncached part (cache reads are separate), like Claude's.
+export function agyUsage(obj, model) {
+  if ((obj?.type ?? obj?.event) !== "PLANNER_RESPONSE") return null;
+  const hasIn = typeof obj.input_tokens === "number";
+  const hasOut = typeof obj.output_tokens === "number";
+  if (!hasIn && !hasOut) return null;
+  return {
+    cli: "agy",
+    ts: obj.created_at,
+    model: model || "agy",
+    id: null,
+    input: hasIn ? Math.max(0, obj.input_tokens) : 0,
+    output: hasOut ? Math.max(0, obj.output_tokens) : 0,
+    cacheRead: typeof obj.cache_read_tokens === "number" ? Math.max(0, obj.cache_read_tokens) : 0,
+    cacheWrite: 0,
+  };
+}
+
+// Display names ("Gemini 3.1 Pro (High)") -> price-table keys ("gemini-3.1-pro").
+export const agyModelKey = (name) => String(name ?? "")
+  .toLowerCase()
+  .replace(/\([^)]*\)/g, " ")
+  .replace(/[\s_]+/g, "-")
+  .replace(/[^a-z0-9.-]/g, "")
+  .replace(/-+/g, "-")
+  .replace(/^-|-$/g, "");
+
+// The model a conversation is using, as its USER_INPUT steps report it: agy logs a
+// "changed setting `Model Selection` from X to Y." line whenever the user switches.
+const MODEL_SELECTION_RE = /changed setting `?Model Selection`? from [^\n]+? to ([^\n]+?)\.(?=\s|<|$)/;
+export function agyModelFrom(obj, current) {
+  if ((obj?.type ?? obj?.event) !== "USER_INPUT" || typeof obj.content !== "string") return current;
+  const m = MODEL_SELECTION_RE.exec(obj.content);
+  return m ? agyModelKey(m[1]) || current : current;
 }
 
 export const tokensOf = (e) => e.input + e.output + e.cacheRead + e.cacheWrite;
@@ -128,6 +168,37 @@ function readEvents(file, parse) {
   return out;
 }
 
+// One conversation's transcript: the full log when there is one, else the plain one —
+// never both, or every step would count twice.
+function agyTranscript(brainRoot, since) {
+  const files = [];
+  if (!existsSync(brainRoot)) return files;
+  for (const id of readdirSync(brainRoot)) {
+    const logs = join(brainRoot, id, ".system_generated", "logs");
+    for (const name of ["transcript_full.jsonl", "transcript.jsonl"]) {
+      const p = join(logs, name);
+      if (existsSync(p) && statSync(p).mtimeMs >= since) { files.push(p); break; }
+    }
+  }
+  return files;
+}
+
+function readAgyEvents(file) {
+  const out = [];
+  let text;
+  try { text = readFileSync(file, "utf8"); } catch { return out; }
+  let model = null;
+  for (const line of text.split("\n")) {
+    if (!line.trim()) continue;
+    let obj;
+    try { obj = JSON.parse(line); } catch { continue; }
+    model = agyModelFrom(obj, model);
+    const ev = agyUsage(obj, model);
+    if (ev) out.push(ev);
+  }
+  return out;
+}
+
 export function collect(homeDir, days = 8, prices = {}) {
   const since = Date.now() - days * 86_400_000;
   const events = [];
@@ -140,6 +211,9 @@ export function collect(homeDir, days = 8, prices = {}) {
   }
   for (const f of jsonlFiles(join(homeDir, ".codex", "sessions"), since)) {
     events.push(...readEvents(f, (o, m) => codexUsage(o, m)));
+  }
+  for (const brain of [join(homeDir, ".gemini", "antigravity-cli", "brain"), join(homeDir, ".gemini", "antigravity", "brain")]) {
+    for (const f of agyTranscript(brain, since)) events.push(...readAgyEvents(f));
   }
   const cutoff = dayKey(new Date(since));
   return { generatedAt: new Date().toISOString(), days: aggregate(events, prices).filter((d) => d.date >= cutoff) };

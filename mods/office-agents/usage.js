@@ -1,7 +1,7 @@
 // The usage meter's display helpers: pure functions over the collector's JSON
 // (mods/office-agents/usage-collect.mjs), kept apart from main.js so tests can pin them.
 
-export const CLI_LABEL = { claude: "Claude", codex: "Codex" };
+export const CLI_LABEL = { claude: "Claude", codex: "Codex", agy: "Agy" };
 
 export const fmtTokens = (n) => {
   if (!Number.isFinite(n) || n <= 0) return "0";

@@ -45,5 +45,18 @@ ok(rows[0].frac < 1 && rows[0].frac > 0, "frac is today's share of the busiest d
 ok(U.usageRows(data, "1999-01-01").length === 0, "no rows for a day with no usage");
 ok(U.weekTip(rows[0]).includes("12-04"), "tooltip covers the week");
 
+// agy transcripts
+const agyStep = { type: "PLANNER_RESPONSE", created_at: "2026-12-06T06:00:00Z", input_tokens: 800, cache_read_tokens: 5000, output_tokens: 120 };
+const aev = C.agyUsage(agyStep, "gemini-4-neon");
+ok(aev && aev.cli === "agy" && aev.input === 800 && aev.cacheRead === 5000 && C.tokensOf(aev) === 5920, "agy step parsed, input is the uncached part");
+ok(C.agyUsage({ type: "PLANNER_RESPONSE", created_at: "2026-12-06T06:00:00Z" }, "x") === null, "agy step without native counters skipped, not estimated");
+ok(C.agyUsage({ type: "USER_INPUT", input_tokens: 5 }, "x") === null, "non-planner step ignored");
+ok(C.agyModelKey("Gemini 3.1 Pro (High)") === "gemini-3.1-pro" && C.agyModelKey("Gemini 4 Neon") === "gemini-4-neon", "model keys normalised");
+const sel = { type: "USER_INPUT", content: "changed setting `Model Selection` from Gemini 4 Neon to Gemini 3.1 Pro (High). Next" };
+ok(C.agyModelFrom(sel, null) === "gemini-3.1-pro", "model tracked from the selection line");
+ok(C.agyModelFrom({ type: "USER_INPUT", content: "hello" }, "gemini-4-neon") === "gemini-4-neon", "model kept when no selection line");
+const adays = C.aggregate([aev], { "gemini-4-neon": { input: 3, output: 15, cacheRead: 0.15 } });
+ok(adays[0].clis.agy.tokens === 5920 && near(adays[0].clis.agy.cost, (800 * 3 + 120 * 15 + 5000 * 0.15) / 1e6), "agy aggregates with gemini prices");
+
 console.log(`usage: ${pass} passed, ${fail} failed`);
 process.exit(fail ? 1 : 0);
