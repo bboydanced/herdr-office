@@ -51,6 +51,7 @@ import { lobbyTabs } from "./lobby.js";
 import { groupOf, loadGroups, planGroups, saveGroups } from "./groups.js";
 import { branchesOf, nestRows, roomCount } from "./worktrees.js";
 import { LAMP } from "./card.js";
+import { usageBar } from "./usage.js";
 
 const JOBS_FILE = `${appHome()}/mods/office-agents/jobs.json`;
 // The inspector's height; how often the panel reads the questions of those
@@ -128,6 +129,13 @@ const DIFF_EVERY = 15000;
 // After hours: what finished or waited for you while you were away (the
 // sidebar writes it, the panel's morning memo reads it), and the switch.
 const NIGHT_LOG = "office.nightLog";
+// The usage meter (usage.js + usage-collect.mjs): the sidebar runs the collector every
+// USAGE_EVERY and shares the result plus a pre-formatted bar payload, which
+// office-chrome draws in the status bar, right of the sidebar's footer.
+const USAGE_KEY = "office.usage";
+const USAGE_BAR = "office.usageBar";
+const USAGE_EVERY = 300000;
+const COLLECTOR = `${appHome()}/mods/office-agents/usage-collect.mjs`;
 const AFTER_HOURS = "office.afterHours";
 const readJson = (key, fallback) => { try { return JSON.parse(localStorage.getItem(key)) ?? fallback; } catch { return fallback; } };
 const afterHoursOn = () => shared(AFTER_HOURS) ?? localStorage.getItem(AFTER_HOURS) !== "off";
@@ -323,6 +331,8 @@ export default class Office extends View {
       this.seen = null; // address -> status, a tick ago
       if (!Array.isArray(shared(NIGHT_LOG))) setShared(NIGHT_LOG, readJson(NIGHT_LOG, []));
       cx.timer.every(READ_EVERY, () => { this.seat(); this.watchNight(); });
+      cx.timer.every(USAGE_EVERY, () => this.collectUsage(cx));
+      this.collectUsage(cx);
     }
     cx.spawn(async (cx) => {
       const text = await readTextFile(JOBS_FILE).catch(() => null);
@@ -775,18 +785,26 @@ export default class Office extends View {
         .when(!deck.length, (el) => el.child(div().p(8).text_size(11.5).text_color(t.dim).child("Nobody in yet. Open a space to start."))));
   }
 
-  // A rail too narrow for the list: one face per agent, framed in its status colour.
-  rail(plan, roles, t) {
-    const seated = plan.flatMap((row) => row.tabs.flatMap((c) => c.desks.filter((d) => d.agent).map((d) => d.agent)));
-    return v_flex().id("office-rail").size_full().min_h(0).items_center().gap(4).py(6).overflow_y_scrollbar()
-      .children(seated.map((a) => {
-        const src = portraitPath(roles.get(a.address));
-        return div().id(`face-${a.address}`).size(30).flex_none().rounded(R.card).overflow_hidden().border(2).border_color(t[a.status] ?? t.dim)
-          .cursor_pointer().tooltip(deskLabel({ agent: a }))
-          .on_click(() => reach(a, null, null, null, a.address))
-          .when(Boolean(src), (el) => el.child(image(src).size(26)));
-      }));
+  // Run the usage collector (a Node script reading the CLIs' own session logs on this
+  // machine) and share the result, when it changed. Silent when node or the logs are absent.
+  collectUsage(cx) {
+    cx.spawn(async (cx) => {
+      const r = await exec("node", [COLLECTOR], { timeout: 60000 }).catch(() => null);
+      if (!r || r.code !== 0 || !r.stdout) return;
+      let data;
+      try { data = JSON.parse(r.stdout); } catch { return; }
+      // The signature covers limits too: a quota reading that moves on its own
+      // (a reset, an agy probe) must refresh the bar even when no token moved.
+      const sig = (d) => JSON.stringify([d?.schema ?? 1, d?.days ?? null, d?.limits ?? null]);
+      if (sig(shared(USAGE_KEY)) === sig(data)) return;
+      setShared(USAGE_KEY, data);
+      const d = new Date();
+      const p = (n) => String(n).padStart(2, "0");
+      setShared(USAGE_BAR, usageBar(data, `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}`));
+      cx.notify();
+    });
   }
+
 
   // Who wears which role, for the faces in Spaces: shared only when it changes.
   shareFaces(roles) {

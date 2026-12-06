@@ -1,6 +1,6 @@
-import { View, div, svg } from "gpui-kit";
+import { View, div, image, svg } from "gpui-kit";
 import { h_flex, v_flex } from "gpui-base";
-import { theme, run, props, window, shared, setShared, updates, layout } from "herdr";
+import { theme, run, openOverlay, props, window, shared, setShared, updates, layout } from "herdr";
 import { logo } from "./logo.js";
 
 function find(node, id) {
@@ -33,6 +33,30 @@ export default class WorkspaceChrome extends View {
   render() {
     const t = theme();
     const collapsed = narrow();
+    if (props()?.usage) {
+      // The usage bar: the office's block in the status bar, right of workspace-status.
+      // Fed by office-agents' collector through the shared "office.usageBar"
+      // (pre-formatted there, detail and all — this block only draws it).
+      // A rounded card like the panes above it, spanning the whole bottom bar —
+      // it replaced Herdr's workspace-status readout in this layout.
+      const frame = div().size_full().border(1).border_color(t.border).rounded(10).bg(t.chrome).overflow_hidden()
+        .cursor_pointer()
+        .hover((s) => s.border_color(t.accent))
+        .on_click(() => openOverlay({ mod: "office-usage", kind: "popup", frame: "none", width: 520, height: 500 }));
+      const bar = shared("office.usageBar");
+      if (!bar?.items?.length) return frame;
+      return frame.child(h_flex().size_full().px(12).gap(9).items_center().overflow_hidden()
+        .child(h_flex().flex_none().gap(5).items_center().tooltip(bar.total?.tip ?? "")
+          .child(div().text_size(9).font_bold().text_color(t.dim).child(bar.label))
+          .child(div().text_size(11).font_semibold().text_color(t.foreground).child(bar.total?.text ?? "")))
+        .children(bar.items.map((it) => h_flex().flex_none().gap(4).items_center()
+          .tooltip(it.tip ?? "")
+          .when(Boolean(it.icon), (el) => el.child(image(it.icon).w(13).h(13).flex_none()))
+          .when(Boolean(it.quota), (el) => el
+            .child(div().text_size(11).font_semibold().text_color(it.quota.tone === "crit" ? t.blocked : it.quota.tone === "low" ? t.accent : t.done).child(`${it.quota.label ?? it.quota.pct}%`))
+            .when(Boolean(it.quota.tag), (el2) => el2.child(div().text_size(9).text_color(t.dim).child(it.quota.tag))))
+          .when(!it.quota, (el) => el.child(div().text_size(10.5).text_color(t.dim).child(it.text))))));
+    }
     if (props()?.footer) {
       const row = (id, icon, label, dim, action) => h_flex().id(id).h(28).px(8).gap(9).items_center().rounded(8)
         .text_color(dim ? t.dim : t.muted).hover(s => s.bg(t.hover).text_color(t.foreground)).cursor_pointer()

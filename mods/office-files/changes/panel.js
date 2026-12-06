@@ -52,7 +52,8 @@ const pickedEdge = () => div().absolute().left(0).top(0).bottom(0).w(2).bg(LAMP)
 const firstLine = (s) => String(s ?? "").split("\n").find((l) => l.trim()) ?? "";
 
 export class Panel {
-  // `files`: the host's Files tab, { render(cx), show(cx), open(dir, path, on) }.
+  // `files`: the host's Files tab, { render(cx), show(cx), open(dir, path, on) }, with an
+  // optional `search` of the same shape for the Search tab.
   init(cx, files = null) {
     this.files = files;
     this.writers = new Map(); // machine ("" here) -> [{ key, name, argv }], or "loading"
@@ -65,6 +66,7 @@ export class Panel {
     this.folded = new Set(JSON.parse(localStorage.getItem("folded") ?? "[]"));
     this.tab = props()?.tab ?? localStorage.getItem("tab") ?? "changes";
     if (this.tab === "files" && !files) this.tab = "changes";
+    if (this.tab === "search" && !files?.search) this.tab = "changes";
     this.collapsed = JSON.parse(localStorage.getItem("collapsed") ?? "{}");
     this.signoff = localStorage.getItem("signoff") === "1";
     this.message = ""; this.menuActions = {}; this.menuSerial = 0;
@@ -167,6 +169,7 @@ export class Panel {
     if (this.tab === tab) return;
     this.tab = tab; localStorage.setItem("tab", tab);
     if (tab === "files") this.files?.show(cx);
+    if (tab === "search") this.files?.search?.show(cx);
     this.refresh(cx); cx.notify();
   }
 
@@ -647,6 +650,7 @@ export class Panel {
     return h_flex().h(34).flex_none().pl(4).gap(2).items_end().bg(t.raised).border_b(1).border_color(t.border)
       .child(tab("changes", this.entries.length ? `CHANGES ${this.entries.length}` : "CHANGES"))
       .when(Boolean(this.files), (e) => e.child(tab("files", "FILES")))
+      .when(Boolean(this.files?.search), (e) => e.child(tab("search", "SEARCH")))
       .child(tab("history", "HISTORY"));
   }
 
@@ -769,6 +773,9 @@ export class Panel {
     if (this.tab === "files" && this.files)
       return v_flex().id("ofc-files").size_full().min_h(0).overflow_hidden().bg(t.background)
         .text_color(t.foreground).text_size(13).child(this.tabs(t)).child(v_flex().flex_1().min_h(0).child(this.files.render(cx)));
+    if (this.tab === "search" && this.files?.search)
+      return v_flex().id("ofc-search").size_full().min_h(0).overflow_hidden().bg(t.background)
+        .text_color(t.foreground).text_size(13).child(this.tabs(t)).child(v_flex().flex_1().min_h(0).child(this.files.search.render(cx)));
     const history = this.tab === "history" && Boolean(this.root);
     const list = !history && this.root ? this.changesList(t).out : [];
     const graph = history && (this.history.commits.length

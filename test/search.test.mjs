@@ -1,0 +1,38 @@
+// Tests for the Search tab's pure helpers in office-files/lib.js. No Herdr needed:
+//
+//     node test/search.test.mjs
+
+import * as F from "./../mods/office-files/lib.js";
+
+let pass = 0, fail = 0;
+const ok = (c, m) => { if (c) pass++; else { fail++; console.log("FAIL:", m); } };
+
+// rg argv
+const a = F.rgArgs({ query: "a b" });
+ok(a.includes("--fixed-strings") && a[a.length - 2] === "a b" && a[a.length - 1] === ".", "literal by default, query after --");
+const b = F.rgArgs({ query: "x", regex: true, word: true, ci: true, ignored: true });
+ok(!b.includes("--fixed-strings") && b.includes("--word-regexp") && b.includes("--ignore-case") && b.includes("--no-ignore"), "toggles map to rg flags");
+
+// parse rg --json
+const line = (path, n, text) => JSON.stringify({ type: "match", data: { path: { text: path }, line_number: n, lines: { text: text + "\n" }, submatches: [] } });
+const out = [line("./src/a.js", 3, "foo one"), JSON.stringify({ type: "summary", data: {} }), "not json", line("./src/a.js", 9, "foo two"), line("b.md", 1, "foo")].join("\n");
+const r = F.parseRgJson(out);
+ok(r.total === 3 && r.groups.length === 2 && r.groups[0].path === "src/a.js" && r.groups[0].hits.length === 2, "grouped by file, ./ stripped");
+ok(r.groups[0].hits[0].line === 3 && r.groups[0].hits[0].text === "foo one", "line and text kept");
+const capped = F.parseRgJson(Array.from({ length: 10 }, (_, i) => line("f", i + 1, "x")).join("\n"), 4);
+ok(capped.total === 10 && capped.capped && capped.groups[0].hits.length === 4, "cap counts the rest");
+
+// replace plan: dirty files are skipped, never touched
+const plan = F.replacePlan(r.groups, { "src/a.js": "M" });
+ok(plan.files.length === 1 && plan.files[0].path === "b.md" && plan.skipped.length === 1 && plan.skipped[0].count === 2, "dirty file skipped with its count");
+ok(F.replacePlan(r.groups, {}).files.length === 2, "all clean -> all replaceable");
+ok(F.replacePlan(null, {}).files.length === 0, "no results -> empty plan");
+
+// perl program: literal quoting, word wrap, flags, env-only values
+const D = "\u0001";
+ok(F.perlProg({}) === `s${D}\\Q$ENV{Q}\\E${D}$ENV{R}${D}g`, "literal program");
+ok(F.perlProg({ regex: true, word: true, ci: true }) === `s${D}\\b(?:$ENV{Q})\\b${D}$ENV{R}${D}gi`, "regex + word + ci program");
+ok(!F.perlProg({}).includes("/"), "no slash delimiter to break");
+
+console.log(`search: ${pass} passed, ${fail} failed`);
+process.exit(fail ? 1 : 0);

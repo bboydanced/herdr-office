@@ -1,4 +1,4 @@
-// Office files: the office's one panel for a repository, with three tabs.
+// Office files: the office's one panel for a repository, with four tabs.
 // Changes and History are a fork of Git Changes (changes/, MIT, see
 // changes/NOTICE): stage, commit (an agent can write the message), stash, push
 // and pull; a pick opens its diff in a tab of the main area. Files is below.
@@ -22,8 +22,9 @@ import { View, div, svg } from "gpui-kit";
 import { Input, InputState, h_flex, v_flex } from "gpui-base";
 import { exec, focused, openOverlay, panes, props, setShared, shared, spaces, terminals, theme, watchFolder } from "herdr";
 import { LAMP, ink } from "./card.js";
-import { ALL_FILES, ASK, CLOSED, LISTING, MOVE, NEW_FILE, NEW_FOLDER, OPEN, TRASH, joinPath, nameProblem, opensOutside, parentOf, STAMPS, ago, changedDirs, changedList, mergeChanges, parseAll, parseListing, parseNameStatus, parseStamps, parseStatus, parseWorktrees, rankFiles, splitPath } from "./lib.js";
+import { ALL_FILES, ASK, CLOSED, LISTING, MOVE, NEW_FILE, NEW_FOLDER, OPEN, REPLACE, TRASH, joinPath, nameProblem, opensOutside, parentOf, STAMPS, ago, changedDirs, changedList, mergeChanges, parseAll, parseListing, parseNameStatus, parseStamps, parseStatus, parseWorktrees, perlProg, rankFiles, replacePlan, rgArgs, parseRgJson, splitPath, fileUrl, isHtmlFile } from "./lib.js";
 import { Viewer } from "./viewer.js";
+import { openBrowserPane } from "./browser.js";
 import { Panel } from "./changes/panel.js";
 import { Menu } from "./changes/menu.js";
 import { DiffView } from "./changes/diff.js";
@@ -69,6 +70,20 @@ export default class OfficeFiles extends View {
       if (this.query.trim() && (!this.all || Date.now() - this.allAt > ALL_EVERY)) this.loadAll(cx);
       cx.notify();
     });
+    // The Search tab: a ripgrep query over the whole repo, and a replace that only
+    // touches files git calls clean (see replacePlan in lib.js).
+    this.sQuery = "";
+    this.sInput = InputState.new({ placeholder: "Search the whole project…" });
+    this.sInput.on("submit", (_e, cx) => this.runSearch(cx));
+    this.sInput.on("change", (_e, cx) => { this.sQuery = this.sInput.value(); cx.notify(); });
+    this.sRepl = "";
+    this.rInput = InputState.new({ placeholder: "Replace with…" });
+    this.rInput.on("change", (_e, cx) => { this.sRepl = this.rInput.value(); cx.notify(); });
+    this.sOpts = { regex: false, word: false, ci: false, ignored: false };
+    this.sResults = null; // parseRgJson's { groups, total, capped }
+    this.sBusy = false;
+    this.sNote = null; // a line under the results: what happened, or what went wrong
+    this.sConfirm = null; // a replacePlan awaiting its Confirm click
     this.win = null; // the file window this panel opened
     this.asked = shared(ASK)?.seq ?? null;
     // The name being typed in the tree: { kind: "rename" | "file" | "folder", dir, path }.
@@ -84,6 +99,7 @@ export default class OfficeFiles extends View {
       render: (cx) => this.renderFiles(cx),
       show: (cx) => this.refresh(cx),
       open: (dir, path, on) => this.open(dir, path, on),
+      search: { render: (cx) => this.renderSearch(cx), show: (cx) => this.resolve(cx) },
     });
   }
 
@@ -251,6 +267,20 @@ export default class OfficeFiles extends View {
     this.win = openOverlay({ kind: "window", key: "office-file", frame: "none", mod: "office-files", props: { viewer: true }, width: 0.62, height: 0.8 });
   }
 
+  // An HTML file in a browser pane beside the focused terminal (browser.js);
+  // without terminal-browser on this machine it opens in the system browser instead.
+  browserPane(abs, cx) {
+    const ctx = this.ctx;
+    if (!ctx) return;
+    const ps = panes();
+    const target = ps.find((p) => p.focused) ?? ps.find((p) => p.terminal);
+    if (!target) { this.outside(abs, cx); return; }
+    cx.spawn(async (cx) => {
+      const opened = await openBrowserPane({ pane: target.pane, tab: target.tab, on: ctx.on, url: fileUrl(abs) }).catch(() => false);
+      if (!opened) this.outside(abs, cx);
+    });
+  }
+
   // --- the right-click menu ---------------------------------------------------
 
   // A menu belongs to the root it opened on.
@@ -264,6 +294,7 @@ export default class OfficeFiles extends View {
       { label: "Open", icon: "file", run: () => this.open(dir, path) },
       { label: "Edit", icon: "diff", disabled: !here, run: () => this.open(dir, path, ctx.on, true) },
       { label: opensOutside(path) ? "Open in browser" : "Open in its app", icon: "cloud", disabled: !here, run: (cx) => this.outside(abs, cx) },
+      ...(isHtmlFile(path) ? [{ label: "Open in browser pane", icon: "cloud", disabled: !here, run: (cx) => this.browserPane(abs, cx) }] : []),
       { label: "Show in folder", icon: "folder", disabled: !here, run: (cx) => this.outside(joinPath(dir, parentOf(path)), cx) },
       { separator: true },
       { label: "Copy path", icon: "copy", copy: path },
@@ -471,6 +502,128 @@ export default class OfficeFiles extends View {
       this.open(ask.root, ask.path, ask.on ?? null);
     }
     return this.panel.render(cx);
+  }
+
+  // Run ripgrep over the repo the panel is showing. rg runs where the repo lives
+  // (exec's `on`), like every git call in this mod; a machine without rg says so.
+  runSearch(cx) {
+    const ctx = this.ctx;
+    const q = this.sQuery.trim();
+    if (!ctx || !q || this.sBusy) return;
+    this.sBusy = true;
+    this.sConfirm = null;
+    this.sNote = null;
+    cx.notify();
+    cx.spawn(async (cx) => {
+      const r = await exec("rg", rgArgs({ query: q, ...this.sOpts }), { cwd: ctx.root, on: ctx.on, timeout: 60000 }).catch(() => null);
+      this.sBusy = false;
+      if (!r) { this.sResults = null; this.sNote = "Search failed to run."; }
+      else if (r.code === 127 || /not found|no such file/i.test(r.stderr ?? "")) { this.sResults = null; this.sNote = "ripgrep (rg) is not installed where this repo lives."; }
+      else if (r.code !== 0 && r.code !== 1) { this.sResults = null; this.sNote = firstLine(r.stderr) || `rg stopped (code ${r.code}).`; }
+      else { this.sResults = parseRgJson(r.stdout); this.sNote = null; }
+      cx.notify();
+    });
+  }
+
+  // First click on Replace only works out the plan and shows it; the write happens
+  // on Confirm, once the user has seen exactly which files will change.
+  armReplace(cx) {
+    if (!this.sResults || !this.sRepl) return;
+    this.sConfirm = replacePlan(this.sResults.groups, this.marks);
+    cx.notify();
+  }
+
+  doReplace(cx) {
+    const ctx = this.ctx;
+    const plan = this.sConfirm;
+    if (!ctx || !plan?.files.length) { this.sConfirm = null; cx.notify(); return; }
+    const places = plan.files.reduce((n, f) => n + f.count, 0);
+    this.sConfirm = null;
+    this.sBusy = true;
+    cx.notify();
+    cx.spawn(async (cx) => {
+      const args = ["-c", REPLACE, "office-search", this.sQuery.trim(), this.sRepl, perlProg(this.sOpts), ...plan.files.map((f) => f.path)];
+      const r = await exec("sh", args, { cwd: ctx.root, on: ctx.on, timeout: 60000 }).catch(() => null);
+      this.sBusy = false;
+      if (r?.code === 0) {
+        this.sNote = `Replaced ${places} place${places === 1 ? "" : "s"} in ${plan.files.length} file${plan.files.length === 1 ? "" : "s"} — see Changes to review or undo.${plan.skipped.length ? ` Skipped ${plan.skipped.length} file${plan.skipped.length === 1 ? "" : "s"} with changes of their own.` : ""}`;
+        this.sResults = null;
+        this.refresh(cx);
+        this.panel?.refresh?.(cx);
+      } else {
+        this.sNote = firstLine(r?.stderr) || "The replace failed; nothing was changed by the files it did not reach.";
+      }
+      cx.notify();
+    });
+  }
+
+  renderSearch(cx) {
+    this.resolve(cx);
+    const t = theme();
+    const c = ink();
+    const ctx = this.ctx;
+    const res = this.sResults;
+    const chip = (id, label, key, tip) => {
+      const on = this.sOpts[key];
+      return div().id(`search-${id}`).h(20).px(7).flex_none().flex().items_center().rounded(2).cursor_pointer()
+        .text_size(10.5).font_bold().text_color(on ? t.foreground : c.dim).bg(on ? c.pick : "#00000000")
+        .border_1().border_color(on ? c.edge : "#00000000").tooltip(tip)
+        .on_click((_e, cx) => { this.sOpts = { ...this.sOpts, [key]: !on }; cx.notify(); }).child(label);
+    };
+    const body = [];
+    if (!ctx) body.push(div().p(10).text_size(11.5).text_color(c.dim).child(this.resolving ? "Finding the folder…" : "No folder"));
+    else if (this.sConfirm) {
+      const plan = this.sConfirm;
+      const places = plan.files.reduce((n, f) => n + f.count, 0);
+      body.push(this.heading("REPLACE — CHECK FIRST", c, `${places} in ${plan.files.length} file${plan.files.length === 1 ? "" : "s"}`));
+      for (const f of plan.files) body.push(div().h(20).flex_none().px(10).flex().items_center().gap(6)
+        .child(div().flex_1().min_w(0).truncate().text_size(11.5).text_color(c.text).child(f.path))
+        .child(div().flex_none().text_size(10.5).text_color(c.dim).child(String(f.count))));
+      for (const f of plan.skipped) body.push(div().h(20).flex_none().px(10).flex().items_center().gap(6)
+        .child(div().flex_1().min_w(0).truncate().text_size(11.5).text_color(c.dim).child(`${f.path} — has changes of its own, skipped`))
+        .child(div().flex_none().text_size(10.5).text_color(c.dim).child(String(f.count))));
+      body.push(h_flex().px(10).py(8).gap(6)
+        .child(div().id("search-confirm").h(24).px(10).flex().items_center().rounded(3).cursor_pointer().bg(c.red).text_size(11.5).font_bold().text_color("#fff0e6")
+          .on_click((_e, cx) => this.doReplace(cx)).child(plan.files.length ? `Replace ${places} place${places === 1 ? "" : "s"}` : "Nothing to replace"))
+        .child(div().id("search-cancel").h(24).px(10).flex().items_center().rounded(3).cursor_pointer().text_size(11.5).text_color(c.dim)
+          .hover((s) => s.text_color(c.text)).on_click((_e, cx) => { this.sConfirm = null; cx.notify(); }).child("Cancel")));
+    } else if (this.sBusy) body.push(div().p(10).text_size(11.5).text_color(c.dim).child("Searching…"));
+    else if (res) {
+      body.push(this.heading("FOUND", c, res.capped ? `${res.total} (showing first 500)` : String(res.total)));
+      if (!res.total) body.push(div().p(10).text_size(11.5).text_color(c.dim).child(`No matches for “${this.sQuery.trim()}”`));
+      for (const g of res.groups) {
+        body.push(div().h(22).flex_none().px(10).mt(4).flex().items_center().gap(6).border_b(1).border_color(c.rule)
+          .child(div().flex_1().min_w(0).truncate().text_size(11).font_bold().text_color(c.text).child(g.path))
+          .child(div().flex_none().text_size(10).text_color(c.dim).child(String(g.hits.length))));
+        for (const h of g.hits) body.push(div().id(`hit-${g.path}-${h.line}`).h(20).flex_none().pl(10).pr(8).flex().items_center().gap(8).cursor_pointer()
+          .hover((s) => s.bg(c.hover)).tooltip(`${g.path}:${h.line} — open`)
+          .on_click((_e, cx) => this.open(ctx.root, g.path, ctx.on))
+          .child(div().w(34).flex_none().text_size(10).text_color(c.dim).child(String(h.line)))
+          .child(div().flex_1().min_w(0).truncate().text_size(11.5).text_color(c.text).child(h.text.trim())));
+      }
+    } else body.push(div().p(10).text_size(11.5).text_color(c.dim).child("Search runs ripgrep over the whole repo. Replace only touches files git calls clean, and asks first."));
+    return v_flex().id("office-search").size_full().min_h(0).overflow_hidden().bg(c.sheet).text_color(c.text)
+      .child(h_flex().h(32).flex_none().px(8).gap(6).items_center().border_b(1).border_color(c.edge)
+        .child(svg(ICON("search")).size(12).flex_none().text_color(c.dim))
+        .child(div().flex_1().min_w(0).child(Input.new(this.sInput).w_full().text_size(12).text_color(t.foreground)))
+        .child(div().id("search-go").h(22).px(9).flex_none().flex().items_center().rounded(3).cursor_pointer().bg(c.pick)
+          .text_size(11).font_bold().text_color(t.foreground).on_click((_e, cx) => this.runSearch(cx)).child("Search")))
+      .child(h_flex().h(28).flex_none().px(8).gap(4).items_center().border_b(1).border_color(c.edge)
+        .child(chip("regex", ".*", "regex", "Treat the query as a regular expression"))
+        .child(chip("word", "Word", "word", "Whole words only"))
+        .child(chip("case", "Aa", "ci", "Ignore case"))
+        .child(chip("ignored", "Ignored", "ignored", "Also search files .gitignore leaves out"))
+        .child(div().flex_1())
+        .child(div().flex_none().text_size(10).text_color(c.dim).child(ctx ? (splitPath(ctx.root).name || ctx.root) : "")))
+      .child(h_flex().h(32).flex_none().px(8).gap(6).items_center().border_b(1).border_color(c.edge)
+        .child(div().flex_1().min_w(0).child(Input.new(this.rInput).w_full().text_size(12).text_color(t.foreground)))
+        .child(div().id("search-replace").h(22).px(9).flex_none().flex().items_center().rounded(3)
+          .when(Boolean(res?.total && this.sRepl), (el) => el.cursor_pointer().bg(c.pick).on_click((_e, cx) => this.armReplace(cx)))
+          .text_size(11).font_bold().text_color(res?.total && this.sRepl ? t.foreground : c.dim).child("Replace…")))
+      .child(v_flex().id("search-body").flex_1().min_h(0).py(2).overflow_y_scrollbar()
+        .children(body)
+        .when(Boolean(this.sNote), (el) => el.child(div().p(10).text_size(11.5).text_color(c.red).cursor_pointer().tooltip("Click to dismiss")
+          .on_click((_e, cx) => { this.sNote = null; cx.notify(); }).child(this.sNote))));
   }
 
   renderFiles(cx) {

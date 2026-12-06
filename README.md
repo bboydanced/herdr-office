@@ -9,6 +9,16 @@ you and who dozed off, and one click takes you to their terminal.
 ## Install
 
 ```sh
+./install.sh             # or ./install.sh --dry-run first, to see exactly what it will do
+```
+
+The installer copies the same files as the commands below, but first moves anything it
+would replace into a timestamped `backup-office-*` folder, keeps your `jobs.json`,
+`replies.json` and `boss.md` when updating, runs `herdr-app check` on every mod, and only
+then switches layouts. `./install.sh --uninstall` switches back and removes the office.
+By hand, the same install is:
+
+```sh
 H=~/.config/herdr-app
 cp layouts/office.* "$H/layouts/"
 cp themes/office-night.json "$H/themes/"
@@ -737,6 +747,57 @@ its terminal.
   filters from that repo's own `.git/config`. The status call keeps
   `safe.bareRepository=explicit`, which blocks bare repos hidden inside a clone,
   but it cannot stop filters in the repo's own config.
+
+### The usage meter
+
+The bottom bar — a rounded card in place of Herdr's "This computer · branch · agent"
+readout, which this layout drops — shows the **machine total** for today: every project on the computer summed (the collector
+reads each app's own log store, not the open project), across Claude Code, Codex and
+Antigravity (agy), each with its brand mark beside its own tokens and list-price cost. Hover a CLI for the detail: the
+day's per-model split and the last 7 days. An app on a subscription shows its quota
+instead of a token count: the remaining percentage of its tightest window, coloured
+(green over 50% left, amber to 20%, red below), and the hover detail lists every
+window's remaining share with its reset — the 5-hour and weekly windows, Claude's
+per-model Sonnet/Opus weeks, a Codex model's own limit, Antigravity's per-group
+windows (Gemini models; Claude and GPT models). Quota readings come from each app's
+own records: Codex's from the `rate_limits` in its session logs (plan and credits
+included), Antigravity's from its own `agy -p "/usage"` report, Claude's from a
+statusline cache (~/.claude/statusline/.usage-cache.json) when one is kept, else from
+Anthropic's OAuth usage API when Claude Code is signed in with a subscription. A
+Claude Code signed in through a proxy or gateway reports no quota — its token is never
+sent to Anthropic — and any app without a reading simply shows tokens. The agy probe
+is best-effort (20 s timeout, failures ignored) and can be switched off with
+`OFFICE_USAGE_QUOTA=0`. On a day with no usage yet the bar shows the most recent
+day instead, labelled by its date.
+A small Node collector (`mods/office-agents/usage-collect.mjs`, run by the sidebar every
+five minutes) reads the logs those CLIs already keep on your machine —
+`~/.claude/projects`, `~/.codex/sessions` and the Antigravity transcripts under
+`~/.gemini/antigravity-cli/brain` and `~/.gemini/antigravity/brain` — and nothing
+leaves the machine. For agy only steps with native token counters are counted, never
+estimates. Prices live in
+`mods/office-agents/usage-prices.json`; edit them freely. A model with no price entry is
+counted in tokens, without a cost.
+
+### Search the whole project
+
+The Files panel has a fourth tab, **Search**: ripgrep over the whole repo (regex,
+whole-word, case and ignored-files toggles), matches grouped by file, click to open.
+**Replace** works in two steps: it first shows the plan — how many places in which
+files — and only writes on Confirm, and only into files git calls clean, so a replace
+can never swallow changes an agent is in the middle of. Replaced files land in Changes,
+ready to review or undo. Search runs where the repo lives, like the panel's git calls;
+a machine without `rg` there says so.
+
+### Links open beside you
+
+Cmd-click (Ctrl-click) a web link in a terminal and, when
+[terminal-browser](https://terminal-browser.com) is installed on that machine, the page
+opens in a real browser inside a pane beside the one you clicked — a dev server, a PR, a
+preview deploy — one browser pane per tab, replaced by the next click. An HTML file's
+right-click menu in Files has the same trick ("Open in browser pane"). Sign-in pages and
+machines without terminal-browser fall back to your system browser. The handler lives in
+office-files (`link.js` + `browser.js`; the approach follows herdr-pixel-hq-plus, MIT;
+see NOTICE).
 
 ## Art and license
 

@@ -1,0 +1,486 @@
+// Usage collector for the Office sidebar's usage meter. A plain Node script (no dependencies)
+// the office-agents mod runs every few minutes; it reads the session logs Claude Code, Codex
+// and Antigravity (agy) already keep on this machine and prints one JSON document: tokens
+// and estimated cost per day, per CLI, per model, for the last 8 days. Nothing leaves the
+// machine. The agy transcript format follows the reverse-engineered schema in the
+// agy-token-stats project (MIT): PLANNER_RESPONSE steps carry native token counters.
+//
+//   node usage-collect.mjs [--days 8] [--home <dir>]
+//
+// Prices come from usage-prices.json beside this file (USD per 1M tokens); a model with no
+// price entry still has its tokens counted, with cost null — the sidebar shows tokens only.
+// The pure functions are exported for test/usage.test.mjs.
+
+import { existsSync, readFileSync, readdirSync, statSync, writeFileSync } from "node:fs";
+import { execFileSync } from "node:child_process";
+import { homedir, tmpdir } from "node:os";
+import { dirname, join } from "node:path";
+import { fileURLToPath } from "node:url";
+
+export const dayKey = (ts) => {
+  const d = new Date(ts);
+  if (Number.isNaN(d.getTime())) return null;
+  const p = (n) => String(n).padStart(2, "0");
+  return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}`;
+};
+
+// One Claude Code log line -> a usage event, or null. Assistant messages carry the usage;
+// the same message can be logged more than once, so callers dedupe by id.
+export function claudeUsage(obj) {
+  if (obj?.type !== "assistant" || !obj.message?.usage) return null;
+  const u = obj.message.usage;
+  return {
+    cli: "claude",
+    ts: obj.timestamp,
+    model: obj.message.model || "unknown",
+    id: obj.message.id || null,
+    input: u.input_tokens || 0,
+    output: u.output_tokens || 0,
+    cacheRead: u.cache_read_input_tokens || 0,
+    cacheWrite: u.cache_creation_input_tokens || 0,
+  };
+}
+
+// One Codex log line -> a usage event, or null. token_count events carry the last turn's
+// usage; the model comes from the file's latest turn_context (the collector tracks it).
+export function codexUsage(obj, model) {
+  if (obj?.type !== "event_msg" || obj.payload?.type !== "token_count") return null;
+  const u = obj.payload.info?.last_token_usage;
+  if (!u) return null;
+  const cached = u.cached_input_tokens || 0;
+  return {
+    cli: "codex",
+    ts: obj.timestamp,
+    model: model || "codex",
+    id: null,
+    input: Math.max(0, (u.input_tokens || 0) - cached),
+    output: u.output_tokens || 0,
+    cacheRead: cached,
+    cacheWrite: 0,
+  };
+}
+
+// One Antigravity transcript step -> a usage event, or null. Only PLANNER_RESPONSE steps
+// with native counters count; a step without them is skipped, never estimated. agy's
+// input_tokens is the uncached part (cache reads are separate), like Claude's.
+export function agyUsage(obj, model) {
+  if ((obj?.type ?? obj?.event) !== "PLANNER_RESPONSE") return null;
+  const hasIn = typeof obj.input_tokens === "number";
+  const hasOut = typeof obj.output_tokens === "number";
+  if (!hasIn && !hasOut) return null;
+  return {
+    cli: "agy",
+    ts: obj.created_at,
+    model: model || "agy",
+    id: null,
+    input: hasIn ? Math.max(0, obj.input_tokens) : 0,
+    output: hasOut ? Math.max(0, obj.output_tokens) : 0,
+    cacheRead: typeof obj.cache_read_tokens === "number" ? Math.max(0, obj.cache_read_tokens) : 0,
+    cacheWrite: 0,
+  };
+}
+
+// Display names ("Gemini 3.1 Pro (High)") -> price-table keys ("gemini-3.1-pro").
+export const agyModelKey = (name) => String(name ?? "")
+  .toLowerCase()
+  .replace(/\([^)]*\)/g, " ")
+  .replace(/[\s_]+/g, "-")
+  .replace(/[^a-z0-9.-]/g, "")
+  .replace(/-+/g, "-")
+  .replace(/^-|-$/g, "");
+
+// The model a conversation is using, as its USER_INPUT steps report it: agy logs a
+// "changed setting `Model Selection` from X to Y." line whenever the user switches.
+const MODEL_SELECTION_RE = /changed setting `?Model Selection`? from [^\n]+? to ([^\n]+?)\.(?=\s|<|$)/;
+export function agyModelFrom(obj, current) {
+  if ((obj?.type ?? obj?.event) !== "USER_INPUT" || typeof obj.content !== "string") return current;
+  const m = MODEL_SELECTION_RE.exec(obj.content);
+  return m ? agyModelKey(m[1]) || current : current;
+}
+
+// Codex token_count events also carry the account's rate limits (recent versions):
+// the newest one wins. resets_at arrives as epoch seconds or an ISO string; both
+// normalise to an ISO timestamp. Returns null when the event has none.
+export function codexLimits(obj) {
+  // Today's shape carries rate_limits beside info; older logs nested it inside.
+  const rl = obj?.payload?.rate_limits ?? obj?.payload?.info?.rate_limits;
+  if (!rl || (obj?.type !== "event_msg" || obj.payload?.type !== "token_count")) return null;
+  const norm = (w) => {
+    if (!w) return null;
+    let at = w.resets_at;
+    if (typeof at === "number") at = new Date(at < 1e12 ? at * 1000 : at).toISOString();
+    return { usedPct: typeof w.used_percent === "number" ? w.used_percent : null, windowMins: w.window_minutes ?? null, resetsAt: at ?? null };
+  };
+  const name = typeof rl.limit_name === "string" && rl.limit_name ? rl.limit_name
+    : typeof rl.limit_id === "string" && rl.limit_id !== "codex" ? rl.limit_id : null;
+  return { at: obj.timestamp, name, planType: rl.plan_type ?? null, credits: rl.credits ?? null, primary: norm(rl.primary), secondary: norm(rl.secondary) };
+}
+
+// Claude's subscription quota, normalised to the Codex window shape
+// ({ usedPct, windowMins, resetsAt }). Two sources, both best-effort:
+//  1. a statusline cache at ~/.claude/statusline/.usage-cache.json (the format a
+//     Claude Code statusline that caches rate_limits writes — fiveHour/sevenDay);
+//  2. Anthropic's OAuth usage API, with the token from ~/.claude/.credentials.json
+//     (only when Claude Code is signed in with a subscription; gateway/API-key
+//     setups answer nothing and the meter simply shows tokens for Claude).
+const win = (usedPct, windowMins, resetsAt) => {
+  if (typeof usedPct !== "number") return null;
+  let at = resetsAt;
+  if (typeof at === "number") at = new Date(at < 1e12 ? at * 1000 : at).toISOString();
+  return at ? { usedPct, windowMins, resetsAt: at } : null;
+};
+
+export function parseStatuslineCache(text) {
+  let c;
+  try { c = JSON.parse(text); } catch { return null; }
+  const primary = win(c?.fiveHour, 300, c?.fiveHourResets);
+  const secondary = win(c?.sevenDay, 10080, c?.sevenDayResets);
+  return primary || secondary ? { primary, secondary } : null;
+}
+
+export function claudeLimitsFromApi(j) {
+  const primary = win(j?.five_hour?.utilization, 300, j?.five_hour?.resets_at);
+  const secondary = win(j?.seven_day?.utilization, 10080, j?.seven_day?.resets_at);
+  if (!primary && !secondary) return null;
+  const models = [];
+  for (const [key, name] of [["seven_day_sonnet", "Sonnet"], ["seven_day_opus", "Opus"]]) {
+    const w = win(j?.[key]?.utilization, 10080, j?.[key]?.resets_at);
+    if (w) models.push({ name, ...w });
+  }
+  return { primary, secondary, ...(models.length ? { models } : {}) };
+}
+
+async function claudeLimits(homeDir) {
+  try {
+    const cache = parseStatuslineCache(readFileSync(join(homeDir, ".claude", "statusline", ".usage-cache.json"), "utf8"));
+    if (cache) return cache;
+  } catch {}
+  let token = null;
+  try {
+    const cred = JSON.parse(readFileSync(join(homeDir, ".claude", ".credentials.json"), "utf8"))?.claudeAiOauth;
+    if (cred?.accessToken && (!cred.expiresAt || cred.expiresAt > Date.now())) token = cred.accessToken;
+  } catch {}
+  if (!token) return null;
+  // Several sidebars may poll at once: the last good answer is cached in tmp for a
+  // few minutes, and serves for up to an hour when the API cannot be reached.
+  const cacheFile = join(tmpdir(), "office-usage-claude.json");
+  const cached = (() => { try { return JSON.parse(readFileSync(cacheFile, "utf8")); } catch { return null; } })();
+  if (cached && Date.now() - cached.at < 4 * 60_000) return claudeLimitsFromApi(cached.body);
+  try {
+    const res = await fetch("https://api.anthropic.com/api/oauth/usage", {
+      headers: { Authorization: `Bearer ${token}`, "anthropic-beta": "oauth-2025-04-20" },
+      signal: AbortSignal.timeout(5000),
+    });
+    if (!res.ok) throw new Error(String(res.status));
+    const body = await res.json();
+    try { writeFileSync(cacheFile, JSON.stringify({ at: Date.now(), body })); } catch {}
+    return claudeLimitsFromApi(body);
+  } catch {
+    return cached && Date.now() - cached.at < 60 * 60_000 ? claudeLimitsFromApi(cached.body) : null;
+  }
+}
+
+// Antigravity's quota. `agy -p "/usage" --output-format stream-json` emits the
+// command result with the exact `remaining_fraction` (0.9989507 = 99.90 % left)
+// and the group's models; the plain print mode rounds those to whole percent.
+// Older versions only print TSV — "<group>\t<window>\t<NN>% remaining\t<reset>".
+// Either way it makes no model call. The probe is best-effort: any failure (no
+// agy, no sign-in, changed wording) yields null and the token meter carries on.
+// OFFICE_USAGE_QUOTA=0 disables it.
+export function parseAgyUsage(text) {
+  const s = String(text ?? "");
+  for (const line of s.split("\n")) {
+    const t = line.trim();
+    if (!t.startsWith("{")) continue;
+    try {
+      const obj = JSON.parse(t);
+      const data = obj?.event === "command_result" && obj?.command?.name === "usage" ? obj.command.data : null;
+      if (!data?.groups?.length) continue;
+      const groups = [];
+      for (const g of data.groups) {
+        const group = { name: g.name, primary: null, secondary: null };
+        const models = /models within this group:\s*(.+)$/i.exec(String(g.description ?? ""))?.[1];
+        if (models) group.models = models.split(/,\s*/).map((m) => m.trim()).filter(Boolean);
+        for (const b of g.buckets ?? []) {
+          if (typeof b.remaining_fraction !== "number") continue;
+          const resetMs = Date.parse(b.reset_time ?? "");
+          const weekly = /week/i.test(String(b.window ?? b.name ?? ""));
+          group[weekly ? "secondary" : "primary"] = {
+            usedPct: Math.max(0, Math.min(100, (1 - b.remaining_fraction) * 100)),
+            windowMins: weekly ? 10080 : 300,
+            resetsAt: Number.isFinite(resetMs) && resetMs > 0 ? new Date(resetMs).toISOString() : null,
+          };
+        }
+        if (group.primary || group.secondary) groups.push(group);
+      }
+      if (groups.length) return { at: new Date().toISOString(), groups };
+    } catch {}
+  }
+  const groups = new Map();
+  for (const line of s.split("\n")) {
+    const cells = line.split("\t").map((c) => c.trim());
+    if (cells.length < 4) continue;
+    const [name, label, pctText, resetText] = cells;
+    const remaining = Number.parseFloat(pctText);
+    if (!name || !Number.isFinite(remaining)) continue;
+    const weekly = /weekly/i.test(label);
+    if (!weekly && !/five hour/i.test(label)) continue;
+    const resetMs = Date.parse(resetText);
+    const w = {
+      usedPct: Math.max(0, Math.min(100, 100 - remaining)),
+      windowMins: weekly ? 10080 : 300,
+      resetsAt: Number.isFinite(resetMs) && resetMs > 0 ? new Date(resetMs).toISOString() : null,
+    };
+    if (!groups.has(name)) groups.set(name, { name, primary: null, secondary: null });
+    groups.get(name)[weekly ? "secondary" : "primary"] = w;
+  }
+  return groups.size ? { at: new Date().toISOString(), groups: [...groups.values()] } : null;
+}
+
+// Which of agy's model groups the current conversation draws from, so the status
+// bar shows the quota that applies to the model in use rather than the tightest
+// group overall (Antigravity meters Gemini and Claude/GPT separately).
+export function agyGroupFor(groups, model) {
+  const m = String(model ?? "");
+  const pick = /gemini/i.test(m) ? /gemini/i : /claude|gpt|openai/i.test(m) ? /claude|gpt|openai/i : null;
+  return pick ? (groups ?? []).find((g) => pick.test(g.name))?.name ?? null : null;
+}
+
+// The accounts the CLIs are signed in with. Codex keeps a JWT in auth.json whose
+// payload names the person; agy logs the signed-in address when it refreshes auth;
+// Claude's gateway login has no person to name, so it reports the gateway instead.
+// All of it stays in the local shared document.
+const b64url = (s) => Buffer.from(String(s).replace(/-/g, "+").replace(/_/g, "/"), "base64").toString("utf8");
+
+export function codexAccount(json) {
+  try {
+    const token = JSON.parse(json)?.tokens?.id_token;
+    const payload = JSON.parse(b64url(String(token).split(".")[1]));
+    if (!payload?.email) return null;
+    return { email: payload.email, name: payload.name ?? null };
+  } catch { return null; }
+}
+
+export function agyAccountFrom(text) {
+  const all = [...String(text ?? "").matchAll(/email=([^,\s]+)/g)];
+  return all.length ? { email: all[all.length - 1][1] } : null;
+}
+
+function claudeProvider(homeDir) {
+  try {
+    const s = JSON.parse(readFileSync(join(homeDir, ".claude", "settings.json"), "utf8"));
+    const url = s?.env?.ANTHROPIC_BASE_URL;
+    if (!url) return null;
+    const host = new URL(url).host;
+    return host && !/(^|\.)anthropic\.com$/i.test(host) ? { provider: host } : null;
+  } catch { return null; }
+}
+
+function agyLimits(homeDir) {
+  if (process.env.OFFICE_USAGE_QUOTA === "0") return null;
+  try {
+    const out = execFileSync("agy", ["-p", "/usage", "--output-format", "stream-json"], { timeout: 20_000, encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] });
+    const parsed = parseAgyUsage(out);
+    if (!parsed) return null;
+    try {
+      const model = JSON.parse(readFileSync(join(homeDir, ".gemini", "antigravity-cli", "settings.json"), "utf8"))?.model;
+      const activeGroup = agyGroupFor(parsed.groups, model);
+      if (activeGroup) parsed.activeGroup = activeGroup;
+    } catch {}
+    return parsed;
+  } catch { return null; }
+}
+
+export const tokensOf = (e) => e.input + e.output + e.cacheRead + e.cacheWrite;
+
+// USD cost of one event, or null when the model has no price entry.
+export function costOf(e, prices) {
+  const p = prices?.[e.model];
+  if (!p) return null;
+  const m = 1_000_000;
+  return (e.input * p.input + e.output * p.output + e.cacheRead * (p.cacheRead ?? p.input * 0.1) + e.cacheWrite * (p.cacheWrite ?? p.input * 1.25)) / m;
+}
+
+// events -> [{ date, clis: { claude: { tokens, cost, models: { model: { tokens, cost } } } } }],
+// newest day first. cost is null when no event that day had a priced model.
+export function aggregate(events, prices) {
+  const days = new Map();
+  for (const e of events) {
+    const date = dayKey(e.ts);
+    if (!date) continue;
+    if (!days.has(date)) days.set(date, new Map());
+    const clis = days.get(date);
+    if (!clis.has(e.cli)) clis.set(e.cli, { tokens: 0, cost: 0, priced: false, models: new Map() });
+    const c = clis.get(e.cli);
+    const cost = costOf(e, prices);
+    const t = tokensOf(e);
+    c.tokens += t;
+    if (cost !== null) { c.cost += cost; c.priced = true; }
+    if (!c.models.has(e.model)) c.models.set(e.model, { tokens: 0, cost: 0, priced: false });
+    const m = c.models.get(e.model);
+    m.tokens += t;
+    if (cost !== null) { m.cost += cost; m.priced = true; }
+  }
+  return [...days.entries()]
+    .sort((a, b) => (a[0] < b[0] ? 1 : -1))
+    .map(([date, clis]) => ({
+      date,
+      clis: Object.fromEntries([...clis.entries()].map(([cli, c]) => [cli, {
+        tokens: c.tokens,
+        cost: c.priced ? c.cost : null,
+        models: Object.fromEntries([...c.models.entries()].map(([model, m]) => [model, { tokens: m.tokens, cost: m.priced ? m.cost : null }])),
+      }])),
+    }));
+}
+
+function* jsonlFiles(root, sinceMs) {
+  if (!existsSync(root)) return;
+  const walk = function* (dir) {
+    for (const name of readdirSync(dir)) {
+      const p = join(dir, name);
+      const st = statSync(p);
+      if (st.isDirectory()) yield* walk(p);
+      else if (name.endsWith(".jsonl") && st.mtimeMs >= sinceMs) yield p;
+    }
+  };
+  yield* walk(root);
+}
+
+function agyAccount(homeDir) {
+  try {
+    const dir = join(homeDir, ".gemini", "antigravity-cli", "log");
+    const files = readdirSync(dir)
+      .filter((name) => name.endsWith(".log"))
+      .map((name) => ({ path: join(dir, name), at: statSync(join(dir, name)).mtimeMs }))
+      .sort((a, b) => b.at - a.at);
+    for (const file of files.slice(0, 3)) {
+      const account = agyAccountFrom(readFileSync(file.path, "utf8"));
+      if (account) return account;
+    }
+  } catch {}
+  return null;
+}
+
+function codexAccountFile(homeDir) {
+  try { return codexAccount(readFileSync(join(homeDir, ".codex", "auth.json"), "utf8")); } catch { return null; }
+}
+
+// A Codex session file: its usage events plus the newest rate limits it mentions.
+function readCodexFile(file) {
+  const events = [];
+  let limits = null, ownLimits = null;
+  let text;
+  try { text = readFileSync(file, "utf8"); } catch { return { events, limits, ownLimits }; }
+  let model = null;
+  for (const line of text.split("\n")) {
+    if (!line.trim()) continue;
+    let obj;
+    try { obj = JSON.parse(line); } catch { continue; }
+    if (obj?.type === "turn_context" && obj.payload?.model) model = obj.payload.model;
+    const ev = codexUsage(obj, model);
+    if (ev) events.push(ev);
+    const lim = codexLimits(obj);
+    if (lim && lim.name && (!ownLimits || String(lim.at) > String(ownLimits.at))) ownLimits = lim;
+    if (lim && !lim.name && (!limits || String(lim.at) > String(limits.at))) limits = lim;
+  }
+  return { events, limits, ownLimits };
+}
+
+function readEvents(file, parse) {
+  const out = [];
+  let text;
+  try { text = readFileSync(file, "utf8"); } catch { return out; }
+  let model = null;
+  for (const line of text.split("\n")) {
+    if (!line.trim()) continue;
+    let obj;
+    try { obj = JSON.parse(line); } catch { continue; }
+    if (obj?.type === "turn_context" && obj.payload?.model) model = obj.payload.model;
+    const ev = parse(obj, model);
+    if (ev) out.push(ev);
+  }
+  return out;
+}
+
+// One conversation's transcript: the full log when there is one, else the plain one —
+// never both, or every step would count twice.
+function agyTranscript(brainRoot, since) {
+  const files = [];
+  if (!existsSync(brainRoot)) return files;
+  for (const id of readdirSync(brainRoot)) {
+    const logs = join(brainRoot, id, ".system_generated", "logs");
+    for (const name of ["transcript_full.jsonl", "transcript.jsonl"]) {
+      const p = join(logs, name);
+      if (existsSync(p) && statSync(p).mtimeMs >= since) { files.push(p); break; }
+    }
+  }
+  return files;
+}
+
+function readAgyEvents(file) {
+  const out = [];
+  let text;
+  try { text = readFileSync(file, "utf8"); } catch { return out; }
+  let model = null;
+  for (const line of text.split("\n")) {
+    if (!line.trim()) continue;
+    let obj;
+    try { obj = JSON.parse(line); } catch { continue; }
+    model = agyModelFrom(obj, model);
+    const ev = agyUsage(obj, model);
+    if (ev) out.push(ev);
+  }
+  return out;
+}
+
+export async function collect(homeDir, days = 8, prices = {}) {
+  const since = Date.now() - days * 86_400_000;
+  const events = [];
+  const seen = new Set();
+  for (const f of jsonlFiles(join(homeDir, ".claude", "projects"), since)) {
+    for (const ev of readEvents(f, (o) => claudeUsage(o))) {
+      if (ev.id) { if (seen.has(ev.id)) continue; seen.add(ev.id); }
+      events.push(ev);
+    }
+  }
+  let limits = null, ownLimits = null;
+  for (const f of jsonlFiles(join(homeDir, ".codex", "sessions"), since)) {
+    const got = readCodexFile(f);
+    events.push(...got.events);
+    if (got.limits && (!limits || String(got.limits.at) > String(limits.at))) limits = got.limits;
+    if (got.ownLimits && (!ownLimits || String(got.ownLimits.at) > String(ownLimits.at))) ownLimits = got.ownLimits;
+  }
+  for (const brain of [join(homeDir, ".gemini", "antigravity-cli", "brain"), join(homeDir, ".gemini", "antigravity", "brain")]) {
+    for (const f of agyTranscript(brain, since)) events.push(...readAgyEvents(f));
+  }
+  const cutoff = dayKey(new Date(since));
+  const out = { schema: 2, generatedAt: new Date().toISOString(), days: aggregate(events, prices).filter((d) => d.date >= cutoff) };
+  const lim = {};
+  if (limits) lim.codex = limits;
+  if (ownLimits) lim.codexOwn = ownLimits;
+  const ag = agyLimits(homeDir);
+  if (ag) lim.agy = ag;
+  const cl = await claudeLimits(homeDir).catch(() => null);
+  if (cl) lim.claude = cl;
+  if (Object.keys(lim).length) out.limits = lim;
+  const accounts = {};
+  const ca = codexAccountFile(homeDir);
+  if (ca) accounts.codex = ca;
+  const aa = agyAccount(homeDir);
+  if (aa) accounts.agy = aa;
+  const cp = claudeProvider(homeDir);
+  if (cp) accounts.claude = cp;
+  if (Object.keys(accounts).length) out.accounts = accounts;
+  return out;
+}
+
+const isMain = process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1];
+if (isMain) {
+  const args = process.argv.slice(2);
+  const opt = (name, dflt) => { const i = args.indexOf(name); return i >= 0 ? args[i + 1] : dflt; };
+  const here = dirname(fileURLToPath(import.meta.url));
+  let prices = {};
+  try { prices = JSON.parse(readFileSync(join(here, "usage-prices.json"), "utf8")); } catch {}
+  const out = await collect(opt("--home", homedir()), Number(opt("--days", "8")) || 8, prices);
+  process.stdout.write(JSON.stringify(out));
+}
