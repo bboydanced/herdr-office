@@ -256,3 +256,62 @@ export const NEW_FILE = 'if [ -e "$1" ] || [ -L "$1" ]; then echo "Already there
 export const NEW_FOLDER = 'if [ -e "$1" ] || [ -L "$1" ]; then echo "Already there: ${1##*/}" >&2; exit 1; fi; mkdir -- "$1"';
 // $1 into the system's trash, never deleted for good: gio (Linux), trash (macOS 14+, trash-cli), else Finder.
 export const TRASH = 'if command -v gio >/dev/null 2>&1; then exec gio trash -- "$1"; elif command -v trash >/dev/null 2>&1; then exec trash "$1"; elif [ "$(uname)" = Darwin ]; then exec osascript -e "on run argv" -e "tell application \\"Finder\\" to delete (POSIX file (item 1 of argv) as alias)" -e "end run" "$1" >/dev/null; else echo "No trash here (gio or trash): not deleted" >&2; exit 127; fi';
+
+// ---- project search (the panel's Search tab): ripgrep over the repo, careful replace ----
+// argv for rg: JSON events with line numbers. The query goes after `--`, the repo root is
+// the working folder, so paths come back relative ("./" stripped by parseRgJson).
+export function rgArgs({ query, regex = false, word = false, ci = false, ignored = false }) {
+  const a = ["--json", "--line-number", "--max-count", "200"];
+  if (!regex) a.push("--fixed-strings");
+  if (word) a.push("--word-regexp");
+  if (ci) a.push("--ignore-case");
+  if (ignored) a.push("--no-ignore");
+  a.push("--", query, ".");
+  return a;
+}
+
+// rg --json output -> { groups: [{ path, hits: [{ line, text }] }], total, capped }.
+// Hits past the cap are counted, not kept, so a huge repo cannot flood the panel.
+export function parseRgJson(text, cap = 500) {
+  const groups = [];
+  const byPath = new Map();
+  let total = 0, capped = false;
+  for (const line of String(text ?? "").split("\n")) {
+    if (!line.trim()) continue;
+    let o;
+    try { o = JSON.parse(line); } catch { continue; }
+    if (o?.type !== "match") continue;
+    total++;
+    if (total > cap) { capped = true; continue; }
+    const path = String(o.data?.path?.text ?? "").replace(/^\.\//, "");
+    if (!path) continue;
+    if (!byPath.has(path)) { const g = { path, hits: [] }; byPath.set(path, g); groups.push(g); }
+    byPath.get(path).hits.push({ line: o.data?.line_number ?? 0, text: String(o.data?.lines?.text ?? "").replace(/\n$/, "") });
+  }
+  return { groups, total, capped };
+}
+
+// Which of the matched files a replace may touch: only files git calls clean (not in the
+// marks the panel keeps from git status), so a replace never swallows an agent's work in
+// progress. The rest are listed as skipped, with their counts.
+export function replacePlan(groups, marks) {
+  const files = [], skipped = [];
+  for (const g of groups ?? []) {
+    const entry = { path: g.path, count: g.hits?.length ?? 0 };
+    if (marks && g.path in marks) skipped.push(entry); else files.push(entry);
+  }
+  return { files, skipped };
+}
+
+// The perl program for a replace. Query and replacement reach perl through the environment
+// (Q and R), never through the program text, so neither can break out of it; the pattern is
+// quoted (\Q..\E) unless regex was asked for, and \x01 delimits so slashes are safe.
+export function perlProg({ regex = false, word = false, ci = false } = {}) {
+  const D = "\u0001";
+  let pat = regex ? "$ENV{Q}" : "\\Q$ENV{Q}\\E";
+  if (word) pat = `\\b(?:${pat})\\b`;
+  return `s${D}${pat}${D}$ENV{R}${D}g${ci ? "i" : ""}`;
+}
+
+// $1 query, $2 replacement, $3 the perl program (perlProg), $4.. the files to rewrite in place.
+export const REPLACE = 'q=$1; r=$2; prog=$3; shift 3; for f in "$@"; do Q="$q" R="$r" perl -pi -e "$prog" -- "$f" || exit 1; done';
