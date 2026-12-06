@@ -188,37 +188,17 @@
           "gap": 8
         },
         {
-          "id": "statusbar",
-          "type": "row",
-          "children": [
-            {
-              "id": "status",
-              "type": "block",
-              "content": {
-                "mod": "workspace-status"
-              },
-              "size": {
-                "weight": 1
-              }
-            },
-            {
-              "id": "usagebar",
-              "type": "block",
-              "content": {
-                "mod": "office-chrome",
-                "props": {
-                  "usage": true
-                }
-              },
-              "size": {
-                "px": 440
-              }
+          "id": "status",
+          "type": "block",
+          "content": {
+            "mod": "office-chrome",
+            "props": {
+              "usage": true
             }
-          ],
+          },
           "size": {
             "px": 28
-          },
-          "gap": 8
+          }
         }
       ],
       "resizable": false,

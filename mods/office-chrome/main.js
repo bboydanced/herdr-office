@@ -37,16 +37,19 @@ export default class WorkspaceChrome extends View {
       // The usage bar: the office's block in the status bar, right of workspace-status.
       // Fed by office-agents' collector through the shared "office.usageBar"
       // (pre-formatted there, detail and all — this block only draws it).
+      // A rounded card like the panes above it, spanning the whole bottom bar —
+      // it replaced Herdr's workspace-status readout in this layout.
+      const frame = div().size_full().border(1).border_color(t.border).rounded(10).bg(t.chrome).overflow_hidden();
       const bar = shared("office.usageBar");
-      if (!bar?.items?.length) return v_flex().size_full().bg(t.chrome);
-      return h_flex().size_full().px(10).gap(9).items_center().justify_end().overflow_hidden().bg(t.chrome)
+      if (!bar?.items?.length) return frame;
+      return frame.child(h_flex().size_full().px(12).gap(9).items_center().overflow_hidden()
         .child(h_flex().flex_none().gap(5).items_center().tooltip(bar.total?.tip ?? "")
           .child(div().text_size(9).font_bold().text_color(t.dim).child(bar.label))
           .child(div().text_size(11).font_semibold().text_color(t.foreground).child(bar.total?.text ?? "")))
         .children(bar.items.map((it) => h_flex().flex_none().gap(4).items_center()
           .tooltip(it.tip ?? "")
           .when(Boolean(it.icon), (el) => el.child(svg(it.icon).size(12)))
-          .child(div().text_size(10.5).text_color(t.dim).child(it.text))));
+          .child(div().text_size(10.5).text_color(t.dim).child(it.text)))));
     }
     if (props()?.footer) {
       const row = (id, icon, label, dim, action) => h_flex().id(id).h(28).px(8).gap(9).items_center().rounded(8)

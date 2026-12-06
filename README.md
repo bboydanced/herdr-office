@@ -750,8 +750,8 @@ its terminal.
 
 ### The usage meter
 
-The status bar — beside Herdr's own "This computer · branch · agent" readout — shows
-the **machine total** for today: every project on the computer summed (the collector
+The bottom bar — a rounded card in place of Herdr's "This computer · branch · agent"
+readout, which this layout drops — shows the **machine total** for today: every project on the computer summed (the collector
 reads each app's own log store, not the open project), across Claude Code, Codex and
 Antigravity (agy), each with its brand mark beside its own tokens and list-price cost. Hover a CLI for the detail: the
 day's per-model split, the last 7 days, and — for Codex, whose logs carry them — its
