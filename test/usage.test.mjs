@@ -136,5 +136,16 @@ const agyItem = agyBar.items.find((i) => i.cli === "agy");
 ok(agyItem.quota && agyItem.quota.pct === 50 && agyItem.quota.tag === "Wk" && agyItem.quota.scope === "Claude and GPT models", "agy chip: tightest group window, scoped");
 ok(agyItem.tip.includes("Gemini Models · 5h: 99% left · Week: 99% left"), "agy tooltip: one line per group");
 
+// agy stream-json: the exact remaining_fraction and the group's models, so
+// 0.9989507 shows as 99.90 % left rather than a rounded 100 %.
+const agyJson = JSON.stringify({ event: "command_result", command: { name: "usage", data: { groups: [
+  { name: "Gemini Models", description: "Models within this group: Gemini 4 Neon, Gemini 4 Carbon", buckets: [
+    { name: "Weekly Limit Remaining", window: "weekly", remaining_fraction: 0.9997377395629883, reset_time: "2026-12-13T14:30:48Z" },
+    { name: "Five Hour Limit Remaining", window: "5h", remaining_fraction: 0.9989507794380188, reset_time: "2026-12-06T19:30:48Z" } ] } ] } } });
+const agyExact = C.parseAgyUsage(agyJson);
+ok(agyExact && agyExact.groups[0].primary.usedPct > 0.09 && agyExact.groups[0].primary.usedPct < 0.11, "agy stream-json: exact fraction kept");
+ok(U.fmtLeft(U.quotaWindows(agyExact).find((w) => w.name === "5h").left) === "99.90", "agy 5h: 99.90 % left, not 100");
+ok(agyExact.groups[0].models.length === 2 && agyExact.groups[0].models[0] === "Gemini 4 Neon", "agy stream-json: the group's models");
+
 console.log(`usage: ${pass} passed, ${fail} failed`);
 process.exit(fail ? 1 : 0);

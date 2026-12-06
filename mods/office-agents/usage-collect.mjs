@@ -180,13 +180,44 @@ async function claudeLimits(homeDir) {
   }
 }
 
-// Antigravity's quota: `agy -p "/usage"` prints TSV, one row per group x window —
-// "<group>\t<window label>\t<NN>% remaining\t<reset ISO>". It makes no model call.
-// The probe is best-effort: any failure (no agy, no sign-in, changed wording)
-// yields null and the token meter carries on. OFFICE_USAGE_QUOTA=0 disables it.
+// Antigravity's quota. `agy -p "/usage" --output-format stream-json` emits the
+// command result with the exact `remaining_fraction` (0.9989507 = 99.90 % left)
+// and the group's models; the plain print mode rounds those to whole percent.
+// Older versions only print TSV — "<group>\t<window>\t<NN>% remaining\t<reset>".
+// Either way it makes no model call. The probe is best-effort: any failure (no
+// agy, no sign-in, changed wording) yields null and the token meter carries on.
+// OFFICE_USAGE_QUOTA=0 disables it.
 export function parseAgyUsage(text) {
+  const s = String(text ?? "");
+  for (const line of s.split("\n")) {
+    const t = line.trim();
+    if (!t.startsWith("{")) continue;
+    try {
+      const obj = JSON.parse(t);
+      const data = obj?.event === "command_result" && obj?.command?.name === "usage" ? obj.command.data : null;
+      if (!data?.groups?.length) continue;
+      const groups = [];
+      for (const g of data.groups) {
+        const group = { name: g.name, primary: null, secondary: null };
+        const models = /models within this group:\s*(.+)$/i.exec(String(g.description ?? ""))?.[1];
+        if (models) group.models = models.split(/,\s*/).map((m) => m.trim()).filter(Boolean);
+        for (const b of g.buckets ?? []) {
+          if (typeof b.remaining_fraction !== "number") continue;
+          const resetMs = Date.parse(b.reset_time ?? "");
+          const weekly = /week/i.test(String(b.window ?? b.name ?? ""));
+          group[weekly ? "secondary" : "primary"] = {
+            usedPct: Math.max(0, Math.min(100, (1 - b.remaining_fraction) * 100)),
+            windowMins: weekly ? 10080 : 300,
+            resetsAt: Number.isFinite(resetMs) && resetMs > 0 ? new Date(resetMs).toISOString() : null,
+          };
+        }
+        if (group.primary || group.secondary) groups.push(group);
+      }
+      if (groups.length) return { at: new Date().toISOString(), groups };
+    } catch {}
+  }
   const groups = new Map();
-  for (const line of String(text ?? "").split("\n")) {
+  for (const line of s.split("\n")) {
     const cells = line.split("\t").map((c) => c.trim());
     if (cells.length < 4) continue;
     const [name, label, pctText, resetText] = cells;
@@ -206,11 +237,57 @@ export function parseAgyUsage(text) {
   return groups.size ? { at: new Date().toISOString(), groups: [...groups.values()] } : null;
 }
 
-function agyLimits() {
+// Which of agy's model groups the current conversation draws from, so the status
+// bar shows the quota that applies to the model in use rather than the tightest
+// group overall (Antigravity meters Gemini and Claude/GPT separately).
+export function agyGroupFor(groups, model) {
+  const m = String(model ?? "");
+  const pick = /gemini/i.test(m) ? /gemini/i : /claude|gpt|openai/i.test(m) ? /claude|gpt|openai/i : null;
+  return pick ? (groups ?? []).find((g) => pick.test(g.name))?.name ?? null : null;
+}
+
+// The accounts the CLIs are signed in with. Codex keeps a JWT in auth.json whose
+// payload names the person; agy logs the signed-in address when it refreshes auth;
+// Claude's gateway login has no person to name, so it reports the gateway instead.
+// All of it stays in the local shared document.
+const b64url = (s) => Buffer.from(String(s).replace(/-/g, "+").replace(/_/g, "/"), "base64").toString("utf8");
+
+export function codexAccount(json) {
+  try {
+    const token = JSON.parse(json)?.tokens?.id_token;
+    const payload = JSON.parse(b64url(String(token).split(".")[1]));
+    if (!payload?.email) return null;
+    return { email: payload.email, name: payload.name ?? null };
+  } catch { return null; }
+}
+
+export function agyAccountFrom(text) {
+  const all = [...String(text ?? "").matchAll(/email=([^,\s]+)/g)];
+  return all.length ? { email: all[all.length - 1][1] } : null;
+}
+
+function claudeProvider(homeDir) {
+  try {
+    const s = JSON.parse(readFileSync(join(homeDir, ".claude", "settings.json"), "utf8"));
+    const url = s?.env?.ANTHROPIC_BASE_URL;
+    if (!url) return null;
+    const host = new URL(url).host;
+    return host && !/(^|\.)anthropic\.com$/i.test(host) ? { provider: host } : null;
+  } catch { return null; }
+}
+
+function agyLimits(homeDir) {
   if (process.env.OFFICE_USAGE_QUOTA === "0") return null;
   try {
-    const out = execFileSync("agy", ["-p", "/usage"], { timeout: 20_000, encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] });
-    return parseAgyUsage(out);
+    const out = execFileSync("agy", ["-p", "/usage", "--output-format", "stream-json"], { timeout: 20_000, encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] });
+    const parsed = parseAgyUsage(out);
+    if (!parsed) return null;
+    try {
+      const model = JSON.parse(readFileSync(join(homeDir, ".gemini", "antigravity-cli", "settings.json"), "utf8"))?.model;
+      const activeGroup = agyGroupFor(parsed.groups, model);
+      if (activeGroup) parsed.activeGroup = activeGroup;
+    } catch {}
+    return parsed;
   } catch { return null; }
 }
 
@@ -267,6 +344,25 @@ function* jsonlFiles(root, sinceMs) {
     }
   };
   yield* walk(root);
+}
+
+function agyAccount(homeDir) {
+  try {
+    const dir = join(homeDir, ".gemini", "antigravity-cli", "log");
+    const files = readdirSync(dir)
+      .filter((name) => name.endsWith(".log"))
+      .map((name) => ({ path: join(dir, name), at: statSync(join(dir, name)).mtimeMs }))
+      .sort((a, b) => b.at - a.at);
+    for (const file of files.slice(0, 3)) {
+      const account = agyAccountFrom(readFileSync(file.path, "utf8"));
+      if (account) return account;
+    }
+  } catch {}
+  return null;
+}
+
+function codexAccountFile(homeDir) {
+  try { return codexAccount(readFileSync(join(homeDir, ".codex", "auth.json"), "utf8")); } catch { return null; }
 }
 
 // A Codex session file: its usage events plus the newest rate limits it mentions.
@@ -362,11 +458,19 @@ export async function collect(homeDir, days = 8, prices = {}) {
   const lim = {};
   if (limits) lim.codex = limits;
   if (ownLimits) lim.codexOwn = ownLimits;
-  const ag = agyLimits();
+  const ag = agyLimits(homeDir);
   if (ag) lim.agy = ag;
   const cl = await claudeLimits(homeDir).catch(() => null);
   if (cl) lim.claude = cl;
   if (Object.keys(lim).length) out.limits = lim;
+  const accounts = {};
+  const ca = codexAccountFile(homeDir);
+  if (ca) accounts.codex = ca;
+  const aa = agyAccount(homeDir);
+  if (aa) accounts.agy = aa;
+  const cp = claudeProvider(homeDir);
+  if (cp) accounts.claude = cp;
+  if (Object.keys(accounts).length) out.accounts = accounts;
   return out;
 }
 

@@ -44,3 +44,7 @@ The usage bar's quota display (remaining percentages per window, resets on hover
 follows the limits display of herdr-pixel-hq-plus by NebulaTris
 (https://github.com/NebulaTris/herdr-pixel-hq-plus), whose statusline-cache format
 the collector also reads. The implementation here is original.
+
+The agent marks in mods/office-chrome (claude.svg, codex.svg, agy.svg) are LobeHub
+icons (https://github.com/lobehub/lobe-icons), Copyright (c) 2023 LobeHub, MIT
+License; the copies come from Herdr's bundled icons.

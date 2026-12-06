@@ -23,7 +23,7 @@ done
 say() { printf '%s\n' "$*"; }
 run() { if [ $dry = 1 ]; then say "  would: $*"; else "$@"; fi; }
 
-MODS="office-agents office-workflows office-chrome office-spaces office-tabs office-files office-lobby office-add office-menu office-new-menu office-space-new"
+MODS="office-agents office-workflows office-chrome office-spaces office-tabs office-files office-lobby office-add office-menu office-new-menu office-space-new office-usage"
 DATA="office-agents office-chrome office-spaces office-tabs office office-add office-space-new"
 KEEP="jobs.json replies.json boss.md"   # per-user files inside mods/office-agents, never overwritten on update
 
