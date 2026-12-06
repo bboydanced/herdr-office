@@ -99,8 +99,9 @@ ok(claudeItem.quota?.pct === 55 && claudeItem.tip.includes("Sonnet week: 95% lef
   const sess = path.join(home, ".codex", "sessions", "2026", "12", "06");
   fs.mkdirSync(sess, { recursive: true });
   const line = (rl) => JSON.stringify({ type: "event_msg", timestamp: "2026-12-06T05:00:00Z", payload: { type: "token_count", info: { last_token_usage: { input_tokens: 10, output_tokens: 5 }, rate_limits: rl } } });
+  const lineNow = (rl) => JSON.stringify({ type: "event_msg", timestamp: "2026-12-06T05:00:00Z", payload: { type: "token_count", info: { last_token_usage: { input_tokens: 10, output_tokens: 5 } }, rate_limits: rl } });
   fs.writeFileSync(path.join(sess, "s.jsonl"), [
-    line({ primary: { used_percent: 10, window_minutes: 300, resets_at: 1765000000 }, limit_id: "codex" }),
+    lineNow({ primary: { used_percent: 10, window_minutes: 300, resets_at: 1765000000 }, secondary: { used_percent: 4, window_minutes: 10080, resets_at: 1765600000 }, limit_id: "codex", plan_type: "plus", credits: { has_credits: false, unlimited: false, balance: "0" } }),
     line({ primary: { used_percent: 3, window_minutes: 300, resets_at: 1765000000 }, limit_id: "spark", limit_name: "Spark" }),
   ].join("\n"));
   const sl = path.join(home, ".claude", "statusline");
@@ -108,9 +109,32 @@ ok(claudeItem.quota?.pct === 55 && claudeItem.tip.includes("Sonnet week: 95% lef
   fs.writeFileSync(path.join(sl, ".usage-cache.json"), JSON.stringify({ fiveHour: 25, fiveHourResets: 1765000000000, sevenDay: 10, sevenDayResets: 1765300000000 }));
   const got = await C.collect(home, 8, PRICES);
   ok(got.limits?.codex?.primary?.usedPct === 10 && got.limits?.codexOwn?.name === "Spark", "collect: account vs own-model limits separated");
+  ok(got.schema === 2 && got.limits?.codex?.planType === "plus" && got.limits?.codex?.secondary?.windowMins === 10080, "collect: schema 2, plan and weekly window from payload.rate_limits");
   ok(got.limits?.claude?.primary?.usedPct === 25, "collect: claude quota from the statusline cache");
   fs.rmSync(home, { recursive: true, force: true });
 }
+
+// codex limits, today's shape: rate_limits beside info, plan and credits carried
+const nowShape = C.codexLimits({ type: "event_msg", timestamp: "2026-12-06T05:00:00Z", payload: { type: "token_count", info: {}, rate_limits: { limit_id: "codex", primary: { used_percent: 62, window_minutes: 300, resets_at: 1796581507 }, secondary: { used_percent: 20, window_minutes: 10080, resets_at: 1797168307 }, plan_type: "plus", credits: { has_credits: false, unlimited: false, balance: "0" } } } });
+ok(nowShape && nowShape.primary.usedPct === 62 && nowShape.secondary.windowMins === 10080 && nowShape.planType === "plus" && nowShape.credits.balance === "0" && nowShape.primary.resetsAt.startsWith("20"), "codex limits: payload.rate_limits shape, plan + credits");
+ok(U.quotaLines({ limits: { codex: nowShape } }, "codex").some((l) => l.includes("ChatGPT Plus · credits 0")), "quota lines: plan and credits");
+
+// agy /usage: TSV groups x windows, remaining % -> used %, epoch reset -> null
+const agyParsed = C.parseAgyUsage([
+  "Gemini Models\tWeekly Limit Remaining\t99%\t2026-12-13T14:30:48Z",
+  "Gemini Models\tFive Hour Limit Remaining\t99%\t2026-12-06T19:30:48Z",
+  "Claude and GPT models\tWeekly Limit Remaining\t50%\t2026-12-08T09:11:22Z",
+  "Claude and GPT models\tFive Hour Limit Remaining\t100%\t1970-01-01T00:00:00Z",
+].join("\n"));
+ok(agyParsed && agyParsed.groups.length === 2 && agyParsed.groups[0].secondary.usedPct === 1 && agyParsed.groups[1].secondary.usedPct === 50, "agy usage: groups parsed, remaining converted to used");
+ok(agyParsed.groups[1].primary.resetsAt === null && agyParsed.groups[1].primary.usedPct === 0, "agy usage: epoch reset means the window has not started");
+ok(C.parseAgyUsage("") === null && C.parseAgyUsage("garbage\nmore garbage") === null, "agy usage: junk -> null, no throw");
+const agyWins = U.quotaWindows(agyParsed);
+ok(agyWins.length === 4 && agyWins.some((w) => w.scope === "Gemini Models"), "quota windows: groups flattened with scope");
+const agyBar = U.usageBar({ days: [{ date: today, clis: { agy: { tokens: 10, cost: null, models: {} } } }], limits: { agy: agyParsed } }, today);
+const agyItem = agyBar.items.find((i) => i.cli === "agy");
+ok(agyItem.quota && agyItem.quota.pct === 50 && agyItem.quota.tag === "Wk" && agyItem.quota.scope === "Claude and GPT models", "agy chip: tightest group window, scoped");
+ok(agyItem.tip.includes("Gemini Models · 5h: 99% left · Week: 99% left"), "agy tooltip: one line per group");
 
 console.log(`usage: ${pass} passed, ${fail} failed`);
 process.exit(fail ? 1 : 0);

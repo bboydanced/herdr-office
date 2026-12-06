@@ -11,7 +11,8 @@
 // price entry still has its tokens counted, with cost null — the sidebar shows tokens only.
 // The pure functions are exported for test/usage.test.mjs.
 
-import { existsSync, readFileSync, readdirSync, statSync } from "node:fs";
+import { existsSync, readFileSync, readdirSync, statSync, writeFileSync } from "node:fs";
+import { execFileSync } from "node:child_process";
 import { homedir, tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -101,7 +102,8 @@ export function agyModelFrom(obj, current) {
 // the newest one wins. resets_at arrives as epoch seconds or an ISO string; both
 // normalise to an ISO timestamp. Returns null when the event has none.
 export function codexLimits(obj) {
-  const rl = obj?.payload?.info?.rate_limits;
+  // Today's shape carries rate_limits beside info; older logs nested it inside.
+  const rl = obj?.payload?.rate_limits ?? obj?.payload?.info?.rate_limits;
   if (!rl || (obj?.type !== "event_msg" || obj.payload?.type !== "token_count")) return null;
   const norm = (w) => {
     if (!w) return null;
@@ -111,7 +113,7 @@ export function codexLimits(obj) {
   };
   const name = typeof rl.limit_name === "string" && rl.limit_name ? rl.limit_name
     : typeof rl.limit_id === "string" && rl.limit_id !== "codex" ? rl.limit_id : null;
-  return { at: obj.timestamp, name, primary: norm(rl.primary), secondary: norm(rl.secondary) };
+  return { at: obj.timestamp, name, planType: rl.plan_type ?? null, credits: rl.credits ?? null, primary: norm(rl.primary), secondary: norm(rl.secondary) };
 }
 
 // Claude's subscription quota, normalised to the Codex window shape
@@ -176,6 +178,40 @@ async function claudeLimits(homeDir) {
   } catch {
     return cached && Date.now() - cached.at < 60 * 60_000 ? claudeLimitsFromApi(cached.body) : null;
   }
+}
+
+// Antigravity's quota: `agy -p "/usage"` prints TSV, one row per group x window —
+// "<group>\t<window label>\t<NN>% remaining\t<reset ISO>". It makes no model call.
+// The probe is best-effort: any failure (no agy, no sign-in, changed wording)
+// yields null and the token meter carries on. OFFICE_USAGE_QUOTA=0 disables it.
+export function parseAgyUsage(text) {
+  const groups = new Map();
+  for (const line of String(text ?? "").split("\n")) {
+    const cells = line.split("\t").map((c) => c.trim());
+    if (cells.length < 4) continue;
+    const [name, label, pctText, resetText] = cells;
+    const remaining = Number.parseFloat(pctText);
+    if (!name || !Number.isFinite(remaining)) continue;
+    const weekly = /weekly/i.test(label);
+    if (!weekly && !/five hour/i.test(label)) continue;
+    const resetMs = Date.parse(resetText);
+    const w = {
+      usedPct: Math.max(0, Math.min(100, 100 - remaining)),
+      windowMins: weekly ? 10080 : 300,
+      resetsAt: Number.isFinite(resetMs) && resetMs > 0 ? new Date(resetMs).toISOString() : null,
+    };
+    if (!groups.has(name)) groups.set(name, { name, primary: null, secondary: null });
+    groups.get(name)[weekly ? "secondary" : "primary"] = w;
+  }
+  return groups.size ? { at: new Date().toISOString(), groups: [...groups.values()] } : null;
+}
+
+function agyLimits() {
+  if (process.env.OFFICE_USAGE_QUOTA === "0") return null;
+  try {
+    const out = execFileSync("agy", ["-p", "/usage"], { timeout: 20_000, encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] });
+    return parseAgyUsage(out);
+  } catch { return null; }
 }
 
 export const tokensOf = (e) => e.input + e.output + e.cacheRead + e.cacheWrite;
@@ -322,10 +358,12 @@ export async function collect(homeDir, days = 8, prices = {}) {
     for (const f of agyTranscript(brain, since)) events.push(...readAgyEvents(f));
   }
   const cutoff = dayKey(new Date(since));
-  const out = { generatedAt: new Date().toISOString(), days: aggregate(events, prices).filter((d) => d.date >= cutoff) };
+  const out = { schema: 2, generatedAt: new Date().toISOString(), days: aggregate(events, prices).filter((d) => d.date >= cutoff) };
   const lim = {};
   if (limits) lim.codex = limits;
   if (ownLimits) lim.codexOwn = ownLimits;
+  const ag = agyLimits();
+  if (ag) lim.agy = ag;
   const cl = await claudeLimits(homeDir).catch(() => null);
   if (cl) lim.claude = cl;
   if (Object.keys(lim).length) out.limits = lim;

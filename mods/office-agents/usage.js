@@ -67,26 +67,51 @@ const leftOf = (w) => Math.max(0, Math.min(100, 100 - (w?.usedPct ?? 0)));
 
 export function quotaWindows(lim) {
   const out = [];
-  for (const w of [lim?.primary, lim?.secondary]) {
-    if (w && typeof w.usedPct === "number" && w.resetsAt) out.push({ tag: winTag(w.windowMins), name: winName(w.windowMins), left: leftOf(w), resetsAt: w.resetsAt });
-  }
+  const push = (w, scope) => {
+    if (w && typeof w.usedPct === "number") out.push({ tag: winTag(w.windowMins), name: winName(w.windowMins), left: leftOf(w), resetsAt: w.resetsAt ?? null, scope: scope ?? null });
+  };
+  push(lim?.primary, null);
+  push(lim?.secondary, null);
+  for (const g of lim?.groups ?? []) { push(g.primary, g.name); push(g.secondary, g.name); }
   return out;
 }
 
-// The tooltip's quota block: every window's remaining share and reset, then the
-// per-model readings (Claude's Sonnet/Opus weeks, a Codex model's own limit).
+const leftText = (w) => `${Math.round(w.left)}% left` + (w.resetsAt ? ` · resets ${fmtReset(w.resetsAt)}` : "");
+
+// The tooltip's quota block: the account windows first, then one line per group
+// (agy's model groups), then per-model readings (Claude's Sonnet/Opus weeks, a
+// Codex model's own limit), then the plan/credits line where the source has one.
 export function quotaLines(data, cli) {
   const lim = data?.limits?.[cli];
   if (!lim) return [];
-  const lines = quotaWindows(lim).map((w) => "  " + w.name + ": " + Math.round(w.left) + "% left \u00b7 resets " + fmtReset(w.resetsAt));
-  for (const m of lim.models ?? []) lines.push("  " + m.name + " week: " + Math.round(leftOf(m)) + "% left \u00b7 resets " + fmtReset(m.resetsAt));
+  const lines = [];
+  for (const w of [lim.primary, lim.secondary]) {
+    if (w && typeof w.usedPct === "number") lines.push(`  ${winName(w.windowMins)}: ${leftText({ left: leftOf(w), resetsAt: w.resetsAt })}`);
+  }
+  for (const g of lim.groups ?? []) {
+    const parts = [];
+    for (const w of [g.primary, g.secondary]) {
+      if (w && typeof w.usedPct === "number") parts.push(`${winName(w.windowMins)}: ${Math.round(leftOf(w))}% left`);
+    }
+    if (!parts.length) continue;
+    let line = `  ${g.name} · ${parts.join(" · ")}`;
+    const wk = g.secondary && typeof g.secondary.usedPct === "number" ? g.secondary : null;
+    if (wk?.resetsAt) line += ` · resets ${fmtReset(wk.resetsAt)}`;
+    lines.push(line);
+  }
+  for (const m of lim.models ?? []) lines.push(`  ${m.name} week: ${Math.round(leftOf(m))}% left` + (m.resetsAt ? ` · resets ${fmtReset(m.resetsAt)}` : ""));
   if (cli === "codex" && data?.limits?.codexOwn) {
     const own = data.limits.codexOwn;
     const ws = quotaWindows(own);
     if (ws.length) {
       const b = ws.reduce((a, w) => (w.left < a.left ? w : a), ws[0]);
-      lines.push("  " + (own.name ?? "Own model") + ": " + Math.round(b.left) + "% left \u00b7 resets " + fmtReset(b.resetsAt));
+      lines.push(`  ${own.name ?? "Own model"}: ${leftText(b)}`);
     }
+  }
+  if (lim.planType || lim.credits) {
+    const plan = lim.planType ? `ChatGPT ${lim.planType[0].toUpperCase()}${lim.planType.slice(1)}` : null;
+    const credits = lim.credits ? `credits ${lim.credits.unlimited ? "unlimited" : lim.credits.balance ?? "0"}` : null;
+    lines.push(`  ${[plan, credits].filter(Boolean).join(" · ")}`);
   }
   return lines;
 }
@@ -114,14 +139,15 @@ export function usageBar(data, today) {
         .map(([m, v]) => `  ${m}: ${fmtTokens(v.tokens)}${v.cost !== null ? ` · ${fmtCost(v.cost)}` : ""}`);
       const lines = [`${r.label} · ${date === today ? "today" : date}: ${fmtTokens(r.tokens)} tokens${r.cost !== null ? ` · ${fmtCost(r.cost)} est.` : ""}`, ...models, `  7 days — ${weekTip(r)}`];
       const q = quotaLines(data, r.cli);
-      if (q.length) lines.splice(1, 0, "  Quota (subscription):", ...q);
+      const limAt = data?.limits?.[r.cli]?.at;
+      if (q.length) lines.splice(1, 0, limAt ? `  Quota · as of ${fmtReset(limAt)}:` : "  Quota (subscription):", ...q);
       const wins = quotaWindows(data?.limits?.[r.cli]);
       const binding = wins.length ? wins.reduce((a, w) => (w.left < a.left ? w : a), wins[0]) : null;
       return {
         cli: r.cli,
         label: r.label,
         icon: CLI_ICONS[r.cli] ?? null,
-        quota: binding ? { pct: Math.round(binding.left), tag: wins.length > 1 ? binding.tag : null, tone: binding.left > 50 ? "ok" : binding.left > 20 ? "low" : "crit" } : null,
+        quota: binding ? { pct: Math.round(binding.left), tag: wins.length > 1 ? binding.tag : null, tone: binding.left > 50 ? "ok" : binding.left > 20 ? "low" : "crit", scope: binding.scope && (data?.limits?.[r.cli]?.groups?.length ?? 0) > 1 ? binding.scope : null } : null,
         text: r.cost !== null && r.cost !== undefined ? `${fmtTokens(r.tokens)} · ${fmtCost(r.cost)}` : fmtTokens(r.tokens),
         tip: lines.join("\n"),
       };

@@ -793,7 +793,10 @@ export default class Office extends View {
       if (!r || r.code !== 0 || !r.stdout) return;
       let data;
       try { data = JSON.parse(r.stdout); } catch { return; }
-      if (JSON.stringify(shared(USAGE_KEY)?.days ?? null) === JSON.stringify(data.days ?? null)) return;
+      // The signature covers limits too: a quota reading that moves on its own
+      // (a reset, an agy probe) must refresh the bar even when no token moved.
+      const sig = (d) => JSON.stringify([d?.schema ?? 1, d?.days ?? null, d?.limits ?? null]);
+      if (sig(shared(USAGE_KEY)) === sig(data)) return;
       setShared(USAGE_KEY, data);
       const d = new Date();
       const p = (n) => String(n).padStart(2, "0");

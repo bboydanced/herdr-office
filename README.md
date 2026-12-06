@@ -758,12 +758,16 @@ day's per-model split and the last 7 days. An app on a subscription shows its qu
 instead of a token count: the remaining percentage of its tightest window, coloured
 (green over 50% left, amber to 20%, red below), and the hover detail lists every
 window's remaining share with its reset — the 5-hour and weekly windows, Claude's
-per-model Sonnet/Opus weeks, a Codex model's own limit. Quota readings come from each
-app's own records: Codex's from its session logs, Claude's from a statusline cache
-(~/.claude/statusline/.usage-cache.json) when one is kept, else from Anthropic's OAuth
-usage API when Claude Code is signed in with a subscription — gateway and API-key
-setups report no quota, and Antigravity exposes none locally, so those apps simply
-show tokens. On a day with no usage yet the bar shows the most recent
+per-model Sonnet/Opus weeks, a Codex model's own limit, Antigravity's per-group
+windows (Gemini models; Claude and GPT models). Quota readings come from each app's
+own records: Codex's from the `rate_limits` in its session logs (plan and credits
+included), Antigravity's from its own `agy -p "/usage"` report, Claude's from a
+statusline cache (~/.claude/statusline/.usage-cache.json) when one is kept, else from
+Anthropic's OAuth usage API when Claude Code is signed in with a subscription. A
+Claude Code signed in through a proxy or gateway reports no quota — its token is never
+sent to Anthropic — and any app without a reading simply shows tokens. The agy probe
+is best-effort (20 s timeout, failures ignored) and can be switched off with
+`OFFICE_USAGE_QUOTA=0`. On a day with no usage yet the bar shows the most recent
 day instead, labelled by its date.
 A small Node collector (`mods/office-agents/usage-collect.mjs`, run by the sidebar every
 five minutes) reads the logs those CLIs already keep on your machine —
