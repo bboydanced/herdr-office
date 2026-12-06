@@ -751,8 +751,9 @@ its terminal.
 ### The usage meter
 
 The status bar — beside Herdr's own "This computer · branch · agent" readout — shows
-**Usage · today**: for each of Claude Code, Codex and Antigravity (agy), the tokens it
-has used today and what they would cost at list prices. Hover a CLI for the detail: the
+the **machine total** for today: every project on the computer summed (the collector
+reads each app's own log store, not the open project), across Claude Code, Codex and
+Antigravity (agy), each with its brand mark beside its own tokens and list-price cost. Hover a CLI for the detail: the
 day's per-model split, the last 7 days, and — for Codex, whose logs carry them — its
 rate-limit windows with their reset times (Claude's and agy's logs hold no quota data,
 so nothing is shown for them). On a day with no usage yet the bar shows the most recent

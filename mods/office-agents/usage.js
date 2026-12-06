@@ -63,6 +63,13 @@ const windowLabel = (mins) => (mins == null ? "window" : mins < 1440 ? `${Math.r
 // with the detail — the day's models, the week, and rate-limit resets where the
 // CLI's own logs carry them (Codex does; Claude's and agy's logs do not, so nothing
 // is invented for them). Today first; the latest day with usage as the fallback.
+// Each official app's brand mark, drawn by office-chrome from the mods root.
+export const CLI_ICONS = {
+  claude: "mods/office-chrome/claude.svg",
+  codex: "mods/office-chrome/codex.svg",
+  agy: "mods/office-chrome/agy.svg",
+};
+
 export function usageBar(data, today) {
   const days = data?.days ?? [];
   for (const date of [today, ...days.map((d) => d.date)]) {
@@ -81,11 +88,24 @@ export function usageBar(data, today) {
       return {
         cli: r.cli,
         label: r.label,
+        icon: CLI_ICONS[r.cli] ?? null,
         text: r.cost !== null && r.cost !== undefined ? `${fmtTokens(r.tokens)} · ${fmtCost(r.cost)}` : fmtTokens(r.tokens),
         tip: lines.join("\n"),
       };
     });
-    return { label: date === today ? "USAGE · TODAY" : `USAGE · ${date.slice(5)}`, items };
+    // The headline is the machine total — every project on this computer, all the
+    // tracked apps summed; the per-app chips beside it are the same day's split.
+    const priced = rows.filter((r) => r.cost !== null && r.cost !== undefined);
+    const total = {
+      tokens: rows.reduce((a, r) => a + r.tokens, 0),
+      cost: priced.length ? priced.reduce((a, r) => a + r.cost, 0) : null,
+    };
+    total.text = total.cost !== null ? `${fmtTokens(total.tokens)} · ${fmtCost(total.cost)}` : fmtTokens(total.tokens);
+    total.tip = [
+      `Machine total · ${date === today ? "today" : date} — every project on this computer, from each app's own logs.`,
+      ...rows.map((r) => `${r.label}: ${fmtTokens(r.tokens)}${r.cost !== null && r.cost !== undefined ? ` · ${fmtCost(r.cost)}` : ""}`),
+    ].join("\n");
+    return { label: date === today ? "TOTAL · TODAY" : `TOTAL · ${date.slice(5)}`, total, items };
   }
   return null;
 }

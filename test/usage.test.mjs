@@ -60,10 +60,10 @@ ok(adays[0].clis.agy.tokens === 5920 && near(adays[0].clis.agy.cost, (800 * 3 + 
 
 // the status bar payload: compact items, detail in the tooltip, latest-day fallback
 const bar = U.usageBar(data, today);
-ok(bar && bar.label === "USAGE · TODAY" && bar.items.length === 2 && bar.items[0].text.includes("·"), "bar: today, formatted items");
+ok(bar && bar.label === "TOTAL · TODAY" && bar.items.length === 2 && bar.items[0].text.includes("·"), "bar: today, formatted items");
 ok(bar.items[0].tip.includes("claude-sonnet-4-5") && bar.items[0].tip.includes("7 days"), "bar tooltip: models and the week");
 const old = U.usageBar(data, "2026-12-07");
-ok(old && old.label === "USAGE · 12-06" && old.items.length === 2, "bar: falls back to the latest day, labelled by date");
+ok(old && old.label === "TOTAL · 12-06" && old.items.length === 2, "bar: falls back to the latest day, labelled by date");
 ok(U.usageBar({ days: [] }, today) === null && U.usageBar(null, today) === null, "bar: null when nothing was collected");
 
 // codex rate limits: newest wins, resets normalise, tooltip shows them
@@ -75,6 +75,10 @@ const withLim = { days: data.days, limits: { codex: lim } };
 const codexItem = U.usageBar(withLim, today).items.find((i) => i.cli === "codex");
 ok(codexItem.tip.includes("42% used") && codexItem.tip.includes("resets"), "bar tooltip: codex resets shown");
 ok(U.fmtReset(new Date(Date.now() + 2 * 3600_000).toISOString()).includes(":"), "fmtReset: today is a bare time");
+
+// the headline is the machine total, and every app carries its brand mark
+ok(bar.total.tokens === 2450 && Math.abs(bar.total.cost - 0.0039) < 1e-9 && bar.total.tip.includes("Machine total"), "bar total: summed across apps, scope stated");
+ok(bar.items.every((i) => i.icon && i.icon.endsWith(".svg")), "bar items: brand icons for the official apps");
 
 console.log(`usage: ${pass} passed, ${fail} failed`);
 process.exit(fail ? 1 : 0);

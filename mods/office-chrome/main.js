@@ -39,11 +39,13 @@ export default class WorkspaceChrome extends View {
       // (pre-formatted there, detail and all — this block only draws it).
       const bar = shared("office.usageBar");
       if (!bar?.items?.length) return v_flex().size_full().bg(t.chrome);
-      return h_flex().size_full().px(10).gap(7).items_center().overflow_hidden().bg(t.chrome)
-        .child(div().flex_none().text_size(9).font_bold().text_color(t.dim).child(bar.label))
+      return h_flex().size_full().px(10).gap(9).items_center().justify_end().overflow_hidden().bg(t.chrome)
+        .child(h_flex().flex_none().gap(5).items_center().tooltip(bar.total?.tip ?? "")
+          .child(div().text_size(9).font_bold().text_color(t.dim).child(bar.label))
+          .child(div().text_size(11).font_semibold().text_color(t.foreground).child(bar.total?.text ?? "")))
         .children(bar.items.map((it) => h_flex().flex_none().gap(4).items_center()
           .tooltip(it.tip ?? "")
-          .child(div().text_size(10.5).font_semibold().text_color(t.foreground).child(it.label))
+          .when(Boolean(it.icon), (el) => el.child(svg(it.icon).size(12)))
           .child(div().text_size(10.5).text_color(t.dim).child(it.text))));
     }
     if (props()?.footer) {
