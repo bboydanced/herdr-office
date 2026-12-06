@@ -59,6 +59,38 @@ export const fmtReset = (ts) => {
 
 const windowLabel = (mins) => (mins == null ? "window" : mins < 1440 ? `${Math.round(mins / 60)}h window` : `${Math.round(mins / 1440)}d window`);
 
+// Subscription quota, as remaining percentages. Windows arrive normalised
+// ({ usedPct, windowMins, resetsAt }) for the account, plus per-model entries.
+const winTag = (mins) => (mins == null ? "" : mins <= 300 ? "5h" : mins >= 10080 ? "Wk" : windowLabel(mins));
+const winName = (mins) => (mins == null ? "Window" : mins <= 300 ? "5h" : mins >= 10080 ? "Week" : windowLabel(mins));
+const leftOf = (w) => Math.max(0, Math.min(100, 100 - (w?.usedPct ?? 0)));
+
+export function quotaWindows(lim) {
+  const out = [];
+  for (const w of [lim?.primary, lim?.secondary]) {
+    if (w && typeof w.usedPct === "number" && w.resetsAt) out.push({ tag: winTag(w.windowMins), name: winName(w.windowMins), left: leftOf(w), resetsAt: w.resetsAt });
+  }
+  return out;
+}
+
+// The tooltip's quota block: every window's remaining share and reset, then the
+// per-model readings (Claude's Sonnet/Opus weeks, a Codex model's own limit).
+export function quotaLines(data, cli) {
+  const lim = data?.limits?.[cli];
+  if (!lim) return [];
+  const lines = quotaWindows(lim).map((w) => "  " + w.name + ": " + Math.round(w.left) + "% left \u00b7 resets " + fmtReset(w.resetsAt));
+  for (const m of lim.models ?? []) lines.push("  " + m.name + " week: " + Math.round(leftOf(m)) + "% left \u00b7 resets " + fmtReset(m.resetsAt));
+  if (cli === "codex" && data?.limits?.codexOwn) {
+    const own = data.limits.codexOwn;
+    const ws = quotaWindows(own);
+    if (ws.length) {
+      const b = ws.reduce((a, w) => (w.left < a.left ? w : a), ws[0]);
+      lines.push("  " + (own.name ?? "Own model") + ": " + Math.round(b.left) + "% left \u00b7 resets " + fmtReset(b.resetsAt));
+    }
+  }
+  return lines;
+}
+
 // The status bar's payload: compact items for the bar itself, and per CLI a tooltip
 // with the detail — the day's models, the week, and rate-limit resets where the
 // CLI's own logs carry them (Codex does; Claude's and agy's logs do not, so nothing
@@ -81,14 +113,15 @@ export function usageBar(data, today) {
         .sort((a, b) => b[1].tokens - a[1].tokens)
         .map(([m, v]) => `  ${m}: ${fmtTokens(v.tokens)}${v.cost !== null ? ` · ${fmtCost(v.cost)}` : ""}`);
       const lines = [`${r.label} · ${date === today ? "today" : date}: ${fmtTokens(r.tokens)} tokens${r.cost !== null ? ` · ${fmtCost(r.cost)} est.` : ""}`, ...models, `  7 days — ${weekTip(r)}`];
-      const lim = r.cli === "codex" ? data?.limits?.codex : null;
-      for (const w of [lim?.primary, lim?.secondary]) {
-        if (w && w.usedPct !== null && w.resetsAt) lines.push(`  ${windowLabel(w.windowMins)}: ${Math.round(w.usedPct)}% used · resets ${fmtReset(w.resetsAt)}`);
-      }
+      const q = quotaLines(data, r.cli);
+      if (q.length) lines.splice(1, 0, "  Quota (subscription):", ...q);
+      const wins = quotaWindows(data?.limits?.[r.cli]);
+      const binding = wins.length ? wins.reduce((a, w) => (w.left < a.left ? w : a), wins[0]) : null;
       return {
         cli: r.cli,
         label: r.label,
         icon: CLI_ICONS[r.cli] ?? null,
+        quota: binding ? { pct: Math.round(binding.left), tag: wins.length > 1 ? binding.tag : null, tone: binding.left > 50 ? "ok" : binding.left > 20 ? "low" : "crit" } : null,
         text: r.cost !== null && r.cost !== undefined ? `${fmtTokens(r.tokens)} · ${fmtCost(r.cost)}` : fmtTokens(r.tokens),
         tip: lines.join("\n"),
       };

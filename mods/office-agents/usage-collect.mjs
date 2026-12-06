@@ -12,7 +12,7 @@
 // The pure functions are exported for test/usage.test.mjs.
 
 import { existsSync, readFileSync, readdirSync, statSync } from "node:fs";
-import { homedir } from "node:os";
+import { homedir, tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -109,7 +109,73 @@ export function codexLimits(obj) {
     if (typeof at === "number") at = new Date(at < 1e12 ? at * 1000 : at).toISOString();
     return { usedPct: typeof w.used_percent === "number" ? w.used_percent : null, windowMins: w.window_minutes ?? null, resetsAt: at ?? null };
   };
-  return { at: obj.timestamp, primary: norm(rl.primary), secondary: norm(rl.secondary) };
+  const name = typeof rl.limit_name === "string" && rl.limit_name ? rl.limit_name
+    : typeof rl.limit_id === "string" && rl.limit_id !== "codex" ? rl.limit_id : null;
+  return { at: obj.timestamp, name, primary: norm(rl.primary), secondary: norm(rl.secondary) };
+}
+
+// Claude's subscription quota, normalised to the Codex window shape
+// ({ usedPct, windowMins, resetsAt }). Two sources, both best-effort:
+//  1. a statusline cache at ~/.claude/statusline/.usage-cache.json (the format a
+//     Claude Code statusline that caches rate_limits writes — fiveHour/sevenDay);
+//  2. Anthropic's OAuth usage API, with the token from ~/.claude/.credentials.json
+//     (only when Claude Code is signed in with a subscription; gateway/API-key
+//     setups answer nothing and the meter simply shows tokens for Claude).
+const win = (usedPct, windowMins, resetsAt) => {
+  if (typeof usedPct !== "number") return null;
+  let at = resetsAt;
+  if (typeof at === "number") at = new Date(at < 1e12 ? at * 1000 : at).toISOString();
+  return at ? { usedPct, windowMins, resetsAt: at } : null;
+};
+
+export function parseStatuslineCache(text) {
+  let c;
+  try { c = JSON.parse(text); } catch { return null; }
+  const primary = win(c?.fiveHour, 300, c?.fiveHourResets);
+  const secondary = win(c?.sevenDay, 10080, c?.sevenDayResets);
+  return primary || secondary ? { primary, secondary } : null;
+}
+
+export function claudeLimitsFromApi(j) {
+  const primary = win(j?.five_hour?.utilization, 300, j?.five_hour?.resets_at);
+  const secondary = win(j?.seven_day?.utilization, 10080, j?.seven_day?.resets_at);
+  if (!primary && !secondary) return null;
+  const models = [];
+  for (const [key, name] of [["seven_day_sonnet", "Sonnet"], ["seven_day_opus", "Opus"]]) {
+    const w = win(j?.[key]?.utilization, 10080, j?.[key]?.resets_at);
+    if (w) models.push({ name, ...w });
+  }
+  return { primary, secondary, ...(models.length ? { models } : {}) };
+}
+
+async function claudeLimits(homeDir) {
+  try {
+    const cache = parseStatuslineCache(readFileSync(join(homeDir, ".claude", "statusline", ".usage-cache.json"), "utf8"));
+    if (cache) return cache;
+  } catch {}
+  let token = null;
+  try {
+    const cred = JSON.parse(readFileSync(join(homeDir, ".claude", ".credentials.json"), "utf8"))?.claudeAiOauth;
+    if (cred?.accessToken && (!cred.expiresAt || cred.expiresAt > Date.now())) token = cred.accessToken;
+  } catch {}
+  if (!token) return null;
+  // Several sidebars may poll at once: the last good answer is cached in tmp for a
+  // few minutes, and serves for up to an hour when the API cannot be reached.
+  const cacheFile = join(tmpdir(), "office-usage-claude.json");
+  const cached = (() => { try { return JSON.parse(readFileSync(cacheFile, "utf8")); } catch { return null; } })();
+  if (cached && Date.now() - cached.at < 4 * 60_000) return claudeLimitsFromApi(cached.body);
+  try {
+    const res = await fetch("https://api.anthropic.com/api/oauth/usage", {
+      headers: { Authorization: `Bearer ${token}`, "anthropic-beta": "oauth-2025-04-20" },
+      signal: AbortSignal.timeout(5000),
+    });
+    if (!res.ok) throw new Error(String(res.status));
+    const body = await res.json();
+    try { writeFileSync(cacheFile, JSON.stringify({ at: Date.now(), body })); } catch {}
+    return claudeLimitsFromApi(body);
+  } catch {
+    return cached && Date.now() - cached.at < 60 * 60_000 ? claudeLimitsFromApi(cached.body) : null;
+  }
 }
 
 export const tokensOf = (e) => e.input + e.output + e.cacheRead + e.cacheWrite;
@@ -170,9 +236,9 @@ function* jsonlFiles(root, sinceMs) {
 // A Codex session file: its usage events plus the newest rate limits it mentions.
 function readCodexFile(file) {
   const events = [];
-  let limits = null;
+  let limits = null, ownLimits = null;
   let text;
-  try { text = readFileSync(file, "utf8"); } catch { return { events, limits }; }
+  try { text = readFileSync(file, "utf8"); } catch { return { events, limits, ownLimits }; }
   let model = null;
   for (const line of text.split("\n")) {
     if (!line.trim()) continue;
@@ -182,9 +248,10 @@ function readCodexFile(file) {
     const ev = codexUsage(obj, model);
     if (ev) events.push(ev);
     const lim = codexLimits(obj);
-    if (lim && (!limits || String(lim.at) > String(limits.at))) limits = lim;
+    if (lim && lim.name && (!ownLimits || String(lim.at) > String(ownLimits.at))) ownLimits = lim;
+    if (lim && !lim.name && (!limits || String(lim.at) > String(limits.at))) limits = lim;
   }
-  return { events, limits };
+  return { events, limits, ownLimits };
 }
 
 function readEvents(file, parse) {
@@ -234,7 +301,7 @@ function readAgyEvents(file) {
   return out;
 }
 
-export function collect(homeDir, days = 8, prices = {}) {
+export async function collect(homeDir, days = 8, prices = {}) {
   const since = Date.now() - days * 86_400_000;
   const events = [];
   const seen = new Set();
@@ -244,18 +311,24 @@ export function collect(homeDir, days = 8, prices = {}) {
       events.push(ev);
     }
   }
-  let limits = null;
+  let limits = null, ownLimits = null;
   for (const f of jsonlFiles(join(homeDir, ".codex", "sessions"), since)) {
     const got = readCodexFile(f);
     events.push(...got.events);
     if (got.limits && (!limits || String(got.limits.at) > String(limits.at))) limits = got.limits;
+    if (got.ownLimits && (!ownLimits || String(got.ownLimits.at) > String(ownLimits.at))) ownLimits = got.ownLimits;
   }
   for (const brain of [join(homeDir, ".gemini", "antigravity-cli", "brain"), join(homeDir, ".gemini", "antigravity", "brain")]) {
     for (const f of agyTranscript(brain, since)) events.push(...readAgyEvents(f));
   }
   const cutoff = dayKey(new Date(since));
   const out = { generatedAt: new Date().toISOString(), days: aggregate(events, prices).filter((d) => d.date >= cutoff) };
-  if (limits) out.limits = { codex: limits };
+  const lim = {};
+  if (limits) lim.codex = limits;
+  if (ownLimits) lim.codexOwn = ownLimits;
+  const cl = await claudeLimits(homeDir).catch(() => null);
+  if (cl) lim.claude = cl;
+  if (Object.keys(lim).length) out.limits = lim;
   return out;
 }
 
@@ -266,6 +339,6 @@ if (isMain) {
   const here = dirname(fileURLToPath(import.meta.url));
   let prices = {};
   try { prices = JSON.parse(readFileSync(join(here, "usage-prices.json"), "utf8")); } catch {}
-  const out = collect(opt("--home", homedir()), Number(opt("--days", "8")) || 8, prices);
+  const out = await collect(opt("--home", homedir()), Number(opt("--days", "8")) || 8, prices);
   process.stdout.write(JSON.stringify(out));
 }

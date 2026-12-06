@@ -39,3 +39,8 @@ NebulaTris, MIT License: a mod.json `link_handlers` entry plus a link.js whose
 handleLink opens cmd-clicked URLs in terminal-browser in a pane beside the
 click, one per tab, passing sign-in pages and machines without the tool on to
 the system browser. The implementation here is the office's own.
+
+The usage bar's quota display (remaining percentages per window, resets on hover)
+follows the limits display of herdr-pixel-hq-plus by NebulaTris
+(https://github.com/NebulaTris/herdr-pixel-hq-plus), whose statusline-cache format
+the collector also reads. The implementation here is original.

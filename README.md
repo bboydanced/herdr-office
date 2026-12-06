@@ -754,9 +754,16 @@ The bottom bar — a rounded card in place of Herdr's "This computer · branch �
 readout, which this layout drops — shows the **machine total** for today: every project on the computer summed (the collector
 reads each app's own log store, not the open project), across Claude Code, Codex and
 Antigravity (agy), each with its brand mark beside its own tokens and list-price cost. Hover a CLI for the detail: the
-day's per-model split, the last 7 days, and — for Codex, whose logs carry them — its
-rate-limit windows with their reset times (Claude's and agy's logs hold no quota data,
-so nothing is shown for them). On a day with no usage yet the bar shows the most recent
+day's per-model split and the last 7 days. An app on a subscription shows its quota
+instead of a token count: the remaining percentage of its tightest window, coloured
+(green over 50% left, amber to 20%, red below), and the hover detail lists every
+window's remaining share with its reset — the 5-hour and weekly windows, Claude's
+per-model Sonnet/Opus weeks, a Codex model's own limit. Quota readings come from each
+app's own records: Codex's from its session logs, Claude's from a statusline cache
+(~/.claude/statusline/.usage-cache.json) when one is kept, else from Anthropic's OAuth
+usage API when Claude Code is signed in with a subscription — gateway and API-key
+setups report no quota, and Antigravity exposes none locally, so those apps simply
+show tokens. On a day with no usage yet the bar shows the most recent
 day instead, labelled by its date.
 A small Node collector (`mods/office-agents/usage-collect.mjs`, run by the sidebar every
 five minutes) reads the logs those CLIs already keep on your machine —

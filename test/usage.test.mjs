@@ -73,12 +73,44 @@ ok(lim && lim.primary.usedPct === 42 && lim.primary.resetsAt.startsWith("20") &&
 ok(C.codexLimits(claudeLine) === null && C.codexLimits({ type: "event_msg", payload: { type: "token_count", info: {} } }) === null, "no limits -> null");
 const withLim = { days: data.days, limits: { codex: lim } };
 const codexItem = U.usageBar(withLim, today).items.find((i) => i.cli === "codex");
-ok(codexItem.tip.includes("42% used") && codexItem.tip.includes("resets"), "bar tooltip: codex resets shown");
+ok(codexItem.tip.includes("5h: 58% left") && codexItem.tip.includes("Week: 82% left"), "bar tooltip: remaining per window, with resets");
+ok(codexItem.quota && codexItem.quota.pct === 58 && codexItem.quota.tag === "5h" && codexItem.quota.tone === "ok", "bar chip: binding window's remaining %, tagged");
 ok(U.fmtReset(new Date(Date.now() + 2 * 3600_000).toISOString()).includes(":"), "fmtReset: today is a bare time");
 
 // the headline is the machine total, and every app carries its brand mark
 ok(bar.total.tokens === 2450 && Math.abs(bar.total.cost - 0.0039) < 1e-9 && bar.total.tip.includes("Machine total"), "bar total: summed across apps, scope stated");
 ok(bar.items.every((i) => i.icon && i.icon.endsWith(".svg")), "bar items: brand icons for the official apps");
+
+// claude quota sources: the statusline cache and the OAuth usage API shape
+const sc = C.parseStatuslineCache(JSON.stringify({ fiveHour: 30, fiveHourResets: 1765000000000, sevenDay: 12, sevenDayResets: "2026-12-08T09:00:00Z" }));
+ok(sc && sc.primary.usedPct === 30 && sc.primary.windowMins === 300 && sc.secondary.windowMins === 10080, "statusline cache parsed");
+ok(C.parseStatuslineCache("nope") === null && C.parseStatuslineCache("{}") === null, "statusline cache: junk -> null");
+const api = C.claudeLimitsFromApi({ five_hour: { utilization: 45, resets_at: "2026-12-06T09:00:00Z" }, seven_day: { utilization: 20, resets_at: "2026-12-08T09:00:00Z" }, seven_day_sonnet: { utilization: 5, resets_at: "2026-12-08T09:00:00Z" } });
+ok(api && api.primary.usedPct === 45 && api.models?.[0]?.name === "Sonnet", "oauth usage api parsed, per-model week kept");
+const claudeItem = U.usageBar({ days: data.days, limits: { claude: api } }, today).items.find((i) => i.cli === "claude");
+ok(claudeItem.quota?.pct === 55 && claudeItem.tip.includes("Sonnet week: 95% left"), "claude chip + tooltip from api quota");
+
+// collect(): a spark limit is the model's own, and the statusline cache is picked up
+{
+  const fs = await import("node:fs");
+  const os = await import("node:os");
+  const path = await import("node:path");
+  const home = fs.mkdtempSync(path.join(os.tmpdir(), "usage-home-"));
+  const sess = path.join(home, ".codex", "sessions", "2026", "12", "06");
+  fs.mkdirSync(sess, { recursive: true });
+  const line = (rl) => JSON.stringify({ type: "event_msg", timestamp: "2026-12-06T05:00:00Z", payload: { type: "token_count", info: { last_token_usage: { input_tokens: 10, output_tokens: 5 }, rate_limits: rl } } });
+  fs.writeFileSync(path.join(sess, "s.jsonl"), [
+    line({ primary: { used_percent: 10, window_minutes: 300, resets_at: 1765000000 }, limit_id: "codex" }),
+    line({ primary: { used_percent: 3, window_minutes: 300, resets_at: 1765000000 }, limit_id: "spark", limit_name: "Spark" }),
+  ].join("\n"));
+  const sl = path.join(home, ".claude", "statusline");
+  fs.mkdirSync(sl, { recursive: true });
+  fs.writeFileSync(path.join(sl, ".usage-cache.json"), JSON.stringify({ fiveHour: 25, fiveHourResets: 1765000000000, sevenDay: 10, sevenDayResets: 1765300000000 }));
+  const got = await C.collect(home, 8, PRICES);
+  ok(got.limits?.codex?.primary?.usedPct === 10 && got.limits?.codexOwn?.name === "Spark", "collect: account vs own-model limits separated");
+  ok(got.limits?.claude?.primary?.usedPct === 25, "collect: claude quota from the statusline cache");
+  fs.rmSync(home, { recursive: true, force: true });
+}
 
 console.log(`usage: ${pass} passed, ${fail} failed`);
 process.exit(fail ? 1 : 0);

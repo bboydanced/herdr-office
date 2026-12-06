@@ -48,8 +48,11 @@ export default class WorkspaceChrome extends View {
           .child(div().text_size(11).font_semibold().text_color(t.foreground).child(bar.total?.text ?? "")))
         .children(bar.items.map((it) => h_flex().flex_none().gap(4).items_center()
           .tooltip(it.tip ?? "")
-          .when(Boolean(it.icon), (el) => el.child(svg(it.icon).size(12)))
-          .child(div().text_size(10.5).text_color(t.dim).child(it.text)))));
+          .when(Boolean(it.icon), (el) => el.child(svg(it.icon).size(13)))
+          .when(Boolean(it.quota), (el) => el
+            .child(div().text_size(11).font_semibold().text_color(it.quota.tone === "crit" ? t.ansi1 : it.quota.tone === "low" ? t.ansi3 : t.ansi2).child(`${it.quota.pct}%`))
+            .when(Boolean(it.quota.tag), (el2) => el2.child(div().text_size(9).text_color(t.dim).child(it.quota.tag))))
+          .when(!it.quota, (el) => el.child(div().text_size(10.5).text_color(t.dim).child(it.text))))));
     }
     if (props()?.footer) {
       const row = (id, icon, label, dim, action) => h_flex().id(id).h(28).px(8).gap(9).items_center().rounded(8)
