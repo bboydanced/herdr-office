@@ -77,11 +77,11 @@ merges always wait for your approval.
   the playbook (`boss.md`), jobs and replies
 - `mods/office-workflows` — the workflow templates (`lib.js`) and the
   Workflows panel
-- `mods/office-chrome`, `office-spaces`, `office-tabs`, `office-files`,
+- `mods/office-chrome`, `office-spaces`, `office-tabs`, `office-files`
+  (whose link handler opens cmd-clicked URLs — and HTML files from its
+  right-click menu — in terminal-browser in a pane beside you),
   `office-lobby`, `office-add`, `office-menu`, `office-new-menu`,
   `office-space-new` — the rest of the office's furniture
-- `mods/office-browser` — a link handler: cmd-clicked URLs open in
-  terminal-browser in a pane beside the click, when it is installed
 - Inside `mods/office-agents`: `usage-collect.mjs`, a Node collector that
   reads the Claude Code, Codex and Antigravity session logs on the machine
   and feeds the sidebar's usage meter (tokens and estimated cost today)

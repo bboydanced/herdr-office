@@ -315,3 +315,11 @@ export function perlProg({ regex = false, word = false, ci = false } = {}) {
 
 // $1 query, $2 replacement, $3 the perl program (perlProg), $4.. the files to rewrite in place.
 export const REPLACE = 'q=$1; r=$2; prog=$3; shift 3; for f in "$@"; do Q="$q" R="$r" perl -pi -e "$prog" -- "$f" || exit 1; done';
+
+// ---- opening pages in a browser pane (browser.js does the work) ----
+// Sign-in pages are never taken by the link handler: they need the real browser's
+// cookies and passkeys.
+export const SKIP_URL = /^https?:\/\/(accounts\.google\.com|login\.microsoftonline\.com|github\.com\/login|id\.atlassian\.com|appleid\.apple\.com|[^/]*okta\.com)\b/i;
+export const isHtmlFile = (path) => /\.html?$/i.test(String(path ?? ""));
+// An absolute path -> its file:// URL, each segment encoded so spaces and # survive.
+export const fileUrl = (abs) => `file://${String(abs).split("/").map((seg) => encodeURIComponent(seg)).join("/")}`;

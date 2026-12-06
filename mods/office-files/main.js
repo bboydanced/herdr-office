@@ -22,8 +22,9 @@ import { View, div, svg } from "gpui-kit";
 import { Input, InputState, h_flex, v_flex } from "gpui-base";
 import { exec, focused, openOverlay, panes, props, setShared, shared, spaces, terminals, theme, watchFolder } from "herdr";
 import { LAMP, ink } from "./card.js";
-import { ALL_FILES, ASK, CLOSED, LISTING, MOVE, NEW_FILE, NEW_FOLDER, OPEN, REPLACE, TRASH, joinPath, nameProblem, opensOutside, parentOf, STAMPS, ago, changedDirs, changedList, mergeChanges, parseAll, parseListing, parseNameStatus, parseStamps, parseStatus, parseWorktrees, perlProg, rankFiles, replacePlan, rgArgs, parseRgJson, splitPath } from "./lib.js";
+import { ALL_FILES, ASK, CLOSED, LISTING, MOVE, NEW_FILE, NEW_FOLDER, OPEN, REPLACE, TRASH, joinPath, nameProblem, opensOutside, parentOf, STAMPS, ago, changedDirs, changedList, mergeChanges, parseAll, parseListing, parseNameStatus, parseStamps, parseStatus, parseWorktrees, perlProg, rankFiles, replacePlan, rgArgs, parseRgJson, splitPath, fileUrl, isHtmlFile } from "./lib.js";
 import { Viewer } from "./viewer.js";
+import { openBrowserPane } from "./browser.js";
 import { Panel } from "./changes/panel.js";
 import { Menu } from "./changes/menu.js";
 import { DiffView } from "./changes/diff.js";
@@ -266,6 +267,20 @@ export default class OfficeFiles extends View {
     this.win = openOverlay({ kind: "window", key: "office-file", frame: "none", mod: "office-files", props: { viewer: true }, width: 0.62, height: 0.8 });
   }
 
+  // An HTML file in a browser pane beside the focused terminal (browser.js);
+  // without terminal-browser on this machine it opens in the system browser instead.
+  browserPane(abs, cx) {
+    const ctx = this.ctx;
+    if (!ctx) return;
+    const ps = panes();
+    const target = ps.find((p) => p.focused) ?? ps.find((p) => p.terminal);
+    if (!target) { this.outside(abs, cx); return; }
+    cx.spawn(async (cx) => {
+      const opened = await openBrowserPane({ pane: target.pane, tab: target.tab, on: ctx.on, url: fileUrl(abs) }).catch(() => false);
+      if (!opened) this.outside(abs, cx);
+    });
+  }
+
   // --- the right-click menu ---------------------------------------------------
 
   // A menu belongs to the root it opened on.
@@ -279,6 +294,7 @@ export default class OfficeFiles extends View {
       { label: "Open", icon: "file", run: () => this.open(dir, path) },
       { label: "Edit", icon: "diff", disabled: !here, run: () => this.open(dir, path, ctx.on, true) },
       { label: opensOutside(path) ? "Open in browser" : "Open in its app", icon: "cloud", disabled: !here, run: (cx) => this.outside(abs, cx) },
+      ...(isHtmlFile(path) ? [{ label: "Open in browser pane", icon: "cloud", disabled: !here, run: (cx) => this.browserPane(abs, cx) }] : []),
       { label: "Show in folder", icon: "folder", disabled: !here, run: (cx) => this.outside(joinPath(dir, parentOf(path)), cx) },
       { separator: true },
       { label: "Copy path", icon: "copy", copy: path },
