@@ -62,6 +62,19 @@
           "size": {
             "px": 69
           }
+        },
+        {
+          "id": "sidebar-usage",
+          "type": "block",
+          "content": {
+            "mod": "office-chrome",
+            "props": {
+              "usage": true
+            }
+          },
+          "size": {
+            "px": 30
+          }
         }
       ],
       "size": {

@@ -44,3 +44,25 @@ export const weekTip = (row) => row.week
   .reverse()
   .map((d) => `${d.date.slice(5)}: ${fmtTokens(d.tokens)}${d.cost !== null ? ` (${fmtCost(d.cost)})` : ""}`)
   .join(" · ");
+
+// The footer strip's payload: pre-formatted, so office-chrome only has to draw it.
+// Today's rows; when today has nothing yet, the most recent day with any usage,
+// labelled by its date — an empty strip would look like a broken one.
+export function usageStrip(data, today) {
+  const days = data?.days ?? [];
+  const label = (date) => (date === today ? "USAGE · TODAY" : `USAGE · ${date.slice(5)}`);
+  for (const date of [today, ...days.map((d) => d.date)]) {
+    const rows = usageRows(data, date);
+    if (rows.length) {
+      return {
+        label: label(date),
+        items: rows.map((r) => ({
+          label: r.label,
+          text: r.cost !== null && r.cost !== undefined ? `${fmtTokens(r.tokens)} · ${fmtCost(r.cost)}` : fmtTokens(r.tokens),
+          tip: weekTip(r),
+        })),
+      };
+    }
+  }
+  return null;
+}

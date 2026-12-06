@@ -750,9 +750,10 @@ its terminal.
 
 ### The usage meter
 
-Under the staff list, the sidebar shows **Usage · today**: for each of Claude Code,
-Codex and Antigravity (agy), the tokens it has used today and what they would cost at
-list prices, with a bar against its busiest day this week (hover for the last 7 days).
+A thin strip under the sidebar's footer shows **Usage · today**: one horizontal row —
+for each of Claude Code, Codex and Antigravity (agy), the tokens it has used today and
+what they would cost at list prices (hover for the last 7 days). On a day with no usage
+yet it shows the most recent day instead, labelled by its date.
 A small Node collector (`mods/office-agents/usage-collect.mjs`, run by the sidebar every
 five minutes) reads the logs those CLIs already keep on your machine —
 `~/.claude/projects`, `~/.codex/sessions` and the Antigravity transcripts under

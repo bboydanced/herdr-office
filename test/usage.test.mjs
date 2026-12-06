@@ -58,5 +58,12 @@ ok(C.agyModelFrom({ type: "USER_INPUT", content: "hello" }, "gemini-4-neon") ===
 const adays = C.aggregate([aev], { "gemini-4-neon": { input: 3, output: 15, cacheRead: 0.15 } });
 ok(adays[0].clis.agy.tokens === 5920 && near(adays[0].clis.agy.cost, (800 * 3 + 120 * 15 + 5000 * 0.15) / 1e6), "agy aggregates with gemini prices");
 
+// the footer strip: pre-formatted, today first, latest day as fallback
+const strip = U.usageStrip(data, today);
+ok(strip && strip.label === "USAGE · TODAY" && strip.items.length === 2 && strip.items[0].text.includes("·"), "strip: today, formatted items");
+const old = U.usageStrip(data, "2026-12-07");
+ok(old && old.label === "USAGE · 12-06" && old.items.length === 2, "strip: falls back to the latest day, labelled by date");
+ok(U.usageStrip({ days: [] }, today) === null && U.usageStrip(null, today) === null, "strip: null when nothing was collected");
+
 console.log(`usage: ${pass} passed, ${fail} failed`);
 process.exit(fail ? 1 : 0);

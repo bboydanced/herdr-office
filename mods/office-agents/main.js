@@ -51,7 +51,7 @@ import { lobbyTabs } from "./lobby.js";
 import { groupOf, loadGroups, planGroups, saveGroups } from "./groups.js";
 import { branchesOf, nestRows, roomCount } from "./worktrees.js";
 import { LAMP } from "./card.js";
-import { fmtCost, fmtTokens, usageRows, weekTip } from "./usage.js";
+import { usageStrip } from "./usage.js";
 
 const JOBS_FILE = `${appHome()}/mods/office-agents/jobs.json`;
 // The inspector's height; how often the panel reads the questions of those
@@ -130,8 +130,10 @@ const DIFF_EVERY = 15000;
 // sidebar writes it, the panel's morning memo reads it), and the switch.
 const NIGHT_LOG = "office.nightLog";
 // The usage meter (usage.js + usage-collect.mjs): the sidebar runs the collector every
-// USAGE_EVERY and shares the result; the list draws it under the staff.
+// USAGE_EVERY and shares the result plus a pre-formatted strip, which office-chrome
+// draws as a horizontal row under the sidebar's footer.
 const USAGE_KEY = "office.usage";
+const USAGE_STRIP = "office.usageStrip";
 const USAGE_EVERY = 300000;
 const COLLECTOR = `${appHome()}/mods/office-agents/usage-collect.mjs`;
 const AFTER_HOURS = "office.afterHours";
@@ -780,8 +782,7 @@ export default class Office extends View {
       .child(this.wall())
       .child(v_flex().id("office-agent-rows").flex_1().min_h(0).px(8).pt(4).pb(14).gap(1).bg(withAlpha(t.canvas, "d9")).overflow_y_scrollbar()
         .children(deck.flatMap((part) => (part.band ? [band(part)] : part.rows.flatMap((r) => r.staff.map((d) => row(r, d))))))
-        .when(!deck.length, (el) => el.child(div().p(8).text_size(11.5).text_color(t.dim).child("Nobody in yet. Open a space to start."))))
-      .when(this.usageBlock(t) !== null, (el) => el.child(this.usageBlock(t)));
+        .when(!deck.length, (el) => el.child(div().p(8).text_size(11.5).text_color(t.dim).child("Nobody in yet. Open a space to start."))));
   }
 
   // Run the usage collector (a Node script reading the CLIs' own session logs on this
@@ -794,42 +795,13 @@ export default class Office extends View {
       try { data = JSON.parse(r.stdout); } catch { return; }
       if (JSON.stringify(shared(USAGE_KEY)?.days ?? null) === JSON.stringify(data.days ?? null)) return;
       setShared(USAGE_KEY, data);
+      const d = new Date();
+      const p = (n) => String(n).padStart(2, "0");
+      setShared(USAGE_STRIP, usageStrip(data, `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}`));
       cx.notify();
     });
   }
 
-  // "Usage · today": one row per CLI with tokens today — a bar against its busiest day
-  // this week, the token count and the estimated cost. Null when nothing was collected.
-  usageBlock(t) {
-    const d = new Date();
-    const p = (n) => String(n).padStart(2, "0");
-    const rows = usageRows(shared(USAGE_KEY), `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}`);
-    if (!rows.length) return null;
-    const barW = Math.max(20, (Number.isFinite(this.sideW) ? this.sideW : 300) - 196);
-    return v_flex().id("office-usage").flex_none().gap(3).px(10).pt(6).pb(8).bg(t.chrome)
-      .child(div().text_size(10).font_semibold().text_color(t.dim).child("USAGE · TODAY"))
-      .children(rows.map((r) => h_flex().gap(6).items_center()
-        .tooltip(`Estimated from the CLI's own session logs on this machine.\n${weekTip(r)}`)
-        .child(div().w(46).flex_none().text_size(10.5).text_color(t.foreground).child(r.label))
-        .child(div().w(barW).h(5).flex_none().rounded(2).bg(t.raised)
-          .child(div().w(Math.max(2, Math.round(barW * r.frac))).h(5).rounded(2).bg(t.accent)))
-        .child(div().flex_1())
-        .child(div().flex_none().text_size(10.5).text_color(t.foreground).child(fmtTokens(r.tokens)))
-        .child(div().w(40).flex_none().text_size(10).text_color(t.dim).child(fmtCost(r.cost)))));
-  }
-
-  // A rail too narrow for the list: one face per agent, framed in its status colour.
-  rail(plan, roles, t) {
-    const seated = plan.flatMap((row) => row.tabs.flatMap((c) => c.desks.filter((d) => d.agent).map((d) => d.agent)));
-    return v_flex().id("office-rail").size_full().min_h(0).items_center().gap(4).py(6).overflow_y_scrollbar()
-      .children(seated.map((a) => {
-        const src = portraitPath(roles.get(a.address));
-        return div().id(`face-${a.address}`).size(30).flex_none().rounded(R.card).overflow_hidden().border(2).border_color(t[a.status] ?? t.dim)
-          .cursor_pointer().tooltip(deskLabel({ agent: a }))
-          .on_click(() => reach(a, null, null, null, a.address))
-          .when(Boolean(src), (el) => el.child(image(src).size(26)));
-      }));
-  }
 
   // Who wears which role, for the faces in Spaces: shared only when it changes.
   shareFaces(roles) {

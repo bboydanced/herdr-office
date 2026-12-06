@@ -33,6 +33,18 @@ export default class WorkspaceChrome extends View {
   render() {
     const t = theme();
     const collapsed = narrow();
+    if (props()?.usage) {
+      // The usage strip: a horizontal row under the footer, fed by office-agents'
+      // collector through the shared "office.usageStrip" (pre-formatted there).
+      const strip = shared("office.usageStrip");
+      if (collapsed || !strip?.items?.length) return v_flex().size_full().bg(t.chrome);
+      return h_flex().size_full().px(10).gap(7).items_center().overflow_hidden().bg(t.chrome).border_t(1).border_color(t.border)
+        .child(div().flex_none().text_size(9).font_bold().text_color(t.dim).child(strip.label))
+        .children(strip.items.map((it) => h_flex().flex_none().gap(4).items_center()
+          .tooltip(`Estimated from the CLI's own session logs on this machine.\n${it.tip ?? ""}`)
+          .child(div().text_size(10.5).font_semibold().text_color(t.foreground).child(it.label))
+          .child(div().text_size(10.5).text_color(t.dim).child(it.text))));
+    }
     if (props()?.footer) {
       const row = (id, icon, label, dim, action) => h_flex().id(id).h(28).px(8).gap(9).items_center().rounded(8)
         .text_color(dim ? t.dim : t.muted).hover(s => s.bg(t.hover).text_color(t.foreground)).cursor_pointer()
