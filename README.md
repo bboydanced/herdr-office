@@ -9,6 +9,16 @@ you and who dozed off, and one click takes you to their terminal.
 ## Install
 
 ```sh
+./install.sh             # or ./install.sh --dry-run first, to see exactly what it will do
+```
+
+The installer copies the same files as the commands below, but first moves anything it
+would replace into a timestamped `backup-office-*` folder, keeps your `jobs.json`,
+`replies.json` and `boss.md` when updating, runs `herdr-app check` on every mod, and only
+then switches layouts. `./install.sh --uninstall` switches back and removes the office.
+By hand, the same install is:
+
+```sh
 H=~/.config/herdr-app
 cp layouts/office.* "$H/layouts/"
 cp themes/office-night.json "$H/themes/"
@@ -49,7 +59,7 @@ herdr-app do layout.switch '{"name":"main"}'
 rm -rf "$H"/mods/office-agents "$H"/mods/office-chrome "$H"/mods/office-spaces \
        "$H"/mods/office-tabs "$H"/mods/office-add "$H"/mods/office-space-new \
        "$H"/mods/office-menu "$H"/mods/office-new-menu "$H"/mods/office-files \
-       "$H"/mods/office-lobby "$H"/mods/office-workflows
+       "$H"/mods/office-lobby "$H"/mods/office-workflows "$H"/mods/office-browser
 rm -rf "$H"/data/office-agents "$H"/data/office-chrome "$H"/data/office-spaces \
        "$H"/data/office-tabs "$H"/data/office "$H"/data/office-add "$H"/data/office-space-new
 rm -f "$H"/layouts/office.json "$H"/layouts/office.png "$H"/themes/office-night.json
@@ -737,6 +747,36 @@ its terminal.
   filters from that repo's own `.git/config`. The status call keeps
   `safe.bareRepository=explicit`, which blocks bare repos hidden inside a clone,
   but it cannot stop filters in the repo's own config.
+
+### The usage meter
+
+Under the staff list, the sidebar shows **Usage · today**: for each of Claude Code and
+Codex, the tokens it has used today and what they would cost at list prices, with a bar
+against its busiest day this week (hover for the last 7 days). A small Node collector
+(`mods/office-agents/usage-collect.mjs`, run by the sidebar every five minutes) reads the
+session logs those CLIs already keep on your machine — `~/.claude/projects` and
+`~/.codex/sessions` — and nothing leaves the machine. Prices live in
+`mods/office-agents/usage-prices.json`; edit them freely. A model with no price entry is
+counted in tokens, without a cost.
+
+### Search the whole project
+
+The Files panel has a fourth tab, **Search**: ripgrep over the whole repo (regex,
+whole-word, case and ignored-files toggles), matches grouped by file, click to open.
+**Replace** works in two steps: it first shows the plan — how many places in which
+files — and only writes on Confirm, and only into files git calls clean, so a replace
+can never swallow changes an agent is in the middle of. Replaced files land in Changes,
+ready to review or undo. Search runs where the repo lives, like the panel's git calls;
+a machine without `rg` there says so.
+
+### Links open beside you
+
+Cmd-click (Ctrl-click) a web link in a terminal and, when
+[terminal-browser](https://terminal-browser.com) is installed on that machine, the page
+opens in a real browser inside a pane beside the one you clicked — a dev server, a PR, a
+preview deploy — one browser pane per tab, replaced by the next click. Sign-in pages and
+machines without terminal-browser fall back to your system browser. The handler is
+`mods/office-browser` (the approach follows herdr-pixel-hq-plus, MIT; see NOTICE).
 
 ## Art and license
 
