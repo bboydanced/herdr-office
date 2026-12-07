@@ -21,12 +21,12 @@
 // as the file window saves (editing.js); Done goes back to the diff.
 import { div, image, svg } from "gpui-kit";
 import { Editor, v_flex, h_flex, Scrollbar, v_virtual_list } from "gpui-base";
-import { exec, notify, readTextFile, watchFolder, theme, settings, props, shared, setShared, spaces, panes, run } from "herdr";
+import { exec, readTextFile, watchFolder, theme, settings, props, shared, setShared, spaces, panes, run } from "herdr";
 import * as G from "./git.js";
 import { icon } from "./menu.js";
 import { ASK, isImage, opensOutside } from "../lib.js";
 import { cachedImage, openOutside } from "../preview.js";
-import { codeEditor, keepTheirs, picked, saveDoc, takeDisk } from "../editing.js";
+import { codeEditor, keepTheirs, saveDoc, takeDisk } from "../editing.js";
 import { alpha, palette } from "./office.js";
 
 const MAX = 5000;
@@ -258,17 +258,6 @@ export class DiffView {
     });
   }
 
-  // Copy on select, as the file window does.
-  autoCopy(cx) {
-    const p = picked(this.doc?.editor), key = p?.key ?? null;
-    if (key === this.doc?.copied) return;
-    if (this.doc) this.doc.copied = key;
-    if (!p) return;
-    cx.write_to_clipboard(p.text);
-    const lines = p.text.replace(/\n$/, "").split("\n").length;
-    notify({ title: lines > 1 ? `Copied ${lines} lines` : "Copied", level: "success", timeout: 1500 });
-  }
-
   editHeader(t) {
     const doc = this.doc;
     return h_flex().h(38).px(12).gap(8).items_center()
@@ -400,9 +389,9 @@ export class DiffView {
         .child(this.header(t, layout))
         .when(Boolean(banner), (e) => e.child(banner))
         .when(Boolean(this.error), (e) => e.child(div().px(12).py(8).text_color(t.ansi1).child(this.error)))
+        // No copy on select here: this editor is always editing, where a selection is
+        // often about to be pasted over, and must not take the clipboard with it.
         .child(div().id("gc-diff-editor").flex_1().min_h(0).overflow_hidden()
-          // After the editor has taken the release, so the selection is settled.
-          .on_window_mouse_up("left", (_e, cx) => cx.timer.after(0, (cx) => this.autoCopy(cx)))
           .child(Editor.new(this.doc.editor).size_full()));
     }
     if (this.pictured(this.item) && !this.asDiff) {

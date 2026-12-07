@@ -18,13 +18,15 @@ const FIND = 'command -v terminal-browser 2>/dev/null || { [ -x "$HOME/.local/bi
 
 const toolKey = (on) => `office-browser.tool.${on ?? "local"}`;
 const remember = (on, v) => { try { localStorage.setItem(toolKey(on), JSON.stringify(v)); } catch {} };
+const forget = (on) => { try { localStorage.removeItem(toolKey(on)); } catch {} };
 const recall = (on) => { try { return JSON.parse(localStorage.getItem(toolKey(on)) ?? "null"); } catch { return null; } };
 
 // The terminal-browser program on that machine, or null when it is missing or won't start.
 export async function browserTool(on) {
+  // Either answer is trusted for a day, then looked up again: the tool may have been
+  // installed, moved or removed since.
   const seen = recall(on);
-  if (seen?.path) return seen.path;
-  if (seen && Date.now() - seen.at < RETRY_AFTER) return null;
+  if (seen && Date.now() - (seen.at ?? 0) < RETRY_AFTER) return seen.path ?? null;
   try {
     const found = await exec("sh", ["-lc", FIND], { on, timeout: 5000 });
     const path = found.code === 0 ? (found.stdout ?? "").trim().split("\n")[0] : "";
@@ -49,11 +51,13 @@ export async function openBrowserPane({ pane, tab, on, url }) {
     const old = before && panes().find((p) => p.pane === before && p.tab === tab);
     if (old) run("pane.close", { pane: old.pane });
     const made = await run("pane.split", { pane, direction: "right", argv: [path, "open", url] });
-    if (!made?.pane) return false;
+    // A path that no longer starts is looked up afresh next time.
+    if (!made?.pane) { forget(on ?? null); return false; }
     try { localStorage.setItem(mine, made.pane); } catch {}
     run("pane.focus", { pane: made.pane });
     return true;
   } catch {
+    forget(on ?? null);
     return false;
   }
 }

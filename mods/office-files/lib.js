@@ -308,11 +308,15 @@ export function replacePlan(groups, marks) {
 // The perl program for a replace. Query and replacement reach perl through the environment
 // (Q and R), never through the program text, so neither can break out of it; the pattern is
 // quoted (\Q..\E) unless regex was asked for, and \x01 delimits so slashes are safe.
+// With regex, the replacement's $1 / ${1} are the match's groups, $0 the whole match and
+// $$ a dollar, as in VS Code; the text itself is never run as code (/e evaluates only
+// this fixed expander). Without regex the replacement is taken as it is.
+const EXPAND = String.raw`my @c = ($&, @{^CAPTURE}); (my $r = $ENV{R}) =~ s/\$(?:\{(\d+)\}|(\d+)|(\$))/defined $3 ? '$' : ($c[defined $1 ? $1 : $2] \/\/ '')/ge; $r`;
 export function perlProg({ regex = false, word = false, ci = false } = {}) {
   const D = "\u0001";
   let pat = regex ? "$ENV{Q}" : "\\Q$ENV{Q}\\E";
   if (word) pat = `\\b(?:${pat})\\b`;
-  return `s${D}${pat}${D}$ENV{R}${D}g${ci ? "i" : ""}`;
+  return regex ? `s${D}${pat}${D}${EXPAND}${D}ge${ci ? "i" : ""}` : `s${D}${pat}${D}$ENV{R}${D}g${ci ? "i" : ""}`;
 }
 
 // $1 query, $2 replacement, $3 the perl program (perlProg), $4.. the files to rewrite in place.

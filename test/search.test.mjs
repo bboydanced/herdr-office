@@ -32,8 +32,29 @@ ok(F.replacePlan([{ path: "node_modules/x/a.js", hits: [{}] }, { path: "b.md", h
 // perl program: literal quoting, word wrap, flags, env-only values
 const D = "\u0001";
 ok(F.perlProg({}) === `s${D}\\Q$ENV{Q}\\E${D}$ENV{R}${D}g`, "literal program");
-ok(F.perlProg({ regex: true, word: true, ci: true }) === `s${D}\\b(?:$ENV{Q})\\b${D}$ENV{R}${D}gi`, "regex + word + ci program");
+ok(F.perlProg({ regex: true, word: true, ci: true }).startsWith(`s${D}\\b(?:$ENV{Q})\\b${D}`) && F.perlProg({ regex: true, ci: true }).endsWith(`${D}gei`), "regex + word + ci program");
 ok(!F.perlProg({}).includes("/"), "no slash delimiter to break");
+
+// The real thing, where perl is: groups expand with regex, text stays literal without it,
+// and a replacement can never run code.
+{
+  const { spawnSync } = await import("node:child_process");
+  const fs = await import("node:fs"), os = await import("node:os"), path = await import("node:path");
+  if (spawnSync("perl", ["-v"]).status === 0) {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), "office-replace-"));
+    const run = (text, q, r, opts) => {
+      const f = path.join(dir, "f.txt");
+      fs.writeFileSync(f, text);
+      const res = spawnSync("sh", ["-c", F.REPLACE, "t", q, r, F.perlProg(opts), f], { encoding: "utf8" });
+      return res.status === 0 ? fs.readFileSync(f, "utf8") : `ERR ${res.stderr}`;
+    };
+    ok(run("foo(a, b)\nfoo(c, d)\n", "foo\\((\\w+), (\\w+)\\)", "bar($2, $1)", { regex: true }) === "bar(b, a)\nbar(d, c)\n", "regex: $1/$2 swap groups");
+    ok(run("v1 v2\n", "v(\\d)", "w${1}0 [$0] $$", { regex: true }) === "w10 [v1] $ w20 [v2] $\n", "regex: ${1}, $0 and $$");
+    ok(run("a.b a.b\n", "a.b", "$1/x", {}) === "$1/x $1/x\n", "literal: dots and $1 taken as text");
+    ok(run("x\n", "x", "@{[ `echo pwned` ]}", { regex: true }) === "@{[ `echo pwned` ]}\n", "regex: the replacement is text, never code");
+    fs.rmSync(dir, { recursive: true, force: true });
+  } else console.log("(perl missing: replace runs skipped)");
+}
 
 console.log(`search: ${pass} passed, ${fail} failed`);
 process.exit(fail ? 1 : 0);

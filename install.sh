@@ -24,7 +24,7 @@ say() { printf '%s\n' "$*"; }
 run() { if [ $dry = 1 ]; then say "  would: $*"; else "$@"; fi; }
 
 MODS="office-agents office-workflows office-chrome office-spaces office-tabs office-files office-lobby office-add office-menu office-new-menu office-space-new office-usage"
-DATA="office-agents office-chrome office-spaces office-tabs office office-add office-space-new"
+DATA="$MODS office"                     # each mod's data folder, plus the layout's own ("office")
 KEEP="jobs.json replies.json boss.md"   # per-user files inside mods/office-agents, never overwritten on update
 
 [ -d "$home" ] || { say "No Herdr App home at $home. Install Herdr App (herdr.dev) and start it once, then run this again."; exit 1; }
@@ -33,9 +33,9 @@ if [ $uninstall = 1 ]; then
   command -v herdr-app >/dev/null || { say "herdr-app is not on PATH; cannot switch layouts. Remove the office files by hand (see README)." ; exit 1; }
   run herdr-app do layout.switch '{"name":"main"}'
   for m in $MODS; do run rm -rf "$home/mods/$m"; done
-  for d in $DATA; do run rm -rf "$home/data/$d"; done
+  for d in $DATA; do [ -e "$home/data/$d" ] && run rm -rf "$home/data/$d"; done
   run rm -f "$home/layouts/office.json" "$home/layouts/office.png" "$home/themes/office-night.json"
-  say "Office removed. (Herdr keeps the mod names in its own seen.json, which is harmless.)"
+  if [ $dry = 1 ]; then say "Nothing removed (dry run)."; else say "Office removed. (Herdr keeps the mod names in its own seen.json, which is harmless.)"; fi
   exit 0
 fi
 
@@ -50,7 +50,7 @@ move_aside() { # $1: path inside the Herdr home
   backed_up=1
   run mkdir -p "$backup/$(dirname "$1")"
   run mv "$home/$1" "$backup/$1"
-  say "  backed up: $1"
+  if [ $dry = 1 ]; then say "  would back up: $1"; else say "  backed up: $1"; fi
 }
 
 # A directory in mods/ counts as an office mod when it is one of ours by name; anything else that
@@ -91,7 +91,7 @@ for m in $MODS; do
   fi
 done
 
-if [ $backed_up = 1 ]; then say "Backups: $backup"; fi
+if [ $backed_up = 1 ]; then if [ $dry = 1 ]; then say "Backups would go to: $backup"; else say "Backups: $backup"; fi; fi
 
 if command -v herdr-app >/dev/null; then
   fail=0
@@ -102,6 +102,6 @@ if command -v herdr-app >/dev/null; then
   done
   [ $fail = 1 ] && { say "Some mods failed herdr-app check; not switching layouts. Your backups are in $backup (if any were made)."; exit 1; }
   run herdr-app do layout.switch '{"name":"office"}'
-  say "Switched to the Office layout. (ctrl-shift-l switches layouts any time.)"
+  [ $dry = 1 ] || say "Switched to the Office layout. (ctrl-shift-l switches layouts any time.)"
 fi
 say "Done."

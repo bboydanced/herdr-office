@@ -6,7 +6,7 @@
 // you aren't editing follows the disk. "Send to" names the file (and the
 // lines picked) to an agent; Copy path puts it on the clipboard. Files on
 // another machine are read-only here. Selected text goes to the clipboard by
-// itself, editing too. A picture shows as itself (an SVG has its
+// itself while you read (not while you edit). A picture shows as itself (an SVG has its
 // source a click away); "Open ↗" hands any file here to the browser or the app
 // the system picks, which is how HTML and PDF are seen.
 //
@@ -174,9 +174,10 @@ export class Viewer {
     });
   }
 
-  // Copy on select.
+  // Copy on select, while reading only: a selection made while editing is often about
+  // to be pasted over, and must not take the clipboard with it.
   autoCopy(tab, cx) {
-    if (!tab?.editor || !tab.source) return;
+    if (!tab?.editor || !tab.source || tab.editing) return;
     const p = picked(tab.editor), key = p && `${tab.id}:${p.key}`;
     if (key === this.copied) return;
     this.copied = key;

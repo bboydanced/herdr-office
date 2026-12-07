@@ -460,8 +460,8 @@ a line in every task.
   this machine only). Right-click a file for the same. `Edit` (on the tab or
   the right-click menu, or a double-click on a line) edits the file right in the diff tab, the cursor on
   that line; `Ctrl+S` saves only over the text it read, as the file window
-  does, and `Done` goes back to the diff (this machine only). Selected text is
-  copied by itself there too.
+  does, and `Done` goes back to the diff (this machine only). There, as in any
+  editing, `Ctrl+C` copies: a selection is left alone, ready to be pasted over.
 - **✦ Write** beside `Commit` lets an agent write the message: `claude -p` or
   `gemini -p` (whichever is installed where the repo is; `▾` picks) reads the
   staged diff, or every tracked change when nothing is staged (at most 60 KB),
@@ -488,7 +488,8 @@ it. The pin in its header switches to following the focused pane instead.
   `~/.config/herdr-app/data/office-files/previews/` first (the 40 newest are
   kept; from another machine up to 6 MB). `Open ↗` hands the file to the
   browser or app your system picks, which is how HTML and PDF are seen. Text
-  you select (code or Markdown, editing too) is copied by itself. `Edit`, then
+  you select while reading (code or Markdown) is copied by itself; while editing,
+  `Ctrl+C` copies, so selecting text to paste over it keeps your clipboard. `Edit`, then
   `Ctrl+S` or `Save`; `Ctrl+W` closes a tab, asking first when it has unsaved
   edits. A save goes only over the text it read: when an agent wrote the file
   meanwhile, a banner says so and you pick `Keep theirs` or `Keep mine`. A
@@ -805,8 +806,12 @@ whole-word, case and ignored-files toggles), matches grouped by file, click to o
 **Replace** works in two steps: it first shows the plan — how many places in which
 files — and only writes on Confirm, and only into files git calls clean, so a replace
 can never swallow changes an agent is in the middle of. Replaced files land in Changes,
-ready to review or undo. Search runs where the repo lives, like the panel's git calls;
-a machine without `rg` there says so.
+ready to review or undo. Git status is read afresh for the plan and again on Confirm;
+untracked and ignored files count as not clean, and outside a git repo Replace refuses.
+With regex on, the replacement's `$1` / `${1}` are the match's groups, `$0` the whole
+match and `$$` a dollar (as in VS Code); without it the replacement is taken literally.
+Search runs where the repo lives, like the panel's git calls; a machine without `rg`
+there says so.
 
 ### Links open beside you
 
