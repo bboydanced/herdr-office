@@ -774,8 +774,19 @@ sent to Anthropic — and any app without a reading simply shows tokens. The agy
 is best-effort (20 s timeout, failures ignored) and can be switched off with
 `OFFICE_USAGE_QUOTA=0`. On a day with no usage yet the bar shows the most recent
 day instead, labelled by its date.
+A Claude Code pointed at QwenCloud's Token Plan (`token-plan.maas.qwencloudapi.com`)
+shows that plan's quota instead. Its API key cannot read the quota, so, as OmniRoute
+does, the collector asks the console's usage gateway with a signed-in console session:
+sign in at home.qwencloud.com, copy the `Cookie` request header from DevTools → Network,
+and save it with `chmod 600` as `~/.config/herdr-app/data/office-agents/qwen-cookie.json`:
+`{ "cookie": "<the header>", "secToken": "<optional, the request's sec_token>" }` (or set
+`QWEN_CLOUD_COOKIE` / `QWEN_CLOUD_SEC_TOKEN`). The cookie goes to qwencloud.com only and
+is never shown; the reading is cached five minutes. That cookie opens the whole console
+account, so keep it like a password. When it expires the popup says so.
+`node usage-collect.mjs --debug-qwen` prints the answer's field names with every string
+blanked, to check the parser against your account.
 A small Node collector (`mods/office-agents/usage-collect.mjs`, run by the sidebar every
-five minutes) reads the logs those CLIs already keep on your machine —
+minute) reads the logs those CLIs already keep on your machine —
 `~/.claude/projects`, `~/.codex/sessions` and the Antigravity transcripts under
 `~/.gemini/antigravity-cli/brain` and `~/.gemini/antigravity/brain` — and nothing
 leaves the machine. For agy only steps with native token counters are counted, never

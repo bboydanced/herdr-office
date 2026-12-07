@@ -5,12 +5,17 @@
 //
 // All numbers come from office-agents' collector through the shared
 // "office.usageBar" (pre-formatted there); this mod invents none of them.
-import { View, div, image } from "gpui-kit";
+import { View, div, image, svg } from "gpui-kit";
 import { h_flex, v_flex } from "gpui-base";
-import { theme, shared } from "herdr";
+import { theme, shared, setShared } from "herdr";
 import { card, ink } from "./card.js";
 
 const METER_W = 168;
+// The refresh button asks the sidebar's collector for a run now, quota caches skipped
+// (office-agents watches ASK and stamps DONE when that run ends).
+const ASK = "office.usageRefresh";
+const DONE = "office.usageRefreshed";
+const GIVE_UP = 60000;
 const p = (n) => String(n).padStart(2, "0");
 const clock = (iso) => {
   const d = new Date(iso);
@@ -23,15 +28,18 @@ const resetText = (iso) => {
   const d = new Date(iso);
   const now = new Date();
   if (d.toDateString() === now.toDateString()) return `resets ${when}`;
-  return `resets ${["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"][d.getDay()]} ${when}`;
+  // Within the week a weekday reads best; a monthly window's reset needs its date.
+  if (d.getTime() > now.getTime() && d.getTime() - now.getTime() < 7 * 86_400_000) return `resets ${["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"][d.getDay()]} ${when}`;
+  return `resets ${p(d.getMonth() + 1)}-${p(d.getDate())} ${when}`;
 };
 const toneOf = (left) => (left <= 20 ? "crit" : left <= 50 ? "low" : "ok");
 const toneColor = (t, left) => (left <= 20 ? t.blocked : left <= 50 ? t.accent : t.done);
 
 export default class OfficeUsage extends View {
   init(_props, cx) {
-    // The collector rewrites the shared bar every few minutes; redraw with it.
-    cx.timer.every(2000, () => cx.notify());
+    // The collector rewrites the shared bar every minute; redraw with it (and the spinner).
+    this.asked = null;
+    cx.timer.every(1000, () => cx.notify());
   }
 
   meter(t, left) {
@@ -63,7 +71,7 @@ export default class OfficeUsage extends View {
     if (!q || !q.windows.length) {
       return v_flex().flex_none().border_b(1).border_color(t.border)
         .child(header)
-        .child(div().px(10).pb(8).text_size(10).text_color(t.dim).child("No plan quota — signed in through a gateway or API key."))
+        .child(div().px(10).pb(8).text_size(10).text_color(it.note ? t.accent : t.dim).child(it.note ?? "No plan quota — signed in through a gateway or API key."))
         .child(div().px(10).pb(9).text_size(10).text_color(t.dim).child(it.text ? `today ${it.text}` : ""));
     }
 
@@ -90,6 +98,29 @@ export default class OfficeUsage extends View {
         .when(Boolean(q.credits), (el) => el.child(div().text_size(10).text_color(t.dim).child(`· credits ${q.credits}`))));
   }
 
+  refresh(cx) {
+    if (this.refreshing()) return;
+    this.asked = Date.now();
+    setShared(ASK, this.asked);
+    cx.notify();
+  }
+
+  // Asked, not yet answered, and not so long ago that the sidebar must be gone.
+  refreshing() {
+    return Boolean(this.asked) && (shared(DONE) ?? 0) < this.asked && Date.now() - this.asked < GIVE_UP;
+  }
+
+  refreshButton(t) {
+    const busy = this.refreshing();
+    return h_flex().id("usage-refresh").flex_none().h(22).px(8).gap(5).items_center().rounded(6)
+      .text_size(10.5).text_color(busy ? t.dim : t.muted)
+      .tooltip(busy ? "Reading the logs and quotas again…" : "Refresh now (quota caches skipped)")
+      .when(!busy, (el) => el.cursor_pointer().hover((s) => s.bg(t.hover).text_color(t.foreground))
+        .on_click((_e, cx) => this.refresh(cx)))
+      .child(svg("mods/office-usage/refresh.svg").size(12).flex_none().text_color(busy ? t.dim : t.muted))
+      .child(div().child(busy ? "Refreshing…" : "Refresh"));
+  }
+
   render() {
     const t = theme() ?? {};
     const bar = shared("office.usageBar");
@@ -103,7 +134,9 @@ export default class OfficeUsage extends View {
       : [div().p(14).text_size(11).text_color(t.dim).child("Collecting usage…")];
     return v_flex().size_full().p(8).gap(6).rounded(10).overflow_hidden()
       .bg(t.popover ?? t.chrome ?? t.background).border(1).border_color(t.border)
-      .child(div().flex_none().px(2).text_size(11).font_bold().text_color(ink().text).child("USAGE & QUOTA"))
+      .child(h_flex().flex_none().px(2).items_center()
+        .child(div().flex_1().text_size(11).font_bold().text_color(ink().text).child("USAGE & QUOTA"))
+        .child(this.refreshButton(t)))
       .child(card("usage-quota", "TIGHTEST LIMIT FIRST", body));
   }
 }

@@ -150,7 +150,7 @@ export function claudeLimitsFromApi(j) {
   return { primary, secondary, ...(models.length ? { models } : {}) };
 }
 
-async function claudeLimits(homeDir) {
+async function claudeLimits(homeDir, fresh = false) {
   try {
     const cache = parseStatuslineCache(readFileSync(join(homeDir, ".claude", "statusline", ".usage-cache.json"), "utf8"));
     if (cache) return cache;
@@ -165,7 +165,7 @@ async function claudeLimits(homeDir) {
   // few minutes, and serves for up to an hour when the API cannot be reached.
   const cacheFile = join(tmpdir(), "office-usage-claude.json");
   const cached = (() => { try { return JSON.parse(readFileSync(cacheFile, "utf8")); } catch { return null; } })();
-  if (cached && Date.now() - cached.at < 4 * 60_000) return claudeLimitsFromApi(cached.body);
+  if (cached && !fresh && Date.now() - cached.at < 4 * 60_000) return claudeLimitsFromApi(cached.body);
   try {
     const res = await fetch("https://api.anthropic.com/api/oauth/usage", {
       headers: { Authorization: `Bearer ${token}`, "anthropic-beta": "oauth-2025-04-20" },
@@ -293,9 +293,19 @@ function agyLimits(homeDir) {
 
 export const tokensOf = (e) => e.input + e.output + e.cacheRead + e.cacheWrite;
 
+// A model's price entry. Logs name dated snapshots ("claude-sonnet-4-5-20250929",
+// Vertex "claude-sonnet-4-5@20250929") while the table keys the family; "claude-sonnet-4"
+// is keyed "claude-sonnet-4-0". No prefix guessing: a "-mini" must not take its parent's price.
+export function priceOf(model, prices) {
+  const m = String(model ?? "");
+  if (prices?.[m]) return prices[m];
+  const base = m.replace(/(?:-|@)\d{8}$/, "");
+  return prices?.[base] ?? prices?.[`${base}-0`] ?? null;
+}
+
 // USD cost of one event, or null when the model has no price entry.
 export function costOf(e, prices) {
-  const p = prices?.[e.model];
+  const p = priceOf(e.model, prices);
   if (!p) return null;
   const m = 1_000_000;
   return (e.input * p.input + e.output * p.output + e.cacheRead * (p.cacheRead ?? p.input * 0.1) + e.cacheWrite * (p.cacheWrite ?? p.input * 1.25)) / m;
@@ -433,7 +443,132 @@ function readAgyEvents(file) {
   return out;
 }
 
-export async function collect(homeDir, days = 8, prices = {}) {
+// QwenCloud Token Plan quota, for a Claude Code pointed at token-plan.maas.qwencloudapi.com.
+// The inference key cannot read it; the console's usage gateway can, with a signed-in
+// console session — the same route OmniRoute takes (QWEN_CLOUD_COOKIE). The cookie comes
+// from QWEN_CLOUD_COOKIE or <herdr-app>/data/office-agents/qwen-cookie.json
+// ({ "cookie": "...", "secToken": "..." }, mode 600); it is sent to qwencloud.com only and
+// never printed or shared. The answer is cached for five minutes beside it.
+const QWEN_API = "zeldaHttp.apikeyMgr./tokenplan/personal/api/v2/usage";
+const QWEN_URL = `https://cs-data.qwencloud.com/data/api.json?product=sfm_bailian&action=IntlBroadScopeAspnGateway&api=${encodeURIComponent(QWEN_API)}`;
+const QWEN_HOST = /(^|\.)qwencloud(api)?\.com$/i;
+
+export const isQwenProvider = (host) => QWEN_HOST.test(String(host ?? ""));
+
+export function qwenForm(secToken) {
+  const params = {
+    Api: QWEN_API, V: "1.0",
+    Data: {
+      commodityCode: "sfm_tokenplansolo_public_intl",
+      cornerstoneParam: { console: "ONE_CONSOLE", consoleSite: "QWENCLOUD", domain: "home.qwencloud.com", productCode: "p_efm", protocol: "V2", xsp_lang: "en-US" },
+    },
+  };
+  return new URLSearchParams({ product: "sfm_bailian", action: "IntlBroadScopeAspnGateway", sec_token: secToken, region: "ap-southeast-1", params: JSON.stringify(params) }).toString();
+}
+
+export const qwenNeedsLogin = (body) => /login|PostonlyOrTokenError/i.test(String(body?.code ?? body?.Code ?? "")) || /ConsoleNeedLogin/.test(JSON.stringify(body ?? ""));
+
+// The window a field suffix stands for: "5Hour" -> 300, "1Week" -> 10080, "BillMonth" -> 43200.
+const qwenMins = (suffix) => {
+  const h = /(\d+)\s*Hour/i.exec(suffix);
+  if (h) return Number(h[1]) * 60;
+  if (/day/i.test(suffix)) return (Number(/(\d+)/.exec(suffix)?.[1]) || 1) * 1440;
+  if (/week/i.test(suffix)) return 10080;
+  if (/month/i.test(suffix)) return 43200;
+  return null;
+};
+
+// Any per<Window>Percentage / per<Window>ResetTime pair anywhere in the answer: the
+// account moved from 5-hour/weekly windows to a monthly one in 2026, and the new field
+// names were never published, so the parser reads the pattern rather than fixed keys.
+// The used share comes from per<Window>UsedCredits / TotalCredits when the answer has them
+// (it does: { per1MonthPercentage: 0.581, per1MonthUsedCredits: 26147, per1MonthTotalCredits:
+// 45000 }); else from the percentage, which arrives as a 0-1 fraction.
+export function parseQwenUsage(body) {
+  const wins = [];
+  const seen = new Set();
+  const walk = (o, depth) => {
+    if (!o || typeof o !== "object" || depth > 8) return;
+    for (const [k, v] of Object.entries(o)) {
+      const m = /^per(\w+?)Percentage$/.exec(k);
+      if (m && v !== null && v !== "" && Number.isFinite(Number(v)) && !seen.has(m[1])) {
+        seen.add(m[1]);
+        let at = o[`per${m[1]}ResetTime`] ?? null;
+        if (typeof at === "string" && /^\d+$/.test(at)) at = Number(at);
+        if (typeof at === "number") at = at > 0 ? new Date(at < 1e12 ? at * 1000 : at).toISOString() : null;
+        else if (typeof at === "string") { const ms = Date.parse(at.replace(" ", "T")); at = Number.isFinite(ms) ? new Date(ms).toISOString() : null; }
+        const used = Number(o[`per${m[1]}UsedCredits`]), total = Number(o[`per${m[1]}TotalCredits`]);
+        const credits = Number.isFinite(used) && Number.isFinite(total) && total > 0 ? { used, total } : null;
+        const pct = credits ? (used / total) * 100 : Number(v) <= 1 ? Number(v) * 100 : Number(v);
+        wins.push({ usedPct: Math.max(0, Math.min(100, pct)), windowMins: qwenMins(m[1]), resetsAt: at, credits });
+      }
+      if (v && typeof v === "object") walk(v, depth + 1);
+    }
+  };
+  walk(body, 0);
+  if (!wins.length) return null;
+  wins.sort((a, b) => (a.windowMins ?? 1e9) - (b.windowMins ?? 1e9));
+  // The plan's credits left, in the shape Codex's credits line already draws.
+  const c = wins[0].credits;
+  const n = (x) => Math.round(x).toLocaleString("en-US");
+  return { primary: wins[0], secondary: wins[1] ?? null, plan: "QwenCloud Token Plan", ...(c ? { credits: { balance: `${n(c.total - c.used)} / ${n(c.total)}` } } : {}) };
+}
+
+// The answer's shape with every string blanked, for --debug-qwen: enough to see the field
+// names without printing anything of the account.
+export const redactShape = (o, depth = 0) => (depth > 8 ? "…" : Array.isArray(o) ? o.slice(0, 3).map((x) => redactShape(x, depth + 1))
+  : o && typeof o === "object" ? Object.fromEntries(Object.entries(o).map(([k, v]) => [k, redactShape(v, depth + 1)]))
+  : typeof o === "string" ? (/^[\d.]+$/.test(o) || !Number.isNaN(Date.parse(o)) ? o : `<${o.length} chars>`) : o);
+
+function qwenAuth(appHome) {
+  let cfg = {};
+  try { cfg = JSON.parse(readFileSync(join(appHome, "data", "office-agents", "qwen-cookie.json"), "utf8")) ?? {}; } catch {}
+  const cookie = process.env.QWEN_CLOUD_COOKIE || cfg.cookie || null;
+  return cookie ? { cookie: String(cookie).trim(), secToken: process.env.QWEN_CLOUD_SEC_TOKEN || cfg.secToken || null } : null;
+}
+
+// The console page carries the sec_token the gateway wants beside the cookie.
+async function qwenSecToken(cookie) {
+  const res = await fetch("https://home.qwencloud.com/", { headers: { Cookie: cookie }, signal: AbortSignal.timeout(8000) });
+  const html = await res.text();
+  return /sec_token["'\s]*[:=]\s*["']([\w-]{6,})["']/i.exec(html)?.[1] ?? /secToken["'\s]*[:=]\s*["']([\w-]{6,})["']/i.exec(html)?.[1] ?? null;
+}
+
+async function qwenFetch(auth) {
+  const secToken = auth.secToken || (await qwenSecToken(auth.cookie).catch(() => null));
+  if (!secToken) return { needsLogin: true, body: null };
+  const res = await fetch(QWEN_URL, {
+    method: "POST",
+    headers: { Cookie: auth.cookie, "Content-Type": "application/x-www-form-urlencoded", Origin: "https://home.qwencloud.com", Referer: "https://home.qwencloud.com/" },
+    body: qwenForm(secToken),
+    signal: AbortSignal.timeout(10_000),
+  });
+  const body = await res.json();
+  return { needsLogin: qwenNeedsLogin(body), body };
+}
+
+const QWEN_EXPIRED = "QwenCloud cookie expired or missing sec_token: paste a fresh one into data/office-agents/qwen-cookie.json";
+
+async function qwenLimits(appHome, fresh = false) {
+  if (process.env.OFFICE_USAGE_QUOTA === "0") return null;
+  const auth = qwenAuth(appHome);
+  if (!auth) return null;
+  const cacheFile = join(appHome, "data", "office-agents", "qwen-usage-cache.json");
+  const cached = (() => { try { return JSON.parse(readFileSync(cacheFile, "utf8")); } catch { return null; } })();
+  const from = (c) => (c?.needsLogin ? { note: QWEN_EXPIRED, at: new Date(c.at).toISOString() }
+    : { ...(parseQwenUsage(c?.body) ?? { note: "QwenCloud answered without a quota window this meter knows (node usage-collect.mjs --debug-qwen)" }), at: new Date(c.at).toISOString() });
+  if (cached && !fresh && Date.now() - cached.at < 5 * 60_000) return from(cached);
+  try {
+    const got = await qwenFetch(auth);
+    const entry = { at: Date.now(), needsLogin: got.needsLogin, body: got.needsLogin ? null : got.body };
+    try { writeFileSync(cacheFile, JSON.stringify(entry), { mode: 0o600 }); } catch {}
+    return from(entry);
+  } catch {
+    return cached && Date.now() - cached.at < 60 * 60_000 ? from(cached) : null;
+  }
+}
+
+export async function collect(homeDir, days = 8, prices = {}, { appHome = null, fresh = false } = {}) {
   const since = Date.now() - days * 86_400_000;
   const events = [];
   const seen = new Set();
@@ -460,7 +595,11 @@ export async function collect(homeDir, days = 8, prices = {}) {
   if (ownLimits) lim.codexOwn = ownLimits;
   const ag = agyLimits(homeDir);
   if (ag) lim.agy = ag;
-  const cl = await claudeLimits(homeDir).catch(() => null);
+  const cp = claudeProvider(homeDir);
+  // A Claude Code on QwenCloud's Token Plan has no Anthropic quota: its plan's is the one.
+  const cl = cp && isQwenProvider(cp.provider)
+    ? (appHome ? await qwenLimits(appHome, fresh).catch(() => null) : null)
+    : await claudeLimits(homeDir, fresh).catch(() => null);
   if (cl) lim.claude = cl;
   if (Object.keys(lim).length) out.limits = lim;
   const accounts = {};
@@ -468,7 +607,6 @@ export async function collect(homeDir, days = 8, prices = {}) {
   if (ca) accounts.codex = ca;
   const aa = agyAccount(homeDir);
   if (aa) accounts.agy = aa;
-  const cp = claudeProvider(homeDir);
   if (cp) accounts.claude = cp;
   if (Object.keys(accounts).length) out.accounts = accounts;
   return out;
@@ -479,8 +617,18 @@ if (isMain) {
   const args = process.argv.slice(2);
   const opt = (name, dflt) => { const i = args.indexOf(name); return i >= 0 ? args[i + 1] : dflt; };
   const here = dirname(fileURLToPath(import.meta.url));
+  // This file lives in <herdr-app>/mods/office-agents.
+  const appHome = join(here, "..", "..");
+  if (args.includes("--debug-qwen")) {
+    // The live answer's field names, strings blanked: to check the parser against it.
+    const auth = qwenAuth(appHome);
+    if (!auth) { console.log("No QwenCloud cookie: set QWEN_CLOUD_COOKIE or write data/office-agents/qwen-cookie.json"); process.exit(1); }
+    const got = await qwenFetch(auth).catch((e) => ({ error: String(e?.message ?? e) }));
+    console.log(JSON.stringify({ needsLogin: got.needsLogin ?? null, error: got.error ?? null, shape: redactShape(got.body ?? null), parsed: parseQwenUsage(got.body) }, null, 2));
+    process.exit(0);
+  }
   let prices = {};
   try { prices = JSON.parse(readFileSync(join(here, "usage-prices.json"), "utf8")); } catch {}
-  const out = await collect(opt("--home", homedir()), Number(opt("--days", "8")) || 8, prices);
+  const out = await collect(opt("--home", homedir()), Number(opt("--days", "8")) || 8, prices, { appHome, fresh: args.includes("--fresh") });
   process.stdout.write(JSON.stringify(out));
 }

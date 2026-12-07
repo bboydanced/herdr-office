@@ -61,8 +61,8 @@ const windowLabel = (mins) => (mins == null ? "window" : mins < 1440 ? `${Math.r
 
 // Subscription quota, as remaining percentages. Windows arrive normalised
 // ({ usedPct, windowMins, resetsAt }) for the account, plus per-model entries.
-const winTag = (mins) => (mins == null ? "" : mins <= 300 ? "5h" : mins >= 10080 ? "Wk" : windowLabel(mins));
-const winName = (mins) => (mins == null ? "Window" : mins <= 300 ? "5h" : mins >= 10080 ? "Week" : windowLabel(mins));
+const winTag = (mins) => (mins == null ? "" : mins <= 300 ? "5h" : mins >= 40320 ? "Mo" : mins >= 10080 ? "Wk" : windowLabel(mins));
+const winName = (mins) => (mins == null ? "Window" : mins <= 300 ? "5h" : mins >= 40320 ? "Month" : mins >= 10080 ? "Week" : windowLabel(mins));
 const leftOf = (w) => Math.max(0, Math.min(100, 100 - (w?.usedPct ?? 0)));
 
 // The share left, at the precision the agent reports it: agy sends a fraction
@@ -92,7 +92,8 @@ const leftText = (w) => `${fmtLeft(w.left)}% left` + (w.resetsAt ? ` · resets $
 // Codex reports its plan as a slug; the office shows the name people see in
 // ChatGPT's own plan list.
 const PLAN_NAMES = { plus: "ChatGPT Plus", pro: "ChatGPT Pro", business: "ChatGPT Business", team: "ChatGPT Team", enterprise: "ChatGPT Enterprise", free: "ChatGPT Free" };
-export const planLabel = (lim) => (lim?.planType ? PLAN_NAMES[String(lim.planType).toLowerCase()] ?? `ChatGPT ${lim.planType}` : null);
+// A source that names its plan outright (QwenCloud) keeps that name.
+export const planLabel = (lim) => lim?.plan ?? (lim?.planType ? PLAN_NAMES[String(lim.planType).toLowerCase()] ?? `ChatGPT ${lim.planType}` : null);
 
 // The tooltip's quota block: the account windows first, then one line per group
 // (agy's model groups), then per-model readings (Claude's Sonnet/Opus weeks, a
@@ -100,6 +101,8 @@ export const planLabel = (lim) => (lim?.planType ? PLAN_NAMES[String(lim.planTyp
 export function quotaLines(data, cli) {
   const lim = data?.limits?.[cli];
   if (!lim) return [];
+  // No reading, only a word on why (an expired console cookie).
+  if (lim.note) return [`  ${lim.note}`];
   const lines = [];
   for (const w of [lim.primary, lim.secondary]) {
     if (w && typeof w.usedPct === "number") lines.push(`  ${winName(w.windowMins)}: ${leftText({ left: leftOf(w), resetsAt: w.resetsAt })}`);
@@ -186,6 +189,7 @@ export function usageBar(data, today) {
         icon: CLI_ICONS[r.cli] ?? null,
         account: acc,
         quota,
+        note: lim?.note ?? null,
         text: r.cost !== null && r.cost !== undefined ? `${fmtTokens(r.tokens)} · ${fmtCost(r.cost)}` : fmtTokens(r.tokens),
         tip: lines.join("\n"),
       };

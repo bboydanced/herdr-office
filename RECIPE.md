@@ -126,7 +126,7 @@ spelled out in the README.
 - The usage meter's collector (Node) reads the session logs Claude Code,
   Codex and Antigravity already keep on your machine (`~/.claude/projects`,
   `~/.codex/sessions`, `~/.gemini/antigravity-cli/brain`,
-  `~/.gemini/antigravity/brain`) every five minutes. It sends nothing
+  `~/.gemini/antigravity/brain`) every minute. It sends nothing
   anywhere.
 - The Files panel's Search tab runs ripgrep (`rg`) where the repo lives,
   and its Replace rewrites files in place with perl — only after showing

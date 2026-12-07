@@ -21,6 +21,9 @@ ok(C.tokensOf(ev) === 1350, "tokens sum all four kinds");
 // cost: (100*3 + 50*15 + 1000*0.3 + 200*3.75) / 1e6
 ok(near(C.costOf(ev, PRICES), (300 + 750 + 300 + 750) / 1e6), "claude cost with cache defaults");
 ok(C.costOf({ ...ev, model: "mystery" }, PRICES) === null, "unpriced model -> null cost");
+ok(C.priceOf("claude-sonnet-4-5-20250929", PRICES) === PRICES["claude-sonnet-4-5"] && C.priceOf("claude-sonnet-4-5@20250929", PRICES) === PRICES["claude-sonnet-4-5"], "dated snapshot ids take the family price");
+ok(C.priceOf("claude-opus-4-20250514", { "claude-opus-4-0": PRICES["claude-sonnet-4-5"] }) !== null, "claude-opus-4 maps to the -0 key");
+ok(C.priceOf("gpt-5.1-codex-mini", PRICES) === null, "no prefix guessing: a mini is not priced as its parent");
 
 // codex lines
 const codexLine = { type: "event_msg", timestamp: "2026-12-06T04:00:00Z", payload: { type: "token_count", info: { last_token_usage: { input_tokens: 1000, cached_input_tokens: 400, output_tokens: 100 } } } };
@@ -146,6 +149,25 @@ const agyExact = C.parseAgyUsage(agyJson);
 ok(agyExact && agyExact.groups[0].primary.usedPct > 0.09 && agyExact.groups[0].primary.usedPct < 0.11, "agy stream-json: exact fraction kept");
 ok(U.fmtLeft(U.quotaWindows(agyExact).find((w) => w.name === "5h").left) === "99.90", "agy 5h: 99.90 % left, not 100");
 ok(agyExact.groups[0].models.length === 2 && agyExact.groups[0].models[0] === "Gemini 4 Neon", "agy stream-json: the group's models");
+
+// QwenCloud Token Plan: any per<Window>Percentage pair, the old 5h/week shape and a monthly one
+ok(C.isQwenProvider("token-plan.maas.qwencloudapi.com") && C.isQwenProvider("home.qwencloud.com") && !C.isQwenProvider("api.anthropic.com") && !C.isQwenProvider("qwencloud.com.evil.io"), "qwen hosts recognised, look-alikes not");
+const qOld = C.parseQwenUsage({ data: { Data: { per5HourPercentage: 0.125, per5HourResetTime: 1765000000000, per1WeekPercentage: "0.4", per1WeekResetTime: "2026-12-08 09:00:00" } } });
+ok(qOld && qOld.primary.windowMins === 300 && near(qOld.primary.usedPct, 12.5) && qOld.secondary.windowMins === 10080 && near(qOld.secondary.usedPct, 40) && qOld.secondary.resetsAt.startsWith("2026-12-08"), "qwen: 5h + week, string numbers and dates read");
+const qMonth = C.parseQwenUsage({ data: { perBillMonthPercentage: 0.068, perBillMonthResetTime: "2026-12-18T10:00:00Z" } });
+ok(qMonth && qMonth.primary.windowMins === 43200 && near(qMonth.primary.usedPct, 6.8) && qMonth.secondary === null && qMonth.plan === "QwenCloud Token Plan", "qwen: a monthly-only account, fraction read as a share");
+// The live answer (Dec 2026): the fraction plus the credits behind it.
+const qLive = C.parseQwenUsage({ code: "200", data: { DataV2: { data: { data: { per1MonthPercentage: 0.5810486535925378, per1MonthUsedCredits: 26147.1894116642, per1MonthTotalCredits: 45000, per1MonthResetTime: 1797696000000 } } } } });
+ok(qLive && Math.abs(qLive.primary.usedPct - 58.1049) < 0.001 && qLive.primary.windowMins === 43200 && qLive.primary.resetsAt.startsWith("2026-12-19") && qLive.credits.balance === "18,853 / 45,000", "qwen live shape: 58.10 % used from the credits, balance shown");
+ok(C.parseQwenUsage({ data: { ok: true } }) === null && C.parseQwenUsage(null) === null, "qwen: no window -> null");
+ok(C.qwenNeedsLogin({ code: "ConsoleNeedLogin" }) && !C.qwenNeedsLogin({ code: "200", data: {} }), "qwen: expired console session spotted");
+ok(new URLSearchParams(C.qwenForm("tok123")).get("sec_token") === "tok123" && JSON.parse(new URLSearchParams(C.qwenForm("t")).get("params")).Data.commodityCode === "sfm_tokenplansolo_public_intl", "qwen: gateway form");
+const shape = C.redactShape({ email: "a@b.c", per5HourPercentage: 3, n: "12.5", nest: [{ token: "secret-value" }] });
+ok(shape.email === "<5 chars>" && shape.per5HourPercentage === 3 && shape.n === "12.5" && shape.nest[0].token === "<12 chars>", "debug shape blanks strings, keeps numbers");
+const qItem = U.usageBar({ days: data.days, limits: { claude: { ...qMonth, at: "2026-12-06T05:00:00Z" } } }, today).items.find((i) => i.cli === "claude");
+ok(near(qItem.quota?.pct, 93.2) && qItem.quota.plan === "QwenCloud Token Plan" && qItem.tip.includes("Month: 93.20% left"), "qwen month on the chip and in the tooltip");
+const qNote = U.usageBar({ days: data.days, limits: { claude: { note: "QwenCloud cookie expired", at: "2026-12-06T05:00:00Z" } } }, today).items.find((i) => i.cli === "claude");
+ok(qNote.quota === null && qNote.note === "QwenCloud cookie expired" && qNote.tip.includes("QwenCloud cookie expired"), "expired cookie: no chip quota, the note says why");
 
 console.log(`usage: ${pass} passed, ${fail} failed`);
 process.exit(fail ? 1 : 0);
