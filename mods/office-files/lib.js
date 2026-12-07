@@ -296,9 +296,11 @@ export function parseRgJson(text, cap = 500) {
 // progress. The rest are listed as skipped, with their counts.
 export function replacePlan(groups, marks) {
   const files = [], skipped = [];
+  // git can name a whole folder ("node_modules/"): everything under it counts as marked.
+  const dirs = Object.keys(marks ?? {}).filter((k) => k.endsWith("/"));
   for (const g of groups ?? []) {
     const entry = { path: g.path, count: g.hits?.length ?? 0 };
-    if (marks && g.path in marks) skipped.push(entry); else files.push(entry);
+    if (marks && (g.path in marks || dirs.some((d) => g.path.startsWith(d)))) skipped.push(entry); else files.push(entry);
   }
   return { files, skipped };
 }

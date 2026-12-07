@@ -514,39 +514,74 @@ export default class OfficeFiles extends View {
     this.sConfirm = null;
     this.sNote = null;
     cx.notify();
+    const opts = { ...this.sOpts };
     cx.spawn(async (cx) => {
-      const r = await exec("rg", rgArgs({ query: q, ...this.sOpts }), { cwd: ctx.root, on: ctx.on, timeout: 60000 }).catch(() => null);
+      const r = await exec("rg", rgArgs({ query: q, ...opts }), { cwd: ctx.root, on: ctx.on, timeout: 60000 }).catch(() => null);
       this.sBusy = false;
       if (!r) { this.sResults = null; this.sNote = "Search failed to run."; }
       else if (r.code === 127 || /not found|no such file/i.test(r.stderr ?? "")) { this.sResults = null; this.sNote = "ripgrep (rg) is not installed where this repo lives."; }
       else if (r.code !== 0 && r.code !== 1) { this.sResults = null; this.sNote = firstLine(r.stderr) || `rg stopped (code ${r.code}).`; }
-      else { this.sResults = parseRgJson(r.stdout); this.sNote = null; }
+      // The query and toggles this search ran with: a replace uses these, never what the inputs hold now.
+      else { this.sResults = { ...parseRgJson(r.stdout), query: q, opts, key: ctx.key }; this.sNote = null; }
       cx.notify();
     });
+  }
+
+  // The plan against git status read now (ignored files included, as "!!"), not the
+  // Files tab's marks, which only follow the disk while that tab is shown.
+  async freshPlan(ctx, res) {
+    const paths = res.groups.map((g) => g.path);
+    if (!paths.length) return replacePlan([], {});
+    const r = await exec("git", ["--literal-pathspecs", ...STATUS, "--ignored=traditional", "--", ...paths], { cwd: ctx.root, on: ctx.on }).catch(() => null);
+    if (r?.code !== 0) return null;
+    return replacePlan(res.groups, Object.fromEntries(parseStatus(r.stdout).map((s) => [s.path, s.mark])));
   }
 
   // First click on Replace only works out the plan and shows it; the write happens
   // on Confirm, once the user has seen exactly which files will change.
   armReplace(cx) {
-    if (!this.sResults || !this.sRepl) return;
-    this.sConfirm = replacePlan(this.sResults.groups, this.marks);
+    const ctx = this.ctx, res = this.sResults;
+    if (!ctx || !res || !this.sRepl || this.sBusy) return;
+    if (res.key !== ctx.key) { this.sResults = null; cx.notify(); return; }
+    if (!ctx.git) { this.sNote = "Replace works only in a git repo: there is no way to review or undo it here."; cx.notify(); return; }
+    this.sBusy = true;
     cx.notify();
+    cx.spawn(async (cx) => {
+      const plan = await this.freshPlan(ctx, res);
+      this.sBusy = false;
+      if (this.ctx !== ctx || this.sResults !== res) return cx.notify();
+      if (!plan) this.sNote = "Cannot read git status: nothing replaced.";
+      else this.sConfirm = { ...plan, res, repl: this.sRepl };
+      cx.notify();
+    });
   }
 
   doReplace(cx) {
     const ctx = this.ctx;
-    const plan = this.sConfirm;
-    if (!ctx || !plan?.files.length) { this.sConfirm = null; cx.notify(); return; }
-    const places = plan.files.reduce((n, f) => n + f.count, 0);
+    const armed = this.sConfirm;
     this.sConfirm = null;
+    if (!ctx || !armed?.files.length || armed.res.key !== ctx.key) { cx.notify(); return; }
     this.sBusy = true;
     cx.notify();
     cx.spawn(async (cx) => {
-      const args = ["-c", REPLACE, "office-search", this.sQuery.trim(), this.sRepl, perlProg(this.sOpts), ...plan.files.map((f) => f.path)];
+      // Read git status again: an agent may have touched a file since the plan was shown.
+      const now = await this.freshPlan(ctx, armed.res);
+      const clean = new Set((now?.files ?? []).map((f) => f.path));
+      const files = armed.files.filter((f) => clean.has(f.path));
+      const skipped = armed.skipped.length + armed.files.length - files.length;
+      const places = files.reduce((n, f) => n + f.count, 0);
+      if (!files.length) {
+        this.sBusy = false;
+        this.sNote = now ? "Nothing replaced: every planned file has changes now." : "Cannot read git status: nothing replaced.";
+        cx.notify();
+        return;
+      }
+      const { query, opts } = armed.res;
+      const args = ["-c", REPLACE, "office-search", query, armed.repl, perlProg(opts), ...files.map((f) => f.path)];
       const r = await exec("sh", args, { cwd: ctx.root, on: ctx.on, timeout: 60000 }).catch(() => null);
       this.sBusy = false;
       if (r?.code === 0) {
-        this.sNote = `Replaced ${places} place${places === 1 ? "" : "s"} in ${plan.files.length} file${plan.files.length === 1 ? "" : "s"} — see Changes to review or undo.${plan.skipped.length ? ` Skipped ${plan.skipped.length} file${plan.skipped.length === 1 ? "" : "s"} with changes of their own.` : ""}`;
+        this.sNote = `Replaced ${places} line${places === 1 ? "" : "s"} in ${files.length} file${files.length === 1 ? "" : "s"} — see Changes to review or undo.${skipped ? ` Skipped ${skipped} file${skipped === 1 ? "" : "s"} git does not call clean.` : ""}`;
         this.sResults = null;
         this.refresh(cx);
         this.panel?.refresh?.(cx);
@@ -580,17 +615,17 @@ export default class OfficeFiles extends View {
         .child(div().flex_1().min_w(0).truncate().text_size(11.5).text_color(c.text).child(f.path))
         .child(div().flex_none().text_size(10.5).text_color(c.dim).child(String(f.count))));
       for (const f of plan.skipped) body.push(div().h(20).flex_none().px(10).flex().items_center().gap(6)
-        .child(div().flex_1().min_w(0).truncate().text_size(11.5).text_color(c.dim).child(`${f.path} — has changes of its own, skipped`))
+        .child(div().flex_1().min_w(0).truncate().text_size(11.5).text_color(c.dim).child(`${f.path} — not clean in git (changed, untracked or ignored), skipped`))
         .child(div().flex_none().text_size(10.5).text_color(c.dim).child(String(f.count))));
       body.push(h_flex().px(10).py(8).gap(6)
         .child(div().id("search-confirm").h(24).px(10).flex().items_center().rounded(3).cursor_pointer().bg(c.red).text_size(11.5).font_bold().text_color("#fff0e6")
-          .on_click((_e, cx) => this.doReplace(cx)).child(plan.files.length ? `Replace ${places} place${places === 1 ? "" : "s"}` : "Nothing to replace"))
+          .on_click((_e, cx) => this.doReplace(cx)).child(plan.files.length ? `Replace in ${places} line${places === 1 ? "" : "s"}` : "Nothing to replace"))
         .child(div().id("search-cancel").h(24).px(10).flex().items_center().rounded(3).cursor_pointer().text_size(11.5).text_color(c.dim)
           .hover((s) => s.text_color(c.text)).on_click((_e, cx) => { this.sConfirm = null; cx.notify(); }).child("Cancel")));
-    } else if (this.sBusy) body.push(div().p(10).text_size(11.5).text_color(c.dim).child("Searching…"));
+    } else if (this.sBusy) body.push(div().p(10).text_size(11.5).text_color(c.dim).child(res ? "Checking git status…" : "Searching…"));
     else if (res) {
       body.push(this.heading("FOUND", c, res.capped ? `${res.total} (showing first 500)` : String(res.total)));
-      if (!res.total) body.push(div().p(10).text_size(11.5).text_color(c.dim).child(`No matches for “${this.sQuery.trim()}”`));
+      if (!res.total) body.push(div().p(10).text_size(11.5).text_color(c.dim).child(`No matches for “${res.query}”`));
       for (const g of res.groups) {
         body.push(div().h(22).flex_none().px(10).mt(4).flex().items_center().gap(6).border_b(1).border_color(c.rule)
           .child(div().flex_1().min_w(0).truncate().text_size(11).font_bold().text_color(c.text).child(g.path))

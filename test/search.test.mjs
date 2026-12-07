@@ -27,6 +27,7 @@ const plan = F.replacePlan(r.groups, { "src/a.js": "M" });
 ok(plan.files.length === 1 && plan.files[0].path === "b.md" && plan.skipped.length === 1 && plan.skipped[0].count === 2, "dirty file skipped with its count");
 ok(F.replacePlan(r.groups, {}).files.length === 2, "all clean -> all replaceable");
 ok(F.replacePlan(null, {}).files.length === 0, "no results -> empty plan");
+ok(F.replacePlan([{ path: "node_modules/x/a.js", hits: [{}] }, { path: "b.md", hits: [{}] }], { "node_modules/": "M" }).skipped[0]?.path === "node_modules/x/a.js", "a file under a marked folder is skipped");
 
 // perl program: literal quoting, word wrap, flags, env-only values
 const D = "\u0001";

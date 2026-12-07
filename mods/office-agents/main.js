@@ -785,6 +785,19 @@ export default class Office extends View {
         .when(!deck.length, (el) => el.child(div().p(8).text_size(11.5).text_color(t.dim).child("Nobody in yet. Open a space to start."))));
   }
 
+  // A rail too narrow for the list: one face per agent, framed in its status colour.
+  rail(plan, roles, t) {
+    const seated = plan.flatMap((row) => row.tabs.flatMap((c) => c.desks.filter((d) => d.agent).map((d) => d.agent)));
+    return v_flex().id("office-rail").size_full().min_h(0).items_center().gap(4).py(6).overflow_y_scrollbar()
+      .children(seated.map((a) => {
+        const src = portraitPath(roles.get(a.address));
+        return div().id(`face-${a.address}`).size(30).flex_none().rounded(R.card).overflow_hidden().border(2).border_color(t[a.status] ?? t.dim)
+          .cursor_pointer().tooltip(deskLabel({ agent: a }))
+          .on_click(() => reach(a, null, null, null, a.address))
+          .when(Boolean(src), (el) => el.child(image(src).size(26)));
+      }));
+  }
+
   // Run the usage collector (a Node script reading the CLIs' own session logs on this
   // machine) and share the result, when it changed. Silent when node or the logs are absent.
   collectUsage(cx) {
