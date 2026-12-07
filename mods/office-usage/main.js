@@ -32,7 +32,6 @@ const resetText = (iso) => {
   if (d.getTime() > now.getTime() && d.getTime() - now.getTime() < 7 * 86_400_000) return `resets ${["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"][d.getDay()]} ${when}`;
   return `resets ${p(d.getMonth() + 1)}-${p(d.getDate())} ${when}`;
 };
-const toneOf = (left) => (left <= 20 ? "crit" : left <= 50 ? "low" : "ok");
 const toneColor = (t, left) => (left <= 20 ? t.blocked : left <= 50 ? t.accent : t.done);
 
 export default class OfficeUsage extends View {

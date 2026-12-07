@@ -117,6 +117,52 @@ ok(claudeItem.quota?.pct === 55 && claudeItem.tip.includes("Sonnet week: 95% lef
   fs.rmSync(home, { recursive: true, force: true });
 }
 
+// incremental reading: only new lines are read, an unfinished line is not counted twice,
+// a rewritten file is read again, and the cached result equals a fresh read
+{
+  const fs = await import("node:fs");
+  const os = await import("node:os");
+  const path = await import("node:path");
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "usage-scan-"));
+  const f = path.join(dir, "s.jsonl");
+  const msg = (id, out) => JSON.stringify({ ...claudeLine, message: { ...claudeLine.message, id, usage: { ...claudeLine.message.usage, output_tokens: out } } });
+  fs.writeFileSync(f, msg("a", 1) + "\n" + msg("b", 2) + "\n");
+  let e = C.scanFile(f, "claude");
+  ok(C.entryEvents(e).length === 2 && e.offset === fs.statSync(f).size, "scan: two lines, read to the end");
+  fs.appendFileSync(f, msg("c", 3) + "\n" + msg("d", 4));
+  e = C.scanFile(f, "claude", e);
+  ok(C.entryEvents(e).map((x) => x.id).join() === "a,b,c,d" && e.tail.length === 1, "scan: appended line read, unfinished last line held as tail");
+  fs.appendFileSync(f, "\n");
+  e = C.scanFile(f, "claude", e);
+  ok(C.entryEvents(e).map((x) => x.id).join() === "a,b,c,d" && e.tail.length === 0, "scan: the finished line is counted once");
+  ok(C.scanFile(f, "claude", e) === e, "scan: an unchanged file is not read");
+  // (Its size differs: the same size within the same millisecond would pass for unchanged,
+  // which append-only logs never meet.)
+  fs.writeFileSync(f, msg("z", 9) + "\n" + msg("y", 8) + "\n" + msg("x", 7) + "\n" + msg("w", 6) + "\n" + msg("v", 5) + "\n");
+  e = C.scanFile(f, "claude", e);
+  ok(C.entryEvents(e).map((x) => x.id).join() === "z,y,x,w,v", "scan: a rewritten file is read from the start");
+  const cx = path.join(dir, "c.jsonl");
+  fs.writeFileSync(cx, JSON.stringify({ type: "turn_context", payload: { model: "gpt-5.1-codex" } }) + "\n");
+  let ce = C.scanFile(cx, "codex");
+  fs.appendFileSync(cx, JSON.stringify(codexLine) + "\n");
+  ce = C.scanFile(cx, "codex", ce);
+  ok(C.entryEvents(ce)[0]?.model === "gpt-5.1-codex", "scan: the model carried over from the earlier read");
+  // collect() with a cache home: twice the same as without one
+  const home = path.join(dir, "home"), app = path.join(dir, "app");
+  fs.mkdirSync(path.join(home, ".claude", "projects", "p"), { recursive: true });
+  fs.mkdirSync(path.join(app, "data", "office-agents"), { recursive: true });
+  const now = new Date().toISOString();
+  fs.writeFileSync(path.join(home, ".claude", "projects", "p", "s.jsonl"), [msg("m1", 5), msg("m2", 6), msg("m1", 5)].map((l) => l.replace(claudeLine.timestamp, now)).join("\n") + "\n");
+  process.env.OFFICE_USAGE_QUOTA = "0";
+  const plain = await C.collect(home, 8, PRICES);
+  const first = await C.collect(home, 8, PRICES, { appHome: app });
+  const second = await C.collect(home, 8, PRICES, { appHome: app });
+  delete process.env.OFFICE_USAGE_QUOTA;
+  ok(JSON.stringify(plain.days) === JSON.stringify(first.days) && JSON.stringify(first.days) === JSON.stringify(second.days) && plain.days[0].clis.claude.tokens === 2 * (100 + 1000 + 200) + 11, "collect: cached runs match a plain read, duplicates still dropped");
+  ok((fs.statSync(path.join(app, "data", "office-agents", "usage-files-cache.json")).mode & 0o777) === 0o600, "collect: the file cache is private");
+  fs.rmSync(dir, { recursive: true, force: true });
+}
+
 // codex limits, today's shape: rate_limits beside info, plan and credits carried
 const nowShape = C.codexLimits({ type: "event_msg", timestamp: "2026-12-06T05:00:00Z", payload: { type: "token_count", info: {}, rate_limits: { limit_id: "codex", primary: { used_percent: 62, window_minutes: 300, resets_at: 1796581507 }, secondary: { used_percent: 20, window_minutes: 10080, resets_at: 1797168307 }, plan_type: "plus", credits: { has_credits: false, unlimited: false, balance: "0" } } } });
 ok(nowShape && nowShape.primary.usedPct === 62 && nowShape.secondary.windowMins === 10080 && nowShape.planType === "plus" && nowShape.credits.balance === "0" && nowShape.primary.resetsAt.startsWith("20"), "codex limits: payload.rate_limits shape, plan + credits");
@@ -131,6 +177,7 @@ const agyParsed = C.parseAgyUsage([
 ].join("\n"));
 ok(agyParsed && agyParsed.groups.length === 2 && agyParsed.groups[0].secondary.usedPct === 1 && agyParsed.groups[1].secondary.usedPct === 50, "agy usage: groups parsed, remaining converted to used");
 ok(agyParsed.groups[1].primary.resetsAt === null && agyParsed.groups[1].primary.usedPct === 0, "agy usage: epoch reset means the window has not started");
+ok(C.agyNeedsSignIn("Authentication required. Please visit the URL to log in:\n  https://accounts.google.com/o/oauth2/auth?x") && !C.agyNeedsSignIn('{"event":"command_result"}'), "agy: a sign-in prompt is spotted, the probe stops there");
 ok(C.parseAgyUsage("") === null && C.parseAgyUsage("garbage\nmore garbage") === null, "agy usage: junk -> null, no throw");
 const agyWins = U.quotaWindows(agyParsed);
 ok(agyWins.length === 4 && agyWins.some((w) => w.scope === "Gemini Models"), "quota windows: groups flattened with scope");

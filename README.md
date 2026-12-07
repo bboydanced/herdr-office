@@ -771,8 +771,10 @@ statusline cache (~/.claude/statusline/.usage-cache.json) when one is kept, else
 Anthropic's OAuth usage API when Claude Code is signed in with a subscription. A
 Claude Code signed in through a proxy or gateway reports no quota — its token is never
 sent to Anthropic — and any app without a reading simply shows tokens. The agy probe
-is best-effort (20 s timeout, failures ignored) and can be switched off with
-`OFFICE_USAGE_QUOTA=0`. On a day with no usage yet the bar shows the most recent
+is best-effort: it runs beside the log reading, stops at once when agy asks to sign in
+(the hover then says so — run `agy` once in a terminal and sign in), and its answer is
+kept five minutes, or thirty when it failed. `OFFICE_USAGE_QUOTA=0` switches the quota
+probes off; the Usage & quota window's **Refresh** asks every source again at once. On a day with no usage yet the bar shows the most recent
 day instead, labelled by its date.
 A Claude Code pointed at QwenCloud's Token Plan (`token-plan.maas.qwencloudapi.com`)
 shows that plan's quota instead. Its API key cannot read the quota, so, as OmniRoute
@@ -789,8 +791,10 @@ A small Node collector (`mods/office-agents/usage-collect.mjs`, run by the sideb
 minute) reads the logs those CLIs already keep on your machine —
 `~/.claude/projects`, `~/.codex/sessions` and the Antigravity transcripts under
 `~/.gemini/antigravity-cli/brain` and `~/.gemini/antigravity/brain` — and nothing
-leaves the machine. For agy only steps with native token counters are counted, never
-estimates. Prices live in
+leaves the machine. Each run reads only the lines written since the last one (what each
+file gave is kept in `data/office-agents/usage-files-cache.json`, mode 600; a file that
+shrank or was rewritten is read again). For agy only steps with native token counters
+are counted, never estimates. Prices live in
 `mods/office-agents/usage-prices.json`; edit them freely. A model with no price entry is
 counted in tokens, without a cost.
 

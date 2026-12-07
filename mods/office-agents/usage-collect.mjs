@@ -11,9 +11,9 @@
 // price entry still has its tokens counted, with cost null — the sidebar shows tokens only.
 // The pure functions are exported for test/usage.test.mjs.
 
-import { existsSync, readFileSync, readdirSync, statSync, writeFileSync } from "node:fs";
-import { execFileSync } from "node:child_process";
-import { homedir, tmpdir } from "node:os";
+import { closeSync, existsSync, openSync, readFileSync, readSync, readdirSync, statSync, writeFileSync } from "node:fs";
+import { spawn } from "node:child_process";
+import { homedir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -150,7 +150,7 @@ export function claudeLimitsFromApi(j) {
   return { primary, secondary, ...(models.length ? { models } : {}) };
 }
 
-async function claudeLimits(homeDir, fresh = false) {
+async function claudeLimits(homeDir, fresh = false, appHome = null) {
   try {
     const cache = parseStatuslineCache(readFileSync(join(homeDir, ".claude", "statusline", ".usage-cache.json"), "utf8"));
     if (cache) return cache;
@@ -161,10 +161,11 @@ async function claudeLimits(homeDir, fresh = false) {
     if (cred?.accessToken && (!cred.expiresAt || cred.expiresAt > Date.now())) token = cred.accessToken;
   } catch {}
   if (!token) return null;
-  // Several sidebars may poll at once: the last good answer is cached in tmp for a
-  // few minutes, and serves for up to an hour when the API cannot be reached.
-  const cacheFile = join(tmpdir(), "office-usage-claude.json");
-  const cached = (() => { try { return JSON.parse(readFileSync(cacheFile, "utf8")); } catch { return null; } })();
+  // Several sidebars may poll at once: the last good answer is cached for a few
+  // minutes, and serves for up to an hour when the API cannot be reached. It lives in
+  // the office's own data folder (mode 600), not a shared tmp.
+  const cacheFile = appHome ? join(appHome, "data", "office-agents", "claude-usage-cache.json") : null;
+  const cached = (() => { try { return cacheFile ? JSON.parse(readFileSync(cacheFile, "utf8")) : null; } catch { return null; } })();
   if (cached && !fresh && Date.now() - cached.at < 4 * 60_000) return claudeLimitsFromApi(cached.body);
   try {
     const res = await fetch("https://api.anthropic.com/api/oauth/usage", {
@@ -173,7 +174,7 @@ async function claudeLimits(homeDir, fresh = false) {
     });
     if (!res.ok) throw new Error(String(res.status));
     const body = await res.json();
-    try { writeFileSync(cacheFile, JSON.stringify({ at: Date.now(), body })); } catch {}
+    if (cacheFile) try { writeFileSync(cacheFile, JSON.stringify({ at: Date.now(), body }), { mode: 0o600 }); } catch {}
     return claudeLimitsFromApi(body);
   } catch {
     return cached && Date.now() - cached.at < 60 * 60_000 ? claudeLimitsFromApi(cached.body) : null;
@@ -276,19 +277,55 @@ function claudeProvider(homeDir) {
   } catch { return null; }
 }
 
-function agyLimits(homeDir) {
+// agy in the background can stand at a sign-in prompt ("Authentication required. Please
+// visit the URL…") until the timeout: the probe stops as soon as it says so, and its answer
+// is kept — five minutes when it read the quota, thirty when it could not — so a machine
+// where agy cannot answer pays once, not every minute. `fresh` (the Refresh button) asks again.
+export const agyNeedsSignIn = (text) => /Authentication required|visit the URL to log in/i.test(String(text ?? ""));
+
+function agyProbe() {
+  return new Promise((resolve) => {
+    let out = "", err = "", done = false, child;
+    const finish = (v) => {
+      if (done) return;
+      done = true;
+      clearTimeout(timer);
+      try { child?.kill(); } catch {}
+      resolve(v);
+    };
+    const timer = setTimeout(() => finish({ out, failed: "timeout" }), 20_000);
+    try { child = spawn("agy", ["-p", "/usage", "--output-format", "stream-json"], { stdio: ["ignore", "pipe", "pipe"] }); }
+    catch { return finish({ out, failed: "missing" }); }
+    child.stdout.setEncoding("utf8");
+    child.stdout.on("data", (d) => { out += d; if (agyNeedsSignIn(out)) finish({ out, failed: "signin" }); });
+    // The sign-in prompt comes on stderr; only its head is kept.
+    child.stderr.setEncoding("utf8");
+    child.stderr.on("data", (d) => { if (err.length < 4096) err += d; if (agyNeedsSignIn(err)) finish({ out, failed: "signin" }); });
+    child.on("error", () => finish({ out, failed: "missing" }));
+    child.on("close", () => finish({ out }));
+  });
+}
+
+const AGY_SIGNIN = "agy is not signed in for background use: run agy once in a terminal and sign in";
+
+async function agyLimits(homeDir, appHome, fresh = false) {
   if (process.env.OFFICE_USAGE_QUOTA === "0") return null;
-  try {
-    const out = execFileSync("agy", ["-p", "/usage", "--output-format", "stream-json"], { timeout: 20_000, encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] });
-    const parsed = parseAgyUsage(out);
-    if (!parsed) return null;
+  const cacheFile = appHome ? join(appHome, "data", "office-agents", "agy-usage-cache.json") : null;
+  const cached = (() => { try { return cacheFile ? JSON.parse(readFileSync(cacheFile, "utf8")) : null; } catch { return null; } })();
+  const from = (c) => (c?.parsed ?? (c?.failed === "signin" ? { note: AGY_SIGNIN, at: new Date(c.at).toISOString() } : null));
+  if (cached && !fresh && Date.now() - cached.at < (cached.parsed ? 5 : 30) * 60_000) return from(cached);
+  const got = await agyProbe();
+  const parsed = got.failed ? null : parseAgyUsage(got.out);
+  if (parsed) {
     try {
       const model = JSON.parse(readFileSync(join(homeDir, ".gemini", "antigravity-cli", "settings.json"), "utf8"))?.model;
       const activeGroup = agyGroupFor(parsed.groups, model);
       if (activeGroup) parsed.activeGroup = activeGroup;
     } catch {}
-    return parsed;
-  } catch { return null; }
+  }
+  const entry = { at: Date.now(), parsed, failed: parsed ? null : got.failed ?? "unparsed" };
+  if (cacheFile) try { writeFileSync(cacheFile, JSON.stringify(entry), { mode: 0o600 }); } catch {}
+  return from(entry);
 }
 
 export const tokensOf = (e) => e.input + e.output + e.cacheRead + e.cacheWrite;
@@ -375,42 +412,89 @@ function codexAccountFile(homeDir) {
   try { return codexAccount(readFileSync(join(homeDir, ".codex", "auth.json"), "utf8")); } catch { return null; }
 }
 
-// A Codex session file: its usage events plus the newest rate limits it mentions.
-function readCodexFile(file) {
-  const events = [];
-  let limits = null, ownLimits = null;
-  let text;
-  try { text = readFileSync(file, "utf8"); } catch { return { events, limits, ownLimits }; }
-  let model = null;
+// Reading the logs. Each kind of log is read line by line with a little state (the model
+// in use); what a file gave is kept per file — its events, the newest limits, the state and
+// how far it was read — so the next run reads only the lines written since. The logs are
+// append-only; a file that shrank or whose first bytes changed is read again from the start.
+const newer = (a, b) => (a && (!b || String(a.at) > String(b.at)) ? a : b);
+export const LINE = {
+  claude(obj, st, acc) { const ev = claudeUsage(obj); if (ev) acc.events.push(ev); },
+  codex(obj, st, acc) {
+    if (obj?.type === "turn_context" && obj.payload?.model) st.model = obj.payload.model;
+    const ev = codexUsage(obj, st.model);
+    if (ev) acc.events.push(ev);
+    const lim = codexLimits(obj);
+    if (lim?.name) acc.ownLimits = newer(lim, acc.ownLimits);
+    else if (lim) acc.limits = newer(lim, acc.limits);
+  },
+  agy(obj, st, acc) {
+    st.model = agyModelFrom(obj, st.model);
+    const ev = agyUsage(obj, st.model);
+    if (ev) acc.events.push(ev);
+  },
+};
+
+// Events are kept as short arrays in the cache file.
+const pack = (e) => [e.cli, e.ts, e.model, e.id, e.input, e.output, e.cacheRead, e.cacheWrite];
+const unpack = (a) => ({ cli: a[0], ts: a[1], model: a[2], id: a[3], input: a[4], output: a[5], cacheRead: a[6], cacheWrite: a[7] });
+
+const lines = (text, kind, st, acc) => {
   for (const line of text.split("\n")) {
     if (!line.trim()) continue;
     let obj;
     try { obj = JSON.parse(line); } catch { continue; }
-    if (obj?.type === "turn_context" && obj.payload?.model) model = obj.payload.model;
-    const ev = codexUsage(obj, model);
-    if (ev) events.push(ev);
-    const lim = codexLimits(obj);
-    if (lim && lim.name && (!ownLimits || String(lim.at) > String(ownLimits.at))) ownLimits = lim;
-    if (lim && !lim.name && (!limits || String(lim.at) > String(limits.at))) limits = lim;
+    LINE[kind](obj, st, acc);
   }
-  return { events, limits, ownLimits };
+};
+
+// One file, from where `old` stopped when it may. Returns the cache entry, whose `events`
+// (packed) are the complete lines' and `tail` the events of an unfinished last line, read
+// again next time rather than counted twice.
+export function scanFile(file, kind, old = null) {
+  let st;
+  try { st = statSync(file); } catch { return null; }
+  if (old && old.size === st.size && old.mtimeMs === st.mtimeMs) return old;
+  let fd;
+  try { fd = openSync(file, "r"); } catch { return null; }
+  try {
+    const headBuf = Buffer.alloc(Math.min(256, st.size));
+    readSync(fd, headBuf, 0, headBuf.length, 0);
+    const head = headBuf.toString("base64");
+    const resume = Boolean(old) && st.size >= old.offset && old.offset > 0 && old.head === head;
+    const acc = { events: [], limits: resume ? old.limits ?? null : null, ownLimits: resume ? old.ownLimits ?? null : null };
+    const state = resume ? { ...old.state } : {};
+    let offset = resume ? old.offset : 0;
+    let tail = [];
+    const len = st.size - offset;
+    if (len > 0) {
+      const buf = Buffer.alloc(len);
+      readSync(fd, buf, 0, len, offset);
+      const end = buf.lastIndexOf(10);
+      if (end >= 0) { lines(buf.subarray(0, end + 1).toString("utf8"), kind, state, acc); offset += end + 1; }
+      const rest = buf.subarray(end + 1).toString("utf8");
+      if (rest.trim()) {
+        const t = { events: [], limits: acc.limits, ownLimits: acc.ownLimits };
+        lines(rest, kind, { ...state }, t);
+        tail = t.events.map(pack);
+        acc.limits = t.limits; acc.ownLimits = t.ownLimits;
+      }
+    }
+    return {
+      size: st.size, mtimeMs: st.mtimeMs, head, offset, state,
+      events: [...(resume ? old.events : []), ...acc.events.map(pack)], tail,
+      limits: acc.limits, ownLimits: acc.ownLimits,
+    };
+  } finally { closeSync(fd); }
 }
 
-function readEvents(file, parse) {
-  const out = [];
-  let text;
-  try { text = readFileSync(file, "utf8"); } catch { return out; }
-  let model = null;
-  for (const line of text.split("\n")) {
-    if (!line.trim()) continue;
-    let obj;
-    try { obj = JSON.parse(line); } catch { continue; }
-    if (obj?.type === "turn_context" && obj.payload?.model) model = obj.payload.model;
-    const ev = parse(obj, model);
-    if (ev) out.push(ev);
-  }
-  return out;
-}
+export const entryEvents = (e) => (e ? [...e.events, ...(e.tail ?? [])].map(unpack) : []);
+
+const FILES_CACHE = (appHome) => join(appHome, "data", "office-agents", "usage-files-cache.json");
+const loadFiles = (appHome) => { try { return appHome ? JSON.parse(readFileSync(FILES_CACHE(appHome), "utf8"))?.files ?? {} : {}; } catch { return {}; } };
+const saveFiles = (appHome, files) => {
+  if (!appHome) return;
+  try { writeFileSync(FILES_CACHE(appHome), JSON.stringify({ v: 1, files }), { mode: 0o600 }); } catch {}
+};
 
 // One conversation's transcript: the full log when there is one, else the plain one —
 // never both, or every step would count twice.
@@ -425,22 +509,6 @@ function agyTranscript(brainRoot, since) {
     }
   }
   return files;
-}
-
-function readAgyEvents(file) {
-  const out = [];
-  let text;
-  try { text = readFileSync(file, "utf8"); } catch { return out; }
-  let model = null;
-  for (const line of text.split("\n")) {
-    if (!line.trim()) continue;
-    let obj;
-    try { obj = JSON.parse(line); } catch { continue; }
-    model = agyModelFrom(obj, model);
-    const ev = agyUsage(obj, model);
-    if (ev) out.push(ev);
-  }
-  return out;
 }
 
 // QwenCloud Token Plan quota, for a Claude Code pointed at token-plan.maas.qwencloudapi.com.
@@ -569,37 +637,43 @@ async function qwenLimits(appHome, fresh = false) {
 }
 
 export async function collect(homeDir, days = 8, prices = {}, { appHome = null, fresh = false } = {}) {
+  // Started first: the probe waits on agy while the logs are read.
+  const agyAsk = agyLimits(homeDir, appHome, fresh).catch(() => null);
   const since = Date.now() - days * 86_400_000;
   const events = [];
   const seen = new Set();
+  // Files that left the window drop out of the cache with it.
+  const old = loadFiles(appHome), kept = {};
+  const read = (f, kind) => { const e = scanFile(f, kind, old[f]); if (e) kept[f] = e; return e; };
   for (const f of jsonlFiles(join(homeDir, ".claude", "projects"), since)) {
-    for (const ev of readEvents(f, (o) => claudeUsage(o))) {
+    for (const ev of entryEvents(read(f, "claude"))) {
       if (ev.id) { if (seen.has(ev.id)) continue; seen.add(ev.id); }
       events.push(ev);
     }
   }
   let limits = null, ownLimits = null;
   for (const f of jsonlFiles(join(homeDir, ".codex", "sessions"), since)) {
-    const got = readCodexFile(f);
-    events.push(...got.events);
-    if (got.limits && (!limits || String(got.limits.at) > String(limits.at))) limits = got.limits;
-    if (got.ownLimits && (!ownLimits || String(got.ownLimits.at) > String(ownLimits.at))) ownLimits = got.ownLimits;
+    const e = read(f, "codex");
+    events.push(...entryEvents(e));
+    limits = newer(e?.limits, limits);
+    ownLimits = newer(e?.ownLimits, ownLimits);
   }
   for (const brain of [join(homeDir, ".gemini", "antigravity-cli", "brain"), join(homeDir, ".gemini", "antigravity", "brain")]) {
-    for (const f of agyTranscript(brain, since)) events.push(...readAgyEvents(f));
+    for (const f of agyTranscript(brain, since)) events.push(...entryEvents(read(f, "agy")));
   }
+  saveFiles(appHome, kept);
   const cutoff = dayKey(new Date(since));
   const out = { schema: 2, generatedAt: new Date().toISOString(), days: aggregate(events, prices).filter((d) => d.date >= cutoff) };
   const lim = {};
   if (limits) lim.codex = limits;
   if (ownLimits) lim.codexOwn = ownLimits;
-  const ag = agyLimits(homeDir);
+  const ag = await agyAsk;
   if (ag) lim.agy = ag;
   const cp = claudeProvider(homeDir);
   // A Claude Code on QwenCloud's Token Plan has no Anthropic quota: its plan's is the one.
   const cl = cp && isQwenProvider(cp.provider)
     ? (appHome ? await qwenLimits(appHome, fresh).catch(() => null) : null)
-    : await claudeLimits(homeDir, fresh).catch(() => null);
+    : await claudeLimits(homeDir, fresh, appHome).catch(() => null);
   if (cl) lim.claude = cl;
   if (Object.keys(lim).length) out.limits = lim;
   const accounts = {};
