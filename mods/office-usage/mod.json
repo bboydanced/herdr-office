@@ -1,0 +1,10 @@
+{
+  "place": "none",
+  "title": "Usage & quota",
+  "overlay": {
+    "kind": "popup",
+    "frame": "none",
+    "width": 520,
+    "height": 500
+  }
+}

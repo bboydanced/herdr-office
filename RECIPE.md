@@ -77,14 +77,22 @@ merges always wait for your approval.
   the playbook (`boss.md`), jobs and replies
 - `mods/office-workflows` — the workflow templates (`lib.js`) and the
   Workflows panel
-- `mods/office-chrome`, `office-spaces`, `office-tabs`, `office-files`,
+- `mods/office-chrome`, `office-spaces`, `office-tabs`, `office-files`
+  (whose link handler opens cmd-clicked URLs — and HTML files from its
+  right-click menu — in terminal-browser in a pane beside you),
   `office-lobby`, `office-add`, `office-menu`, `office-new-menu`,
   `office-space-new` — the rest of the office's furniture
+- Inside `mods/office-agents`: `usage-collect.mjs`, a Node collector that
+  reads the Claude Code, Codex and Antigravity session logs on the machine
+  and feeds the sidebar's usage meter (tokens and estimated cost today)
 
 ## Install
 
-The repository README is the canonical install; in short, copy the layout,
-theme and mods into your Herdr config and switch layout:
+The repository README is the canonical install. The repo ships
+`install.sh` (with `--dry-run`, timestamped backups, and an update path
+that keeps your `jobs.json`, `replies.json` and `boss.md`); by hand, the
+same install is: copy the layout, theme and mods into your Herdr config
+and switch layout:
 
 ```sh
 H=~/.config/herdr-app
@@ -115,12 +123,26 @@ spelled out in the README.
 - Hires run shell commands through `hc` jobs for checks (test runs and the
   like) — the commands come from the workflow's `check` fields and the
   project's own tooling.
+- The usage meter's collector (Node) reads the session logs Claude Code,
+  Codex and Antigravity already keep on your machine (`~/.claude/projects`,
+  `~/.codex/sessions`, `~/.gemini/antigravity-cli/brain`,
+  `~/.gemini/antigravity/brain`) every minute. It sends nothing
+  anywhere.
+- The Files panel's Search tab runs ripgrep (`rg`) where the repo lives,
+  and its Replace rewrites files in place with perl — only after showing
+  you the plan, and only in files git calls clean.
+- The browser link handler starts `terminal-browser` (a program you
+  install separately) in a pane when you cmd-click a link; without it,
+  links open in your system browser as usual.
 
 ## Requirements
 
 Herdr (app + herdr-core `hc`) and at least one agent CLI installed where
 your spaces live, for the Boss and hires. Everything else ships in the
 repo; the Changes panel's fork is included under `mods/office-files/`.
+Optional: Node 18+ for the usage meter, ripgrep for the Search tab, and
+terminal-browser for in-pane links — each feature quietly steps aside
+when its tool is missing.
 
 ## Rebuilding from this recipe
 

@@ -9,6 +9,16 @@ you and who dozed off, and one click takes you to their terminal.
 ## Install
 
 ```sh
+./install.sh             # or ./install.sh --dry-run first, to see exactly what it will do
+```
+
+The installer copies the same files as the commands below, but first moves anything it
+would replace into a timestamped `backup-office-*` folder, keeps your `jobs.json`,
+`replies.json` and `boss.md` when updating, runs `herdr-app check` on every mod, and only
+then switches layouts. `./install.sh --uninstall` switches back and removes the office.
+By hand, the same install is:
+
+```sh
 H=~/.config/herdr-app
 cp layouts/office.* "$H/layouts/"
 cp themes/office-night.json "$H/themes/"
@@ -447,7 +457,11 @@ a line in every task.
   the main area (one or two columns); a picture opens as itself there
   (`Diff` shows the diff). `Open` puts the file in the file window,
   `Open ↗` / `Browser ↗` in the browser or app your system picks (HTML, PDF;
-  this machine only). Right-click a file for the same.
+  this machine only). Right-click a file for the same. `Edit` (on the tab or
+  the right-click menu, or a double-click on a line) edits the file right in the diff tab, the cursor on
+  that line; `Ctrl+S` saves only over the text it read, as the file window
+  does, and `Done` goes back to the diff (this machine only). There, as in any
+  editing, `Ctrl+C` copies: a selection is left alone, ready to be pasted over.
 - **✦ Write** beside `Commit` lets an agent write the message: `claude -p` or
   `gemini -p` (whichever is installed where the repo is; `▾` picks) reads the
   staged diff, or every tracked change when nothing is staged (at most 60 KB),
@@ -473,7 +487,9 @@ it. The pin in its header switches to following the focused pane instead.
   GIF, WebP, BMP, SVG) as itself, copied under
   `~/.config/herdr-app/data/office-files/previews/` first (the 40 newest are
   kept; from another machine up to 6 MB). `Open ↗` hands the file to the
-  browser or app your system picks, which is how HTML and PDF are seen. `Edit`, then
+  browser or app your system picks, which is how HTML and PDF are seen. Text
+  you select while reading (code or Markdown) is copied by itself; while editing,
+  `Ctrl+C` copies, so selecting text to paste over it keeps your clipboard. `Edit`, then
   `Ctrl+S` or `Save`; `Ctrl+W` closes a tab, asking first when it has unsaved
   edits. A save goes only over the text it read: when an agent wrote the file
   meanwhile, a banner says so and you pick `Keep theirs` or `Keep mine`. A
@@ -737,6 +753,76 @@ its terminal.
   filters from that repo's own `.git/config`. The status call keeps
   `safe.bareRepository=explicit`, which blocks bare repos hidden inside a clone,
   but it cannot stop filters in the repo's own config.
+
+### The usage meter
+
+The bottom bar — a rounded card in place of Herdr's "This computer · branch · agent"
+readout, which this layout drops — shows the **machine total** for today: every project on the computer summed (the collector
+reads each app's own log store, not the open project), across Claude Code, Codex and
+Antigravity (agy), each with its brand mark beside its own tokens and list-price cost. Hover a CLI for the detail: the
+day's per-model split and the last 7 days. An app on a subscription shows its quota
+instead of a token count: the remaining percentage of its tightest window, coloured
+(green over 50% left, amber to 20%, red below), and the hover detail lists every
+window's remaining share with its reset — the 5-hour and weekly windows, Claude's
+per-model Sonnet/Opus weeks, a Codex model's own limit, Antigravity's per-group
+windows (Gemini models; Claude and GPT models). Quota readings come from each app's
+own records: Codex's from the `rate_limits` in its session logs (plan and credits
+included), Antigravity's from its own `agy -p "/usage"` report, Claude's from a
+statusline cache (~/.claude/statusline/.usage-cache.json) when one is kept, else from
+Anthropic's OAuth usage API when Claude Code is signed in with a subscription. A
+Claude Code signed in through a proxy or gateway reports no quota — its token is never
+sent to Anthropic — and any app without a reading simply shows tokens. The agy probe
+is best-effort: it runs beside the log reading, stops at once when agy asks to sign in
+(the hover then says so — run `agy` once in a terminal and sign in), and its answer is
+kept five minutes, or thirty when it failed. `OFFICE_USAGE_QUOTA=0` switches the quota
+probes off; the Usage & quota window's **Refresh** asks every source again at once. On a day with no usage yet the bar shows the most recent
+day instead, labelled by its date.
+A Claude Code pointed at QwenCloud's Token Plan (`token-plan.maas.qwencloudapi.com`)
+shows that plan's quota instead. Its API key cannot read the quota, so, as OmniRoute
+does, the collector asks the console's usage gateway with a signed-in console session:
+sign in at home.qwencloud.com, copy the `Cookie` request header from DevTools → Network,
+and save it with `chmod 600` as `~/.config/herdr-app/data/office-agents/qwen-cookie.json`:
+`{ "cookie": "<the header>", "secToken": "<optional, the request's sec_token>" }` (or set
+`QWEN_CLOUD_COOKIE` / `QWEN_CLOUD_SEC_TOKEN`). The cookie goes to qwencloud.com only and
+is never shown; the reading is cached five minutes. That cookie opens the whole console
+account, so keep it like a password. When it expires the popup says so.
+`node usage-collect.mjs --debug-qwen` prints the answer's field names with every string
+blanked, to check the parser against your account.
+A small Node collector (`mods/office-agents/usage-collect.mjs`, run by the sidebar every
+minute) reads the logs those CLIs already keep on your machine —
+`~/.claude/projects`, `~/.codex/sessions` and the Antigravity transcripts under
+`~/.gemini/antigravity-cli/brain` and `~/.gemini/antigravity/brain` — and nothing
+leaves the machine. Each run reads only the lines written since the last one (what each
+file gave is kept in `data/office-agents/usage-files-cache.json`, mode 600; a file that
+shrank or was rewritten is read again). For agy only steps with native token counters
+are counted, never estimates. Prices live in
+`mods/office-agents/usage-prices.json`; edit them freely. A model with no price entry is
+counted in tokens, without a cost.
+
+### Search the whole project
+
+The Files panel has a fourth tab, **Search**: ripgrep over the whole repo (regex,
+whole-word, case and ignored-files toggles), matches grouped by file, click to open.
+**Replace** works in two steps: it first shows the plan — how many places in which
+files — and only writes on Confirm, and only into files git calls clean, so a replace
+can never swallow changes an agent is in the middle of. Replaced files land in Changes,
+ready to review or undo. Git status is read afresh for the plan and again on Confirm;
+untracked and ignored files count as not clean, and outside a git repo Replace refuses.
+With regex on, the replacement's `$1` / `${1}` are the match's groups, `$0` the whole
+match and `$$` a dollar (as in VS Code); without it the replacement is taken literally.
+Search runs where the repo lives, like the panel's git calls; a machine without `rg`
+there says so.
+
+### Links open beside you
+
+Cmd-click (Ctrl-click) a web link in a terminal and, when
+[terminal-browser](https://terminal-browser.com) is installed on that machine, the page
+opens in a real browser inside a pane beside the one you clicked — a dev server, a PR, a
+preview deploy — one browser pane per tab, replaced by the next click. An HTML file's
+right-click menu in Files has the same trick ("Open in browser pane"). Sign-in pages and
+machines without terminal-browser fall back to your system browser. The handler lives in
+office-files (`link.js` + `browser.js`; the approach follows herdr-pixel-hq-plus, MIT;
+see NOTICE).
 
 ## Art and license
 

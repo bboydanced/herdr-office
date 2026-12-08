@@ -19,12 +19,12 @@ const base = realpathSync(mkdtempSync(join(tmpdir(), "herdr-git-changes-ui-")));
 // --- the stand-in -------------------------------------------------------------
 
 // Copy the mod with its three runtime imports pointed at one stub module:
-// changes/ and the office-files modules it reaches (lib.js, preview.js).
+// changes/ and the office-files modules it reaches (lib.js, preview.js, editing.js).
 const lib = join(base, "mod", "changes");
 mkdirSync(lib, { recursive: true });
 for (const f of readdirSync(modDir).filter((f) => f.endsWith(".js")))
   writeFileSync(join(lib, f), readFileSync(join(modDir, f), "utf8").replace(/from "(gpui-kit|gpui-base|herdr)"/g, 'from "./_stub.js"'));
-for (const f of ["lib.js", "preview.js", "card.js"])
+for (const f of ["lib.js", "preview.js", "card.js", "editing.js"])
   writeFileSync(join(base, "mod", f), readFileSync(join(filesDir, f), "utf8").replace(/from "(gpui-kit|gpui-base|herdr)"/g, 'from "./changes/_stub.js"'));
 writeFileSync(join(lib, "_stub.js"), `
 const H = globalThis.__herdr;
@@ -54,10 +54,20 @@ export const v_flex = () => el("v"), h_flex = () => el("h");
 export const PathBuilder = { stroke: () => { const b = { move_to: () => b, line_to: () => b, cubic_bezier_to: () => b, dash_array: () => b, build: () => ({}) }; return b; } };
 globalThis.window = { paint_path: () => el("path") };
 // A virtual list draws every row at once here, so every row's code runs.
-export function v_virtual_list(id, count, _h, key, render) { const e = el("list"); e.id = id; e.items = render({ start: 0, end: count }, H.cx()); e.keys = Array.from({ length: count }, (_, i) => key(i)); return e; }
+// Like Herdr's, a handler inside the item renderer throws: rows are clicked through on_item_click.
+const handlersIn = (n) => n && typeof n === "object" && n.kids ? Object.keys(n.handlers).length > 0 || n.kids.some(handlersIn) : false;
+export function v_virtual_list(id, count, _h, key, render) {
+  const e = el("list"); e.id = id; e.items = render({ start: 0, end: count }, H.cx()); e.keys = Array.from({ length: count }, (_, i) => key(i));
+  if (e.items.some(handlersIn)) throw new Error("a handler inside a virtual list's item renderer");
+  return e;
+}
 export const Scrollbar = { vertical: () => el("bar") };
 const state = () => ({ v: "", value() { return this.v; }, set_value(v) { this.v = v; }, on() {}, focus() {}, set_auto_grow() {}, set_selected_range() {} });
 export const InputState = { new: state }, TextareaState = { new: state };
+// The editor keeps its handlers and selection, so a test can type and see where the cursor went.
+export const EditorState = { new: (o = {}) => ({ ...state(), v: o.value ?? "", readonly: o.readonly, handlers: {}, range: null,
+  on(ev, fn) { this.handlers[ev] = fn; }, set_selected_range(r) { this.range = r; }, release() { this.released = true; } }) };
+export const Editor = { new: (s) => { const e = el("editor"); e.props.state = [s]; return e; } };
 export const Input = { new: () => el("input") }, Textarea = { new: () => el("textarea") };
 export const spaces = () => H.spaces, panes = () => H.panes, focused = () => H.focused, layout = () => ({});
 export const theme = () => new Proxy({}, { get: (_t, k) => "#" + String(k).padEnd(6, "0").slice(0, 6) });
@@ -75,7 +85,7 @@ export const watchFolder = () => new Promise(() => {});
 export const nextCommand = () => new Promise(() => {});
 export const knownAgents = async () => H.known;
 export const appHome = () => H.home;
-export const writeTextFile = async (p, text) => { H.write(p, text); return null; };
+export const writeTextFile = async (p, text, expected) => { H.write(p, text, expected); return null; };
 `);
 
 globalThis.localStorage = { m: {}, getItem(k) { return this.m[k] ?? null; }, setItem(k, v) { this.m[k] = String(v); } };
@@ -83,7 +93,12 @@ const env = { ...process.env, GIT_AUTHOR_NAME: "T", GIT_AUTHOR_EMAIL: "t@t", GIT
 const tasks = [];
 const H = globalThis.__herdr = {
   spaces: [], panes: [], focused: null, shared: {}, runs: [], notes: [], overlays: [], currentProps: {},
-  known: [], home: join(base, "app"), write: (p, text) => writeFileSync(p, text),
+  known: [], home: join(base, "app"),
+  // Like Herdr's: a string `expected` must still be what the file holds.
+  write: (p, text, expected) => {
+    if (typeof expected === "string" && (() => { try { return readFileSync(p, "utf8"); } catch { return null; } })() !== expected) throw new Error("changed");
+    writeFileSync(p, text);
+  },
   props: () => H.currentProps,
   exec: async (cmd, args, { cwd } = {}) => { const r = spawnSync(cmd, args, { cwd, env, encoding: "utf8" }); return { code: r.status, stdout: r.stdout, stderr: r.stderr }; },
   read: async (p) => { try { return readFileSync(p, "utf8"); } catch { return null; } },
@@ -224,6 +239,47 @@ await test("the diff tab shows the file, one column, with both line numbers", as
   assert.ok(texts(tree).includes("Before") === false, "no column headers in one column");
 });
 
+await test("Edit swaps the diff for the file, saves only over what it read, Done goes back", async () => {
+  const file = join(repo, "src/app.ts"), before = readFileSync(file, "utf8");
+  click(diff.render(cx), "gc-diff-edit"); await settle();
+  const doc = diff.doc;
+  assert.ok(doc, "editing");
+  assert.equal(doc.editor.value(), before);
+  assert.deepEqual(doc.editor.range, { start: 2, end: 2 }, "the cursor on the first changed line (2)");
+  let tree = diff.render(cx);
+  assert.ok(texts(tree).includes("Editing src/app.ts") && walk(tree).some((n) => n.kind === "editor"), "the editor in the tab");
+  doc.editor.v = "a\nB2\nd\ne\n"; doc.editor.handlers.change({}, cx);
+  assert.ok(doc.dirty, "dirty");
+  click(diff.render(cx), "gc-diff-done");
+  assert.ok(diff.doc, "Done waits for Save or Discard");
+  click(diff.render(cx), "gc-diff-save"); await settle();
+  assert.equal(readFileSync(file, "utf8"), "a\nB2\nd\ne\n", "saved");
+  assert.ok(!doc.dirty);
+  // An agent writes meanwhile: Save refuses, the banner offers theirs or mine.
+  doc.editor.v = "mine\n"; doc.editor.handlers.change({}, cx);
+  writeFileSync(file, "theirs\n");
+  click(diff.render(cx), "gc-diff-save"); await settle();
+  assert.equal(readFileSync(file, "utf8"), "theirs\n", "not saved over theirs");
+  tree = diff.render(cx);
+  assert.ok(byId(tree, "gc-diff-stale"), "the banner");
+  click(tree, "gc-diff-theirs");
+  assert.equal(doc.editor.value(), "theirs\n");
+  click(diff.render(cx), "gc-diff-done"); await settle();
+  assert.ok(!diff.doc && doc.editor.released, "back to the diff, the editor released");
+  assert.ok(texts(diff.render(cx)).includes("theirs"), "the diff read again");
+  writeFileSync(file, before); diff.reload(cx); await settle();
+});
+
+await test("a double-click on a diff line edits the file at that line", async () => {
+  const list = walk(diff.render(cx)).find((n) => n.kind === "list");
+  const i = list.items.findIndex((n) => texts(n).includes("e"));
+  list.handlers.item_click(list.keys[i], cx);
+  assert.ok(!diff.doc, "one click only shows");
+  list.handlers.item_click(list.keys[i], cx); await settle();
+  assert.deepEqual(diff.doc.editor.range, { start: 6, end: 6 }, "line 4, where e was added");
+  click(diff.render(cx), "gc-diff-done"); await settle();
+});
+
 await test("two columns pair removed and added lines, the panel's toggle and the tab's both switch", async () => {
   click(panel.render(cx), "layout-split");
   assert.equal(H.shared["office-files.layout"], "split");
@@ -240,6 +296,20 @@ await test("the panel keeps its repository while the diff tab has the focus", as
   panel.refresh(cx); await settle();
   assert.equal(panel.root, repo);
   assert.ok(texts(panel.render(cx)).includes("app.ts"));
+});
+
+await test("right-click Edit opens the file in the diff tab's editor, at the first change", async () => {
+  const file = panel.entries.find((e) => e.path === "src/app.ts");
+  panel.fileMenu(file, cx);
+  const menu = H.overlays.at(-1);
+  assert.ok(!menu.props.items.find((it) => it.label === "Edit").disabled);
+  chooseMenu(menu, "Edit");
+  panel.render(cx); await settle();
+  diff.render(cx); await settle();
+  assert.ok(diff.doc, "editing");
+  assert.deepEqual(diff.doc.editor.range, { start: 2, end: 2 });
+  click(diff.render(cx), "gc-diff-done"); await settle();
+  assert.ok(!diff.doc);
 });
 
 await test("picking another file reuses the tab and renames it", async () => {

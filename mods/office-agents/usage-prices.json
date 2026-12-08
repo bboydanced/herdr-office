@@ -1,0 +1,79 @@
+{
+  "_note": "USD per 1M tokens, public list prices \u2014 estimates only. Edit freely; a model missing here still has its tokens counted, just without a cost. cacheRead/cacheWrite default to 0.1x / 1.25x the input price when omitted.",
+  "claude-haiku-4-5": {
+    "input": 1,
+    "output": 5
+  },
+  "claude-opus-4-0": {
+    "input": 15,
+    "output": 75
+  },
+  "claude-opus-4-1": {
+    "input": 15,
+    "output": 75
+  },
+  "claude-opus-4-5": {
+    "input": 5,
+    "output": 25
+  },
+  "claude-sonnet-4-0": {
+    "input": 3,
+    "output": 15
+  },
+  "claude-sonnet-4-5": {
+    "input": 3,
+    "output": 15
+  },
+  "gemini-2.5-flash": {
+    "cacheRead": 0.03,
+    "input": 0.3,
+    "output": 2.5
+  },
+  "gemini-2.5-pro": {
+    "cacheRead": 0.125,
+    "input": 1.25,
+    "output": 10
+  },
+  "gemini-3-flash": {
+    "cacheRead": 0.05,
+    "input": 0.5,
+    "output": 3
+  },
+  "gemini-3-pro": {
+    "cacheRead": 0.2,
+    "input": 2,
+    "output": 12
+  },
+  "gemini-3.1-pro": {
+    "cacheRead": 0.2,
+    "input": 2,
+    "output": 12
+  },
+  "gemini-3.5-flash": {
+    "cacheRead": 0.15,
+    "input": 1.5,
+    "output": 9
+  },
+  "gemini-4-hydrogen": {
+    "cacheRead": 0.075,
+    "input": 1.5,
+    "output": 7.5
+  },
+  "gemini-4-neon": {
+    "cacheRead": 0.15,
+    "input": 3,
+    "output": 15
+  },
+  "gpt-5-codex": {
+    "input": 1.25,
+    "output": 10
+  },
+  "gpt-5.1": {
+    "input": 1.25,
+    "output": 10
+  },
+  "gpt-5.1-codex": {
+    "input": 1.25,
+    "output": 10
+  }
+}

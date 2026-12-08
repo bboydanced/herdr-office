@@ -51,6 +51,7 @@ import { lobbyTabs } from "./lobby.js";
 import { groupOf, loadGroups, planGroups, saveGroups } from "./groups.js";
 import { branchesOf, nestRows, roomCount } from "./worktrees.js";
 import { LAMP } from "./card.js";
+import { usageBar } from "./usage.js";
 
 const JOBS_FILE = `${appHome()}/mods/office-agents/jobs.json`;
 // The inspector's height; how often the panel reads the questions of those
@@ -128,6 +129,16 @@ const DIFF_EVERY = 15000;
 // After hours: what finished or waited for you while you were away (the
 // sidebar writes it, the panel's morning memo reads it), and the switch.
 const NIGHT_LOG = "office.nightLog";
+// The usage meter (usage.js + usage-collect.mjs): the sidebar runs the collector every
+// USAGE_EVERY and shares the result plus a pre-formatted bar payload, which
+// office-chrome draws in the status bar, right of the sidebar's footer.
+const USAGE_KEY = "office.usage";
+const USAGE_BAR = "office.usageBar";
+const USAGE_EVERY = 60000;
+// The Usage window's refresh: it stamps USAGE_ASK, the sidebar answers with USAGE_DONE.
+const USAGE_ASK = "office.usageRefresh";
+const USAGE_DONE = "office.usageRefreshed";
+const COLLECTOR = `${appHome()}/mods/office-agents/usage-collect.mjs`;
 const AFTER_HOURS = "office.afterHours";
 const readJson = (key, fallback) => { try { return JSON.parse(localStorage.getItem(key)) ?? fallback; } catch { return fallback; } };
 const afterHoursOn = () => shared(AFTER_HOURS) ?? localStorage.getItem(AFTER_HOURS) !== "off";
@@ -323,6 +334,13 @@ export default class Office extends View {
       this.seen = null; // address -> status, a tick ago
       if (!Array.isArray(shared(NIGHT_LOG))) setShared(NIGHT_LOG, readJson(NIGHT_LOG, []));
       cx.timer.every(READ_EVERY, () => { this.seat(); this.watchNight(); });
+      cx.timer.every(USAGE_EVERY, () => this.collectUsage(cx));
+      this.usageAsked = shared(USAGE_ASK) ?? null;
+      cx.timer.every(1000, () => {
+        const ask = shared(USAGE_ASK) ?? null;
+        if (ask !== this.usageAsked) { this.usageAsked = ask; this.collectUsage(cx, true); }
+      });
+      this.collectUsage(cx);
     }
     cx.spawn(async (cx) => {
       const text = await readTextFile(JOBS_FILE).catch(() => null);
@@ -786,6 +804,40 @@ export default class Office extends View {
           .on_click(() => reach(a, null, null, null, a.address))
           .when(Boolean(src), (el) => el.child(image(src).size(26)));
       }));
+  }
+
+  // Run the usage collector (a Node script reading the CLIs' own session logs on this
+  // machine) and share the result, when it changed. Silent when node or the logs are absent.
+  // `fresh` (the Usage window's refresh button) skips the quota caches.
+  collectUsage(cx, fresh = false) {
+    // A slow run (agy's probe, big logs) can outlast the interval: never two at once.
+    // A refresh asked for meanwhile runs right after it.
+    if (this.collecting) { if (fresh) this.freshAgain = true; return; }
+    this.collecting = true;
+    cx.spawn(async (cx) => {
+      try {
+        const r = await exec("node", fresh ? [COLLECTOR, "--fresh"] : [COLLECTOR], { timeout: 50000 }).catch(() => null);
+        if (!r || r.code !== 0 || !r.stdout) return;
+        let data;
+        try { data = JSON.parse(r.stdout); } catch { return; }
+        const d = new Date();
+        const p = (n) => String(n).padStart(2, "0");
+        const today = `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}`;
+        // The signature covers limits too (a reset, an agy probe moves on its own) and
+        // the date, so the bar's "today" turns over at midnight even when nothing moved.
+        const sig = (x, day) => JSON.stringify([x?.schema ?? 1, x?.days ?? null, x?.limits ?? null, day]);
+        if (sig(shared(USAGE_KEY), this.usageDay) === sig(data, today)) return;
+        this.usageDay = today;
+        setShared(USAGE_KEY, data);
+        setShared(USAGE_BAR, usageBar(data, today));
+        cx.notify();
+      } finally {
+        this.collecting = false;
+        // The window's spinner stops on this, whether or not any number moved.
+        if (fresh) setShared(USAGE_DONE, Date.now());
+        if (this.freshAgain) { this.freshAgain = false; this.collectUsage(cx, true); }
+      }
+    });
   }
 
   // Who wears which role, for the faces in Spaces: shared only when it changes.

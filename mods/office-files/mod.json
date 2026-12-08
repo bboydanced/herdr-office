@@ -1,4 +1,10 @@
 {
   "place": "none",
-  "title": "Files"
+  "title": "Files",
+  "link_handlers": [
+    {
+      "kind": "url",
+      "pattern": "^https?://"
+    }
+  ]
 }
