@@ -52,6 +52,24 @@ ok(!F.perlProg({}).includes("/"), "no slash delimiter to break");
     ok(run("v1 v2\n", "v(\\d)", "w${1}0 [$0] $$", { regex: true }) === "w10 [v1] $ w20 [v2] $\n", "regex: ${1}, $0 and $$");
     ok(run("a.b a.b\n", "a.b", "$1/x", {}) === "$1/x $1/x\n", "literal: dots and $1 taken as text");
     ok(run("x\n", "x", "@{[ `echo pwned` ]}", { regex: true }) === "@{[ `echo pwned` ]}\n", "regex: the replacement is text, never code");
+    // The same through the panel's own call site (main.js builds the sh args), so lib.js and
+    // main.js cannot drift apart: what Confirm really runs expands groups and stays literal.
+    const mainSrc = fs.readFileSync(new URL("../mods/office-files/main.js", import.meta.url), "utf8");
+    const call = mainSrc.match(/\[\s*"-c",\s*REPLACE,\s*"office-search",\s*([^,]+?),\s*([^,]+?),\s*((?:[^()\]]|\((?:[^()]|\([^()]*\))*\))+?),\s*\.\.\.files/);
+    ok(call, "main.js: the replace call site is where this test reads it");
+    if (call) {
+      const names = Object.keys(F).filter((k) => /^[A-Za-z_$][\w$]*$/.test(k));
+      const build = new Function(...names, "query", "armed", "opts", `return [${call[1]}, ${call[2]}, ${call[3]}];`);
+      const viaPanel = (text, q, r, opts) => {
+        const f = path.join(dir, "p.txt");
+        fs.writeFileSync(f, text);
+        const [qq, rr, prog] = build(...names.map((k) => F[k]), q, { repl: r, res: { query: q, opts } }, opts);
+        const res = spawnSync("sh", ["-c", F.REPLACE, "office-search", qq, rr, prog, f], { encoding: "utf8" });
+        return res.status === 0 ? fs.readFileSync(f, "utf8") : `ERR ${res.stderr}`;
+      };
+      ok(viaPanel("foo(a, b)\n", "foo\\((\\w+), (\\w+)\\)", "bar($2, $1)", { regex: true }) === "bar(b, a)\n", "panel: regex replace expands groups");
+      ok(viaPanel("a.b\n", "a.b", "$1 $$", {}) === "$1 $$\n", "panel: literal replace stays literal");
+    }
     fs.rmSync(dir, { recursive: true, force: true });
   } else console.log("(perl missing: replace runs skipped)");
 }

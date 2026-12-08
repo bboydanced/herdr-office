@@ -151,6 +151,7 @@ export function claudeLimitsFromApi(j) {
 }
 
 async function claudeLimits(homeDir, fresh = false, appHome = null) {
+  if (process.env.OFFICE_USAGE_QUOTA === "0") return null;
   try {
     const cache = parseStatuslineCache(readFileSync(join(homeDir, ".claude", "statusline", ".usage-cache.json"), "utf8"));
     if (cache) return cache;

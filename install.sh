@@ -26,6 +26,7 @@ run() { if [ $dry = 1 ]; then say "  would: $*"; else "$@"; fi; }
 MODS="office-agents office-workflows office-chrome office-spaces office-tabs office-files office-lobby office-add office-menu office-new-menu office-space-new office-usage"
 DATA="$MODS office"                     # each mod's data folder, plus the layout's own ("office")
 KEEP="jobs.json replies.json boss.md"   # per-user files inside mods/office-agents, never overwritten on update
+OBSOLETE="mods/office-inbox data/office-inbox"   # what earlier versions installed and nothing reads now
 
 [ -d "$home" ] || { say "No Herdr App home at $home. Install Herdr App (herdr.dev) and start it once, then run this again."; exit 1; }
 
@@ -34,6 +35,7 @@ if [ $uninstall = 1 ]; then
   run herdr-app do layout.switch '{"name":"main"}'
   for m in $MODS; do run rm -rf "$home/mods/$m"; done
   for d in $DATA; do [ -e "$home/data/$d" ] && run rm -rf "$home/data/$d"; done
+  for o in $OBSOLETE; do [ -e "$home/$o" ] && run rm -rf "$home/$o"; done
   run rm -f "$home/layouts/office.json" "$home/layouts/office.png" "$home/themes/office-night.json"
   if [ $dry = 1 ]; then say "Nothing removed (dry run)."; else say "Office removed. (Herdr keeps the mod names in its own seen.json, which is harmless.)"; fi
   exit 0
@@ -68,6 +70,9 @@ run mkdir -p "$home/layouts" "$home/themes" "$home/mods"
 copy_dir layouts/office.json "layouts/office.json"
 [ -f "$here/layouts/office.png" ] && { move_aside "layouts/office.png"; run cp "$here/layouts/office.png" "$home/layouts/office.png"; if [ $dry = 1 ]; then say "  would install: layouts/office.png"; else say "  installed: layouts/office.png"; fi; }
 copy_dir themes/office-night.json "themes/office-night.json"
+# Earlier versions' leftovers go to the backup too (files inside the office mods already do,
+# with the mod they sat in).
+for o in $OBSOLETE; do move_aside "$o"; done
 
 for m in $MODS; do
   if [ "$m" = office-agents ] && [ -d "$home/mods/office-agents" ]; then

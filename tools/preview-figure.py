@@ -7,7 +7,10 @@ JSON, the sidebar's wall and the boss's office."""
 import json
 import sys
 
-from PIL import Image, ImageDraw, ImageFont
+try:
+    from PIL import Image, ImageDraw, ImageFont
+except ImportError as e:
+    sys.exit(f"{__file__} needs Pillow, which {sys.executable} cannot load ({e}): run it with a python3 that has it, or install it there (python3 -m pip install pillow).")
 
 K = 1  # device pixels per point: 1, as on a 1x screen (the sheet is enlarged after)
 ZOOM = 3

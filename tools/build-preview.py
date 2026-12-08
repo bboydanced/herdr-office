@@ -4,9 +4,6 @@ reviewed without Herdr. Not part of the mods - nothing reads this file.
 
     python3 tools/build-preview.py     # writes preview.png and layouts/office.png
 
-(It needs Pillow: on a machine whose `python3` isn't the one the system's
-python3-pil was built for, run it with that one, e.g. /usr/bin/python3.10.)
-
 The mock follows layouts/office.json and the sizes the mods ask for: a 300 px
 sidebar (46 header, Spaces, the Office Agent list, 69 footer), 58 px tab bar,
 8 px padding, and the side panel open on the Office tab at its first width,
@@ -29,8 +26,12 @@ import importlib.util
 import json
 import os
 import subprocess
+import sys
 
-from PIL import Image, ImageDraw, ImageFont
+try:
+    from PIL import Image, ImageDraw, ImageFont
+except ImportError as e:
+    sys.exit(f"{__file__} needs Pillow, which {sys.executable} cannot load ({e}): run it with a python3 that has it, or install it there (python3 -m pip install pillow).")
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 W, H = 1600, 900

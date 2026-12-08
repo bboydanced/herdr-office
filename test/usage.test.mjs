@@ -160,6 +160,17 @@ ok(claudeItem.quota?.pct === 55 && claudeItem.tip.includes("Sonnet week: 95% lef
   delete process.env.OFFICE_USAGE_QUOTA;
   ok(JSON.stringify(plain.days) === JSON.stringify(first.days) && JSON.stringify(first.days) === JSON.stringify(second.days) && plain.days[0].clis.claude.tokens === 2 * (100 + 1000 + 200) + 11, "collect: cached runs match a plain read, duplicates still dropped");
   ok((fs.statSync(path.join(app, "data", "office-agents", "usage-files-cache.json")).mode & 0o777) === 0o600, "collect: the file cache is private");
+  // OFFICE_USAGE_QUOTA=0 keeps every quota probe off the network, Claude's OAuth one too.
+  fs.writeFileSync(path.join(home, ".claude", ".credentials.json"), JSON.stringify({ claudeAiOauth: { accessToken: "t", expiresAt: Date.now() + 3_600_000 } }));
+  const realFetch = globalThis.fetch, realPath = process.env.PATH, asked = [];
+  globalThis.fetch = async (url) => { asked.push(String(url)); return { ok: true, json: async () => ({ five_hour: { utilization: 10, resets_at: now } }) }; };
+  process.env.PATH = ""; // no real agy probe from the tests
+  process.env.OFFICE_USAGE_QUOTA = "0";
+  const off = await C.collect(home, 8, PRICES);
+  delete process.env.OFFICE_USAGE_QUOTA;
+  const on = await C.collect(home, 8, PRICES);
+  globalThis.fetch = realFetch; process.env.PATH = realPath;
+  ok(asked.length === 1 && asked[0].startsWith("https://api.anthropic.com/") && on.limits?.claude && !off.limits?.claude, "collect: OFFICE_USAGE_QUOTA=0 sends no token anywhere; without it, the Claude quota is asked once");
   fs.rmSync(dir, { recursive: true, force: true });
 }
 

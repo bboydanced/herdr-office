@@ -3,13 +3,9 @@
 The desks, the boss, the sidebar's back wall and the boss's office are **drawn
 live in blocks**, not pictures: `mods/office-agents/figure.js` (the people and
 their desks; each role's look is a line of its `LOOKS` table) and `room.js` (the
-walls); the logo by `mods/office-chrome/logo.js`. To check a change without Herdr:
-
-    node tools/preview-figure.mjs | python3 tools/preview-figure.py /dev/stdin sheet.png       # every role, every state
-    node tools/preview-figure.mjs --room | python3 tools/preview-figure.py /dev/stdin room.png  # the walls
-    node tools/preview-figure.mjs --busts | python3 tools/preview-figure.py /dev/stdin         # writes the portraits
-
-The portraits (`art/<role>.png`) are written from figure.js that way. The few
+walls); the logo by `mods/office-chrome/logo.js`. `tools/preview-figure.mjs` draws them
+without Herdr (its header has the commands), and writes the portraits
+(`art/<role>.png`) from figure.js. The few
 remaining bitmaps are **drawn by `tools/build-art.py`**: pixel art placed in
 code on a small grid, no image model, no third-party assets, so
 `herdr-app check` and the layout itself work out of the box.
@@ -64,6 +60,8 @@ files: Pixel art game icon of one manila document folder with a few sheets stick
 changes: Pixel art game icon of two overlapping sheets of paper with a small curved arrow between them, bold simple silhouette, large and centered, few details, visible square pixels, plain solid pure green background (#00FF00), no text, no border.
 
 office: Pixel art game icon of one computer monitor on a small wooden desk, two lines of amber text on the screen, bold simple silhouette, large and centered, few details, visible square pixels, plain solid pure green background (#00FF00), no text, no border.
+
+workflows: Pixel art game icon of one clipboard with three checklist lines and a small arrow looping back to the top, bold simple silhouette, large and centered, few details, visible square pixels, plain solid pure green background (#00FF00), no text, no border.
 ```
 
 ## Wallpaper

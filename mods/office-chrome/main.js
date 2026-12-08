@@ -1,3 +1,6 @@
+// The window's chrome: the sidebar's brand band (the Office Agent logo and the
+// rail toggle) and, in the bottom bar, the usage card. A modified copy of
+// Herdr's workspace-chrome.
 import { View, div, image, svg } from "gpui-kit";
 import { h_flex, v_flex } from "gpui-base";
 import { theme, run, openOverlay, props, window, shared, setShared, updates, layout } from "herdr";

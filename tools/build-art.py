@@ -20,8 +20,12 @@ from __future__ import annotations
 
 import os
 import random
+import sys
 
-from PIL import Image, ImageDraw
+try:
+    from PIL import Image, ImageDraw
+except ImportError as e:
+    sys.exit(f"{__file__} needs Pillow, which {sys.executable} cannot load ({e}): run it with a python3 that has it, or install it there (python3 -m pip install pillow).")
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 UP = 4  # device pixels per art pixel

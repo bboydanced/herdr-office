@@ -9,86 +9,35 @@ you and who dozed off, and one click takes you to their terminal.
 ## Install
 
 ```sh
-./install.sh             # or ./install.sh --dry-run first, to see exactly what it will do
+./install.sh             # install or update (--dry-run: show what it would do; --uninstall: remove it)
 ```
 
-The installer copies the same files as the commands below, but first moves anything it
-would replace into a timestamped `backup-office-*` folder, keeps your `jobs.json`,
-`replies.json` and `boss.md` when updating, runs `herdr-app check` on every mod, and only
-then switches layouts. `./install.sh --uninstall` switches back and removes the office.
-By hand, the same install is:
-
-```sh
-H=~/.config/herdr-app
-cp layouts/office.* "$H/layouts/"
-cp themes/office-night.json "$H/themes/"
-cp -R mods/* "$H/mods/"
-herdr-app do layout.switch '{"name":"office"}'
-```
+Anything it would replace, your own `office-*` files and earlier versions' leftovers
+included, goes to a timestamped `backup-office-*` folder first. Updating keeps your
+`jobs.json`, `replies.json` and `boss.md`, and it switches layouts only once
+`herdr-app check` passes for every mod.
 
 Changes is the first tab of the Files panel: a fork of
 [Git Changes](https://github.com/aBER0724/herdr-git-changes) (MIT) ships in
 `mods/office-files/changes/`, so there is nothing else to install. A
 `git-changes` mod you installed for an earlier version is no longer used.
 
-`herdr-app check` must pass for every mod before you switch. Never overwrite your
-own files — rename first if you already have a mod or theme called `office-*`.
-
-Updating overwrites `mods/office-agents/jobs.json`, `replies.json` and
-`boss.md`. Back them up first and put them back, or update without them:
-
-```sh
-H=~/.config/herdr-app
-rsync -a --exclude jobs.json --exclude replies.json --exclude boss.md mods/ "$H/mods/"
-```
-
-Earlier versions shipped `mods/office-agents/sprites/`, `mods/office-spaces/art/`,
-`mods/office-spaces/places.json`, `mods/office-chrome/sidebar.png`,
-`mods/office-chrome/floor.png`, the Inbox panel (`mods/office-inbox/`, its files in
-`data/office-inbox/`, `mods/office-tabs/art/inbox.png`) and icons in
-`mods/office-chrome/` that nothing draws; nothing reads them any more, so delete
-them from `$H` after updating (move any file you kept in the inbox first), and copy
-`layouts/office.json` again. The Office panel
-also needs the current `layouts/office.json`.
-
-Uninstall:
-
-```sh
-H=~/.config/herdr-app
-herdr-app do layout.switch '{"name":"main"}'
-rm -rf "$H"/mods/office-agents "$H"/mods/office-chrome "$H"/mods/office-spaces \
-       "$H"/mods/office-tabs "$H"/mods/office-add "$H"/mods/office-space-new \
-       "$H"/mods/office-menu "$H"/mods/office-new-menu "$H"/mods/office-files \
-       "$H"/mods/office-lobby "$H"/mods/office-workflows
-rm -rf "$H"/data/office-agents "$H"/data/office-chrome "$H"/data/office-spaces \
-       "$H"/data/office-tabs "$H"/data/office "$H"/data/office-add "$H"/data/office-space-new
-rm -f "$H"/layouts/office.json "$H"/layouts/office.png "$H"/themes/office-night.json
-```
-
-Herdr keeps the mod names in its own `seen.json`, which is harmless.
-
 ## What you see
 
-- **Theme `office-night`:** pastel night, slate-indigo background `#1e2030`,
-  panel `#2a2e42`, amber accent `#f5c47a`, text `#e6e9f5`, steel `#8aa0c8`;
-  working `#8aadf4`, done `#a6da95`; the terminals keep the ink-blue palette
-  (`#101820`, amber cursor `#e0a44a`). Rounded corners (3 for tags, 5 for buttons and chips, 6 for cubicles and rows, 8 for rooms and cards, 10 for panes and the layout's cards) with thin steel frames
-  (`border` `#8aa0c84d`); amber is kept for what is yours right now — the
-  focused pane, the tab and room you are in, the picked desk, the primary
-  button — and coral `#f28b7d` only for what needs you, so the two never read
+- **Theme `office-night`** (`themes/office-night.json`): a pastel night with
+  rounded corners and thin steel frames. Amber is kept for what is yours right
+  now — the focused pane, the tab and room you are in, the picked desk, the
+  primary button — and coral only for what needs you, so the two never read
   alike. The office's own backings (name plates, the boss band, the desk
   window) come from the theme's `canvas`, `chrome` and `surface`
   (`backings()` in `mods/office-agents/lib.js`).
-- **Cards on a dark frame:** the window is `canvas` with an 8 px margin; the
-  sidebar, the tab bar and the side panel are `chrome` cards (radius 10, a 1 px
-  `border` frame, 8 px apart), the side panel inset 4 px so its mods stay inside
-  the round corners. Every pane is a card too, over
-  `mods/office-chrome/wallpaper.png`, where the terminal draws at the root
-  `terminal_opacity` of `0.86`.
-- **Sidebar, 300 px:** on top the **Office Agent** logo (`mods/office-chrome/logo.js`,
-  a chibi at a laptop in a night office, drawn in blocks), then two parts
-  (weights 0.62 and 1.38):
-  - **Spaces, the room directory:** a 44 px row per space. Its door in the
+- **Cards on a dark frame:** the sidebar, the tab bar, the side panel and every
+  pane are `chrome` cards on the `canvas`, over
+  `mods/office-chrome/wallpaper.png`, which the terminals let through
+  (`terminal_opacity` in `layouts/office.json`).
+- **Sidebar:** on top the **Office Agent** logo (`mods/office-chrome/logo.js`,
+  a chibi at a laptop in a night office, drawn in blocks), then two parts:
+  - **Spaces, the room directory:** a row per space. Its door in the
     space's colour with the room number (`01`, `02`… in Spaces order; a
     worktree's room has none, and Spaces keeps those last in Herdr's order so
     the numbers run on and `Alt+N` is the door numbered N) in neon
@@ -163,7 +112,7 @@ Herdr keeps the mod names in its own `seen.json`, which is harmless.
   - **Office Agent:** every agent as a list, not the floor. A header
     (`Office Agent`, `N need you`, `N/M at work`, the time), the back wall
     (night windows, clock, kanban board, door, water cooler, plant), then one
-    30 px row per agent: its face framed in its status colour, its name, the
+    row per agent: its face framed in its status colour, its name, the
     status and for how long (`Working · 12m`, `NEEDS YOU`, `✓ Done`),
     and the space › tab it sits in, on a dimmed backing so the windows behind
     stay out of the names. A click goes to its terminal; right-click
@@ -172,8 +121,8 @@ Herdr keeps the mod names in its own `seen.json`, which is harmless.
     `! N` / `● N` when some need you or are working (seen even folded), then their rows indented under it. `▾` on the band folds them away (the
     same fold the Spaces list and the Office panel share). The floor itself —
     rugs, cubicles and desks — is in the **Office** panel.
-- **Tabs, 58 px:** square 48 px tabs showing **every agent in the tab**: one
-  agent as a 44 px portrait, several as overlapping faces framed in their status
+- **Tabs:** square tabs showing **every agent in the tab**: one
+  agent as a portrait, several as overlapping faces framed in their status
   colour (four at most, then `+n`), then a terminal mark with the count of the
   tab's other panes. Faces match the desks in the office. The tab you are in
   is lit like a neon sign: a tube in the accent round it, its glow breathing.
@@ -194,10 +143,8 @@ desks fall back to pane order: up to three in a row, four as two by two.
 ### At the desk
 
 Every desk, the boss and the portraits are drawn in rounded blocks by
-`mods/office-agents/figure.js`: in the panel 84x70 points a desk (on a 36x30
-grid, every edge rounded to a whole pixel, the big shapes outlined as pixel art
-is; the head at a desk drawn at 0.8 of the portraits', `DESK_HEAD`) on quiet
-floor tiles. Each role's look is a line of `LOOKS`; `tools/preview-figure.mjs`
+`mods/office-agents/figure.js`, every edge on a whole pixel and the big shapes
+outlined as pixel art is, on quiet floor tiles. Each role's look is a line of `LOOKS`; `tools/preview-figure.mjs`
 draws them all on one sheet without Herdr.
 
 | Status | Screen | Staff |
@@ -208,8 +155,7 @@ draws them all on one sheet without Herdr.
 | `idle` | a dim screensaver | head down on folded arms under floating `z`s |
 | no agent | the shell's prompt, its cursor blinking | an empty chair |
 
-The sidebar's back wall and the boss's office are blocks too (`room.js`, 2 points a
-cell), a night office after Pixel HQ: a dark wall, big windows onto a city
+The sidebar's back wall and the boss's office are blocks too (`room.js`), a night office after Pixel HQ: a dark wall, big windows onto a city
 (lit windows and an antenna's light blinking), few things but big ones, flat in
 two tones with a thin dark edge. The sidebar's, in neon like the boss's: a
 small plant swaying, a small `OA` (Office Agent) sign between its windows, a
@@ -260,7 +206,7 @@ column of faces framed in their status colour.
 
 The **Office** button opens the whole office in the right panel, wider: the
 same rugs, cubicles and split-placed desks as the sidebar, with as many desks
-across as the panel fits. It opens at 640 px; drag its edge up to 900. The
+across as the panel fits. Drag its edge to widen it; the
 Office panel and the other panels each remember their own width. Top to
 bottom:
 
@@ -607,7 +553,8 @@ another; the list marks the spaces that have a boss).
 A hire starts in the background, where a permission prompt would stall it
 with nobody watching. So the brief gives the boss each installed agent's
 command with the flags that skip those prompts (`HIRE_FLAGS` in
-`mods/office-agents/lib.js`; the playbook has the same table):
+`mods/office-agents/hiring.js`; the playbook has the same table, and the tests keep the
+three in step):
 
 | Agent | Hired as |
 |---|---|
@@ -746,9 +693,12 @@ its terminal.
   push only when you press them — and `✦ Write` runs `claude -p` or
   `gemini -p` with the diff in its prompt, which sends that diff to the
   agent's provider.
-- No mod opens a network connection of its own or reads credentials (git
-  fetch / pull / push and `✦ Write`'s agent reach the network, only when you
-  press them).
+- Only the usage meter's collector opens network connections of its own or
+  reads credentials: Claude Code's OAuth token from `~/.claude/.credentials.json`,
+  sent to `api.anthropic.com` for your quota, and your QwenCloud cookie, sent to
+  `home.qwencloud.com` and `cs-data.qwencloud.com` (see The usage meter;
+  `OFFICE_USAGE_QUOTA=0` stops both). No other mod does: git fetch / pull / push
+  and `✦ Write`'s agent reach the network only when you press them.
 - **Do not open a terminal inside a repo you do not trust.** `git status` can run
   filters from that repo's own `.git/config`. The status call keeps
   `safe.bareRepository=explicit`, which blocks bare repos hidden inside a clone,
@@ -769,7 +719,8 @@ windows (Gemini models; Claude and GPT models). Quota readings come from each ap
 own records: Codex's from the `rate_limits` in its session logs (plan and credits
 included), Antigravity's from its own `agy -p "/usage"` report, Claude's from a
 statusline cache (~/.claude/statusline/.usage-cache.json) when one is kept, else from
-Anthropic's OAuth usage API when Claude Code is signed in with a subscription. A
+Anthropic's OAuth usage API (`api.anthropic.com`, with the token Claude Code keeps in
+`~/.claude/.credentials.json`) when Claude Code is signed in with a subscription. A
 Claude Code signed in through a proxy or gateway reports no quota — its token is never
 sent to Anthropic — and any app without a reading simply shows tokens. The agy probe
 is best-effort: it runs beside the log reading, stops at once when agy asks to sign in
@@ -779,11 +730,12 @@ probes off; the Usage & quota window's **Refresh** asks every source again at on
 day instead, labelled by its date.
 A Claude Code pointed at QwenCloud's Token Plan (`token-plan.maas.qwencloudapi.com`)
 shows that plan's quota instead. Its API key cannot read the quota, so, as OmniRoute
-does, the collector asks the console's usage gateway with a signed-in console session:
+does, the collector asks the console's usage gateway (`cs-data.qwencloud.com`) with a
+signed-in console session:
 sign in at home.qwencloud.com, copy the `Cookie` request header from DevTools → Network,
 and save it with `chmod 600` as `~/.config/herdr-app/data/office-agents/qwen-cookie.json`:
 `{ "cookie": "<the header>", "secToken": "<optional, the request's sec_token>" }` (or set
-`QWEN_CLOUD_COOKIE` / `QWEN_CLOUD_SEC_TOKEN`). The cookie goes to qwencloud.com only and
+`QWEN_CLOUD_COOKIE` / `QWEN_CLOUD_SEC_TOKEN`). The cookie goes to `home.qwencloud.com` and `cs-data.qwencloud.com` only and
 is never shown; the reading is cached five minutes. That cookie opens the whole console
 account, so keep it like a password. When it expires the popup says so.
 `node usage-collect.mjs --debug-qwen` prints the answer's field names with every string
@@ -791,8 +743,8 @@ blanked, to check the parser against your account.
 A small Node collector (`mods/office-agents/usage-collect.mjs`, run by the sidebar every
 minute) reads the logs those CLIs already keep on your machine —
 `~/.claude/projects`, `~/.codex/sessions` and the Antigravity transcripts under
-`~/.gemini/antigravity-cli/brain` and `~/.gemini/antigravity/brain` — and nothing
-leaves the machine. Each run reads only the lines written since the last one (what each
+`~/.gemini/antigravity-cli/brain` and `~/.gemini/antigravity/brain` — and the logs
+never leave the machine (only the quota probes above reach the network). Each run reads only the lines written since the last one (what each
 file gave is kept in `data/office-agents/usage-files-cache.json`, mode 600; a file that
 shrank or was rewritten is read again). For agy only steps with native token counters
 are counted, never estimates. Prices live in

@@ -1,0 +1,27 @@
+name: test
+on: [push, pull_request]
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: npm test
+  docs-touched:
+    if: github.event_name == 'pull_request' && !contains(github.event.pull_request.title, '[no-docs]')
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: a change under mods/ also updates README.md
+        env:
+          BASE: ${{ github.base_ref }}
+        run: |
+          files=$(git diff --name-only "origin/$BASE...HEAD")
+          if echo "$files" | grep -q '^mods/' && ! echo "$files" | grep -qx 'README.md'; then
+            echo "::error::mods/ changed but README.md did not. Describe the change in README, or put [no-docs] in the PR title if nothing user-visible changed."
+            exit 1
+          fi
