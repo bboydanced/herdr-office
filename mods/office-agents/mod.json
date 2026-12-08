@@ -1,3 +1,8 @@
 {
-  "place": "none"
+  "place": "none",
+  "palette": [
+    { "title": "Fireworks over the terminals now", "command": "office-agents.fireworks", "group": "Office", "words": "celebrate party" },
+    { "title": "Fireworks: off", "command": "office-agents.fireworks-off", "group": "Office", "words": "celebrate party stop" },
+    { "title": "Fireworks: on", "command": "office-agents.fireworks-on", "group": "Office", "words": "celebrate party start" }
+  ]
 }

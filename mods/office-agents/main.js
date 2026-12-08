@@ -40,12 +40,13 @@
 // its numbered choices (or Enter / Esc) pressed with `hc keys` when you click.
 import { View, div, image, svg } from "gpui-kit";
 import { Input, InputState, Popover, Textarea, TextareaState, h_flex, v_flex } from "gpui-base";
-import { agents, appHome, closeOverlay, commands, exec, focused, hc, home, knownAgents, layout, openOverlay, panes, props, readTextFile, run, setAgentOrder, setShared, shared, spaces, terminals, theme } from "herdr";
+import { agents, appHome, closeOverlay, commands, exec, focused, hc, home, knownAgents, layout, nextCommand, openOverlay, panes, props, readTextFile, run, setAgentOrder, setShared, shared, spaces, terminals, theme, window as appWindow } from "herdr";
 import { WORKTREE_PROBE, acceptMessage, ago, backings, bossBrief, bossStage, bossTabOf, deskColumns, requestOf, labelOf, deskJobs, deskLabel, deskState, deskTip, filterPlan, findBosses, firstLine, fitAcross, isBossTab, isHire, isNight, localId, mixHex, morningSummary, nightEvents, officePlan, oneLine, parseHours, parseProbe, parsePrompt, planAge, planNotes, portraitPath, screenLines, seatStep, shortPath, spaceColor, speechLine, splitTree, staffOf, standIn, tally, treeWidth, underHc, uniqueFaces, withAlpha, workflowBosses, worktreeOf } from "./lib.js";
 import { briefFiles } from "./hiring.js";
 import { Desk } from "./desk.js";
 import { LOOKS, bossFigure, deskFigure } from "./figure.js";
 import { bossOffice, sidebarWall } from "./room.js";
+import { Ambient, RANDOM_MS, fireworks, randomBursts, showBursts, showMs, stageBursts } from "./fireworks.js";
 import { BOARD, NEON, neonColor, neonFrame, neonSign } from "./neon.js";
 import { lobbyTabs } from "./lobby.js";
 import { groupOf, loadGroups, planGroups, saveGroups } from "./groups.js";
@@ -58,6 +59,19 @@ const JOBS_FILE = `${appHome()}/mods/office-agents/jobs.json`;
 // waiting for you and the boss's screen (and the sidebar seats hires).
 const INSPECT_H = 56;
 const READ_EVERY = 2000;
+// Fireworks (fireworks.js): on and on over the Office Agent list and, small,
+// in the window behind the boss (FIRE_GLASS, its glass in the band's points;
+// Ambient: Spaces and Workflows run their own), and now and then
+// (every FIRE_GAP ms, give or take) faint (FIRE_FAINT) in a see-through window
+// over the terminals, which the sidebar's copy opens. FIRE_ASK: one over the
+// terminals now (the palette's "Fireworks now"); FIRE_OFF, shared so every
+// mod sees it: none anywhere (the palette's "Fireworks: off" / "on").
+const FIRE_ASK = "office.fireworksAsk", FIRE_OFF = "office.fireworksOff";
+const FIRE_GAP = [30000, 90000], FIRE_FAINT = 0.45, FIRE_WINDOW = "office-fireworks";
+const fireGap = () => FIRE_GAP[0] + Math.random() * (FIRE_GAP[1] - FIRE_GAP[0]);
+const FIRE_GLASS = { x: 8, y: 8, width: 84, height: 40 };
+// Off, or nobody looking: the window hidden, or another app in front.
+const fireOff = () => shared(FIRE_OFF) === true || appWindow()?.visible === false || appWindow()?.active === false;
 // The desk window: one, replaced in place when another desk is picked; its
 // header (this mod with props { desk }) over the terminal itself.
 const DESK_WINDOW = "office-desk";
@@ -283,6 +297,13 @@ export default class Office extends View {
   init(_props, cx) {
     // The desk window's header: nothing of the office below runs there.
     if (props()?.desk) { this.deskHead = new Desk(cx); return; }
+    // The window over the terminals that only holds a show: it closes itself
+    // once the show is out, or after 8 s whatever happens.
+    if (props()?.fireworks) {
+      this.fireOnly = { seed: props().fireworks, fx: null };
+      cx.timer.after(8000, () => closeOverlay(props().overlay));
+      return;
+    }
     this.jobs = {};
     this.time = clock();
     this.docs = {}; // machine ("" here) -> its herdr-core documents
@@ -327,7 +348,13 @@ export default class Office extends View {
       this.diffs = new Map(); // a hire in a worktree -> { cwd, at, branch, files, add, del, dirty } | { err }
       this.probing = false;
       this.accepting = null; // the hire whose Accept asks "Merge?"
+      this.show = null; // fireworks over the boss's office: { n, go, bursts }
+      this.shows = 0;
+      this.flowSeen = null; // the boss in view a tick ago: { boss, live }
       cx.timer.every(READ_EVERY, (cx) => this.poll(cx));
+      this.ambient = new Ambient(() => fireOff() || !this.shown() || this.bandFolded, (seed, w, h) => stageBursts(seed, w, h));
+      this.ambient.sized(FIRE_GLASS);
+      this.ambient.start(cx);
     } else {
       // The sidebar's office runs the hires' seating and keeps the night's
       // log: it is always there.
@@ -336,12 +363,27 @@ export default class Office extends View {
       cx.timer.every(READ_EVERY, () => { this.seat(); this.watchNight(); });
       cx.timer.every(USAGE_EVERY, () => this.collectUsage(cx));
       this.usageAsked = shared(USAGE_ASK) ?? null;
-      cx.timer.every(1000, () => {
+      this.fireAsked = shared(FIRE_ASK) ?? null;
+      this.fireNext = Date.now() + fireGap();
+      this.fire = null; // the show over the terminals: when it started
+      this.ambient = new Ambient(() => fireOff() || this.sideW < 160);
+      this.ambient.start(cx);
+      cx.timer.every(1000, (cx) => {
         const ask = shared(USAGE_ASK) ?? null;
         if (ask !== this.usageAsked) { this.usageAsked = ask; this.collectUsage(cx, true); }
+        this.fireTick(cx);
       });
       this.collectUsage(cx);
     }
+    // `office-agents.fireworks` (the palette, or herdr-app do): a show over the
+    // terminals now; `fireworks-off` / `fireworks-on`: none anywhere, or again.
+    cx.spawn(async (cx) => {
+      for (;;) {
+        const c = String(await nextCommand()).replace(/^.*\./, "");
+        if (c === "fireworks") setShared(FIRE_ASK, Date.now());
+        else if (c === "fireworks-off" || c === "fireworks-on") setShared(FIRE_OFF, c === "fireworks-off");
+      }
+    });
     cx.spawn(async (cx) => {
       const text = await readTextFile(JOBS_FILE).catch(() => null);
       try {
@@ -781,7 +823,9 @@ export default class Office extends View {
       .when(!part.band.folded, (el) => el.child(v_flex().flex_none().pl(10)
         .children(part.rows.flatMap((r) => r.staff.map((d) => row(r, d))))));
     };
-    return v_flex().id("office-agent-list").size_full().min_h(0).text_size(11.5)
+    const fire = this.ambient.layer("fx-agents");
+    return v_flex().id("office-agent-list").size_full().min_h(0).relative().overflow_hidden().text_size(11.5)
+      .on_size_change((size) => this.ambient.sized(size))
       .child(h_flex().h(28).flex_none().pl(16).pr(12).gap(6).items_center().bg(t.chrome).text_size(11.5).text_color(t.dim)
         .child(div().flex_none().font_semibold().text_color(t.foreground).child("Office Agent"))
         .child(div().flex_1())
@@ -790,7 +834,8 @@ export default class Office extends View {
       .child(this.wall())
       .child(v_flex().id("office-agent-rows").flex_1().min_h(0).px(8).pt(4).pb(14).gap(1).bg(withAlpha(t.canvas, "d9")).overflow_y_scrollbar()
         .children(deck.flatMap((part) => (part.band ? [band(part)] : part.rows.flatMap((r) => r.staff.map((d) => row(r, d))))))
-        .when(!deck.length, (el) => el.child(div().p(8).text_size(11.5).text_color(t.dim).child("Nobody in yet. Open a space to start."))));
+        .when(!deck.length, (el) => el.child(div().p(8).text_size(11.5).text_color(t.dim).child("Nobody in yet. Open a space to start."))))
+      .when(Boolean(fire), (el) => el.child(fire));
   }
 
   // A rail too narrow for the list: one face per agent, framed in its status colour.
@@ -973,7 +1018,7 @@ export default class Office extends View {
   // While the panel shows the office: the questions of those waiting for you and
   // what the boss says, read from their screens.
   poll(cx) {
-    if (!this.wide || !this.shown()) return;
+    if (!this.wide || !this.shown()) { this.flowSeen = null; return; }
     const list = agents();
     // The questions of those waiting for you, one read a tick.
     if (!this.askReading) {
@@ -983,6 +1028,12 @@ export default class Office extends View {
     // What the boss of the room in view says.
     const room = this.room(spaces());
     const boss = room ? this.bosses()[room.id] : null;
+    // A boss that was at it and is now done, quiet at Report: fireworks.
+    const flow = boss ? this.bossFlow(room.id) : null;
+    const was = this.flowSeen;
+    this.flowSeen = flow ? { boss, live: flow.live } : null;
+    if (flow && was?.boss === boss && was.live && !flow.live && flow.stage === "report"
+      && list.find((a) => a.address === boss)?.status === "done") this.celebrate(cx);
     const labelled = boss ? labelOf((terminals() ?? []).find((t) => t?.address === boss), "office.say") : "";
     if (boss && !labelled && !this.bossReading) {
       const agent = list.find((a) => a.address === boss);
@@ -1011,6 +1062,46 @@ export default class Office extends View {
       this.probing = false;
       cx.notify();
     });
+  }
+
+  // The sidebar, every second: time for fireworks over the terminals (now and
+  // then, or asked for now)? A see-through window that closes itself.
+  fireTick(cx) {
+    const ask = shared(FIRE_ASK) ?? null;
+    const asked = ask !== this.fireAsked;
+    this.fireAsked = ask;
+    if (this.fire) return;
+    if (!asked && (fireOff() || Date.now() < this.fireNext)) return;
+    this.fireNext = Date.now() + fireGap();
+    const n = Date.now();
+    this.fire = n;
+    cx.timer.after(RANDOM_MS + 400, () => { if (this.fire === n) this.fire = null; });
+    openOverlay({ mod: "office-agents", kind: "window", frame: "none", key: FIRE_WINDOW, width: 0.42, height: 0.55, props: { fireworks: Math.floor(Math.random() * 999983) + 1 } });
+  }
+
+  // The window over the terminals: a faint show once it knows its size.
+  fireView() {
+    const f = this.fireOnly;
+    return div().id("office-fireworks").size_full().relative().overflow_hidden()
+      .on_size_change((size, cx) => {
+        if (f.fx || !size?.width) return;
+        f.fx = { go: false, bursts: randomBursts(f.seed, size.width, size.height) };
+        cx.notify();
+        cx.timer.after(60, (cx) => { f.fx.go = true; cx.notify(); });
+        cx.timer.after(60 + showMs(f.fx.bursts) + 100, () => closeOverlay(props().overlay));
+      })
+      .when(Boolean(f.fx), (el) => el.child(fireworks("fx-middle", f.fx.go, f.fx.bursts, FIRE_FAINT)));
+  }
+
+  // Fireworks over the boss's office (fireworks.js): drawn at rest, set going a
+  // beat later so their transitions glide from there, taken down once out.
+  celebrate(cx) {
+    const n = ++this.shows;
+    const bursts = showBursts(this.bandW ?? 0);
+    this.show = { n, go: false, bursts };
+    cx.notify();
+    cx.timer.after(60, (cx) => { if (this.show?.n === n) { this.show.go = true; cx.notify(); } });
+    cx.timer.after(60 + showMs(bursts), (cx) => { if (this.show?.n === n) { this.show = null; cx.notify(); } });
   }
 
   // Accept on the whiteboard: the boss is told you agree to merge that branch.
@@ -1569,6 +1660,7 @@ export default class Office extends View {
   // face and its line. `width`: the panel's, what shows of the room.
   bossBand(t, sp, list, team, width) {
     this.boardNow = null;
+    this.bandW = width;
     const room = this.room(sp);
     const bosses = this.bosses();
     const bossAddr = room ? bosses[room.id] ?? null : null;
@@ -1591,7 +1683,7 @@ export default class Office extends View {
     // What Stop may stop: a boss at work (not one waiting for your answer), and
     // its hires at work.
     const stoppable = [...(boss?.status === "working" ? [bossAddr] : []), ...crew.filter((a) => a.status === "working").map((a) => a.address)];
-    const tip = bossAddr ? "The boss · click for details, double-click for its terminal" : "The boss: give it a request and it hires the team";
+    const tip = `${bossAddr ? "The boss · click for details, double-click for its terminal" : "The boss: give it a request and it hires the team"} · right-click for fireworks`;
     const onBoss = (e, cx) => {
       if (bossAddr) return e.click_count >= 2 ? run("agent.focus", { terminal: bossAddr }) : this.pick(bossAddr, cx);
       if (this.bandFolded) { this.foldBand(false); cx.notify(); }
@@ -1648,12 +1740,18 @@ export default class Office extends View {
         (key) => { this.bossPick = key; localStorage.setItem("office.bossAgent", key); }, { title: "ORCHESTRATOR", color: NEON, h: 28 });
     const flow = bossAddr ? this.bossFlow(room.id) : null;
     const board = bossAddr ? this.board(t, bossAddr, room, list, team) : null;
+    const glass = this.ambient.layer("fx-glass");
     const left = 88;
     return div().id("boss-band").relative().min_h(BAND_H).flex_none().overflow_hidden().bg(BOSS_FLOOR).border_b(1).border_color(this.bk.edge)
       .child(div().absolute().top(0).left(0).w(900).h(BAND_H).child(bossOffice("boss-room", 900, BAND_H, WALL_H, width)))
+      // Fireworks on and on out of the window behind the boss, kept to its glass.
+      .when(Boolean(glass), (el) => el.child(div().absolute().left(FIRE_GLASS.x).top(FIRE_GLASS.y).w(FIRE_GLASS.width).h(FIRE_GLASS.height).overflow_hidden().child(glass)))
       .child(div().absolute().top(12).right(10).child(fold))
       .child(div().id("boss").absolute().left(12).top(BAND_H - 98).w(64).h(88).cursor_pointer().tooltip(tip).on_click(onBoss)
+        .on_mouse_down("right", (_e, cx) => { cx.stop_propagation(); this.celebrate(cx); })
         .child(bossFigure("boss-fig", state, 64, 88)))
+      // Over the room and the boss, under the boards: the fireworks, while on.
+      .when(Boolean(this.show), (el) => el.child(fireworks(`fx${this.show.n}`, this.show.go, this.show.bursts)))
       .child(v_flex().relative().pl(left).pr(12).pt(9).pb(10).gap(6)
         // On the wall: whose office (the nameplate picks it), its team, how it works, and Stop.
         .child(h_flex().h(26).pr(28).gap(8).items_center().overflow_hidden()
@@ -1774,6 +1872,7 @@ export default class Office extends View {
 
   render(cx) {
     if (this.deskHead) return this.deskHead.render(cx);
+    if (this.fireOnly) return this.fireView();
     const t = theme();
     this.bk = backings(t);
     const sp = spaces();

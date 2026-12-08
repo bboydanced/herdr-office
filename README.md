@@ -237,6 +237,27 @@ bottom:
    the space has no boss, the `ORCHESTRATOR` picker (the same board and card
    in pink neon, as tall as the request box) and the request box. `▴` folds it
    to one line (its face, its latest line, its team), `▾` brings it back.
+   When the boss finishes a request (it was at it, now it is done and quiet at
+   Report), **fireworks** go up over its office: a shell climbs beside the boss
+   and bursts into pink stars round a gold core that trail, droop, crackle into
+   white pops and leave glitter, then smaller ones over the wall, as many as
+   the panel's width has room for; right-click the boss for a show any time. Fireworks also go
+   up **on and on** over Spaces and the Office Agent list (two or three small
+   bursts, then the next), small in the glass of the window behind the boss
+   (`FIRE_GLASS`), and in a strip by the Workflows panel's RUNS sign
+   (`RUNS_H`), while each shows and Herdr is the app in front (`Ambient`:
+   light bursts, about half the blocks, two renders a show, each view
+   starting a little apart); and **now and then** (every 30 to 90 s,
+   `FIRE_GAP`) faint over the terminals, in a see-through window that ignores
+   the keyboard and closes itself (a press on it in those 3 s drags it). The
+   palette has "Fireworks over the terminals now" and "Fireworks: off" / "on"
+   (`FIRE_OFF`, shared, so every mod stops). They are
+   `mods/office-agents/fireworks.js` (Spaces and Workflows carry verbatim copies),
+   after pixelfx's Firework burst (see NOTICE), in blocks moved by native
+   transitions: drawn once at rest and once going, then nothing runs the
+   script until the show is taken down, about 3 s later (`showMs`).
+   `tools/preview-figure.mjs --fireworks` draws it moment by moment without
+   Herdr.
 3. **The morning memo** after a night with news (see After hours), then
    **Needs you**, while an agent waits for you (see below).
 4. **The floor:** rugs, cubicles and desks. Each rug opens with its room

@@ -8,6 +8,8 @@
 //     (room.js: the sidebar's wall and the boss's office)
 //   node tools/preview-figure.mjs --parts [--signs '[[text, color, lit, u], …]']
 //     (every piece by name, for tools/build-preview.py; neon.js's signs as asked)
+//   node tools/preview-figure.mjs --fireworks | python3 tools/preview-figure.py /dev/stdin fireworks.png
+//     (fireworks.js over the boss's office, moment by moment)
 import { readFileSync } from "node:fs";
 
 const src = readFileSync(new URL("../mods/office-agents/figure.js", import.meta.url), "utf8");
@@ -15,14 +17,15 @@ const src = readFileSync(new URL("../mods/office-agents/figure.js", import.meta.
 // The stand-in: a chainable element keeping what painting needs.
 const mock = `
 const el = () => {
-  const n = { s: {}, kids: [], text: null, loops: [] };
+  const n = { s: {}, kids: [], text: null, loops: [], trans: [] };
   const api = new Proxy({}, { get: (_t, k) => {
     if (k === "__node") return n;
     if (k === "child") return (c) => { if (c && c.__node) n.kids.push(c.__node); else if (c != null) n.text = String(c); return api; };
     if (k === "children") return (cs) => { for (const c of cs ?? []) if (c?.__node) n.kids.push(c.__node); return api; };
     if (k === "loop") return (prop, p) => { n.loops.push({ prop, ...p }); return api; };
+    if (k === "transition") return (prop, p) => { n.trans.push({ prop, ...p }); return api; };
     if (k === "when") return (c, f) => (c ? f(api) : api);
-    return (...a) => { n.s[k] = a.length <= 1 ? a[0] : a; return api; };
+    return (...a) => { n.s[k] = a.length === 0 ? true : a.length === 1 ? a[0] : a; return api; };
   } });
   return api;
 };
@@ -42,6 +45,29 @@ if (process.argv.includes("--room")) {
     { name: "boss office", node: mod.bossOffice("boss-room", 900, 136).__node, w: 900, h: 136 },
   ];
   await emit({ rooms });
+}
+
+if (process.argv.includes("--fireworks")) {
+  const fx = await import(`data:text/javascript,${encodeURIComponent(mock + bare("fireworks.js"))}`);
+  // As the boss's band draws it (main.js): the show at rest, then going; each
+  // block that glides carries where from, where to and when.
+  const W = 560, H = 136, bursts = fx.showBursts(W);
+  const KEY = { width: "w", height: "h" };
+  const merge = (rest, go) => {
+    const anim = {};
+    for (const tr of go.trans) {
+      const k = KEY[tr.prop] ?? tr.prop;
+      anim[tr.prop] = { from: rest.s[k] ?? (tr.prop === "opacity" ? 1 : 0), to: go.s[k] ?? (tr.prop === "opacity" ? 1 : 0), delay: tr.delay ?? 0, duration: tr.duration, easing: tr.easing ?? "linear" };
+    }
+    return { ...go, anim, kids: go.kids.map((k, i) => merge(rest.kids[i], k)) };
+  };
+  const show = merge(fx.fireworks("fx", false, bursts).__node, fx.fireworks("fx", true, bursts).__node);
+  // And the light show that goes on and on in the window's glass (84 x 40 at 8, 8).
+  const stage = fx.stageBursts(7, 84, 40);
+  const glass = merge(fx.fireworks("gl", false, stage).__node, fx.fireworks("gl", true, stage).__node);
+  const ms = fx.showMs(bursts);
+  await emit({ show: { w: W, h: H, ms, frames: [440, 700, 950, 1250, 1500, 1800, 2200, 2600, 3100, 3600],
+    room: mod.bossOffice("boss-room", 900, H, 64, W).__node, boss: mod.bossFigure("boss", "done", 64, 88).__node, fx: show, glass } });
 }
 
 if (process.argv.includes("--busts")) {

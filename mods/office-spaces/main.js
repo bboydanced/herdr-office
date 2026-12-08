@@ -22,6 +22,11 @@ import { groupOf, loadGroups, planGroups, regroup, saveGroups } from "./groups.j
 import { neonFrame, neonSign, signSize } from "./neon.js";
 import { LOBBY_MOD, lobbyPlan, lobbyTabs } from "./lobby.js";
 import { branchesOf, roomCount } from "./worktrees.js";
+import { Ambient } from "./fireworks.js";
+// Fireworks on and on over the rooms (fireworks.js Ambient), as over the
+// Office Agent list; none while FIRE_OFF (office-agents main.js) is set or
+// nobody is looking.
+const FIRE_OFF = "office.fireworksOff";
 
 // Groups you make yourself (office-agents/groups.js): a way to hold spaces
 // together in this list and in the Office panel; they never change a space's
@@ -150,6 +155,8 @@ export function tone(t, status) {
 
 export default class Spaces extends View {
   init(_props, cx) {
+    this.ambient = new Ambient(() => shared(FIRE_OFF) === true || window()?.visible === false || window()?.active === false);
+    this.ambient.start(cx);
     this.colors = {};
     this.staff = [];
     this.git = {}; // where() -> { name, branch, ahead, behind, repo, linked }, null: not a repo
@@ -937,7 +944,9 @@ export default class Spaces extends View {
     const faces = shared("office.faces");
     this.faces = faces && typeof faces === "object" && !Array.isArray(faces) ? faces : {};
     this.hot = shared("office.hover") ?? null;
-    return v_flex().size_full().min_h(0).text_size(13)
+    const fire = this.ambient.layer("fx-spaces");
+    return v_flex().id("office-spaces").size_full().min_h(0).relative().overflow_hidden().text_size(13)
+      .on_size_change((size) => this.ambient.sized(size))
       .child(h_flex().h(31).pl(16).pr(10).gap(2).items_center().justify_between().text_size(11.5).text_color(t.dim)
         .when(collapsed, el => el.pl(0).pr(0).justify_center())
         .when(!collapsed, el => el.child("Spaces"))
@@ -951,6 +960,7 @@ export default class Spaces extends View {
           .child(svg("mods/office-chrome/plus.svg").size(14))))
       .child(v_flex().flex_1().min_h(0).px(collapsed ? 0 : 8).pb(14).overflow_y_scrollbar().mode("always")
         .on_mouse_up("left", (_e, cx) => { this.pressed = null; cx.notify(); })
-        .children(this.grouped(t, collapsed)));
+        .children(this.grouped(t, collapsed)))
+      .when(Boolean(fire), (el) => el.child(fire));
   }
 }
