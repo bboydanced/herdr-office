@@ -8,6 +8,43 @@
 
 ---
 
+## 0. Cập nhật quyết định — tối 09/12/2026 (phần này thay thế hướng đi ở các mục dưới khi có mâu thuẫn)
+
+Chủ repo đã chốt lại hướng swarm trong tối 09/12/2026; các mục 1–6 bên dưới giữ lại làm hồ sơ
+đối chiếu, nhưng khi mâu thuẫn thì mục 0 này thắng:
+
+1. **Ưu tiên runtime, không ưu tiên UI.** Chủ repo ít dùng UI của office-workflows nữa
+   (chủ yếu prompt là chạy), nên swarm chạy tốt là việc trước nhất. Không đổi tên
+   office-workflows nữa.
+2. **Làm mod MỚI tên `office-swarm`** — một mod riêng trong repo này, theo mô hình
+   Antigravity `/swarm` đưa vào Herdr.
+3. **Ngoại lệ luật repo cho riêng việc swarm này:** các luật đứng của Boss
+   (trần 4 hire, một hire một role, chỉ chạy theo template, design-first, merge phải xin phép…)
+   **không áp dụng** cho office-swarm; làm đúng như Antigravity `/swarm`.
+   Các việc herdr-office khác vẫn theo luật cũ.
+4. **Nền fork: `shentry/herdr-swarm` (MIT)** — mod Herdr hoàn chỉnh sao chép/mở rộng
+   `/swarm`: panel Overview/Board/Members/Graph, thành viên đa dạng (claude, codex, pi, agy,
+   cursor-agent, omp, grok), board SQLite cấp số nguyên tử, scheduler claim-trước-khi-gửi,
+   ngủ 0 token + đánh thức theo @mention/@group/@all, cách ly inherit/worktree,
+   hợp nhất 3 chiều tài liệu `.herdr-swarm/`, không bao giờ ép gửi vào terminal đang blocked.
+   Điều kiện: phải qua **code review đầy đủ** (an toàn/đúng đắn/test) trước khi fork —
+   tài liệu review đang soạn tại `HERDR-SWARM-REVIEW.md` (bản thiết kế ngoài repo).
+5. **Bỏ `ythx-101/herd-skill`** khỏi danh sách ứng viên (đã review xong trước đó;
+   herdr-swarm vượt trội ở mọi mặt liên quan). `herdr-team` của @sfarfanc giữ vai trò
+   tài liệu tham khảo về đội hình theo role và luật trung thực ép bằng quyền.
+6. **Đổi tên đồng nhất khi fork:** mod `swarm` → `office-swarm`; skill `herdr-swarm` →
+   `office-swarm`; mọi lệnh gọi → `/office-swarm` (gồm `/swarm-board` của Pi →
+   `/office-swarm-board` — bắt buộc, tránh đụng lệnh khi cài song song bản gốc);
+   thư mục dữ liệu `~/.config/herdr-swarm/` → `~/.config/office-swarm/`.
+   Giữ nguyên: tên file lõi `swarm.py`, biến môi trường `HERDR_SWARM_*`.
+   Bảng ánh xạ chi tiết: `HERDR-SWARM-RENAME-SKILL-COMMANDS.md` (bản thiết kế ngoài repo).
+7. Hệ quả cho các phase cũ: Phase 1–3 ở mục dưới (nâng Boss trong office-workflows)
+   **đóng băng** — không triển khai theo hướng đó nữa. Riêng ý tưởng `brain/` + evals
+   (issue #2) không chết: board/events của office-swarm sẽ là nguồn dữ liệu run tự nhiên
+   cho evals về sau; quyết định cuối để khi office-swarm chạy ổn định.
+
+---
+
 ## 1. Bối cảnh & mục tiêu
 
 ### 1.1 Trạng thái thật của repo (đọc từ GitHub, 09/12/2026)
