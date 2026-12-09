@@ -2,6 +2,7 @@
   "pixelfx": "https://github.com/patch-gg/pixelfx",
   "commit": "5294518ce7c72e48b6100a744596e0acf57f2826",
   "out": "mods/office-agents/fx",
+  "copies": ["mods/office-spaces/fx", "mods/office-tabs/fx", "mods/office-chrome/fx", "mods/office-files/fx", "mods/office-workflows/fx"],
   "effects": [
     { "id": "arcane/spell-charge" },
     { "id": "spawn/spawn-portal", "fps": 10 },
@@ -14,7 +15,16 @@
     { "id": "arcane/arcane-missiles", "at": [15, -24] },
     { "id": "lightning/chain-lightning", "at": [10, -16] },
     { "id": "moves/ice-lance-throw", "at": [18, -22], "fps": 12 },
-    { "id": "ui/level-up", "bare": true }
+    { "id": "ui/level-up", "bare": true },
+    { "id": "ui/confetti" },
+    { "id": "ui/achievement" },
+    { "id": "nature/healing-bloom" },
+    { "id": "holy/feather-burst" },
+    { "id": "ui/coin-collect" },
+    { "id": "critters/slime", "name": "bug-slime", "loop": true },
+    { "id": "critters/bat", "name": "bug-bat", "loop": true },
+    { "id": "critters/ghost", "name": "bug-ghost", "loop": true },
+    { "id": "critters/eyeball", "name": "bug-eyeball", "loop": true }
   ],
   "fps": 15
 }

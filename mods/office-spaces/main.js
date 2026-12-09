@@ -17,11 +17,17 @@
 
 import { View, div, image, svg } from "gpui-kit";
 import { v_flex, h_flex } from "gpui-base";
-import { spaces, machines, panes, agents, run, openOverlay, exec, hc, home, theme, shared, setShared, watchFolder, window, layout } from "herdr";
+import { spaces, machines, panes, agents, run, openOverlay, exec, hc, home, theme, shared, setShared, watchFolder, window, layout, settings } from "herdr";
 import { groupOf, loadGroups, planGroups, regroup, saveGroups } from "./groups.js";
 import { neonFrame, neonSign, signSize } from "./neon.js";
 import { LOBBY_MOD, lobbyPlan, lobbyTabs } from "./lobby.js";
 import { branchesOf, roomCount } from "./worktrees.js";
+import { Effects, Lucky } from "./fx.js";
+
+// Now and then a click brings a little surprise (fx.js, a copy of
+// office-agents'; its effects-off switch holds here too).
+const FX_OFF = "office.fxOff";
+const zoom = () => Number(settings()?.zoom) || 1;
 
 // Groups you make yourself (office-agents/groups.js): a way to hold spaces
 // together in this list and in the Office panel; they never change a space's
@@ -150,6 +156,7 @@ export function tone(t, status) {
 
 export default class Spaces extends View {
   init(_props, cx) {
+    this.lucky = new Lucky(new Effects(() => shared(FX_OFF) === true));
     this.colors = {};
     this.staff = [];
     this.git = {}; // where() -> { name, branch, ahead, behind, repo, linked }, null: not a repo
@@ -908,7 +915,11 @@ export default class Spaces extends View {
       .when(glyph(w.status) === "●", (el) => el.child(div().absolute().top(2).right(2).size(6).rounded(3).bg(tone(t, w.status)))));
   }
 
-  render() {
+  render(cx) {
+    return this.lucky.wrap(cx, this.body(), zoom());
+  }
+
+  body() {
     const t = theme();
     const collapsed = narrow();
     const palette = ["ansi6", "ansi3", "ansi4", "ansi5", "ansi2", "ansi1"];

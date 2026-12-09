@@ -62,9 +62,10 @@ export class Effects {
     return p ? [place(p.name, `fx-${p.n}`, opts)] : [];
   }
 
-  // Every effect but `except` once, unseen: an image takes a moment to load the first time.
-  preload(except = []) {
-    return Object.keys(FX).filter((name) => !except.includes(name))
+  // Every effect (or those `only`) but `except` once, unseen: an image takes
+  // a moment to load the first time.
+  preload(except = [], only = Object.keys(FX)) {
+    return only.filter((name) => FX[name] && !except.includes(name))
       .map((name) => image(`${DIR}/${name}.webp`).id(`fx-pre-${name}`).absolute().left(0).top(0).size(1).opacity(0.01));
   }
 }
@@ -80,16 +81,17 @@ export function place(name, id, { x = null, top = null, bottom = 0, scale = 1 } 
   return x === null ? placed.left(0).right(0).flex().justify_center().child(point) : placed.left(x).w(0).child(point);
 }
 
-// The boss between jobs (the band in main.js). Every BOSS_EVERY ms (at
-// random in the range) while it is free and in view, energy gathers in its
-// hands (`charging`, which you click); your click, or BOSS_WAIT later its
-// own, lets go one of BOSS_SKILLS, never the same twice running. Three renders
-// a cast and none in between; `cast` also comes on a right-click (asked).
+// The boss, on its own (the band in main.js). Every BOSS_EVERY ms (at random
+// in the range) while it is free (at work or not, only not waiting for you)
+// and in view, energy gathers in its hands (`charging`; a click lets it go
+// now); BOSS_WAIT later it lets go one of BOSS_SKILLS itself, never the same
+// twice running. Three renders a cast and none in between; `cast` also comes
+// on a right-click (asked).
 export const BOSS_SKILLS = ["arcane-missiles", "chain-lightning", "ice-lance-throw", "level-up"];
 export const BOSS_CHARGE = "boss-charge";
 export const BOSS_FX = [...BOSS_SKILLS, BOSS_CHARGE];
-export const BOSS_EVERY = [120000, 240000];
-export const BOSS_WAIT = 20000;
+export const BOSS_EVERY = [45000, 90000];
+export const BOSS_WAIT = 2400;
 const BOSS_KEY = "boss";
 
 export class BossSkills {
@@ -149,6 +151,178 @@ export class BossSkills {
   // level-up `feet` (see Effects.at).
   at(hand, feet) {
     return this.fx.at(BOSS_KEY, this.fx.playing(BOSS_KEY) === "level-up" ? feet : hand);
+  }
+}
+
+// Now and then a click in a view (a button, a row) brings a little surprise
+// where it landed: one in LUCK_ODDS, never two within LUCK_GAP, never the same
+// twice running. Heard as the left button comes up on the view's root (a
+// button that keeps its press from the window still lets that through). Only
+// one as tall as the view (at half size if none is), kept inside it; none in
+// a strip too low for any. Two renders a surprise, none per click.
+export const LUCKY = ["collect-burst", "confetti", "achievement", "healing-bloom", "feather-burst", "coin-collect"];
+export const LUCK_ODDS = 4;
+export const LUCK_GAP = 12000;
+const LUCK_KEY = "luck", LUCK_LOAD = 8000;
+
+export class Lucky {
+  // `fx`: the Effects it plays in (its quiet() holds here too).
+  constructor(fx, rand = Math.random, now = Date.now) {
+    this.fx = fx;
+    this.rand = rand;
+    this.now = now;
+    this.when = -Infinity;
+    this.last = null;
+    this.spot = null; // where the one playing is drawn (Effects.at)
+    this.load = null; // preloading: not yet, now (true), done (false)
+  }
+
+  // A click, as the root's on_mouse_up has it (`local_position`, `bounds`:
+  // the root's, in window px: `zoom` of a point). True when one plays.
+  press(cx, e, zoom = 1) {
+    const at = e?.local_position, b = e?.bounds;
+    if (!at || !b || this.now() - this.when < LUCK_GAP || this.rand() * LUCK_ODDS >= 1) return false;
+    const p = { x: at.x / zoom, y: at.y / zoom }, box = { width: b.width / zoom, height: b.height / zoom };
+    const fits = (k) => LUCKY.filter((n) => n !== this.last && FX[n] && FX[n].h * k <= box.height);
+    const k = fits(1).length ? 1 : 0.5;
+    const pool = fits(k);
+    if (!pool.length) return false;
+    const name = pool[Math.min(pool.length - 1, Math.floor(this.rand() * pool.length))];
+    if (!this.fx.play(cx, name, LUCK_KEY)) return false;
+    const fx = FX[name];
+    const inside = (v, size, room) => Math.max(0, Math.min(Math.max(0, room - size), v));
+    const left = inside(p.x - fx.ox * k, fx.w * k, box.width), top = inside(p.y - fx.oy * k, fx.h * k, box.height);
+    this.spot = { x: Math.round(left + fx.ox * k), top: Math.round(top + fx.oy * k), scale: k };
+    this.when = this.now();
+    this.last = name;
+    cx.notify();
+    return true;
+  }
+
+  // The one playing, for the root's `.children()`: [] or one node.
+  at() {
+    return this.spot ? this.fx.at(LUCK_KEY, this.spot) : [];
+  }
+
+  // From the first render for LUCK_LOAD ms, each one loading unseen (a view
+  // that preloads every effect already doesn't need it).
+  preload(cx) {
+    if (this.load === null) {
+      this.load = true;
+      cx.timer.after(LUCK_LOAD, (cx) => { this.load = false; cx.notify(); });
+    }
+    return this.load ? this.fx.preload([], LUCKY) : [];
+  }
+
+  // A view's whole root, `inner`, in a box of its own that hears its clicks
+  // and draws what plays over it.
+  wrap(cx, inner, zoom = 1) {
+    return div().id("lucky").relative().size_full().min_w(0).min_h(0).flex().flex_col()
+      .on_mouse_up("left", (e, cx) => { this.press(cx, e, zoom); })
+      .child(inner).children(this.preload(cx)).children(this.at());
+  }
+}
+
+// Bugs on the office floor (the panel, main.js). Now and then, BUG_EVERY ms
+// apart (at random in the range) while the office shows, one of BUGS crawls
+// in, at most BUG_MAX at once. Each wanders a path of its own (two native
+// loops: no renders) and leaves after BUG_STAY. A press on one, either
+// button, squashes it: it goes up in one of BUG_DEATH where it is, the boss
+// lets a skill go (`onSquash`), and the press goes no further, so the desk
+// under it stays as it was. Two renders a bug, two a squash.
+export const BUGS = ["bug-slime", "bug-bat", "bug-ghost", "bug-eyeball"];
+export const BUG_DEATH = ["poof", "soul-rise"];
+export const BUG_EVERY = [20000, 45000];
+export const BUG_MAX = 3;
+export const BUG_STAY = 60000;
+// How far a bug's feet keep in from the floor's edges, and below its top (the header).
+export const BUG_EDGE = 28, BUG_TOP = 70;
+
+export class BugHunt {
+  // `fx`: the Effects deaths play in; `free()`: the office in view.
+  constructor(fx, free, onSquash = () => {}, rand = Math.random) {
+    this.fx = fx;
+    this.free = free;
+    this.onSquash = onSquash;
+    this.rand = rand;
+    this.bugs = []; // { id, kind, x, y: { from, to, period }, dying }
+    this.n = 0;
+    this.box = null; // the floor's size, in points (its on_size_change)
+    this.hit = false; // a left press just squashed one: its release is no click
+  }
+
+  // The next bug, BUG_EVERY from now.
+  start(cx) {
+    const [lo, hi] = BUG_EVERY;
+    cx.timer.after(lo + this.rand() * (hi - lo), (cx) => this.spawn(cx));
+  }
+
+  pick(list) {
+    return list[Math.min(list.length - 1, Math.floor(this.rand() * list.length))];
+  }
+
+  // One crawls in, if there's room and someone looks. True when one did.
+  spawn(cx) {
+    this.start(cx);
+    const kinds = BUGS.filter((k) => FX[k]), box = this.box;
+    if (!kinds.length || !box || this.bugs.filter((b) => !b.dying).length >= BUG_MAX || !this.free()) return false;
+    const x0 = BUG_EDGE, x1 = box.width - BUG_EDGE, y0 = BUG_TOP, y1 = box.height - BUG_EDGE;
+    if (x1 - x0 < 40 || y1 - y0 < 40) return false;
+    // A way back and forth between two points, at 18 to 32 points a second.
+    const leg = (lo, hi) => {
+      const from = Math.round(lo + this.rand() * (hi - lo)), to = Math.round(lo + this.rand() * (hi - lo));
+      return { from, to, period: Math.max(3000, Math.round((Math.abs(to - from) * 2000) / (18 + this.rand() * 14))) };
+    };
+    const bug = { id: ++this.n, kind: this.pick(kinds), x: leg(x0, x1), y: leg(y0, y1), dying: null };
+    this.bugs.push(bug);
+    cx.timer.after(BUG_STAY, (cx) => {
+      if (bug.dying || !this.bugs.includes(bug)) return;
+      this.bugs = this.bugs.filter((b) => b !== bug);
+      cx.notify();
+    });
+    cx.notify();
+    return true;
+  }
+
+  // The left button came up on the floor: true when it was the press that
+  // squashed one (not a click, then).
+  swallow() {
+    const was = this.hit;
+    this.hit = false;
+    return was;
+  }
+
+  // A press on bug `id`: true when it was there to squash.
+  squash(cx, id) {
+    const bug = this.bugs.find((b) => b.id === id && !b.dying);
+    if (!bug) return false;
+    const death = this.pick(BUG_DEATH);
+    if (this.fx.play(cx, death, `bug:${id}`, true)) bug.dying = death;
+    else this.bugs = this.bugs.filter((b) => b !== bug);
+    this.onSquash(cx);
+    cx.notify();
+    return true;
+  }
+
+  // The bugs, for the floor's `.children()`: a squashed one in its death,
+  // drawn on the same path, until that ends.
+  draw() {
+    this.bugs = this.bugs.filter((b) => !b.dying || this.fx.playing(`bug:${b.id}`) === b.dying);
+    return this.bugs.map((b) => {
+      const name = b.dying ?? b.kind, fx = FX[name];
+      const img = image(`${DIR}/${name}.webp`).id(`bug-img-${b.id}-${name}`).absolute();
+      const body = b.dying
+        ? img.left(-fx.ox).top(-fx.oy).w(fx.w).h(fx.h)
+        : div().id(`bug-hit-${b.id}`).absolute().left(-fx.ox).top(-fx.oy).w(fx.w).h(fx.h).cursor_pointer()
+          .on_mouse_down("left", (_e, cx) => { cx.stop_propagation(); this.hit = true; this.squash(cx, b.id); })
+          .on_mouse_down("right", (_e, cx) => { cx.stop_propagation(); this.squash(cx, b.id); })
+          .child(img.left(0).top(0).w(fx.w).h(fx.h));
+      return div().id(`bug-${b.id}`).absolute().left(b.x.from).top(b.y.from).w(0).h(0)
+        .loop("left", { from: b.x.from, to: b.x.to, period: b.x.period })
+        .child(div().id(`bug-y-${b.id}`).absolute().left(0).top(0).w(0).h(0)
+          .loop("top", { from: 0, to: b.y.to - b.y.from, period: b.y.period })
+          .child(body));
+    });
   }
 }
 

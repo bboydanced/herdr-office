@@ -12,12 +12,18 @@
 // agent on it; a click opens their desk.
 import { View, div, image, svg } from "gpui-kit";
 import { Popover, Textarea, TextareaState, h_flex, v_flex } from "gpui-base";
-import { agents, appHome, exec, hc, knownAgents, openOverlay, panes, readTextFile, run, spaces, terminals, theme } from "herdr";
+import { agents, appHome, exec, hc, knownAgents, openOverlay, panes, readTextFile, run, settings, shared, spaces, terminals, theme } from "herdr";
 import { bustFigure } from "./figure.js";
 import { bossBrief, briefFiles, underHc } from "./hiring.js";
 import { BOARD, neonColor, neonFrame, neonSign } from "./neon.js";
 import { firstLine } from "./plan.js";
 import { WORKFLOWS, readRuns, roleName, runState, selectWorkflow, stagesOf, statusView, workflowRequest, workflowSteps } from "./lib.js";
+import { Effects, Lucky } from "./fx.js";
+
+// Now and then a click brings a little surprise (fx.js, a copy of
+// office-agents'; its effects-off switch holds here too).
+const FX_OFF = "office.fxOff";
+const zoom = () => Number(settings()?.zoom) || 1;
 
 const READ_EVERY = 2000;
 // The Office panel's look (office-agents main.js): its carpet and floor, its
@@ -64,6 +70,7 @@ const programIcon = (program, size = 14) => {
 
 export default class OfficeWorkflows extends View {
   init(_props, cx) {
+    this.lucky = new Lucky(new Effects(() => shared(FX_OFF) === true));
     const saved = localStorage.getItem(PICK);
     this.pick = saved === AUTO || WORKFLOWS.some((w) => w.id === saved) ? saved : AUTO;
     this.agentPick = localStorage.getItem(AGENT) || null; // a program key
@@ -216,6 +223,10 @@ export default class OfficeWorkflows extends View {
   }
 
   render(cx) {
+    return this.lucky.wrap(cx, this.body(cx), zoom());
+  }
+
+  body(cx) {
     const t = theme();
     const runs = this.runs();
     const live = runs.filter((r) => runState(r).state !== "done").length;

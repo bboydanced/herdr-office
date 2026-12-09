@@ -45,6 +45,19 @@ export function stage(width, now, rand = Math.random, h = 0) {
   return s;
 }
 
+// A stage saved as JSON, back as it was but with nobody mid-stroll, in hand or
+// mid-clip; null if it isn't one.
+export function revive(saved, now, rand = Math.random) {
+  const list = saved?.list;
+  if (!Array.isArray(list) || list.length !== KINDS.length || !KINDS.every((k) => list.some((m) => m?.kind === k))) return null;
+  const s = { ...saved, list: list.map((m) => ({ ...m, walk: null, slide: false, fall: false, held: false })) };
+  for (const m of s.list) if (m.on && !holderOf(s, m)) m.on = null;
+  for (const m of s.list) play(m, rest(s, m), now);
+  if (!(s.wanderAt > now)) s.wanderAt = now + between(WANDER, rand());
+  separate(s, null);
+  return s;
+}
+
 // ---- towers ----
 
 export const holderOf = (s, m) => (m.on ? s.list.find((o) => o.kind === m.on) ?? null : null);

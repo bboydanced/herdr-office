@@ -56,9 +56,13 @@ Copyright (c) 2026 Hugo Duprez, MIT License: the same palettes, depths,
 speeds and angles, redrawn as moving blocks.
 
 The pixel effects in mods/office-agents/fx (spell-charge, spawn-portal,
-collect-burst, respawn-beam, poof, soul-rise and blink-in, and the boss's
+collect-burst, respawn-beam, poof, soul-rise and blink-in, the boss's
 arcane-missiles, chain-lightning, ice-lance-throw, level-up and boss-charge,
-played by mods/office-agents/fx.js) are rendered by tools/build-fx.mjs,
+the surprises confetti, achievement, healing-bloom, feather-burst and
+coin-collect, and the bugs bug-slime, bug-bat, bug-ghost and bug-eyeball,
+which are the critters slime, bat, ghost and eyeball; played by
+mods/office-agents/fx.js and its copies in the other office mods) are
+rendered by tools/build-fx.mjs,
 unchanged but for cropping, frame rate, looping (boss-charge, which is
 spell-charge) and leaving out the light level-up casts on its stand-in hero,
 from the effects of the same names in pixelfx
@@ -70,8 +74,8 @@ MIT License.
 The seasons themselves (snow over the holidays, a winter hat on the staff) are
 inspired by Obsidian Prism (https://github.com/RMvdesi/obsidian-prism),
 Copyright (C) 2026 RMvdesi, GPL-3.0. No code or art is copied from it; the
-Santa hat in mods/office-agents/figure.js is drawn here. So are the desk
-window's mascots (mods/office-mascots): its "All Four" companions gave the
+Santa hat in mods/office-agents/figure.js is drawn here. So are the
+mascots (mods/office-mascots): its "All Four" companions gave the
 idea of four pixel pets by the prompt that react to pokes, pets, drags and
 towers; their sprites are drawn cell by cell in tools/mascot-art.mjs and the
 behaviour in mods/office-mascots/lib.js is written here.

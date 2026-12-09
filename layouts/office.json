@@ -205,6 +205,19 @@
       "gap": 8
     }
   ],
+  "floating": [
+    {
+      "id": "mascots",
+      "content": {
+        "mod": "office-mascots",
+        "props": {
+          "launcher": true
+        }
+      },
+      "edge": "bottom",
+      "align": "end"
+    }
+  ],
   "background": "canvas",
   "terminal_padding": [
     14,

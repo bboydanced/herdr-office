@@ -40,14 +40,14 @@
 // its numbered choices (or Enter / Esc) pressed with `hc keys` when you click.
 import { View, div, image, svg } from "gpui-kit";
 import { Input, InputState, Popover, Textarea, TextareaState, h_flex, v_flex } from "gpui-base";
-import { agents, appHome, closeOverlay, commands, exec, focused, hc, home, knownAgents, layout, machines, nextCommand, openOverlay, panes, props, readTextFile, run, setAgentOrder, setShared, shared, spaces, terminals, theme, window as appWindow } from "herdr";
+import { agents, appHome, closeOverlay, commands, exec, focused, hc, home, knownAgents, layout, machines, nextCommand, openOverlay, panes, props, readTextFile, run, setAgentOrder, setShared, settings, shared, spaces, terminals, theme, window as appWindow } from "herdr";
 import { WORKTREE_PROBE, acceptMessage, ago, backings, bossBrief, bossStage, bossTabOf, deskColumns, requestOf, labelOf, deskJobs, deskLabel, deskState, deskTip, filterPlan, findBosses, firstLine, fitAcross, isBossTab, isHire, isNight, localId, mixHex, morningSummary, nightEvents, officePlan, oneLine, parseHours, parseProbe, parsePrompt, planAge, planNotes, portraitPath, screenLines, seatStep, shortPath, spaceColor, speechLine, splitTree, staffOf, standIn, tally, treeWidth, underHc, uniqueFaces, withAlpha, workflowBosses, worktreeOf } from "./lib.js";
 import { briefFiles } from "./hiring.js";
 import { Desk } from "./desk.js";
 import { LOOKS, bossFigure, deskFigure } from "./figure.js";
 import { BOSS_GLASS, SIDE_GLASS, bossOffice, sidebarWall } from "./room.js";
 import { Sky, holidays } from "./season.js";
-import { BOSS_CHARGE, BOSS_FX, BossSkills, Effects, officeChanges, officeSnapshot, place } from "./fx.js";
+import { BOSS_CHARGE, BOSS_FX, BossSkills, BugHunt, Effects, Lucky, officeChanges, officeSnapshot, place } from "./fx.js";
 import { BOARD, NEON, neonColor, neonFrame, neonSign } from "./neon.js";
 import { lobbyTabs } from "./lobby.js";
 import { groupOf, loadGroups, planGroups, saveGroups } from "./groups.js";
@@ -65,6 +65,8 @@ const READ_EVERY = 2000;
 const BAND_GLASS = [BOSS_GLASS[0], { ...BOSS_GLASS[1], from: 880 }];
 // Nobody looking: the window hidden, or another app in front.
 const away = () => appWindow()?.visible === false || appWindow()?.active === false;
+// Event positions and on_size_change sizes are window px; styles are points.
+const zoom = () => Number(settings()?.zoom) || 1;
 // The seasons (season.js): over the holidays snow in every window and Santa
 // hats, at night (the office's hours, after hours on or not) a shooting star
 // now and then. SEASON_OFF, shared so every view sees it: none of it (the
@@ -376,17 +378,29 @@ export default class Office extends View {
     // in); for FX_WARM ms from when this copy first shows (fxLoad), each one
     // loads unseen.
     this.fx = new Effects((asked) => shared(FX_OFF) === true || (!asked && away()));
+    // Now and then a press brings a surprise (fx.js; this copy preloads them with the rest).
+    this.lucky = new Lucky(this.fx);
     this.fxSeen = null;
     this.fxLoad = null;
     this.fxWarm = true;
     cx.timer.after(FX_WARM, (cx) => { this.fxWarm = false; cx.notify(); });
-    // The boss's skills between jobs (fx.js), while the band shows it free.
+    // The boss's skills on its own (fx.js), while the band shows it free.
     // Only the wide copy draws the band (this.wide is set in render, not yet here).
     if (props()?.wide) {
       this.bandFree = false;
       this.castSeen = shared(BOSS_CAST) ?? null;
       this.skills = new BossSkills(this.fx, () => this.bandFree && !this.bandFolded && !this.fx.quiet() && this.shown());
       this.skills.start(cx);
+      // Bugs on the floor (fx.js): a press on one, either button, and the
+      // boss squashes it; the band keeps the count.
+      this.squashed = Number(localStorage.getItem("office.bugs")) || 0;
+      this.hunt = new BugHunt(this.fx, () => !this.fx.quiet() && this.shown(), (cx) => {
+        this.skills.cast(cx, null, true);
+        this.squashed++;
+        localStorage.setItem("office.bugs", String(this.squashed));
+        this.flash(`Bug squashed · ${this.squashed} so far`, "done", cx, "bossNote");
+      });
+      this.hunt.start(cx);
     }
     // `office-agents.season-off` / `season-on` (the palette, or herdr-app do):
     // no seasons anywhere (SEASON_OFF), or again; `fx-off` / `fx-on`: no
@@ -843,7 +857,8 @@ export default class Office extends View {
       .when(!part.band.folded, (el) => el.child(v_flex().flex_none().pl(10)
         .children(part.rows.flatMap((r) => r.staff.map((d) => row(r, d))))));
     };
-    return v_flex().id("office-agent-list").size_full().min_h(0).text_size(11.5)
+    return v_flex().id("office-agent-list").relative().size_full().min_h(0).text_size(11.5)
+      .on_mouse_up("left", (e, cx) => { this.lucky.press(cx, e, zoom()); })
       .when(this.fxLoad === true, (el) => el.children(this.fx.preload(this.wide ? [] : BOSS_FX)))
       .child(h_flex().h(28).flex_none().pl(16).pr(12).gap(6).items_center().bg(t.chrome).text_size(11.5).text_color(t.dim)
         .child(div().flex_none().font_semibold().text_color(t.foreground).child("Office Agent"))
@@ -853,7 +868,8 @@ export default class Office extends View {
       .child(this.wall())
       .child(v_flex().id("office-agent-rows").flex_1().min_h(0).px(8).pt(4).pb(14).gap(1).bg(withAlpha(t.canvas, "d9")).overflow_y_scrollbar()
         .children(deck.flatMap((part) => (part.band ? [band(part)] : part.rows.flatMap((r) => r.staff.map((d) => row(r, d))))))
-        .when(!deck.length, (el) => el.child(div().p(8).text_size(11.5).text_color(t.dim).child("Nobody in yet. Open a space to start."))));
+        .when(!deck.length, (el) => el.child(div().p(8).text_size(11.5).text_color(t.dim).child("Nobody in yet. Open a space to start."))))
+      .children(this.lucky.at());
   }
 
   // A rail too narrow for the list: one face per agent, framed in its status colour.
@@ -1657,7 +1673,8 @@ export default class Office extends View {
     const crewText = hires.length ? `team ${hires.length} · ${busy}/${STAFF_CAP} working` : "";
     const over = busy > STAFF_CAP;
     const state = boss?.status ?? "idle";
-    this.bandFree = state !== "working" && state !== "blocked";
+    // Its skills come at work too; not while it waits for you.
+    this.bandFree = state !== "blocked";
     // What it says: its office.say label, else its screen's last line.
     const said = (bossAddr && team.say.get(bossAddr)) || (bossAddr && this.bossSay?.key === bossAddr ? this.bossSay.line : "");
     const line = this.bossNote?.text ?? (said || (bossAddr ? (boss ? deskLabel({ agent: boss }) : "Getting ready…") : "No boss here yet · a request below hires one"));
@@ -1994,7 +2011,12 @@ export default class Office extends View {
       .bg(CARPET)
       .text_color(t.foreground)
       // Letting go anywhere but a lit Add desk (which stops this) drops a drag.
-      .when(this.wide, (el) => el.on_mouse_up("left", (_e, cx) => { const was = this.drag?.moved; this.drag = null; if (was) cx.notify(); }))
+      // A click anywhere may bring a surprise (fx.js), but not the press that squashed a bug.
+      .on_mouse_up("left", (e, cx) => {
+        if (this.wide) { const was = this.drag?.moved; this.drag = null; if (was) cx.notify(); }
+        if (!this.hunt?.swallow()) this.lucky.press(cx, e, zoom());
+      })
+      .when(this.wide, (el) => el.on_size_change((size) => { this.hunt.box = { width: size.width / zoom(), height: size.height / zoom() }; }))
       .child(div().absolute().top(0).left(0).when(this.night, (el) => el.opacity(0.4)).child(image(FLOOR).w(912).h(800)))
       .when(this.fxLoad === true, (el) => el.children(this.fx.preload(this.wide ? [] : BOSS_FX)))
       .when(this.wide, (el) => {
@@ -2009,6 +2031,7 @@ export default class Office extends View {
         .when(deck.length === 0, (el) => el.child(div().p(8).text_size(12).text_color(t.dim).child(empty ?? "Nobody here.")))
         .when(Boolean(away), (el) => el.child(away))
         .when(this.wide, (el) => el.child(h_flex().flex_none().child(this.button("office-new-space", "+ New space", "A new space where you are now, or in a folder you pick", t, () => openOverlay({ mod: "office-space-new", kind: "dialog", width: 480, height: 480, props: { machine: spaces().find((s) => s.active)?.machine ?? null } }))))))
-      .when(this.wide, (el) => el.child(this.inspector(roles, t)));
+      .when(this.wide, (el) => el.child(this.inspector(roles, t)).children(this.hunt.draw()))
+      .children(this.lucky.at());
   }
 }

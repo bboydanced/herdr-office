@@ -1,6 +1,7 @@
-// Tests for the desk window's mascots: their art (tools/mascot-art.mjs and the
+// Tests for the mascots: their art (tools/mascot-art.mjs and the
 // WebPs tools/build-mascots.mjs made from it) and what they do
-// (mods/office-mascots/lib.js), on a fake clock. No Herdr needed:
+// (mods/office-mascots/lib.js), on a fake clock, and where their windows sit
+// over the Office layout (spots.js). No Herdr needed:
 //
 //     node test/mascots.test.mjs
 
@@ -10,6 +11,7 @@ import { fileURLToPath } from "node:url";
 import { W, H, GROUND, SPECIES, CLIPS, clipFrames, pose } from "../tools/mascot-art.mjs";
 import { ART } from "../mods/office-mascots/art/assets.js";
 import * as M from "../mods/office-mascots/lib.js";
+import * as S from "../mods/office-mascots/spots.js";
 
 let pass = 0, fail = 0;
 const ok = (c, m) => { if (c) pass++; else { fail++; console.log("FAIL:", m); } };
@@ -148,6 +150,50 @@ const span = (m) => [m.x + ART.species[m.kind].box.x, m.x + ART.species[m.kind].
   ok(!stuck, "a day alone: time always moves on and nobody overlaps or leaves the stage");
   ok(steps > 100 && steps < 20000, `a day alone takes a sane number of steps (${steps})`);
   ok(strolls > 0 && naps > 0, "a day alone has strolls and naps");
+}
+
+// ---- a stage saved and put back (a window moved is a new copy) ----
+
+{
+  const T0 = 1_000_000, rand = seq(0.5);
+  const s = M.stage(200, T0, rand, M.STAGE_H);
+  const [crab, cat] = s.list;
+  M.grab(s, cat, T0, rand);
+  M.dragTo(s, cat, crab.x, 40);
+  M.drop(s, cat, T0, rand);
+  M.poke(s, crab, T0, rand);
+  const back = M.revive(JSON.parse(JSON.stringify(s)), T0 + 10, rand);
+  ok(back && back.list.find((m) => m.kind === "cat").on === "crab", "revive: a tower stays a tower");
+  ok(back.list.every((m) => !m.walk && !m.held && !m.slide && !m.fall), "revive: nobody mid-stroll, in hand or falling");
+  ok(back.list.find((m) => m.kind === "crab").clip === "carry" && back.list.find((m) => m.kind === "cat").clip === "idle", "revive: each back to its resting clip");
+  ok(back.wanderAt > T0 + 10, "revive: a stroll is still to come");
+  ok(M.revive(null, T0) === null && M.revive({ list: [] }, T0) === null && M.revive({ list: s.list.slice(1) }, T0) === null, "revive: not a stage, null");
+}
+
+// ---- where their windows sit over the Office layout ----
+
+{
+  const office = JSON.parse(readFileSync(join(root, "layouts/office.json"), "utf8"));
+  const find = (n, id) => (n.id === id ? n : (n.children ?? []).map((c) => find(c, id)).find(Boolean));
+  const layout = (sidebar, panel) => {
+    const l = JSON.parse(JSON.stringify(office));
+    find(l, "sidebar").size = { px: sidebar };
+    Object.assign(find(l, "panel"), panel == null ? { hidden: true } : { hidden: false, size: { px: panel } });
+    return l;
+  };
+  ok(find(office, "main") && find(office, "agents") && find(office, "status") && find(office, "sidebar-footer"), "spots: the Office layout still has the blocks spots.js measures");
+  ok(office.floating?.some((f) => f.content?.mod === "office-mascots" && f.content?.props?.launcher), "spots: the Office layout floats the mascots' launcher");
+  // Measured in Herdr: a 1920 x 1001 window, sidebar 283, panel 592.
+  const a = S.spots(layout(283, 592), { width: 1920, height: 1001 });
+  ok(a.pane?.x === 1096 && a.pane?.y === 863, `spots: the pane's bottom right, clear of the panel (${JSON.stringify(a.pane)})`);
+  ok(a.agents?.x === 83 && a.agents?.y === 833, `spots: the Office Agent list's bottom right, above the sidebar footer (${JSON.stringify(a.agents)})`);
+  ok(S.spots(layout(283, null), { width: 1920, height: 1001 }).pane.x === 1696, "spots: the panel hidden, the pane reaches the window's right");
+  const rail = S.spots(layout(44, null), { width: 1920, height: 1001 });
+  ok(rail.pane && !rail.agents, "spots: no list window on the sidebar's rail");
+  const z = S.spots(layout(283, 592), { width: 3840, height: 2002 }, 2);
+  ok(z.pane.x === 2192 && z.pane.y === 1726, "spots: at zoom 2, the same place in window px");
+  ok(Object.keys(S.spots(layout(283, 592), { width: 500, height: 100 })).length === 0, "spots: no room, no windows");
+  ok(Object.keys(S.spots(null, { width: 1920, height: 1001 })).length === 0 && Object.keys(S.spots(office, null)).length === 0, "spots: nothing to measure, no windows");
 }
 
 console.log(`mascots: ${pass} passed, ${fail} failed`);

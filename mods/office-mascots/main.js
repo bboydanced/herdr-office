@@ -1,6 +1,9 @@
-// The mascots: a crab, a cat, a dragon and a whale on a strip under the
-// terminal of the Office's desk window, by the agent's prompt (office-agents
-// puts this mod there, STAGE_H high). Click one and keep clicking (it gets
+// The mascots: a crab, a cat, a dragon and a whale, STAGE_H high, by a prompt:
+// on a strip under the terminal of the Office's desk window (office-agents puts
+// this mod there), and in frameless windows over the bottom right of the tab's
+// panes and of the sidebar's Office Agent list, which the copy the Office
+// layout floats (props { launcher }, drawing nothing) keeps open and in place;
+// each of those is a copy with props { spot }. Click one and keep clicking (it gets
 // more and more put out), hold it still to pet it, drag it about and drop it
 // on another's head to build a tower (pick one out of a tower and those on it
 // come along); now and then one strolls, shows off or naps.
@@ -10,9 +13,10 @@
 // when something changes (a click, a clip ending, a stroll) and lets native
 // transitions carry a stroll, a slide and a fall.
 import { View, div, image } from "gpui-kit";
-import { settings, nextCommand, window } from "herdr";
+import { closeOverlay, layout, nextCommand, openOverlay, props, settings, shared, window as appWindow } from "herdr";
 import { ART } from "./art/assets.js";
 import * as M from "./lib.js";
+import * as S from "./spots.js";
 
 const DIR = "mods/office-mascots/art";
 const src = (kind, clip, face) => `${DIR}/${kind}-${clip}-${face}.webp`;
@@ -20,10 +24,20 @@ const src = (kind, clip, face) => `${DIR}/${kind}-${clip}-${face}.webp`;
 const WARM = 5000;
 const zoom = () => Number(settings()?.zoom) || 1;
 const INSTANT = { duration: 16, easing: "linear" };
+// How often the launcher checks the layout and the window's size (no redraw).
+const LOOK = 500;
+// sessionStorage: the windows the launcher has open, and each spot's stage.
+const OPEN = "office-mascots.open";
+const STAGE = (spot) => `office-mascots.stage.${spot}`;
+const readJSON = (key) => { try { return JSON.parse(sessionStorage.getItem(key) ?? "null"); } catch { return null; } };
 
 export default class Mascots extends View {
   init(_props, cx) {
-    this.s = M.stage(0, Date.now());
+    const p = props() ?? {};
+    if (p.launcher) return this.launch(cx);
+    this.spot = p.spot ?? null;
+    const now = Date.now();
+    this.s = (this.spot && M.revive(readJSON(STAGE(this.spot)), now)) || M.stage(0, now);
     this.press = null;
     this.task = null;
     this.hold = null;
@@ -48,22 +62,58 @@ export default class Mascots extends View {
     });
   }
 
+  // A window put back in place is a new copy: the stage lives on in sessionStorage.
+  // A layout switch closes the windows, and a reload or a long pause (its layout
+  // not shown) starts over: close what may still be open and open afresh.
+  launch(cx) {
+    this.launcher = true;
+    this.open = {};
+    this.seen = 0;
+    const look = () => {
+      if (!appWindow()) return;
+      const now = Date.now(), stale = now - this.seen > LOOK * 4;
+      this.seen = now;
+      if (stale || shared("layout") !== "office") {
+        const ids = readJSON(OPEN) ?? [];
+        if (ids.length) {
+          for (const id of ids) try { closeOverlay(id); } catch { /* already closed */ }
+          sessionStorage.setItem(OPEN, "[]");
+        }
+        this.open = {};
+        if (shared("layout") !== "office") return;
+      }
+      const want = S.spots(layout(), globalThis.window.viewport_size(), zoom());
+      let changed = false;
+      for (const spot of S.SPOTS) {
+        const at = want[spot] ?? null, key = at ? `${at.x},${at.y}` : "";
+        if ((this.open[spot]?.key ?? "") === key) continue;
+        if (this.open[spot]) closeOverlay(this.open[spot].id);
+        this.open[spot] = at ? { key, id: openOverlay({ mod: "office-mascots", props: { spot }, kind: "window", frame: "none", width: S.STAGE_W, height: M.STAGE_H, at }) } : null;
+        changed = true;
+      }
+      if (changed) sessionStorage.setItem(OPEN, JSON.stringify(Object.values(this.open).filter(Boolean).map((o) => o.id)));
+    };
+    cx.timer.after(100, look);
+    cx.timer.every(LOOK, look);
+  }
+
   // One timer, for whatever tick has to do next.
   schedule(cx) {
+    if (this.spot) sessionStorage.setItem(STAGE(this.spot), JSON.stringify(this.s));
     this.task?.cancel();
     this.task = null;
     const at = M.nextAt(this.s);
     if (!Number.isFinite(at)) return;
     this.task = cx.timer.after(Math.max(16, Math.round(at - Date.now())), (cx) => {
       this.task = null;
-      const changed = M.tick(this.s, Date.now(), Math.random, window()?.visible !== false);
+      const changed = M.tick(this.s, Date.now(), Math.random, appWindow()?.visible !== false);
       this.schedule(cx);
       if (changed) cx.notify();
     });
   }
 
   down(m, e, cx) {
-    // Stopped, so the press doesn't drag the desk window.
+    // Stopped, so the press doesn't drag the window it is in.
     cx.stop_propagation();
     const p = { m, x0: e.position.x, y0: e.position.y, start: M.xAt(m, Date.now()), lift: m.lift, moved: false, petted: false };
     this.press = p;
@@ -125,6 +175,7 @@ export default class Mascots extends View {
   }
 
   render() {
+    if (this.launcher) return div();
     const preload = this.warm
       ? div().absolute().left(0).top(0).w(1).h(1).overflow_hidden().opacity(0).children(
         M.KINDS.flatMap((kind) => Object.keys(ART.species[kind].clips).flatMap((clip) =>
@@ -139,6 +190,8 @@ export default class Mascots extends View {
       })
       .on_window_mouse_move((e, cx) => this.move(e, cx))
       .on_window_mouse_up("left", (_e, cx) => this.release(cx))
+      // In its own window, a press beside them doesn't drag the window off its spot.
+      .when(Boolean(this.spot), (el) => el.on_mouse_down("left", (_e, cx) => cx.stop_propagation()))
       .when(Boolean(preload), (el) => el.child(preload))
       .children(order.map((m) => this.mascot(m)));
   }

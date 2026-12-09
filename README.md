@@ -266,13 +266,31 @@ bottom:
    agents do on their own. The palette has "Pixel effects: off" / "on"
    (`FX_OFF`).
 
-   **The boss's skills** (`BossSkills` in `fx.js`): between jobs (its band
-   in view, not folded), every two to four minutes energy gathers in the
-   boss's hands. Click it, or wait 20 seconds, and it lets a skill go:
-   arcane missiles, chain lightning, an ice lance or a level-up, never the
-   same twice running. Right-click the boss (or "Boss: cast a skill" in the
-   palette) for one at once. Three renders a cast, none in between; "Pixel
-   effects: off" stops them too.
+   **The boss's skills** (`BossSkills` in `fx.js`): on its own, at work or
+   not (only not while it waits for you), every 45 to 90 seconds while its
+   band is in view and not folded, energy gathers in the boss's hands and a
+   couple of seconds later it lets a skill go: arcane missiles, chain
+   lightning, an ice lance or a level-up, never the same twice running.
+   Click the charge to let it go sooner, or right-click the boss (or "Boss:
+   cast a skill" in the palette) for one at once. Three renders a cast, none
+   in between; "Pixel effects: off" stops them too.
+
+   **Bugs** (`BugHunt` in `fx.js`): now and then (20 to 45 seconds apart, at
+   most three at once) a bug crawls onto the panel's floor (a slime, a bat,
+   a ghost or an eyeball) and wanders on its own; left alone it leaves after
+   a minute. Click it, left or right, and the boss lets a skill go and the
+   bug goes up in a poof or its soul rises; the boss's line keeps the count.
+   The click stops at the bug, so the desk under it stays as it was. A bug
+   crawls with two native loops (no renders); two renders a bug, two a
+   squash.
+
+   **Surprises** (`Lucky` in `fx.js`): one click in four, never two within 12
+   seconds, brings a little pixelfx surprise where you clicked: confetti, an
+   achievement toast, a flower, feathers, coins or a burst. In the Office
+   panel and the sidebar's agents, and in Spaces, the tab bar, the chrome,
+   Files and Workflows (each carries a copy of `fx.js`, which draws
+   office-agents' WebPs). Only one that fits the view, at half size in a
+   strip; none in the status bar.
 3. **The morning memo** after a night with news (see After hours), then
    **Needs you**, while an agent waits for you (see below).
 4. **The floor:** rugs, cubicles and desks. Each rug opens with its room
@@ -327,7 +345,12 @@ and those on it come along, drop it beside another and that one jumps aside.
 Left alone they stroll, show off and nap now and then (a tower stays awake),
 and a poke wakes a sleeper grumpy. Their clips are animated WebP that Herdr
 plays itself (`tools/build-mascots.mjs` draws them from `tools/mascot-art.mjs`),
-so the mod redraws only when something happens.
+so the mod redraws only when something happens. Four more stand over the
+bottom right of the tab's terminals, and four over the foot of the sidebar's
+Office Agent list, each set in a frameless window that takes no room from the
+layout; a hidden float in `layouts/office.json` (`mascots`) keeps them there as
+the panel, the sidebar or the window change size. Those windows catch the
+pointer over their 200 x 88 corner.
 
 Only the sidebar's office sets the `agent.next` / `agent.prev` order.
 
