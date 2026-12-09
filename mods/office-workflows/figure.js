@@ -195,10 +195,12 @@ const BACK = {
 const outlineOf = (c) => mix(c, "#1a1420", 0.55);
 // The head at a desk, scaled from the chin: smaller than the portraits' so the desk reads first.
 const DESK_HEAD = 0.8;
+// The holidays' Santa hat (season.js): red, a white fur band and bobble.
+const HAT = { red: "#e0474c", hi: "#f58a86", line: outlineOf("#e0474c"), fur: WHITE, furLine: "#cfc7b8" };
 
 // A desk of `job` (a role, or null for nobody) at `status`, `w` x `h` points
-// (best at a whole number of points per unit: 108x90, 144x120).
-export function deskFigure(id, job, status, w, h, t) {
+// (best at a whole number of points per unit: 108x90, 144x120). `hat`: a Santa hat.
+export function deskFigure(id, job, status, w, h, t, { hat = false } = {}) {
   const g = grid(w / 36);
   const { q, r } = g;
   const look = job ? LOOKS[job] ?? LOOKS.developer : null;
@@ -224,7 +226,7 @@ export function deskFigure(id, job, status, w, h, t) {
   add(r(18.5, 6.8, 7, 0.8, mix(CHAIR.hi, "#ffffff", 0.18), 0.4), r(17, 13, 10, 0.7, CHAIR.back, 0.35));
   add(r(12.6, 15.4, 2.6, 5.2, CHAIR.back, 1.2, CHAIR.line), r(28.8, 15.4, 2.6, 5.2, CHAIR.back, 1.2, CHAIR.line));
 
-  if (look) add(...person(look, s, g, loop, fade, id, { head: DESK_HEAD }));
+  if (look) add(...person(look, s, g, loop, fade, id, { head: DESK_HEAD, hat }));
 
   // The monitor, its screen telling the state (nobody there: a shell's prompt).
   add(r(1.5, 8, 13, 10.2, BEZEL, 1.8, "#141722"), r(7, 18, 2.5, 1.6, BEZEL), r(5, 19, 6, 1, BEZEL, 0.5));
@@ -318,13 +320,13 @@ function person(look, s, g, loop, fade, id, opts = {}) {
     else b(hr(x, 8 + dy, 2.6, 3.2, INK, 1.3), hr(x + 0.4, 8.4 + dy, 1.2, 1.2, WHITE, 0.6), hr(x + 1.6, 10.2 + dy, 0.6, 0.6, WHITE, 0.3));
   }
   b(hr(15.8, 11.4 + dy, 2.6, 1.4, CHEEK, 0.7), hr(25.6, 11.4 + dy, 2.6, 1.4, CHEEK, 0.7));
-  if (s === "blocked") b(hr(21.2, 11.7, 1.6, 1.8, "#7a3b3b", 0.8));
+  if (s === "blocked" || s === "cast") b(hr(21.2, 11.7, 1.6, 1.8, "#7a3b3b", 0.8));
   else if (s === "done" || s === "bust") b(hr(20.8, 11.8, 2.4, 1.3, "#7a3b3b", 0.65), hr(21.3, 12.4, 1.4, 0.6, "#f29a9a", 0.3));
   else if (s !== "idle") b(hr(21.2, 12, 1.6, 0.7, "#7a3b3b", 0.35));
   if (has("freckles")) for (const [x, y] of [[16.6, 10.6], [17.4, 11], [26.2, 10.6], [27, 11]]) b(hr(x, y + dy, 0.5, 0.5, "#c98a6a"));
 
   // Hair on top: a cap rounded on top only, then bangs in locks, then a shine.
-  if (look.cut === "cap") {
+  if (look.cut === "cap" && !opts.hat) {
     const cap = "#8fc1ea";
     b(hr(14.8, 5.6 + dy, 1.8, 3.2, hair, 0.8, hairLine), hr(27.4, 5.6 + dy, 1.8, 3.2, hair, 0.8, hairLine));
     b(hr(14.4, 1.4 + dy, 15.2, 5.4, cap, 4, outlineOf(cap)).rounded_b(hq(1)), hr(16, 2.4 + dy, 4.4, 1.2, "#c2e0f7", 0.6));
@@ -344,6 +346,13 @@ function person(look, s, g, loop, fade, id, opts = {}) {
     b(hr(12.2, 6.6 + dy, 3.4, 5, "#7cc6ae", 1.5, outlineOf(ph)), hr(28.4, 6.6 + dy, 3.4, 5, "#7cc6ae", 1.5, outlineOf(ph)));
   }
   if (has("headset")) b(hr(12.8, 6.6 + dy, 3.2, 4.6, "#8a90a3", 1.4, "#4c5160"), hr(15, 11.6 + dy, 4.6, 0.8, "#8a90a3", 0.4), hr(19.2, 11.2 + dy, 1.6, 1.6, "#5b6070", 0.8));
+  // A Santa hat over the hair (a cap comes off for it): its tip flopped to
+  // the right, then the crown with a shine, the fur band and the bobble.
+  if (opts.hat) {
+    b(hr(26.4, -2 + dy, 3.4, 3.2, HAT.red, 1.4, HAT.line), hr(19.8, -3.2 + dy, 9, 3.4, HAT.red, 1.7, HAT.line));
+    b(hr(15.6, -1.2 + dy, 12.8, 4.4, HAT.red, 2.2, HAT.line), hr(17.4, -0.4 + dy, 3.6, 0.9, HAT.hi, 0.45));
+    b(hr(14.2, 2 + dy, 15.6, 2.6, HAT.fur, 1.3, HAT.furLine), hr(28.2, -0.6 + dy, 3.4, 3.4, HAT.fur, 1.7, HAT.furLine));
+  }
 
   // Arms: folded under the head, or resting at the sides while cheering.
   if (opts.standing) {
@@ -387,8 +396,10 @@ export function bustFigure(id, job, size) {
 
 // The boss, standing (the boss band), `w` x `h` points on a 32x44 grid: the
 // manager's head and suit; talking with a clipboard (working), a hand up and a
-// "!" (blocked), a thumbs up (done), arms crossed (idle).
-export function bossFigure(id, status, w, h) {
+// "!" (blocked), a thumbs up (done), arms crossed (idle), both palms pushed out
+// to the right and a shout (cast: a skill, its hands at grid (33, 18.6)).
+// `hat`: a Santa hat.
+export function bossFigure(id, status, w, h, { hat = false } = {}) {
   const look = LOOKS.manager;
   const skin = look.skin ?? SKIN;
   const skinLine = outlineOf(skin);
@@ -397,7 +408,7 @@ export function bossFigure(id, status, w, h) {
   const { r } = g;
   const loop = motion(g, id);
   const fade = fader(id);
-  const s = ["working", "blocked", "done"].includes(status) ? status : "idle";
+  const s = ["working", "blocked", "done", "cast"].includes(status) ? status : "idle";
   const pants = mix(look.outfit, "#2b3044", 0.55);
   const suit = mix(look.outfit, "#000000", 0.08);
   const suitLine = outlineOf(suit);
@@ -407,7 +418,7 @@ export function bossFigure(id, status, w, h) {
   add(r(17.4, 26, 3.8, 10, pants, 1.4, outlineOf(pants)), r(22.8, 26, 3.8, 10, pants, 1.4, outlineOf(pants)));
   add(r(16.6, 35, 5, 2.2, SHOE, 1.1), r(22.4, 35, 5, 2.2, SHOE, 1.1));
   add(r(16, 20, 12, 7.5, suit, 2.4, suitLine), r(21.6, 20.5, 0.8, 6.5, suitLine));
-  add(...person(look, s === "idle" || s === "working" ? "bust" : s, g, loop, fade, id, { standing: true }));
+  add(...person(look, s === "idle" || s === "working" ? "bust" : s, g, loop, fade, id, { standing: true, hat }));
   const armDown = (x) => [r(x, 15, 3, 7.5, suit, 1.5, suitLine), r(x, 21.6, 3, 2.6, skin, 1.3, skinLine)];
   if (s === "working") {
     add(...armDown(14), r(11.4, 18.6, 5.2, 6.6, "#c9a26a", 0.8, "#7a5a30"), r(12.4, 19.8, 3.2, 4.4, WHITE, 0.3), r(13.2, 18.2, 1.6, 1, "#8a90a3", 0.4));
@@ -416,6 +427,9 @@ export function bossFigure(id, status, w, h) {
     add(...armDown(14));
   } else if (s === "done") {
     add(...armDown(14), r(27, 11, 3, 6.5, suit, 1.5, suitLine), r(26.8, 8.4, 3.4, 3, skin, 1.4, skinLine), r(28, 6.8, 1.3, 2.2, skin, 0.65, skinLine));
+  } else if (s === "cast") {
+    add(r(25.4, 15.2, 7, 2.8, suit, 1.4, suitLine), r(32, 14.4, 2.6, 4.2, skin, 1.2, skinLine),
+      r(24.6, 18.4, 7.4, 2.8, suit, 1.4, suitLine), r(31.6, 17.8, 2.6, 4.2, skin, 1.2, skinLine));
   } else {
     add(r(15, 17.4, 14, 3.4, mix(suit, "#000000", 0.1), 1.7, suitLine), r(15.2, 17.6, 2.6, 3, skin, 1.3, skinLine), r(26.2, 17.6, 2.6, 3, skin, 1.3, skinLine));
   }

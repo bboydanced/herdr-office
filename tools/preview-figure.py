@@ -2,8 +2,7 @@
 """Paint the blocks recorded by preview-figure.mjs: every role in every state,
 2x, on the office floor colour (loops shown at their start), or, given the
 --busts JSON, the portraits into mods/office-agents/art/, or, given the --room
-JSON, the sidebar's wall and the boss's office, or, given the --fireworks
-JSON, the show over the boss's office moment by moment."""
+JSON, the sidebar's wall and the boss's office."""
 
 import json
 import sys
@@ -15,23 +14,6 @@ except ImportError as e:
 
 K = 1  # device pixels per point: 1, as on a 1x screen (the sheet is enlarged after)
 ZOOM = 3
-NOW = 0  # ms into a firework show: where its transitions are
-
-
-def ease(kind, u):
-    if kind == "ease-in":
-        return u * u
-    if kind == "ease-out":
-        return 1 - (1 - u) ** 2
-    if kind == "ease-in-out":
-        return 2 * u * u if u < 0.5 else 1 - 2 * (1 - u) ** 2
-    return u
-
-
-def glide(a):
-    """A transition's value NOW ms into the show."""
-    u = (NOW - a["delay"]) / max(1, a["duration"])
-    return a["from"] + (a["to"] - a["from"]) * ease(a["easing"], min(1.0, max(0.0, u)))
 
 
 def rgba(c):
@@ -62,8 +44,6 @@ def shape(d, x0, y0, x1, y1, rt, rb, fill):
 
 def paint(img, n, ox, oy, pw, ph, fade=1.0):
     s = dict(n["s"])
-    for prop, a in n.get("anim", {}).items():
-        s[{"width": "w", "height": "h"}.get(prop, prop)] = glide(a)
     # Opacity, its parent's included; nothing to draw once it is out.
     fade *= num(s.get("opacity")) if s.get("opacity") is not None else 1.0
     if fade <= 0.002:
@@ -125,34 +105,8 @@ def paint(img, n, ox, oy, pw, ph, fade=1.0):
         paint(img, kid, x, y, w if w is not None else pw, h if h is not None else ph, fade)
 
 
-def show(data, out):
-    """The fireworks over the boss's office at each moment asked, one under another,
-    with the light show in its window's glass."""
-    global NOW
-    it = data["show"]
-    W, H = it["w"], it["h"]
-    img = Image.new("RGBA", (W + 24, len(it["frames"]) * (H + 22) + 10), (24, 26, 40, 255))
-    d = ImageDraw.Draw(img)
-    for i, t in enumerate(it["frames"]):
-        y = 20 + i * (H + 22)
-        NOW = t
-        d.text((12, y - 15), f"{t} ms (of {it['ms']})", fill=(200, 205, 225, 255))
-        frame = Image.new("RGBA", (W, H), (0, 0, 0, 0))
-        paint(frame, it["room"], 0, 0, W, H)
-        if it.get("glass"):
-            glass = Image.new("RGBA", (84, 40), (0, 0, 0, 0))
-            paint(glass, it["glass"], 0, 0, 84, 40)
-            frame.alpha_composite(glass, (8, 8))
-        paint(frame, it["boss"], 12, H - 98, 64, 88)
-        paint(frame, it["fx"], 0, 0, W, H)
-        img.alpha_composite(frame, (12, y))
-    img.resize((img.width * 2, img.height * 2), Image.NEAREST).save(out)
-
-
 def main():
     data = json.load(open(sys.argv[1]))
-    if "show" in data:
-        return show(data, sys.argv[2])
     if "busts" in data:
         import os
         out = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "mods/office-agents/art")

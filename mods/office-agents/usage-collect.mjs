@@ -329,6 +329,80 @@ async function agyLimits(homeDir, appHome, fresh = false) {
   return from(entry);
 }
 
+// Codex's quota between prompts. Its session logs carry rate_limits only when a turn
+// runs, so an idle Codex would keep showing a reading from before the window reset.
+// Codex's own app-server answers `account/rateLimits/read` with no model call, on its
+// own sign-in; the answer is kept five minutes (thirty when it failed) and the newer
+// of it and the logs' reading wins. OFFICE_USAGE_QUOTA=0 disables it.
+export function parseCodexRateLimits(result, at = new Date().toISOString()) {
+  const norm = (w) => {
+    if (typeof w?.usedPercent !== "number") return null;
+    const r = w.resetsAt;
+    return { usedPct: w.usedPercent, windowMins: w.windowDurationMins ?? null, resetsAt: typeof r === "number" && r > 0 ? new Date(r < 1e12 ? r * 1000 : r).toISOString() : null };
+  };
+  const all = Object.values(result?.rateLimitsByLimitId ?? {});
+  if (!all.length && result?.rateLimits) all.push(result.rateLimits);
+  let limits = null, ownLimits = null;
+  for (const rl of all) {
+    const primary = norm(rl?.primary), secondary = norm(rl?.secondary);
+    if (!primary && !secondary) continue;
+    const name = typeof rl.limitName === "string" && rl.limitName ? rl.limitName
+      : typeof rl.limitId === "string" && rl.limitId !== "codex" ? rl.limitId : null;
+    const entry = { at, name, planType: rl.planType ?? null, credits: rl.credits ?? null, primary, secondary };
+    if (name) ownLimits ??= entry;
+    else limits ??= entry;
+  }
+  return limits || ownLimits ? { limits, ownLimits } : null;
+}
+
+function codexProbe(codexHome) {
+  return new Promise((resolve) => {
+    let buf = "", done = false, child;
+    const finish = (v) => {
+      if (done) return;
+      done = true;
+      clearTimeout(timer);
+      try { child?.kill(); } catch {}
+      resolve(v);
+    };
+    const timer = setTimeout(() => finish({ failed: "timeout" }), 20_000);
+    const send = (msg) => { try { child.stdin.write(`${JSON.stringify(msg)}\n`); } catch {} };
+    try { child = spawn("codex", ["app-server"], { stdio: ["pipe", "pipe", "ignore"], env: { ...process.env, CODEX_HOME: codexHome } }); }
+    catch { return finish({ failed: "missing" }); }
+    child.on("error", () => finish({ failed: "missing" }));
+    child.on("close", () => finish({ failed: "closed" }));
+    child.stdin.on("error", () => {});
+    child.stdout.setEncoding("utf8");
+    child.stdout.on("data", (d) => {
+      buf += d;
+      for (let i; (i = buf.indexOf("\n")) >= 0;) {
+        const line = buf.slice(0, i);
+        buf = buf.slice(i + 1);
+        let msg;
+        try { msg = JSON.parse(line); } catch { continue; }
+        if (msg?.method) continue; // the server's own notifications and requests
+        if (msg?.id === 1) { send({ method: "initialized" }); send({ id: 2, method: "account/rateLimits/read" }); }
+        else if (msg?.id === 2) finish(msg.result ? { result: msg.result } : { failed: "error" });
+      }
+    });
+    send({ id: 1, method: "initialize", params: { clientInfo: { name: "office-usage", title: "Office usage", version: "1" } } });
+  });
+}
+
+async function codexLiveLimits(homeDir, appHome, fresh = false) {
+  if (process.env.OFFICE_USAGE_QUOTA === "0") return null;
+  const codexHome = join(homeDir, ".codex");
+  // Only a signed-in Codex has a quota to read.
+  if (!existsSync(join(codexHome, "auth.json"))) return null;
+  const cacheFile = appHome ? join(appHome, "data", "office-agents", "codex-usage-cache.json") : null;
+  const cached = (() => { try { return cacheFile ? JSON.parse(readFileSync(cacheFile, "utf8")) : null; } catch { return null; } })();
+  if (cached && !fresh && Date.now() - cached.at < (cached.parsed ? 5 : 30) * 60_000) return cached.parsed;
+  const got = await codexProbe(codexHome);
+  const parsed = got.result ? parseCodexRateLimits(got.result) : null;
+  if (cacheFile) try { writeFileSync(cacheFile, JSON.stringify({ at: Date.now(), parsed }), { mode: 0o600 }); } catch {}
+  return parsed;
+}
+
 export const tokensOf = (e) => e.input + e.output + e.cacheRead + e.cacheWrite;
 
 // A model's price entry. Logs name dated snapshots ("claude-sonnet-4-5-20250929",
@@ -638,8 +712,9 @@ async function qwenLimits(appHome, fresh = false) {
 }
 
 export async function collect(homeDir, days = 8, prices = {}, { appHome = null, fresh = false } = {}) {
-  // Started first: the probe waits on agy while the logs are read.
+  // Started first: the probes wait on agy and Codex while the logs are read.
   const agyAsk = agyLimits(homeDir, appHome, fresh).catch(() => null);
+  const codexAsk = codexLiveLimits(homeDir, appHome, fresh).catch(() => null);
   const since = Date.now() - days * 86_400_000;
   const events = [];
   const seen = new Set();
@@ -665,6 +740,9 @@ export async function collect(homeDir, days = 8, prices = {}, { appHome = null, 
   saveFiles(appHome, kept);
   const cutoff = dayKey(new Date(since));
   const out = { schema: 2, generatedAt: new Date().toISOString(), days: aggregate(events, prices).filter((d) => d.date >= cutoff) };
+  const live = await codexAsk;
+  limits = newer(live?.limits, limits);
+  ownLimits = newer(live?.ownLimits, ownLimits);
   const lim = {};
   if (limits) lim.codex = limits;
   if (ownLimits) lim.codexOwn = ownLimits;

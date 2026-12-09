@@ -23,6 +23,14 @@ const BOOKS = ["#f0645a", "#f6d36a", "#8fc6ea", "#a6da95", "#c6aee8", "#f29a86"]
 const seeded = (s) => () => (s = (s * 16807) % 2147483647) / 2147483647;
 const twinkler = (id) => (el, key, from, to, period) => el.id(`${id}-${key}`).loop("opacity", { from, to, period });
 
+// The windows onto the city (in cells: left, top, width, height), and their
+// glass in points, for what shows through it (season.js).
+const SIDE_WINDOWS = [[14, 2, 27, 13], [57, 2, 27, 13]];
+const BOSS_WINDOWS = [[3, 3, 44, 22], [328, 3, 50, 22]];
+const glassOf = ([x, y, w, h]) => ({ x: (x + 1) * 2, y: (y + 1) * 2, width: (w - 2) * 2, height: (h - 2) * 2 });
+export const SIDE_GLASS = SIDE_WINDOWS.map(glassOf);
+export const BOSS_GLASS = BOSS_WINDOWS.map(glassOf);
+
 // Things whose left edge (in cells) is past `shown` points are left out: what
 // holds the picture clips them anyway, and every block is a node to lay out.
 const upTo = (shown) => (x, draw) => (x * 2 < shown ? draw() : []);
@@ -42,9 +50,9 @@ export function sidebarWall(id, w = 300, h = 44, shown = w) {
     r(0, 0, W, F, NIGHT.wall), r(0, 0, W, 1, NIGHT.wallTop),
     r(0, F, W, B - F, NIGHT.floor), r(0, F, W, 0.5, NIGHT.floorTop), r(0, F - 0.5, W, 0.5, NIGHT.skirt),
     ...neonPlant(g, `${id}-fern`, 1, B - 1, "mini"),
-    ...fits(13, () => cityWindow(g, tw, "w1", 14, 2, 27, 13, 7, false)),
+    ...fits(13, () => cityWindow(g, tw, "w1", ...SIDE_WINDOWS[0], 7, false)),
     ...fits(42.5, () => neonBoard(2, `${id}-oa`, 42.5, 3, "OA", { hang: 1, flicker: 1 }).parts),
-    ...fits(56, () => cityWindow(g, tw, "w2", 57, 2, 27, 13, 19, true)),
+    ...fits(56, () => cityWindow(g, tw, "w2", ...SIDE_WINDOWS[1], 19, true)),
     ...fits(88, () => cooler(g, `${id}-cooler`, 88, B - 1)),
     ...fits(101, () => rack(g, tw, `${id}-rack`, 101, 1, B - 1)),
     ...fits(116, () => coffeeTable(g, `${id}-coffee`, 116, B - 1)),
@@ -74,7 +82,7 @@ export function bossOffice(id, w = 900, h = 136, wallH = 64, shown = w) {
   add(...wainscot(g, fits, W, F - 12, F - 1));
   for (const x of [58, 122, 282, 392]) add(...fits(x - 1, () => tubeLight(g, x, 26)));
   // Behind the boss: a wide window, a rug under its feet.
-  add(...cityWindow(g, tw, "bw1", 3, 3, 44, 22, 3, true));
+  add(...cityWindow(g, tw, "bw1", ...BOSS_WINDOWS[0], 3, true));
   add(r(2, B - 12, 44, 9, "#33407a", 4, NIGHT.edge), r(4, B - 10.5, 40, 6, "#00000000", 3, "#e9c45a"), r(6, B - 9, 36, 3, "#3d4c8f", 1.5));
   // Where the words end: a neon plant at the wall's foot and the OA (Office
   // Agent) sign in neon, its A flickering now and then.
@@ -93,7 +101,7 @@ export function bossOffice(id, w = 900, h = 136, wallH = 64, shown = w) {
   add(...fits(264, () => rack(g, tw, `${id}-rack`, 264, 17, F + 3)));
   add(...fits(281, () => shelf(g, 281, F + 3, 26, 5)));
   add(...fits(310, () => neonPlant(g, `${id}-fig`, 311, F + 3, "tall")));
-  add(...fits(327, () => cityWindow(g, tw, "bw2", 328, 3, 50, 22, 11, false)));
+  add(...fits(327, () => cityWindow(g, tw, "bw2", ...BOSS_WINDOWS[1], 11, false)));
   add(...fits(330, () => sideboard(g, 330, F + 3, 46)));
   add(...fits(377, () => coffeeTable(g, `${id}-coffee`, 377, F + 3)));
   add(...fits(398, () => sofa(g, 399, F + 4)));

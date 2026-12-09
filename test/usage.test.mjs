@@ -179,6 +179,16 @@ const nowShape = C.codexLimits({ type: "event_msg", timestamp: "2026-12-06T05:00
 ok(nowShape && nowShape.primary.usedPct === 62 && nowShape.secondary.windowMins === 10080 && nowShape.planType === "plus" && nowShape.credits.balance === "0" && nowShape.primary.resetsAt.startsWith("20"), "codex limits: payload.rate_limits shape, plan + credits");
 ok(U.quotaLines({ limits: { codex: nowShape } }, "codex").some((l) => l.includes("ChatGPT Plus · credits 0")), "quota lines: plan and credits");
 
+// codex app-server account/rateLimits/read: the live reading between prompts, in the logs' shape
+const liveWin = { primary: { usedPercent: 0, windowDurationMins: 300, resetsAt: 1796817165 }, secondary: { usedPercent: 9, windowDurationMins: 10080, resetsAt: 1797168307 } };
+const live = C.parseCodexRateLimits({ rateLimits: { limitId: "codex", limitName: null, ...liveWin, credits: { hasCredits: false, unlimited: false, balance: "0" }, planType: "plus" },
+  rateLimitsByLimitId: { codex: { limitId: "codex", limitName: null, ...liveWin, credits: { hasCredits: false, unlimited: false, balance: "0" }, planType: "plus" },
+    spark: { limitId: "spark", limitName: "Spark", primary: { usedPercent: 3, windowDurationMins: 300, resetsAt: 1796817165 } } } }, "2026-12-09T07:00:00.000Z");
+ok(live.limits.primary.usedPct === 0 && live.limits.secondary.windowMins === 10080 && live.limits.primary.resetsAt === new Date(1796817165000).toISOString() && live.limits.planType === "plus" && live.limits.at === "2026-12-09T07:00:00.000Z", "codex live: windows, reset, plan, time of the reading");
+ok(live.ownLimits?.name === "Spark" && live.ownLimits.primary.usedPct === 3, "codex live: a named limit is the model's own");
+ok(U.quotaLines({ limits: { codex: live.limits } }, "codex").some((l) => l.includes("ChatGPT Plus · credits 0")), "codex live: plan and credits in the tooltip");
+ok(C.parseCodexRateLimits({}) === null && C.parseCodexRateLimits(null) === null && C.parseCodexRateLimits({ rateLimits: { primary: null } }) === null, "codex live: no window -> null");
+
 // agy /usage: TSV groups x windows, remaining % -> used %, epoch reset -> null
 const agyParsed = C.parseAgyUsage([
   "Gemini Models\tWeekly Limit Remaining\t99%\t2026-12-13T14:30:48Z",
@@ -194,7 +204,15 @@ const agyWins = U.quotaWindows(agyParsed);
 ok(agyWins.length === 4 && agyWins.some((w) => w.scope === "Gemini Models"), "quota windows: groups flattened with scope");
 const agyBar = U.usageBar({ days: [{ date: today, clis: { agy: { tokens: 10, cost: null, models: {} } } }], limits: { agy: agyParsed } }, today);
 const agyItem = agyBar.items.find((i) => i.cli === "agy");
-ok(agyItem.quota && agyItem.quota.pct === 50 && agyItem.quota.tag === "Wk" && agyItem.quota.scope === "Claude and GPT models", "agy chip: tightest group window, scoped");
+ok(agyItem.quota && agyItem.quota.pct === 99 && agyItem.quota.tag === "5h" && agyItem.quota.scope === "Gemini Models" && agyItem.quota.tightest === 50, "agy chip: the tightest five-hour window, scoped; the week orders the Usage window");
+// The footer shows the five-hour window even when the week is tighter.
+const wkTight = U.usageBar({ days: data.days, limits: { codex: { primary: { usedPct: 10, windowMins: 300 }, secondary: { usedPct: 90, windowMins: 10080 } } } }, today).items.find((i) => i.cli === "codex");
+ok(wkTight.quota.pct === 90 && wkTight.quota.tag === "5h" && wkTight.quota.tone === "ok" && wkTight.quota.tightest === 10, "footer chip: 5h, not the tighter week");
+// An app with a quota but no tokens that day still has its chip; a note alone does not.
+const idleBar = U.usageBar({ days: data.days, limits: { agy: agyParsed, claude: { note: "x" } } }, today);
+const idleAgy = idleBar.items.find((i) => i.cli === "agy");
+ok(idleBar.items.length === 3 && idleAgy?.quota?.tag === "5h" && idleAgy.text === "0" && idleBar.total.tokens === bar.total.tokens && !idleBar.total.tip.includes("Agy"), "idle app: quota shown, totals untouched");
+ok(U.usageBar({ days: data.days, limits: { agy: { note: "sign in" } } }, today).items.length === 2, "idle app with only a note: no chip");
 ok(agyItem.tip.includes("Gemini Models · 5h: 99% left · Week: 99% left"), "agy tooltip: one line per group");
 
 // agy stream-json: the exact remaining_fraction and the group's models, so

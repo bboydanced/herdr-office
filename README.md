@@ -237,27 +237,42 @@ bottom:
    the space has no boss, the `ORCHESTRATOR` picker (the same board and card
    in pink neon, as tall as the request box) and the request box. `▴` folds it
    to one line (its face, its latest line, its team), `▾` brings it back.
-   When the boss finishes a request (it was at it, now it is done and quiet at
-   Report), **fireworks** go up over its office: a shell climbs beside the boss
-   and bursts into pink stars round a gold core that trail, droop, crackle into
-   white pops and leave glitter, then smaller ones over the wall, as many as
-   the panel's width has room for; right-click the boss for a show any time. Fireworks also go
-   up **on and on** over Spaces and the Office Agent list (two or three small
-   bursts, then the next), small in the glass of the window behind the boss
-   (`FIRE_GLASS`), and in a strip by the Workflows panel's RUNS sign
-   (`RUNS_H`), while each shows and Herdr is the app in front (`Ambient`:
-   light bursts, about half the blocks, two renders a show, each view
-   starting a little apart); and **now and then** (every 30 to 90 s,
-   `FIRE_GAP`) faint over the terminals, in a see-through window that ignores
-   the keyboard and closes itself (a press on it in those 3 s drags it). The
-   palette has "Fireworks over the terminals now" and "Fireworks: off" / "on"
-   (`FIRE_OFF`, shared, so every mod stops). They are
-   `mods/office-agents/fireworks.js` (Spaces and Workflows carry verbatim copies),
-   after pixelfx's Firework burst (see NOTICE), in blocks moved by native
-   transitions: drawn once at rest and once going, then nothing runs the
-   script until the show is taken down, about 3 s later (`showMs`).
-   `tools/preview-figure.mjs --fireworks` draws it moment by moment without
-   Herdr.
+   **Seasons** (`mods/office-agents/season.js`): over the holidays (1 December
+   to 6 January, `holidays`) snow falls past every window, the sidebar's and
+   the boss's, at three depths in a breeze, the nearest flakes glinting, and
+   lies on the sill; the staff at their desks and the boss wear Santa hats
+   (`tools/preview-figure.mjs --hat` draws them). At night (the office's
+   hours, after hours on or not) a shooting star crosses a window now and
+   then, about once a minute in each, the big ones flaring as they burn out.
+   Herdr's loops go there and back, so the snow falls in waves (`Sky`): each
+   drawn at rest, set going as the next is drawn, one render every 6 s, taken
+   down once past the sill. Stars alone render only when one comes (two
+   renders a star); nothing runs while the view is hidden or Herdr is behind
+   another app.
+   The palette has "Seasonal effects: off" / "on" (`SEASON_OFF`). The snow and
+   the stars are after pixelfx's Snow and Shooting stars, the idea after
+   obsidian-prism's holiday snow and winter hat (see NOTICE).
+   **Pixel effects** (`mods/office-agents/fx.js`) answer what you do, in the
+   panel's office and on the sidebar's agent rows: a space opened, a portal
+   on its rug; a terminal (or a tab) opened, a beam on its desk; a terminal
+   closed, a poof in its cubicle, a tab closed, one on its rug; an agent
+   started, it blinks in, quit, its soul rises; a prompt sent (an agent set
+   to work), a spell charges at its desk; a desk gone to (a click, a key), a
+   burst there. Each is a pixelfx effect rendered beforehand to an animated
+   WebP (`tools/build-fx.mjs`, from `tools/fx.json`; see NOTICE) that Herdr
+   plays natively: one image, two renders an effect, at most four at once,
+   none while Herdr is behind another app. What changed is told from the
+   spaces, panes and agents between renders (`officeChanges`), not from what
+   agents do on their own. The palette has "Pixel effects: off" / "on"
+   (`FX_OFF`).
+
+   **The boss's skills** (`BossSkills` in `fx.js`): between jobs (its band
+   in view, not folded), every two to four minutes energy gathers in the
+   boss's hands. Click it, or wait 20 seconds, and it lets a skill go:
+   arcane missiles, chain lightning, an ice lance or a level-up, never the
+   same twice running. Right-click the boss (or "Boss: cast a skill" in the
+   palette) for one at once. Three renders a cast, none in between; "Pixel
+   effects: off" stops them too.
 3. **The morning memo** after a night with news (see After hours), then
    **Needs you**, while an agent waits for you (see below).
 4. **The floor:** rugs, cubicles and desks. Each rug opens with its room
@@ -301,6 +316,18 @@ anything else), `✕` to close (Esc goes to the terminal, not the window) and th
 strings): a click sends one and presses Enter (`hc send`); an agent waiting
 for an answer refuses them. Drag the window by its header. It closes by itself
 when the terminal ends, and on a layout switch.
+
+Under the terminal, by the prompt, live **four mascots** (`mods/office-mascots`):
+a crab, a cat, a dragon and a whale in pixel art. Click one and keep clicking:
+delight (or its own trick: the crab snaps, the cat grooms, the dragon breathes
+fire, the whale blows a spout), a jiggle, a puzzled `?`, a startled `!`, then a
+sulk. Hold one still to pet it (hearts). Drag one anywhere on the strip and drop
+it on another's head to build a tower, up to all four; pick one out of a tower
+and those on it come along, drop it beside another and that one jumps aside.
+Left alone they stroll, show off and nap now and then (a tower stays awake),
+and a poke wakes a sleeper grumpy. Their clips are animated WebP that Herdr
+plays itself (`tools/build-mascots.mjs` draws them from `tools/mascot-art.mjs`),
+so the mod redraws only when something happens.
 
 Only the sidebar's office sets the `agent.next` / `agent.prev` order.
 
@@ -732,23 +759,26 @@ readout, which this layout drops — shows the **machine total** for today: ever
 reads each app's own log store, not the open project), across Claude Code, Codex and
 Antigravity (agy), each with its brand mark beside its own tokens and list-price cost. Hover a CLI for the detail: the
 day's per-model split and the last 7 days. An app on a subscription shows its quota
-instead of a token count: the remaining percentage of its tightest window, coloured
+instead of a token count: the remaining percentage of its 5-hour window (its tightest
+window when its plan has none), coloured
 (green over 50% left, amber to 20%, red below), and the hover detail lists every
 window's remaining share with its reset — the 5-hour and weekly windows, Claude's
 per-model Sonnet/Opus weeks, a Codex model's own limit, Antigravity's per-group
 windows (Gemini models; Claude and GPT models). Quota readings come from each app's
 own records: Codex's from the `rate_limits` in its session logs (plan and credits
-included), Antigravity's from its own `agy -p "/usage"` report, Claude's from a
+included) and, between prompts, from its own app-server (`codex app-server`,
+`account/rateLimits/read`, no model call; the newer reading wins), Antigravity's from its own `agy -p "/usage"` report, Claude's from a
 statusline cache (~/.claude/statusline/.usage-cache.json) when one is kept, else from
 Anthropic's OAuth usage API (`api.anthropic.com`, with the token Claude Code keeps in
 `~/.claude/.credentials.json`) when Claude Code is signed in with a subscription. A
 Claude Code signed in through a proxy or gateway reports no quota — its token is never
-sent to Anthropic — and any app without a reading simply shows tokens. The agy probe
-is best-effort: it runs beside the log reading, stops at once when agy asks to sign in
-(the hover then says so — run `agy` once in a terminal and sign in), and its answer is
-kept five minutes, or thirty when it failed. `OFFICE_USAGE_QUOTA=0` switches the quota
+sent to Anthropic — and any app without a reading simply shows tokens. The agy and Codex
+probes are best-effort: they run beside the log reading, the agy one stops at once when agy asks to sign in
+(the hover then says so — run `agy` once in a terminal and sign in), the Codex one runs only
+when `~/.codex/auth.json` exists, and each answer is kept five minutes, or thirty when it failed. `OFFICE_USAGE_QUOTA=0` switches the quota
 probes off; the Usage & quota window's **Refresh** asks every source again at once. On a day with no usage yet the bar shows the most recent
-day instead, labelled by its date.
+day instead, labelled by its date. An app with a quota reading but no tokens that day
+still shows its quota.
 A Claude Code pointed at QwenCloud's Token Plan (`token-plan.maas.qwencloudapi.com`)
 shows that plan's quota instead. Its API key cannot read the quota, so, as OmniRoute
 does, the collector asks the console's usage gateway (`cs-data.qwencloud.com`) with a

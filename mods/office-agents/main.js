@@ -40,13 +40,14 @@
 // its numbered choices (or Enter / Esc) pressed with `hc keys` when you click.
 import { View, div, image, svg } from "gpui-kit";
 import { Input, InputState, Popover, Textarea, TextareaState, h_flex, v_flex } from "gpui-base";
-import { agents, appHome, closeOverlay, commands, exec, focused, hc, home, knownAgents, layout, nextCommand, openOverlay, panes, props, readTextFile, run, setAgentOrder, setShared, shared, spaces, terminals, theme, window as appWindow } from "herdr";
+import { agents, appHome, closeOverlay, commands, exec, focused, hc, home, knownAgents, layout, machines, nextCommand, openOverlay, panes, props, readTextFile, run, setAgentOrder, setShared, shared, spaces, terminals, theme, window as appWindow } from "herdr";
 import { WORKTREE_PROBE, acceptMessage, ago, backings, bossBrief, bossStage, bossTabOf, deskColumns, requestOf, labelOf, deskJobs, deskLabel, deskState, deskTip, filterPlan, findBosses, firstLine, fitAcross, isBossTab, isHire, isNight, localId, mixHex, morningSummary, nightEvents, officePlan, oneLine, parseHours, parseProbe, parsePrompt, planAge, planNotes, portraitPath, screenLines, seatStep, shortPath, spaceColor, speechLine, splitTree, staffOf, standIn, tally, treeWidth, underHc, uniqueFaces, withAlpha, workflowBosses, worktreeOf } from "./lib.js";
 import { briefFiles } from "./hiring.js";
 import { Desk } from "./desk.js";
 import { LOOKS, bossFigure, deskFigure } from "./figure.js";
-import { bossOffice, sidebarWall } from "./room.js";
-import { Ambient, RANDOM_MS, fireworks, randomBursts, showBursts, showMs, stageBursts } from "./fireworks.js";
+import { BOSS_GLASS, SIDE_GLASS, bossOffice, sidebarWall } from "./room.js";
+import { Sky, holidays } from "./season.js";
+import { BOSS_CHARGE, BOSS_FX, BossSkills, Effects, officeChanges, officeSnapshot, place } from "./fx.js";
 import { BOARD, NEON, neonColor, neonFrame, neonSign } from "./neon.js";
 import { lobbyTabs } from "./lobby.js";
 import { groupOf, loadGroups, planGroups, saveGroups } from "./groups.js";
@@ -59,23 +60,31 @@ const JOBS_FILE = `${appHome()}/mods/office-agents/jobs.json`;
 // waiting for you and the boss's screen (and the sidebar seats hires).
 const INSPECT_H = 56;
 const READ_EVERY = 2000;
-// Fireworks (fireworks.js): on and on over the Office Agent list and, small,
-// in the window behind the boss (FIRE_GLASS, its glass in the band's points;
-// Ambient: Spaces and Workflows run their own), and now and then
-// (every FIRE_GAP ms, give or take) faint (FIRE_FAINT) in a see-through window
-// over the terminals, which the sidebar's copy opens. FIRE_ASK: one over the
-// terminals now (the palette's "Fireworks now"); FIRE_OFF, shared so every
-// mod sees it: none anywhere (the palette's "Fireworks: off" / "on").
-const FIRE_ASK = "office.fireworksAsk", FIRE_OFF = "office.fireworksOff";
-const FIRE_GAP = [30000, 90000], FIRE_FAINT = 0.45, FIRE_WINDOW = "office-fireworks";
-const fireGap = () => FIRE_GAP[0] + Math.random() * (FIRE_GAP[1] - FIRE_GAP[0]);
-const FIRE_GLASS = { x: 8, y: 8, width: 84, height: 40 };
-// Off, or nobody looking: the window hidden, or another app in front.
-const fireOff = () => shared(FIRE_OFF) === true || appWindow()?.visible === false || appWindow()?.active === false;
+// The boss's office's windows over the city (room.js), in the band's points:
+// the one behind the boss and, once the band is `from` wide, the one over the sideboard.
+const BAND_GLASS = [BOSS_GLASS[0], { ...BOSS_GLASS[1], from: 880 }];
+// Nobody looking: the window hidden, or another app in front.
+const away = () => appWindow()?.visible === false || appWindow()?.active === false;
+// The seasons (season.js): over the holidays snow in every window and Santa
+// hats, at night (the office's hours, after hours on or not) a shooting star
+// now and then. SEASON_OFF, shared so every view sees it: none of it (the
+// palette's "Seasonal effects: off" / "on").
+const SEASON_OFF = "office.seasonOff";
+const seasonOn = () => shared(SEASON_OFF) !== true;
+const holidaysNow = () => seasonOn() && holidays(new Date());
+// Pixel effects (fx.js): FX_OFF, shared, turns them off everywhere (the
+// palette's "Pixel effects: off" / "on").
+const FX_OFF = "office.fxOff", FX_WARM = 8000;
+// The palette's "Boss: cast a skill" (any copy may get it), for the panel's: when.
+const BOSS_CAST = "office.bossCast";
+const skyNow = () => ({ snow: holidaysNow(), stars: seasonOn() && isNight(new Date(), parseHours(localStorage.getItem("office.hours"))) });
 // The desk window: one, replaced in place when another desk is picked; its
 // header (this mod with props { desk }) over the terminal itself.
 const DESK_WINDOW = "office-desk";
 const DESK_HEAD_H = 76;
+// The mascots' strip under the desk window's terminal, high enough for all
+// four in a tower (office-mascots' STAGE_H; the window grows by it).
+const DESK_MASCOTS_H = 88;
 // herdr-core keeps every app's shared documents here, Herdr's layout among them.
 const CORE_DOCS = ".local/state/herdr-core/default/docs.json";
 // The panel's floor: quiet carpet tiles, 912x800 points; past its bottom, its
@@ -117,6 +126,8 @@ const FILTERS = [["all", "All"], ["working", "Working"], ["blocked", "Needs you"
 // carries on below the picture.
 const BAND_H = 136;
 const WALL_H = 64;
+// Where the boss stands in its band: its 64x88 box's top left.
+const BOSS_X = 12, BOSS_Y = BAND_H - 98;
 const BOSS_FLOOR = CARPET;
 // How a boss works, in order (bossStage): what each step means.
 const FLOW_TIPS = [
@@ -297,13 +308,6 @@ export default class Office extends View {
   init(_props, cx) {
     // The desk window's header: nothing of the office below runs there.
     if (props()?.desk) { this.deskHead = new Desk(cx); return; }
-    // The window over the terminals that only holds a show: it closes itself
-    // once the show is out, or after 8 s whatever happens.
-    if (props()?.fireworks) {
-      this.fireOnly = { seed: props().fireworks, fx: null };
-      cx.timer.after(8000, () => closeOverlay(props().overlay));
-      return;
-    }
     this.jobs = {};
     this.time = clock();
     this.docs = {}; // machine ("" here) -> its herdr-core documents
@@ -348,13 +352,9 @@ export default class Office extends View {
       this.diffs = new Map(); // a hire in a worktree -> { cwd, at, branch, files, add, del, dirty } | { err }
       this.probing = false;
       this.accepting = null; // the hire whose Accept asks "Merge?"
-      this.show = null; // fireworks over the boss's office: { n, go, bursts }
-      this.shows = 0;
-      this.flowSeen = null; // the boss in view a tick ago: { boss, live }
       cx.timer.every(READ_EVERY, (cx) => this.poll(cx));
-      this.ambient = new Ambient(() => fireOff() || !this.shown() || this.bandFolded, (seed, w, h) => stageBursts(seed, w, h));
-      this.ambient.sized(FIRE_GLASS);
-      this.ambient.start(cx);
+      this.sky = new Sky(skyNow, () => away() || !this.shown() || this.bandFolded);
+      this.sky.start(cx);
     } else {
       // The sidebar's office runs the hires' seating and keeps the night's
       // log: it is always there.
@@ -363,25 +363,41 @@ export default class Office extends View {
       cx.timer.every(READ_EVERY, () => { this.seat(); this.watchNight(); });
       cx.timer.every(USAGE_EVERY, () => this.collectUsage(cx));
       this.usageAsked = shared(USAGE_ASK) ?? null;
-      this.fireAsked = shared(FIRE_ASK) ?? null;
-      this.fireNext = Date.now() + fireGap();
-      this.fire = null; // the show over the terminals: when it started
-      this.ambient = new Ambient(() => fireOff() || this.sideW < 160);
-      this.ambient.start(cx);
-      cx.timer.every(1000, (cx) => {
+      cx.timer.every(1000, () => {
         const ask = shared(USAGE_ASK) ?? null;
         if (ask !== this.usageAsked) { this.usageAsked = ask; this.collectUsage(cx, true); }
-        this.fireTick(cx);
       });
       this.collectUsage(cx);
+      this.sky = new Sky(skyNow, () => away() || this.sideW < 160);
+      this.sky.start(cx);
     }
-    // `office-agents.fireworks` (the palette, or herdr-app do): a show over the
-    // terminals now; `fireworks-off` / `fireworks-on`: none anywhere, or again.
+    // Pixel effects on what you do (fx.js): none while off or nobody looks.
+    // For its first FX_WARM ms nothing plays (the office is still being read
+    // in); for FX_WARM ms from when this copy first shows (fxLoad), each one
+    // loads unseen.
+    this.fx = new Effects((asked) => shared(FX_OFF) === true || (!asked && away()));
+    this.fxSeen = null;
+    this.fxLoad = null;
+    this.fxWarm = true;
+    cx.timer.after(FX_WARM, (cx) => { this.fxWarm = false; cx.notify(); });
+    // The boss's skills between jobs (fx.js), while the band shows it free.
+    // Only the wide copy draws the band (this.wide is set in render, not yet here).
+    if (props()?.wide) {
+      this.bandFree = false;
+      this.castSeen = shared(BOSS_CAST) ?? null;
+      this.skills = new BossSkills(this.fx, () => this.bandFree && !this.bandFolded && !this.fx.quiet() && this.shown());
+      this.skills.start(cx);
+    }
+    // `office-agents.season-off` / `season-on` (the palette, or herdr-app do):
+    // no seasons anywhere (SEASON_OFF), or again; `fx-off` / `fx-on`: no
+    // pixel effects (FX_OFF), or again; `boss-cast`: the boss lets a skill go
+    // (BOSS_CAST: the copy that gets it may be the sidebar's).
     cx.spawn(async (cx) => {
       for (;;) {
         const c = String(await nextCommand()).replace(/^.*\./, "");
-        if (c === "fireworks") setShared(FIRE_ASK, Date.now());
-        else if (c === "fireworks-off" || c === "fireworks-on") setShared(FIRE_OFF, c === "fireworks-off");
+        if (c === "season-off" || c === "season-on") setShared(SEASON_OFF, c === "season-off");
+        else if (c === "fx-off" || c === "fx-on") setShared(FX_OFF, c === "fx-off");
+        else if (c === "boss-cast") setShared(BOSS_CAST, Date.now());
       }
     });
     cx.spawn(async (cx) => {
@@ -525,9 +541,10 @@ export default class Office extends View {
         if (terminal) run("terminal.peek", { terminal });
       })
       .children(shown.under)
-      .child(deskFigure(`fig-${a ? a.address : d.pane.pane}`, a && LOOKS[job] ? job : null, a?.status, z.deskW, z.deskH, t))
+      .child(deskFigure(`fig-${a ? a.address : d.pane.pane}`, a && LOOKS[job] ? job : null, a?.status, z.deskW, z.deskH, t, { hat: this.hat }))
       .children(lines)
       .children(shown.over)
+      .children(d.pane ? this.fx.at(`pane:${d.pane.pane}`, { x: Math.round((z.slot - z.deskW) / 2 + (z.deskW * 22) / 36), top: Math.round(z.deskH * 0.7) }) : [])
       .when(picked, (el) => el.child(div().absolute().top(-4).left(-4).right(-4).bottom(-4).rounded(R.card + 4).border(2).border_color(t.accent)));
   }
 
@@ -641,7 +658,8 @@ export default class Office extends View {
           .cursor_pointer().tooltip("Add a desk: split this tab with a terminal or an agent")
           .on_click(() => this.add({ mode: "pane", space: row.space.id, tab: c.tab.id, pane: adding.pane, cwd: adding.cwd ?? null, machine: m, where: `${row.space.name} › ${c.tab.name}` })))))
       .when(Boolean(split), (el) => el.child(beside ? h_flex().gap(z.gap).items_start().child(split).child(ghost.el) : split))
-      .children(lines.map((line) => h_flex().gap(z.gap).children(line.map((d) => (d.ghost ? d.ghost.el : this.desk(row, c, d, roles, t))))));
+      .children(lines.map((line) => h_flex().gap(z.gap).children(line.map((d) => (d.ghost ? d.ghost.el : this.desk(row, c, d, roles, t))))))
+      .children(this.fx.at(`tab:${c.tab.id}`, { bottom: 4 }));
   }
 
   // A rug per space; one where someone works or waits shows it as a desk does,
@@ -706,7 +724,8 @@ export default class Office extends View {
       // Its edge a thin tube of its neon, breathing; glowing more under the
       // pointer. While someone works or waits there, the frames of that (activity) take over.
       .when(!status, (el) => el.children(neonFrame(`rug-neon-${row.space.id}`, color, R.room, { alpha: parent ? (hot ? "99" : "4d") : hot ? "b3" : "66" })))
-      .children(shown.over);
+      .children(shown.over)
+      .children(this.fx.at(`space:${row.space.id}`, { bottom: 8 }));
     if (parent || !row.kids?.length) return rug;
     return v_flex().flex_none().gap(this.wide ? 6 : 4).child(rug)
       .child(v_flex().flex_none().gap(this.wide ? 6 : 4).ml(this.wide ? 12 : 8).pl(this.wide ? 10 : 8)
@@ -796,6 +815,7 @@ export default class Office extends View {
           .child(div().min_w(0).truncate().text_size(11.5).text_color(t.foreground).child(deskLabel({ agent: a }) || "Agent"))
           .child(div().min_w(0).truncate().text_size(10).text_color(t.dim)
             .child(`${space.name} › ${tab.name}`)))
+        .children(this.fx.at(`pane:${a.pane}`, { x: 17, bottom: 3, scale: 0.5 }))
         .child(state?.status === "blocked"
           ? div().flex_none().px(5).rounded(R.tag).bg(TAG).text_size(9.5).font_bold().text_color("#fff0e6").child("NEEDS YOU")
           : div().flex_none().text_size(10).text_color(tone).child(state ? state.text : "Terminal"));
@@ -823,9 +843,8 @@ export default class Office extends View {
       .when(!part.band.folded, (el) => el.child(v_flex().flex_none().pl(10)
         .children(part.rows.flatMap((r) => r.staff.map((d) => row(r, d))))));
     };
-    const fire = this.ambient.layer("fx-agents");
-    return v_flex().id("office-agent-list").size_full().min_h(0).relative().overflow_hidden().text_size(11.5)
-      .on_size_change((size) => this.ambient.sized(size))
+    return v_flex().id("office-agent-list").size_full().min_h(0).text_size(11.5)
+      .when(this.fxLoad === true, (el) => el.children(this.fx.preload(this.wide ? [] : BOSS_FX)))
       .child(h_flex().h(28).flex_none().pl(16).pr(12).gap(6).items_center().bg(t.chrome).text_size(11.5).text_color(t.dim)
         .child(div().flex_none().font_semibold().text_color(t.foreground).child("Office Agent"))
         .child(div().flex_1())
@@ -834,8 +853,7 @@ export default class Office extends View {
       .child(this.wall())
       .child(v_flex().id("office-agent-rows").flex_1().min_h(0).px(8).pt(4).pb(14).gap(1).bg(withAlpha(t.canvas, "d9")).overflow_y_scrollbar()
         .children(deck.flatMap((part) => (part.band ? [band(part)] : part.rows.flatMap((r) => r.staff.map((d) => row(r, d))))))
-        .when(!deck.length, (el) => el.child(div().p(8).text_size(11.5).text_color(t.dim).child("Nobody in yet. Open a space to start."))))
-      .when(Boolean(fire), (el) => el.child(fire));
+        .when(!deck.length, (el) => el.child(div().p(8).text_size(11.5).text_color(t.dim).child("Nobody in yet. Open a space to start."))));
   }
 
   // A rail too narrow for the list: one face per agent, framed in its status colour.
@@ -969,20 +987,22 @@ export default class Office extends View {
   }
 
   // Their real terminal in a window over everything: the header (this mod with
-  // props { desk }) over a terminal block Herdr draws like any pane. One window:
-  // picking someone else replaces it in place, where you last dropped it.
+  // props { desk }) over a terminal block Herdr draws like any pane, and under
+  // it, by the prompt, the mascots (office-mascots). One window: picking
+  // someone else replaces it in place, where you last dropped it.
   openDesk(terminal) {
     this.deskWindow = openOverlay({
       kind: "window",
       key: DESK_WINDOW,
       width: 760,
-      height: 540,
+      height: 540 + DESK_MASCOTS_H,
       layout: {
         id: "office-desk",
         type: "column",
         children: [
           { id: "office-desk-head", type: "block", content: { mod: "office-agents", props: { desk: terminal, job: this.roles?.get(terminal) ?? null } }, size: { px: DESK_HEAD_H } },
           { id: "office-desk-terminal", type: "block", content: { terminal }, size: { weight: 1 } },
+          { id: "office-desk-mascots", type: "block", content: { mod: "office-mascots" }, size: { px: DESK_MASCOTS_H } },
         ],
       },
     });
@@ -1018,7 +1038,7 @@ export default class Office extends View {
   // While the panel shows the office: the questions of those waiting for you and
   // what the boss says, read from their screens.
   poll(cx) {
-    if (!this.wide || !this.shown()) { this.flowSeen = null; return; }
+    if (!this.wide || !this.shown()) return;
     const list = agents();
     // The questions of those waiting for you, one read a tick.
     if (!this.askReading) {
@@ -1028,12 +1048,6 @@ export default class Office extends View {
     // What the boss of the room in view says.
     const room = this.room(spaces());
     const boss = room ? this.bosses()[room.id] : null;
-    // A boss that was at it and is now done, quiet at Report: fireworks.
-    const flow = boss ? this.bossFlow(room.id) : null;
-    const was = this.flowSeen;
-    this.flowSeen = flow ? { boss, live: flow.live } : null;
-    if (flow && was?.boss === boss && was.live && !flow.live && flow.stage === "report"
-      && list.find((a) => a.address === boss)?.status === "done") this.celebrate(cx);
     const labelled = boss ? labelOf((terminals() ?? []).find((t) => t?.address === boss), "office.say") : "";
     if (boss && !labelled && !this.bossReading) {
       const agent = list.find((a) => a.address === boss);
@@ -1062,46 +1076,6 @@ export default class Office extends View {
       this.probing = false;
       cx.notify();
     });
-  }
-
-  // The sidebar, every second: time for fireworks over the terminals (now and
-  // then, or asked for now)? A see-through window that closes itself.
-  fireTick(cx) {
-    const ask = shared(FIRE_ASK) ?? null;
-    const asked = ask !== this.fireAsked;
-    this.fireAsked = ask;
-    if (this.fire) return;
-    if (!asked && (fireOff() || Date.now() < this.fireNext)) return;
-    this.fireNext = Date.now() + fireGap();
-    const n = Date.now();
-    this.fire = n;
-    cx.timer.after(RANDOM_MS + 400, () => { if (this.fire === n) this.fire = null; });
-    openOverlay({ mod: "office-agents", kind: "window", frame: "none", key: FIRE_WINDOW, width: 0.42, height: 0.55, props: { fireworks: Math.floor(Math.random() * 999983) + 1 } });
-  }
-
-  // The window over the terminals: a faint show once it knows its size.
-  fireView() {
-    const f = this.fireOnly;
-    return div().id("office-fireworks").size_full().relative().overflow_hidden()
-      .on_size_change((size, cx) => {
-        if (f.fx || !size?.width) return;
-        f.fx = { go: false, bursts: randomBursts(f.seed, size.width, size.height) };
-        cx.notify();
-        cx.timer.after(60, (cx) => { f.fx.go = true; cx.notify(); });
-        cx.timer.after(60 + showMs(f.fx.bursts) + 100, () => closeOverlay(props().overlay));
-      })
-      .when(Boolean(f.fx), (el) => el.child(fireworks("fx-middle", f.fx.go, f.fx.bursts, FIRE_FAINT)));
-  }
-
-  // Fireworks over the boss's office (fireworks.js): drawn at rest, set going a
-  // beat later so their transitions glide from there, taken down once out.
-  celebrate(cx) {
-    const n = ++this.shows;
-    const bursts = showBursts(this.bandW ?? 0);
-    this.show = { n, go: false, bursts };
-    cx.notify();
-    cx.timer.after(60, (cx) => { if (this.show?.n === n) { this.show.go = true; cx.notify(); } });
-    cx.timer.after(60 + showMs(bursts), (cx) => { if (this.show?.n === n) { this.show = null; cx.notify(); } });
   }
 
   // Accept on the whiteboard: the boss is told you agree to merge that branch.
@@ -1224,8 +1198,20 @@ export default class Office extends View {
   }
 
   // The sidebar's back wall, over the list: what the sidebar's width shows of it.
+  // And the seasons in its windows.
   wall() {
-    return div().h(44).flex_none().overflow_hidden().child(sidebarWall("wall", 300, 44, this.sideW));
+    const shown = this.sideW ?? 300;
+    return div().h(44).flex_none().relative().overflow_hidden().child(sidebarWall("wall", 300, 44, shown))
+      .children(this.seasons(SIDE_GLASS, shown, "sky-s"));
+  }
+
+  // The seasons (Sky) in each glass of `panes` (room.js) that `shown` points
+  // show, kept to it.
+  seasons(panes, shown, id) {
+    return panes.flatMap((g, i) => {
+      const layer = g.x < shown ? this.sky.layer(`${id}${i}`, g.width, g.height, i) : null;
+      return layer ? [div().absolute().left(g.x).top(g.y).w(g.width).h(g.height).overflow_hidden().child(layer)] : [];
+    });
   }
 
   // The wide header: the filters with their counts, the time.
@@ -1660,7 +1646,6 @@ export default class Office extends View {
   // face and its line. `width`: the panel's, what shows of the room.
   bossBand(t, sp, list, team, width) {
     this.boardNow = null;
-    this.bandW = width;
     const room = this.room(sp);
     const bosses = this.bosses();
     const bossAddr = room ? bosses[room.id] ?? null : null;
@@ -1672,6 +1657,7 @@ export default class Office extends View {
     const crewText = hires.length ? `team ${hires.length} · ${busy}/${STAFF_CAP} working` : "";
     const over = busy > STAFF_CAP;
     const state = boss?.status ?? "idle";
+    this.bandFree = state !== "working" && state !== "blocked";
     // What it says: its office.say label, else its screen's last line.
     const said = (bossAddr && team.say.get(bossAddr)) || (bossAddr && this.bossSay?.key === bossAddr ? this.bossSay.line : "");
     const line = this.bossNote?.text ?? (said || (bossAddr ? (boss ? deskLabel({ agent: boss }) : "Getting ready…") : "No boss here yet · a request below hires one"));
@@ -1683,7 +1669,7 @@ export default class Office extends View {
     // What Stop may stop: a boss at work (not one waiting for your answer), and
     // its hires at work.
     const stoppable = [...(boss?.status === "working" ? [bossAddr] : []), ...crew.filter((a) => a.status === "working").map((a) => a.address)];
-    const tip = `${bossAddr ? "The boss · click for details, double-click for its terminal" : "The boss: give it a request and it hires the team"} · right-click for fireworks`;
+    const tip = `${bossAddr ? "The boss · click for details, double-click for its terminal" : "The boss: give it a request and it hires the team"} · right-click: a skill`;
     const onBoss = (e, cx) => {
       if (bossAddr) return e.click_count >= 2 ? run("agent.focus", { terminal: bossAddr }) : this.pick(bossAddr, cx);
       if (this.bandFolded) { this.foldBand(false); cx.notify(); }
@@ -1740,18 +1726,24 @@ export default class Office extends View {
         (key) => { this.bossPick = key; localStorage.setItem("office.bossAgent", key); }, { title: "ORCHESTRATOR", color: NEON, h: 28 });
     const flow = bossAddr ? this.bossFlow(room.id) : null;
     const board = bossAddr ? this.board(t, bossAddr, room, list, team) : null;
-    const glass = this.ambient.layer("fx-glass");
     const left = 88;
+    // Its skills, over all of the band: from its hands (bossFigure's cast), and
+    // while it charges, the charge in them to click.
+    const doing = this.skills.doing();
+    const hand = { x: BOSS_X + 54, top: BOSS_Y + 42 };
+    const skill = this.skills.at(hand, { x: BOSS_X + 40, top: BOSS_Y + 80 });
+    const charge = doing === BOSS_CHARGE ? div().id("boss-charge").absolute().left(hand.x - 16).top(hand.top - 16).size(32).cursor_pointer()
+      .tooltip("The boss is charged up · click: a skill").on_click((_e, cx) => { cx.stop_propagation(); this.skills.cast(cx, null, true); })
+      .child(place(BOSS_CHARGE, "boss-charge-fx", { x: 16, top: 16 })) : null;
     return div().id("boss-band").relative().min_h(BAND_H).flex_none().overflow_hidden().bg(BOSS_FLOOR).border_b(1).border_color(this.bk.edge)
       .child(div().absolute().top(0).left(0).w(900).h(BAND_H).child(bossOffice("boss-room", 900, BAND_H, WALL_H, width)))
-      // Fireworks on and on out of the window behind the boss, kept to its glass.
-      .when(Boolean(glass), (el) => el.child(div().absolute().left(FIRE_GLASS.x).top(FIRE_GLASS.y).w(FIRE_GLASS.width).h(FIRE_GLASS.height).overflow_hidden().child(glass)))
+      // The seasons in its windows.
+      .children(this.seasons(BAND_GLASS.filter((g) => width >= (g.from ?? 0)), width, "sky-b"))
       .child(div().absolute().top(12).right(10).child(fold))
-      .child(div().id("boss").absolute().left(12).top(BAND_H - 98).w(64).h(88).cursor_pointer().tooltip(tip).on_click(onBoss)
-        .on_mouse_down("right", (_e, cx) => { cx.stop_propagation(); this.celebrate(cx); })
-        .child(bossFigure("boss-fig", state, 64, 88)))
-      // Over the room and the boss, under the boards: the fireworks, while on.
-      .when(Boolean(this.show), (el) => el.child(fireworks(`fx${this.show.n}`, this.show.go, this.show.bursts)))
+      .child(div().id("boss").absolute().left(BOSS_X).top(BOSS_Y).w(64).h(88).cursor_pointer().tooltip(tip).on_click(onBoss)
+        .on_mouse_down("right", (_e, cx) => { this.skills.cast(cx, null, true); })
+        .child(bossFigure("boss-fig", doing === "level-up" ? "done" : doing ? "cast" : state, 64, 88, { hat: this.hat }))
+        .children(boss?.pane ? this.fx.at(`pane:${boss.pane}`, { bottom: 4 }) : []))
       .child(v_flex().relative().pl(left).pr(12).pt(9).pb(10).gap(6)
         // On the wall: whose office (the nameplate picks it), its team, how it works, and Stop.
         .child(h_flex().h(26).pr(28).gap(8).items_center().overflow_hidden()
@@ -1792,7 +1784,9 @@ export default class Office extends View {
             .hover((s) => s.bg(NIGHT_HOVER))
             .text_size(12).font_bold().text_color(this.bossBusy ? NIGHT_OFF : neonColor(t.accent)).cursor_pointer()
             .tooltip(bossAddr ? "Send the request to the boss (Ctrl+Enter)" : `Hire ${pick?.name ?? "an agent"} as the boss with this request (Ctrl+Enter)`)
-            .on_click((_e, cx) => this.assign(cx)).child(bossAddr ? "Tell ⏎" : "Hire ⏎"))));
+            .on_click((_e, cx) => this.assign(cx)).child(bossAddr ? "Tell ⏎" : "Hire ⏎"))))
+      .children(skill)
+      .when(Boolean(charge), (el) => el.child(charge));
   }
 
   // ---- needs you ----
@@ -1872,7 +1866,6 @@ export default class Office extends View {
 
   render(cx) {
     if (this.deskHead) return this.deskHead.render(cx);
-    if (this.fireOnly) return this.fireView();
     const t = theme();
     this.bk = backings(t);
     const sp = spaces();
@@ -1883,6 +1876,25 @@ export default class Office extends View {
     // Only the panel lays desks out the way a tab is split (Herdr's layout document).
     if (this.wide) this.watchShape(cx, sp, ps);
     const live = agents();
+    // What you did since the last render (a space, tab or terminal opened or
+    // closed, an agent started, quit or sent to work, a desk gone to): its
+    // pixel effect, drawn in this render.
+    const seen = officeSnapshot(sp, ps, live, focused()?.pane ?? null, machines());
+    if (this.fxSeen && !this.fxWarm) for (const e of officeChanges(this.fxSeen, seen)) this.fx.play(cx, e.name, e.key);
+    this.fxSeen = seen;
+    // The effects' images, loaded unseen once this copy shows (the panel's
+    // only once its Office tab is open): one first loaded as it plays (a
+    // second or more) shows late, or not before it is taken down.
+    if (this.fxLoad === null && (!this.wide || this.shown())) {
+      this.fxLoad = true;
+      cx.timer.after(FX_WARM, (cx) => { this.fxLoad = false; cx.notify(); });
+    }
+    // "Boss: cast a skill" from the palette, whichever copy got it.
+    const castAsk = this.wide ? shared(BOSS_CAST) ?? null : null;
+    if (this.wide && castAsk !== this.castSeen) {
+      this.castSeen = castAsk;
+      cx.timer.after(0, (cx) => this.skills.cast(cx, null, true));
+    }
     this.shareBosses(findBosses({ spaces: sp, panes: ps, terminals: terms, agents: live, prev: this.bosses() }), terms, cx);
     // A boss's hires without a pane of their own sit in the boss's tab.
     const team = this.team(sp, ps, live, terms);
@@ -1936,6 +1948,7 @@ export default class Office extends View {
     this.now = Date.now();
     this.hours = parseHours(localStorage.getItem("office.hours"));
     this.night = nightNow();
+    this.hat = holidaysNow();
     this.bossAddrs = new Set(Object.values(this.bosses()));
     // Each space's own folder, as a desk shows one (shortPath), and its room
     // number, as Spaces numbers its doors.
@@ -1983,6 +1996,7 @@ export default class Office extends View {
       // Letting go anywhere but a lit Add desk (which stops this) drops a drag.
       .when(this.wide, (el) => el.on_mouse_up("left", (_e, cx) => { const was = this.drag?.moved; this.drag = null; if (was) cx.notify(); }))
       .child(div().absolute().top(0).left(0).when(this.night, (el) => el.opacity(0.4)).child(image(FLOOR).w(912).h(800)))
+      .when(this.fxLoad === true, (el) => el.children(this.fx.preload(this.wide ? [] : BOSS_FX)))
       .when(this.wide, (el) => {
         const ask = this.needsYou(list, roles, sp, t, mono);
         const memo = this.morning(t);

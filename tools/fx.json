@@ -1,0 +1,20 @@
+{
+  "pixelfx": "https://github.com/patch-gg/pixelfx",
+  "commit": "5294518ce7c72e48b6100a744596e0acf57f2826",
+  "out": "mods/office-agents/fx",
+  "effects": [
+    { "id": "arcane/spell-charge" },
+    { "id": "spawn/spawn-portal", "fps": 10 },
+    { "id": "pickups/collect-burst" },
+    { "id": "spawn/respawn-beam" },
+    { "id": "spawn/poof" },
+    { "id": "spawn/soul-rise" },
+    { "id": "arcane/blink-in" },
+    { "id": "arcane/spell-charge", "name": "boss-charge", "loop": true, "at": [15, -22] },
+    { "id": "arcane/arcane-missiles", "at": [15, -24] },
+    { "id": "lightning/chain-lightning", "at": [10, -16] },
+    { "id": "moves/ice-lance-throw", "at": [18, -22], "fps": 12 },
+    { "id": "ui/level-up", "bare": true }
+  ],
+  "fps": 15
+}

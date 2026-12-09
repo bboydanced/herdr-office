@@ -124,8 +124,8 @@ export default class OfficeUsage extends View {
     const t = theme() ?? {};
     const bar = shared("office.usageBar");
     const items = (bar?.items ?? []).slice().sort((a, b) => {
-      const ap = a.quota ? a.quota.pct : 101;
-      const bp = b.quota ? b.quota.pct : 101;
+      const ap = a.quota ? a.quota.tightest ?? a.quota.pct : 101;
+      const bp = b.quota ? b.quota.tightest ?? b.quota.pct : 101;
       return ap - bp;
     });
     const body = items.length

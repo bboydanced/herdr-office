@@ -152,7 +152,12 @@ export function usageBar(data, today) {
     const rows = usageRows(data, date);
     if (!rows.length) continue;
     const day = days.find((d) => d.date === date);
-    const items = rows.map((r) => {
+    // An app with a quota reading but no tokens that day still shows its quota: an idle
+    // Codex or agy is just when its reset is worth a look.
+    const idle = Object.keys(data?.limits ?? {})
+      .filter((cli) => CLI_LABEL[cli] && !rows.some((r) => r.cli === cli) && quotaWindows(data.limits[cli]).length)
+      .map((cli) => ({ cli, label: CLI_LABEL[cli], tokens: 0, cost: null, frac: 0, week: days.map((d) => ({ date: d.date, tokens: d.clis?.[cli]?.tokens ?? 0, cost: d.clis?.[cli]?.cost ?? null })) }));
+    const items = [...rows, ...idle].map((r) => {
       const models = Object.entries(day?.clis?.[r.cli]?.models ?? {})
         .sort((a, b) => b[1].tokens - a[1].tokens)
         .map(([m, v]) => `  ${m}: ${fmtTokens(v.tokens)}${v.cost !== null ? ` · ${fmtCost(v.cost)}` : ""}`);
@@ -166,16 +171,19 @@ export function usageBar(data, today) {
       const lim = data?.limits?.[r.cli];
       const wins = quotaWindows(lim);
       // An agent that meters several model groups (agy) applies one of them to the
-      // model in use; the bar shows that group. Without one, the tightest window.
+      // model in use; the bar shows that group. The footer chip shows the five-hour
+      // window (a plan without one, its tightest); `tightest` orders the Usage window.
       const pool = lim?.activeGroup ? wins.filter((w) => w.scope === lim.activeGroup) : wins;
       const source = pool.length ? pool : wins;
-      const binding = source.length ? source.reduce((a, w) => (w.left < a.left ? w : a), source[0]) : null;
+      const least = (ws) => (ws.length ? ws.reduce((a, w) => (w.left < a.left ? w : a), ws[0]) : null);
+      const binding = least(source.filter((w) => w.tag === "5h")) ?? least(source);
       const quota = binding ? {
         pct: binding.left,
         label: fmtLeft(binding.left),
         tag: wins.length > 1 ? binding.tag : null,
         tone: binding.left > 50 ? "ok" : binding.left > 20 ? "low" : "crit",
         scope: binding.scope,
+        tightest: least(source).left,
         activeGroup: lim?.activeGroup ?? null,
         windows: wins,
         groups: (lim?.groups ?? []).map((g) => ({ name: g.name, models: g.models ?? [] })),

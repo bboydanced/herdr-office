@@ -149,7 +149,7 @@ ok(there.playbook === "/home/u/.config/herdr-office/boss.md" && there.hire === n
 // shared files stay verbatim copies of the office-agents source, like the
 // other mods (see test/lib.test.mjs for card.js).
 const agents = (f) => readFileSync(new URL(`../mods/office-agents/${f}`, import.meta.url), "utf8");
-for (const f of ["card.js", "figure.js", "plan.js", "neon.js", "hiring.js", "fireworks.js"]) ok(readFileSync(new URL(`../mods/office-workflows/${f}`, import.meta.url), "utf8") === agents(f), `${f} is a verbatim copy`);
+for (const f of ["card.js", "figure.js", "plan.js", "neon.js", "hiring.js"]) ok(readFileSync(new URL(`../mods/office-workflows/${f}`, import.meta.url), "utf8") === agents(f), `${f} is a verbatim copy`);
 
 console.log(`${pass} passed, ${fail} failed`);
 process.exit(fail ? 1 : 0);

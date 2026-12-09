@@ -12,26 +12,14 @@
 // agent on it; a click opens their desk.
 import { View, div, image, svg } from "gpui-kit";
 import { Popover, Textarea, TextareaState, h_flex, v_flex } from "gpui-base";
-import { agents, appHome, exec, hc, knownAgents, layout, openOverlay, panes, readTextFile, run, shared, spaces, terminals, theme, window as appWindow } from "herdr";
+import { agents, appHome, exec, hc, knownAgents, openOverlay, panes, readTextFile, run, spaces, terminals, theme } from "herdr";
 import { bustFigure } from "./figure.js";
-import { Ambient, stageBursts } from "./fireworks.js";
 import { bossBrief, briefFiles, underHc } from "./hiring.js";
 import { BOARD, neonColor, neonFrame, neonSign } from "./neon.js";
 import { firstLine } from "./plan.js";
 import { WORKFLOWS, readRuns, roleName, runState, selectWorkflow, stagesOf, statusView, workflowRequest, workflowSteps } from "./lib.js";
 
 const READ_EVERY = 2000;
-// Fireworks on and on in a strip by the RUNS sign, right of its words, while
-// the panel shows (fireworks.js Ambient, as in the Office panel's window);
-// none while FIRE_OFF (office-agents main.js) is set or nobody is looking.
-const FIRE_OFF = "office.fireworksOff";
-const RUNS_H = 48;
-const find = (node, id) => (node?.id === id ? node : (node?.children ?? []).reduce((hit, c) => hit ?? find(c, id), null));
-const panelShows = () => {
-  const root = layout();
-  const panel = find(root, "panel");
-  return Boolean(panel && !panel.hidden && find(root, "panel-body")?.active === "workflows");
-};
 // The Office panel's look (office-agents main.js): its carpet and floor, its
 // night text, corners and neon.
 const CARPET = "#242738";
@@ -76,9 +64,6 @@ const programIcon = (program, size = 14) => {
 
 export default class OfficeWorkflows extends View {
   init(_props, cx) {
-    this.ambient = new Ambient(() => shared(FIRE_OFF) === true || appWindow()?.visible === false || appWindow()?.active === false || !panelShows(),
-      (seed, w, h) => stageBursts(seed, w, h, 0.42, 0.92));
-    this.ambient.start(cx);
     const saved = localStorage.getItem(PICK);
     this.pick = saved === AUTO || WORKFLOWS.some((w) => w.id === saved) ? saved : AUTO;
     this.agentPick = localStorage.getItem(AGENT) || null; // a program key
@@ -236,15 +221,12 @@ export default class OfficeWorkflows extends View {
     const live = runs.filter((r) => runState(r).state !== "done").length;
     const room = this.room();
     const known = this.agentsFor(room, cx);
-    const fire = this.ambient.layer("fx-runs");
     return v_flex().id("office-workflows").size_full().min_h(0).relative().overflow_hidden().bg(CARPET).text_color(t.foreground)
       .child(div().absolute().top(0).left(0).child(image(FLOOR).w(912).h(800)))
       .child(this.header(t, live))
       .child(v_flex().id("ow-floor").flex_1().min_h(0).p(10).gap(10).overflow_y_scrollbar()
         .child(this.workflowCard(t, room, known))
-        .child(h_flex().id("ow-runs").flex_none().h(RUNS_H).relative().overflow_hidden().gap(8).items_center()
-          .on_size_change((size) => this.ambient.sized({ width: size.width, height: RUNS_H }))
-          .when(Boolean(fire), (el) => el.child(fire))
+        .child(h_flex().flex_none().pt(2).gap(8).items_center()
           .child(neonSign("ow-runs-sign", "RUNS", GROUP_NEON, 2))
           .child(div().text_size(10.5).text_color(NIGHT_OFF).child(live ? `${live} running` : runs.length ? "every run is done" : "none yet")))
         .when(runs.length === 0, (el) => el.child(div().flex_none().px(2).text_size(11).text_color(NIGHT_OFF)

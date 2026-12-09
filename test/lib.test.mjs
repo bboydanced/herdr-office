@@ -140,10 +140,6 @@ const neonSrc = readFileSync(new URL("../mods/office-agents/neon.js", import.met
 for (const m of ["office-spaces", "office-tabs", "office-lobby", "office-workflows"]) {
   ok(readFileSync(new URL(`../mods/${m}/neon.js`, import.meta.url), "utf8") === neonSrc, `${m}/neon.js is a verbatim copy`);
 }
-const fireSrc = readFileSync(new URL("../mods/office-agents/fireworks.js", import.meta.url), "utf8");
-for (const m of ["office-spaces", "office-workflows"]) {
-  ok(readFileSync(new URL(`../mods/${m}/fireworks.js`, import.meta.url), "utf8") === fireSrc, `${m}/fireworks.js is a verbatim copy`);
-}
 const treesSrc = readFileSync(new URL("../mods/office-agents/worktrees.js", import.meta.url), "utf8");
 ok(readFileSync(new URL("../mods/office-spaces/worktrees.js", import.meta.url), "utf8") === treesSrc, "office-spaces/worktrees.js is a verbatim copy");
 {

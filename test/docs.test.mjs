@@ -16,7 +16,7 @@ const ok = (c, m) => { if (c) pass++; else { fail++; console.log("FAIL:", m); } 
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const read = (p) => readFileSync(join(root, p), "utf8");
-const SKIP_DIRS = new Set([".git", "node_modules", ".worktrees", ".vendor", ".claude", "__pycache__"]);
+const SKIP_DIRS = new Set([".git", "node_modules", ".worktrees", ".vendor", ".claude", ".cache", "__pycache__"]);
 function walk(dir = root, out = []) {
   for (const name of readdirSync(dir)) {
     if (SKIP_DIRS.has(name)) continue;
