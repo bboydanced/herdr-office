@@ -47,7 +47,8 @@ import { Desk } from "./desk.js";
 import { LOOKS, bossFigure, deskFigure } from "./figure.js";
 import { BOSS_GLASS, SIDE_GLASS, bossOffice, sidebarWall } from "./room.js";
 import { Sky, holidays } from "./season.js";
-import { BOSS_CHARGE, BOSS_FX, BossSkills, BugHunt, Effects, Lucky, officeChanges, officeSnapshot, place } from "./fx.js";
+import { BOSS_CHARGE, BOSS_FX, BossSkills, Effects, Lucky, officeChanges, officeSnapshot, place } from "./fx.js";
+import { BugHunt } from "./bugs.js";
 import { BOARD, NEON, neonColor, neonFrame, neonSign } from "./neon.js";
 import { lobbyTabs } from "./lobby.js";
 import { groupOf, loadGroups, planGroups, saveGroups } from "./groups.js";
@@ -130,6 +131,8 @@ const BAND_H = 136;
 const WALL_H = 64;
 // Where the boss stands in its band: its 64x88 box's top left.
 const BOSS_X = 12, BOSS_Y = BAND_H - 98;
+const OFFICE_HEADER_H = 34;
+const BOSS_HAND = { x: BOSS_X + 54, top: BOSS_Y + 42 };
 const BOSS_FLOOR = CARPET;
 // How a boss works, in order (bossStage): what each step means.
 const FLOW_TIPS = [
@@ -394,8 +397,7 @@ export default class Office extends View {
       // Bugs on the floor (fx.js): a press on one, either button, and the
       // boss squashes it; the band keeps the count.
       this.squashed = Number(localStorage.getItem("office.bugs")) || 0;
-      this.hunt = new BugHunt(this.fx, () => !this.fx.quiet() && this.shown(), (cx) => {
-        this.skills.cast(cx, null, true);
+      this.hunt = new BugHunt(() => !this.fx.quiet() && this.shown(), (cx) => {
         this.squashed++;
         localStorage.setItem("office.bugs", String(this.squashed));
         this.flash(`Bug squashed · ${this.squashed} so far`, "done", cx, "bossNote");
@@ -1232,7 +1234,7 @@ export default class Office extends View {
 
   // The wide header: the filters with their counts, the time.
   header(n, total, t) {
-    return h_flex().h(34).flex_none().pl(14).pr(10).gap(5).items_center().bg(t.chrome).overflow_hidden()
+    return h_flex().h(OFFICE_HEADER_H).flex_none().pl(14).pr(10).gap(5).items_center().bg(t.chrome).overflow_hidden()
       .child(div().flex_none().pr(6).text_size(12.5).font_semibold().text_color(t.foreground).child("Office"))
       .children(FILTERS.map(([key, label]) => {
         const on = this.filter === key;
@@ -1746,9 +1748,9 @@ export default class Office extends View {
     const left = 88;
     // Its skills, over all of the band: from its hands (bossFigure's cast), and
     // while it charges, the charge in them to click.
-    const doing = this.skills.doing();
-    const hand = { x: BOSS_X + 54, top: BOSS_Y + 42 };
-    const skill = this.skills.at(hand, { x: BOSS_X + 40, top: BOSS_Y + 80 });
+    const doing = this.hunt.firing() ? "bug-bolt" : this.skills.doing();
+    const hand = BOSS_HAND;
+    const skill = this.skills.at(hand);
     const charge = doing === BOSS_CHARGE ? div().id("boss-charge").absolute().left(hand.x - 16).top(hand.top - 16).size(32).cursor_pointer()
       .tooltip("The boss is charged up · click: a skill").on_click((_e, cx) => { cx.stop_propagation(); this.skills.cast(cx, null, true); })
       .child(place(BOSS_CHARGE, "boss-charge-fx", { x: 16, top: 16 })) : null;
@@ -1759,7 +1761,7 @@ export default class Office extends View {
       .child(div().absolute().top(12).right(10).child(fold))
       .child(div().id("boss").absolute().left(BOSS_X).top(BOSS_Y).w(64).h(88).cursor_pointer().tooltip(tip).on_click(onBoss)
         .on_mouse_down("right", (_e, cx) => { this.skills.cast(cx, null, true); })
-        .child(bossFigure("boss-fig", doing === "level-up" ? "done" : doing ? "cast" : state, 64, 88, { hat: this.hat }))
+        .child(bossFigure("boss-fig", doing ? "cast" : state, 64, 88, { hat: this.hat }))
         .children(boss?.pane ? this.fx.at(`pane:${boss.pane}`, { bottom: 4 }) : []))
       .child(v_flex().relative().pl(left).pr(12).pt(9).pb(10).gap(6)
         // On the wall: whose office (the nameplate picks it), its team, how it works, and Stop.
@@ -2031,7 +2033,9 @@ export default class Office extends View {
         .when(deck.length === 0, (el) => el.child(div().p(8).text_size(12).text_color(t.dim).child(empty ?? "Nobody here.")))
         .when(Boolean(away), (el) => el.child(away))
         .when(this.wide, (el) => el.child(h_flex().flex_none().child(this.button("office-new-space", "+ New space", "A new space where you are now, or in a folder you pick", t, () => openOverlay({ mod: "office-space-new", kind: "dialog", width: 480, height: 480, props: { machine: spaces().find((s) => s.active)?.machine ?? null } }))))))
-      .when(this.wide, (el) => el.child(this.inspector(roles, t)).children(this.hunt.draw()))
+      .when(this.wide, (el) => el.child(this.inspector(roles, t)).children(this.hunt.draw(
+        this.bandFolded ? { x: 22, y: OFFICE_HEADER_H + BAND_FOLDED_H / 2 }
+          : { x: BOSS_HAND.x, y: OFFICE_HEADER_H + BOSS_HAND.top }, zoom())))
       .children(this.lucky.at());
   }
 }

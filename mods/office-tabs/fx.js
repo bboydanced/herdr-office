@@ -87,7 +87,13 @@ export function place(name, id, { x = null, top = null, bottom = 0, scale = 1 } 
 // now); BOSS_WAIT later it lets go one of BOSS_SKILLS itself, never the same
 // twice running. Three renders a cast and none in between; `cast` also comes
 // on a right-click (asked).
-export const BOSS_SKILLS = ["arcane-missiles", "chain-lightning", "ice-lance-throw", "level-up"];
+export const BOSS_SKILLS = /** @type {const} */ (["arcane-missiles", "chain-lightning", "ice-lance-throw"]);
+
+/** @param {string | null} last @param {number} roll */
+export function pickBossSkill(last, roll) {
+  const pool = BOSS_SKILLS.filter((skill) => skill !== last);
+  return pool[Math.min(pool.length - 1, Math.floor(roll * pool.length))];
+}
 export const BOSS_CHARGE = "boss-charge";
 export const BOSS_FX = [...BOSS_SKILLS, BOSS_CHARGE];
 export const BOSS_EVERY = [45000, 90000];
@@ -96,26 +102,31 @@ const BOSS_KEY = "boss";
 
 export class BossSkills {
   // `fx`: the Effects it plays in; `free()`: free and in view.
+  /** @param {Effects} fx @param {() => boolean} free */
   constructor(fx, free, rand = Math.random) {
     this.fx = fx;
     this.free = free;
     this.rand = rand;
     this.charging = false;
+    /** @type {typeof BOSS_SKILLS[number] | null} */
     this.last = null;
     this.gen = 0; // the one timer that counts; a newer one drops the rest
   }
 
   // The next charge, BOSS_EVERY from now.
+  /** @param {import("gpui-kit").Context} cx */
   start(cx) {
     const [lo, hi] = BOSS_EVERY;
     this.after(cx, lo + this.rand() * (hi - lo), (cx) => this.charge(cx));
   }
 
+  /** @param {import("gpui-kit").Context} cx @param {number} ms @param {(cx: import("gpui-kit").AsyncContext) => void} then */
   after(cx, ms, then) {
     const gen = ++this.gen;
     cx.timer.after(ms, (cx) => { if (gen === this.gen) then(cx); });
   }
 
+  /** @param {import("gpui-kit").Context} cx */
   charge(cx) {
     if (!this.free()) return this.start(cx);
     this.charging = true;
@@ -130,9 +141,10 @@ export class BossSkills {
 
   // A skill now: `name`, else one at random. False when none plays (effects
   // off, nobody looking unless `asked`, one playing).
+  /** @param {import("gpui-kit").Context} cx @param {typeof BOSS_SKILLS[number] | null} name */
   cast(cx, name = null, asked = false) {
-    const pool = BOSS_SKILLS.filter((s) => s !== this.last);
-    const pick = name ?? pool[Math.min(pool.length - 1, Math.floor(this.rand() * pool.length))];
+    if (name !== null && !BOSS_SKILLS.includes(name)) return false;
+    const pick = name ?? pickBossSkill(this.last, this.rand());
     const was = this.charging;
     this.charging = false;
     const ok = this.fx.play(cx, pick, BOSS_KEY, asked);
@@ -147,10 +159,10 @@ export class BossSkills {
     return this.fx.playing(BOSS_KEY) ?? (this.charging ? BOSS_CHARGE : null);
   }
 
-  // The skill it casts, drawn round a point of the band: `hand`, or for
-  // level-up `feet` (see Effects.at).
-  at(hand, feet) {
-    return this.fx.at(BOSS_KEY, this.fx.playing(BOSS_KEY) === "level-up" ? feet : hand);
+  // The skill it casts, drawn from the boss's hand (see Effects.at).
+  /** @param {{ x: number, top: number }} hand */
+  at(hand) {
+    return this.fx.at(BOSS_KEY, hand);
   }
 }
 
@@ -220,109 +232,6 @@ export class Lucky {
     return div().id("lucky").relative().size_full().min_w(0).min_h(0).flex().flex_col()
       .on_mouse_up("left", (e, cx) => { this.press(cx, e, zoom); })
       .child(inner).children(this.preload(cx)).children(this.at());
-  }
-}
-
-// Bugs on the office floor (the panel, main.js). Now and then, BUG_EVERY ms
-// apart (at random in the range) while the office shows, one of BUGS crawls
-// in, at most BUG_MAX at once. Each wanders a path of its own (two native
-// loops: no renders) and leaves after BUG_STAY. A press on one, either
-// button, squashes it: it goes up in one of BUG_DEATH where it is, the boss
-// lets a skill go (`onSquash`), and the press goes no further, so the desk
-// under it stays as it was. Two renders a bug, two a squash.
-export const BUGS = ["bug-slime", "bug-bat", "bug-ghost", "bug-eyeball"];
-export const BUG_DEATH = ["poof", "soul-rise"];
-export const BUG_EVERY = [20000, 45000];
-export const BUG_MAX = 3;
-export const BUG_STAY = 60000;
-// How far a bug's feet keep in from the floor's edges, and below its top (the header).
-export const BUG_EDGE = 28, BUG_TOP = 70;
-
-export class BugHunt {
-  // `fx`: the Effects deaths play in; `free()`: the office in view.
-  constructor(fx, free, onSquash = () => {}, rand = Math.random) {
-    this.fx = fx;
-    this.free = free;
-    this.onSquash = onSquash;
-    this.rand = rand;
-    this.bugs = []; // { id, kind, x, y: { from, to, period }, dying }
-    this.n = 0;
-    this.box = null; // the floor's size, in points (its on_size_change)
-    this.hit = false; // a left press just squashed one: its release is no click
-  }
-
-  // The next bug, BUG_EVERY from now.
-  start(cx) {
-    const [lo, hi] = BUG_EVERY;
-    cx.timer.after(lo + this.rand() * (hi - lo), (cx) => this.spawn(cx));
-  }
-
-  pick(list) {
-    return list[Math.min(list.length - 1, Math.floor(this.rand() * list.length))];
-  }
-
-  // One crawls in, if there's room and someone looks. True when one did.
-  spawn(cx) {
-    this.start(cx);
-    const kinds = BUGS.filter((k) => FX[k]), box = this.box;
-    if (!kinds.length || !box || this.bugs.filter((b) => !b.dying).length >= BUG_MAX || !this.free()) return false;
-    const x0 = BUG_EDGE, x1 = box.width - BUG_EDGE, y0 = BUG_TOP, y1 = box.height - BUG_EDGE;
-    if (x1 - x0 < 40 || y1 - y0 < 40) return false;
-    // A way back and forth between two points, at 18 to 32 points a second.
-    const leg = (lo, hi) => {
-      const from = Math.round(lo + this.rand() * (hi - lo)), to = Math.round(lo + this.rand() * (hi - lo));
-      return { from, to, period: Math.max(3000, Math.round((Math.abs(to - from) * 2000) / (18 + this.rand() * 14))) };
-    };
-    const bug = { id: ++this.n, kind: this.pick(kinds), x: leg(x0, x1), y: leg(y0, y1), dying: null };
-    this.bugs.push(bug);
-    cx.timer.after(BUG_STAY, (cx) => {
-      if (bug.dying || !this.bugs.includes(bug)) return;
-      this.bugs = this.bugs.filter((b) => b !== bug);
-      cx.notify();
-    });
-    cx.notify();
-    return true;
-  }
-
-  // The left button came up on the floor: true when it was the press that
-  // squashed one (not a click, then).
-  swallow() {
-    const was = this.hit;
-    this.hit = false;
-    return was;
-  }
-
-  // A press on bug `id`: true when it was there to squash.
-  squash(cx, id) {
-    const bug = this.bugs.find((b) => b.id === id && !b.dying);
-    if (!bug) return false;
-    const death = this.pick(BUG_DEATH);
-    if (this.fx.play(cx, death, `bug:${id}`, true)) bug.dying = death;
-    else this.bugs = this.bugs.filter((b) => b !== bug);
-    this.onSquash(cx);
-    cx.notify();
-    return true;
-  }
-
-  // The bugs, for the floor's `.children()`: a squashed one in its death,
-  // drawn on the same path, until that ends.
-  draw() {
-    this.bugs = this.bugs.filter((b) => !b.dying || this.fx.playing(`bug:${b.id}`) === b.dying);
-    return this.bugs.map((b) => {
-      const name = b.dying ?? b.kind, fx = FX[name];
-      const img = image(`${DIR}/${name}.webp`).id(`bug-img-${b.id}-${name}`).absolute();
-      const body = b.dying
-        ? img.left(-fx.ox).top(-fx.oy).w(fx.w).h(fx.h)
-        : div().id(`bug-hit-${b.id}`).absolute().left(-fx.ox).top(-fx.oy).w(fx.w).h(fx.h).cursor_pointer()
-          .on_mouse_down("left", (_e, cx) => { cx.stop_propagation(); this.hit = true; this.squash(cx, b.id); })
-          .on_mouse_down("right", (_e, cx) => { cx.stop_propagation(); this.squash(cx, b.id); })
-          .child(img.left(0).top(0).w(fx.w).h(fx.h));
-      return div().id(`bug-${b.id}`).absolute().left(b.x.from).top(b.y.from).w(0).h(0)
-        .loop("left", { from: b.x.from, to: b.x.to, period: b.x.period })
-        .child(div().id(`bug-y-${b.id}`).absolute().left(0).top(0).w(0).h(0)
-          .loop("top", { from: 0, to: b.y.to - b.y.from, period: b.y.period })
-          .child(body));
-    });
   }
 }
 

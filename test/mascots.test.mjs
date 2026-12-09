@@ -152,6 +152,64 @@ const span = (m) => [m.x + ART.species[m.kind].box.x, m.x + ART.species[m.kind].
   ok(strolls > 0 && naps > 0, "a day alone has strolls and naps");
 }
 
+// In the sidebar's strip they walk to a shelf, spring onto it, eat the little
+// agent there, drop back, and go again; nobody naps.
+{
+  const rand = seq(0.5); // not a block (0.5 >= 0.4), and of five shelves the middle one
+  const s = fresh(200);
+  s.bounce = true;
+  const t0 = T0 + 1;
+  ok(M.tick(s, t0, rand) && s.list.every((m) => m.hop === "to" && m.walk && m.clip === "walk"), "bounce: everyone walks to a shelf");
+  const walked = Math.max(...s.list.map((m) => m.hopAt));
+  M.tick(s, walked + 1, rand);
+  ok(s.list.every((m) => m.hop === "rise" && m.lift === M.SHELVES[2].h), "bounce: springs onto the middle shelf");
+  const landed = walked + M.HOP_MS + 1;
+  M.tick(s, landed, rand);
+  ok(s.list.every((m) => m.hop === "stand" && m.lift === M.SHELVES[2].h), "bounce: stands on the shelf");
+  ok(s.minis.filter((mn) => mn.shelf === 2).every((mn) => mn.eaten === landed && mn.back > landed), "bounce: the little agent there is eaten");
+  ok(s.items.every((it) => !it.knocked && !it.eaten), "bounce: flowers on other shelves are left alone");
+  ok(s.list.every((m) => (m.scale ?? 1) === 1), "bounce: no mushroom there, nobody grows");
+  ok(Number.isFinite(M.nextAt(s)), "bounce: a moment always comes next");
+  s.list.forEach((m) => { m.hop = null; m.hopAt = landed; m.clip = "idle"; m.napAt = T0; });
+  M.tick(s, landed + 1, rand);
+  ok(s.list.every((m) => m.hop === "to"), "bounce: walks off again after a rest");
+  ok(s.list.every((m) => !m.asleep), "bounce: nobody naps");
+}
+
+// A stone block: walk under it, butt it from below, and it drops the mushroom
+// it held; the mascot lands on it and grows.
+{
+  const rand = seq(0.1); // below BLOCK_CHANCE: a block, the first one
+  const s = fresh(200);
+  s.bounce = true;
+  ok(M.tick(s, T0 + 1, rand) && s.list.every((m) => m.hop === "to" && m.hopBlock === 0), "bounce: everyone walks under the block");
+  const walked = Math.max(...s.list.map((m) => m.hopAt));
+  M.tick(s, walked + 1, rand);
+  ok(s.list.every((m) => m.hop === "rise" && m.lift === M.BLOCKS[0].h - ART.h), "bounce: springs up to butt it");
+  const butted = walked + M.HOP_MS + 1;
+  M.tick(s, butted, rand);
+  ok(s.blocks[0].open === butted && s.blocks[0].back > butted, "bounce: the block opens");
+  ok(s.ground.length === 1 && s.ground[0].f === M.BLOCKS[0].f && s.ground[0].knocked === butted, "bounce: it drops the mushroom it held");
+  ok(s.list.every((m) => m.hop === "fall"), "bounce: and drops back down");
+  M.tick(s, butted + M.HOP_MS + 2, rand);
+  ok(s.list.every((m) => !m.hop), "bounce: back on the floor");
+  M.tick(s, butted + M.HOP_MS + 3, rand);
+  ok(s.ground.length === 0 && s.list.some((m) => m.scale === 1 + M.GROW), "bounce: the dropped mushroom is eaten and one grows");
+}
+
+// The pipe grows a mushroom on top; walking past eats it.
+{
+  const rand = seq(0.9);
+  const s = fresh(200);
+  s.bounce = true;
+  s.pipe.back = T0;
+  const m = s.list[0], b = ART.species[m.kind].box;
+  m.x = M.PIPE.f * s.width - b.x - b.w / 2;
+  M.tick(s, T0 + 1, rand);
+  ok(s.ground.every((gm) => !gm.pipe), "pipe: the mushroom it grew is eaten");
+  ok(m.scale === 1 + M.GROW && s.pipe.back > T0 + 1, "pipe: eating it makes it grow and the pipe waits");
+}
+
 // ---- a stage saved and put back (a window moved is a new copy) ----
 
 {
@@ -165,9 +223,36 @@ const span = (m) => [m.x + ART.species[m.kind].box.x, m.x + ART.species[m.kind].
   const back = M.revive(JSON.parse(JSON.stringify(s)), T0 + 10, rand);
   ok(back && back.list.find((m) => m.kind === "cat").on === "crab", "revive: a tower stays a tower");
   ok(back.list.every((m) => !m.walk && !m.held && !m.slide && !m.fall), "revive: nobody mid-stroll, in hand or falling");
-  ok(back.list.find((m) => m.kind === "crab").clip === "carry" && back.list.find((m) => m.kind === "cat").clip === "idle", "revive: each back to its resting clip");
+  ok(back.list.find((m) => m.kind === "crab").clip === "happy" && back.list.find((m) => m.kind === "cat").clip === "land", "revive: a clip that hasn't run out keeps playing");
   ok(back.wanderAt > T0 + 10, "revive: a stroll is still to come");
+  const old = JSON.parse(JSON.stringify(s));
+  delete old.items;
+  delete old.minis;
+  const oldBack = M.revive(old, T0 + 10, rand);
+  ok(oldBack?.items?.length === 2 && oldBack?.minis?.length === 5, "revive: an old stage gets the shelves' flowers, mushrooms and little agents back");
+  const loose = JSON.parse(JSON.stringify(s));
+  loose.items = [{ x: 1, knocked: 0, back: 0 }];
+  ok(M.revive(loose, T0 + 10, rand)?.items?.every((it) => it.kind && Number.isInteger(it.shelf)), "revive: the first version's loose items become the shelf's props");
   ok(M.revive(null, T0) === null && M.revive({ list: [] }, T0) === null && M.revive({ list: s.list.slice(1) }, T0) === null, "revive: not a stage, null");
+}
+
+// A window put back in place while one is strolling: it stops where it had got
+// to, not at the destination it was headed for (a new window can't animate the
+// rest of a stroll, and rendering `x` would teleport it).
+{
+  const T0 = 1_000_000, rand = seq(0.5);
+  const s = M.stage(200, T0, rand, M.STAGE_H);
+  const crab = get(s, "crab");
+  crab.walk = { from: crab.x, t0: T0, ms: 1000 };
+  crab.x += 40;
+  M.play(crab, "walk", T0);
+  const at = M.xAt(crab, T0 + 500);
+  const back = M.revive(JSON.parse(JSON.stringify(s)), T0 + 500, rand);
+  const r = back.list.find((m) => m.kind === "crab");
+  ok(!r.walk && Math.abs(r.x - at) < 0.01 && r.clip === "idle", "revive: a stroll stops where it had got to, not at its destination");
+  const ended = M.revive(JSON.parse(JSON.stringify(s)), T0 + 2000, rand);
+  const e = ended.list.find((m) => m.kind === "crab");
+  ok(Math.abs(e.x - (at + 20)) < 0.01 && e.clip === "idle", "revive: a stroll already over leaves it at its destination");
 }
 
 // ---- where their windows sit over the Office layout ----
@@ -185,8 +270,8 @@ const span = (m) => [m.x + ART.species[m.kind].box.x, m.x + ART.species[m.kind].
   ok(office.floating?.some((f) => f.content?.mod === "office-mascots" && f.content?.props?.launcher), "spots: the Office layout floats the mascots' launcher");
   // Measured in Herdr: a 1920 x 1001 window, sidebar 283, panel 592.
   const a = S.spots(layout(283, 592), { width: 1920, height: 1001 });
-  ok(a.pane?.x === 1096 && a.pane?.y === 863, `spots: the pane's bottom right, clear of the panel (${JSON.stringify(a.pane)})`);
-  ok(a.agents?.x === 83 && a.agents?.y === 833, `spots: the Office Agent list's bottom right, above the sidebar footer (${JSON.stringify(a.agents)})`);
+  ok(a.pane?.x === 1096 && a.pane?.y === 863 && a.pane?.w === 200, `spots: the pane's bottom right, clear of the panel (${JSON.stringify(a.pane)})`);
+  ok(a.agents?.x === 16 && a.agents?.y === 833 && a.agents?.w === 267, `spots: the Office Agent list's full width, above the sidebar footer (${JSON.stringify(a.agents)})`);
   ok(S.spots(layout(283, null), { width: 1920, height: 1001 }).pane.x === 1696, "spots: the panel hidden, the pane reaches the window's right");
   const rail = S.spots(layout(44, null), { width: 1920, height: 1001 });
   ok(rail.pane && !rail.agents, "spots: no list window on the sidebar's rail");

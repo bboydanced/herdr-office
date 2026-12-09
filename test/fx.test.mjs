@@ -26,10 +26,16 @@ const image = (path) => node("image", path);
 const src = readFileSync(new URL("../mods/office-agents/fx.js", import.meta.url), "utf8");
 const assets = readFileSync(new URL("../mods/office-agents/fx/assets.js", import.meta.url), "utf8");
 ok(/^import \{ div, image \} from "gpui-kit";$/m.test(src) && /^import \{ FX \} from "\.\/fx\/assets\.js";$/m.test(src), "fx.js's imports (the stand-ins replace them)");
-const F = await import(`data:text/javascript,${encodeURIComponent(src
+const fxModule = `data:text/javascript,${encodeURIComponent(src
   .replace(/^import \{ div, image \} from "gpui-kit";$/m, mock)
-  .replace(/^import \{ FX \} from "\.\/fx\/assets\.js";$/m, assets.replace("export const FX", "const FX")))}`);
+  .replace(/^import \{ FX \} from "\.\/fx\/assets\.js";$/m, assets.replace("export const FX", "const FX")))}`;
+const F = await import(fxModule);
 const FX = (await import(`data:text/javascript,${encodeURIComponent(assets)}`)).FX;
+const bugs = readFileSync(new URL("../mods/office-agents/bugs.js", import.meta.url), "utf8");
+const H = await import(`data:text/javascript,${encodeURIComponent(bugs
+  .replace(/^import \{ div, image \} from "gpui-kit";$/m, mock)
+  .replace(/^import \{ FX \} from "\.\/fx\/assets\.js";$/m, `const FX = ${JSON.stringify(FX)};`)
+  .replace(/^import \{ FX_END, pickBossSkill, place \} from "\.\/fx\.js";$/m, `import { FX_END, pickBossSkill, place } from ${JSON.stringify(fxModule)};`))}`);
 
 // ---- the assets ----
 
@@ -56,10 +62,10 @@ for (const name of F.LUCKY) {
   ok(Boolean(fx) && existsSync(new URL(`../mods/office-agents/fx/${name}.webp`, import.meta.url)), `the surprise ${name} is built`);
   if (fx) ok(!fx.loop && fx.ms >= 500 && fx.ms <= 5000 && fx.w <= 260 && fx.h <= 200, `${name}: once, ${fx.ms} ms, ${fx.w}x${fx.h}`);
 }
-for (const name of [...F.BUGS, ...F.BUG_DEATH]) {
+for (const name of [...H.BUGS, ...H.BUG_DEATH]) {
   const fx = FX[name];
   ok(Boolean(fx) && existsSync(new URL(`../mods/office-agents/fx/${name}.webp`, import.meta.url)), `the bugs' ${name} is built`);
-  if (fx) ok(F.BUGS.includes(name) ? fx.loop === true && fx.w <= 140 && fx.h <= 120 : !fx.loop, `${name}: ${fx.loop ? "a loop" : "once"}, ${fx.w}x${fx.h}`);
+  if (fx) ok(H.BUGS.includes(name) ? fx.loop === true && fx.w <= 140 && fx.h <= 120 : !fx.loop, `${name}: ${fx.loop ? "a loop" : "once"}, ${fx.w}x${fx.h}`);
 }
 // Each WebP loops for ever (ANIM's loop count 0), so Effects takes a one-shot
 // down before it starts over.
@@ -166,8 +172,8 @@ ok(fx.playing("pane:p1") === "poof" && fx.playing("pane:p9") === null, "what pla
   timers.shift().f(cx);
   ok(!boss.charging && boss.doing() === F.BOSS_SKILLS[0] && renders === 2, "no click: it lets go on its own");
   ok(timers.length === 2 && timers.some((t) => t.ms === FX[F.BOSS_SKILLS[0]].ms - F.FX_END), "the skill taken down when over, the next charge to come");
-  const [hand, feet] = [{ x: 66, top: 80 }, { x: 52, top: 118 }];
-  const at = boss.at(hand, feet)[0].__node;
+  const hand = { x: 66, top: 80 };
+  const at = boss.at(hand)[0].__node;
   ok(at.s.left === 66 && at.s.top === 80 && at.kids[0].kids[0].arg.endsWith(`${F.BOSS_SKILLS[0]}.webp`), "drawn from its hands");
   ok(boss.cast(cx) === false, "one at a time");
   timers.find((t) => t.ms === FX[F.BOSS_SKILLS[0]].ms - F.FX_END).f(cx);
@@ -175,7 +181,7 @@ ok(fx.playing("pane:p1") === "poof" && fx.playing("pane:p9") === null, "what pla
   ok(boss.doing() === null, "over: back to work");
   ok(boss.cast(cx) === true && boss.doing() === F.BOSS_SKILLS[1], "a click: a skill at once, never the same twice running");
   pfx.on.clear();
-  ok(boss.cast(cx, "level-up") === true && boss.at(hand, feet)[0].__node.s.top === 118, "level-up: round its feet");
+  ok(!F.BOSS_FX.includes("level-up") && boss.cast(cx, "level-up") === false && !boss.doing(), "Level Up is no longer a boss skill");
   pfx.on.clear();
   const n = renders;
   free = true;
@@ -215,12 +221,6 @@ const SYN = {
   "healing-bloom": { w: 120, h: 120, ms: 3300, ox: 60, oy: 108 },
   "feather-burst": { w: 160, h: 160, ms: 3000, ox: 80, oy: 60 },
   "coin-collect": { w: 170, h: 110, ms: 2450, ox: 60, oy: 100 },
-  "bug-slime": { w: 60, h: 50, ms: 1800, ox: 30, oy: 40, loop: true },
-  "bug-bat": { w: 90, h: 60, ms: 2400, ox: 45, oy: 30, loop: true },
-  "bug-ghost": { w: 60, h: 90, ms: 2400, ox: 30, oy: 80, loop: true },
-  "bug-eyeball": { w: 60, h: 90, ms: 3200, ox: 30, oy: 85, loop: true },
-  poof: { w: 84, h: 74, ms: 1667, ox: 38, oy: 63 },
-  "soul-rise": { w: 74, h: 126, ms: 3267, ox: 37, oy: 110 },
 };
 const S = await import(`data:text/javascript,${encodeURIComponent(src
   .replace(/^import \{ div, image \} from "gpui-kit";$/m, mock)
@@ -282,60 +282,105 @@ const call = (n, k, arg) => n.calls.find((c) => c[0] === k && (arg === undefined
   timers = []; renders = 0;
   let free = true, seq = [0.5, 0.2, 0.9, 0.1, 0.7, 0.3, 0.6, 0.4], i = 0, squashes = 0;
   const rand = () => seq[i++ % seq.length];
-  const bfx = new S.Effects(() => false);
-  const hunt = new S.BugHunt(bfx, () => free, () => squashes++, rand);
+  const hunt = new H.BugHunt(() => free, () => squashes++, rand);
+  const from = { x: 66, y: 114 };
+  const stage = () => hunt.draw(from, 2)[0]?.__node;
+  const find = (id) => stage() && all(stage()).find((nd) => nd.s.id === id);
   hunt.start(cx);
-  const [lo, hi] = S.BUG_EVERY;
+  const [lo, hi] = H.BUG_EVERY;
   ok(timers.length === 1 && timers[0].ms >= lo && timers[0].ms <= hi && renders === 0, "the first bug to come, no render");
   timers = [];
   ok(hunt.spawn(cx) === false && timers.length === 1 && renders === 0, "no floor measured yet: none, the next one later");
   hunt.box = { width: 368, height: 800 };
   timers = [];
   ok(hunt.spawn(cx) === true && renders === 1 && hunt.bugs.length === 1, "one crawls in, one render");
-  ok(timers.some((t) => t.ms === S.BUG_STAY) && timers.some((t) => t.ms >= lo && t.ms <= hi), "it leaves later; the next one comes");
-  const b = hunt.bugs[0];
-  ok(S.BUGS.includes(b.kind), "one of BUGS");
-  ok([b.x.from, b.x.to].every((x) => x >= S.BUG_EDGE && x <= 368 - S.BUG_EDGE) && [b.y.from, b.y.to].every((y) => y >= S.BUG_TOP && y <= 800 - S.BUG_EDGE), "it keeps to the floor");
-  ok(b.x.period >= 3000 && b.y.period >= 3000, "slowly");
-  while (hunt.bugs.length < S.BUG_MAX) hunt.spawn(cx);
-  ok(hunt.spawn(cx) === false && hunt.bugs.length === S.BUG_MAX, `at most ${S.BUG_MAX}`);
+  const stay = timers.find((t) => t.ms === H.BUG_STAY);
+  ok(stay && timers.some((t) => t.ms >= lo && t.ms <= hi), "it leaves later; the next one comes");
+  const b = hunt.bugs[0], sprite = FX[b.kind];
+  ok(H.BUGS.includes(b.kind), "one of BUGS");
+  ok([b.x.from, b.x.to].every((x) => x >= H.BUG_EDGE && x <= 368 - H.BUG_EDGE) && [b.y.from, b.y.to].every((y) => y >= H.BUG_TOP && y <= 800 - H.BUG_EDGE), "it keeps to the floor");
+  while (hunt.bugs.length < H.BUG_MAX) hunt.spawn(cx);
+  ok(hunt.spawn(cx) === false && hunt.bugs.length === H.BUG_MAX, `at most ${H.BUG_MAX}`);
   free = false;
   hunt.bugs.pop();
   ok(hunt.spawn(cx) === false, "nobody looking: none");
   free = true;
-  // Drawn: a point on two native loops, its body round it.
-  const drawn = hunt.draw().map((e) => e.__node);
-  ok(drawn.length === hunt.bugs.length, "each bug drawn");
-  const outer = drawn[0];
+  const outer = find(`bug-${b.id}`);
   const lx = call(outer, "loop", "left")?.[2], ly = call(outer.kids[0], "loop", "top")?.[2];
   ok(lx && lx.from === b.x.from && lx.to === b.x.to && lx.period === b.x.period, "across: a native loop between its two points");
   ok(ly && ly.from === 0 && ly.to === b.y.to - b.y.from && ly.period === b.y.period, "up and down: another, no renders");
-  const hit = all(outer).find((nd) => call(nd, "on_mouse_down", "left"));
-  ok(hit && call(hit, "on_mouse_down", "right") && hit.s.cursor_pointer, "either button squashes it");
+  const hit = () => find(`bug-hit-${b.id}`), bolt = () => find(`bug-missile-${b.id}-0`);
+  ok(call(hit(), "on_mouse_down", "left") && call(hit(), "on_mouse_down", "right"), "either button can target a bug");
   let stopped = 0;
   const ecx = { ...cx, stop_propagation: () => stopped++ };
+  const press = (button) => call(stage(), "on_mouse_down", button)[2]({ local_position: { x: 500, y: 864 } }, ecx);
+  press("left");
+  ok(stopped === 0 && timers.every((t) => t.ms >= lo || t.ms === H.BUG_STAY), "an empty stage press is ignored");
   timers = []; const n = renders;
-  call(hit, "on_mouse_down", "left")[2]({}, ecx);
-  ok(stopped === 1 && squashes === 1 && renders === n + 1, "squashed: the press goes no further (the desk under it keeps still), the boss told, one render");
-  ok(S.BUG_DEATH.includes(b.dying) && bfx.playing(`bug:${b.id}`) === b.dying, "it goes up in a death");
-  ok(hunt.swallow() === true && hunt.swallow() === false, "its release is no click");
-  const dying = hunt.draw().map((e) => e.__node).find((nd) => nd.s.id === `bug-${b.id}`);
-  ok(dying && !all(dying).some((nd) => call(nd, "on_mouse_down")) && all(dying).some((nd) => nd.kind === "image" && nd.arg.endsWith(`${b.dying}.webp`)), "on its own path, no longer to press");
-  ok(hunt.squash(ecx, b.id) === false && squashes === 1, "squashed once");
-  timers.find((t) => t.ms === SYN[b.dying].ms - S.FX_END).f(cx);
-  ok(!hunt.draw().some((e) => e.__node.s.id === `bug-${b.id}`), "gone when its death ends");
-  // Left alone, it leaves.
+  const pick = call(hit(), "on_mouse_down", "left")[2];
+  pick({ local_position: { x: 20, y: 64 } }, ecx);
+  press("left");
+  ok(stopped === 1 && hunt.swallow() && !hunt.swallow(), "bug press stops propagation; release is not a lucky click");
+  ok(hunt.firing() && renders === n + 1 && squashes === 0 && !b.strike.death, "a click starts the cast without killing the bug");
+  ok(bolt().s.left === from.x && bolt().s.top === from.y && hit().s.opacity === 1, "bolt starts at the hand and the sprite is still fully visible");
+  ok(find(`bug-${b.id}`).s.left === 240 + sprite.ox && find(`bug-${b.id}`).s.top === 400 + sprite.oy, "the live sprite is pinned at its painted position, even at 2x zoom");
+  stay.f(cx);
+  ok(hunt.bugs.includes(b), "natural expiry does not interrupt a strike");
+  timers.shift().f(cx);
+  ok(bolt().s.left === 240 + sprite.w / 2 && bolt().s.top === 400 + sprite.h / 2 && call(bolt(), "transition", "left")[2].duration === b.strike.ms, "the native flight ends at the sprite center");
+  ok(hit().s.opacity === 1 && squashes === 0 && timers[0].ms >= b.strike.ms, "no fade or score before arrival");
+  pick({ local_position: { x: 20, y: 64 } }, ecx);
+  press("left");
+  ok(timers.length === 1, "a repeat press does not start a second strike");
+  timers.shift().f(cx);
+  ok(!hunt.firing() && !bolt() && squashes === 1 && H.BUG_DEATH.includes(b.strike.death), "arrival plays the impact and counts once");
+  ok(hit().s.opacity === 0 && call(hit(), "transition", "opacity")[2].duration >= 500 && find(`bug-impact-${b.id}`), "the original sprite fades gradually with the impact");
+  ok(timers[0].ms === FX[b.strike.death].ms - F.FX_END, "impact stays for the animation");
+  timers.shift().f(cx);
+  ok(!find(`bug-${b.id}`), "gone when the impact ends");
   timers = [];
   hunt.bugs = []; hunt.spawn(cx);
-  const stay = timers.find((t) => t.ms === S.BUG_STAY);
   const m = renders;
-  stay.f(cx);
+  timers.find((t) => t.ms === H.BUG_STAY).f(cx);
   ok(hunt.bugs.length === 0 && renders === m + 1, "left alone: it leaves, one render");
-  // No room for its death: it just goes.
-  timers = [];
-  hunt.spawn(cx);
-  for (const k of ["a", "b", "c", "d"]) bfx.play(cx, "poof", k);
-  ok(hunt.squash(ecx, hunt.bugs[0].id) === true && hunt.bugs.length === 0 && squashes === 2, "no room for a death: squashed all the same");
+}
+
+{
+  // Pick the same random bucket twice, then the opposite bucket: no repeats,
+  // all three travel styles, and every missile arrives before the impact.
+  let roll = 0;
+  const hunt = new H.BugHunt(() => true, () => {}, () => roll);
+  hunt.box = { width: 368, height: 800 };
+  const hand = { x: 60, y: 120 };
+  const scenes = [0, 0, 0.99].map((castRoll) => {
+    roll = 0;
+    timers = [];
+    hunt.spawn(cx);
+    const b = hunt.bugs.at(-1);
+    const stage = () => hunt.draw(hand)[0].__node;
+    const ev = (x, y) => ({ local_position: { x, y } });
+    const ecx = { ...cx, stop_propagation() {} };
+    const hit = all(stage()).find((n) => n.s.id === `bug-hit-${b.id}`);
+    roll = castRoll;
+    call(hit, "on_mouse_down", "right")[2](ev(8, 8), ecx);
+    call(stage(), "on_mouse_down", "right")[2](ev(288, 500), ecx);
+    const { skill, ms, to } = b.strike;
+    const group = () => all(stage()).find((n) => n.s.id === `bug-bolt-${b.id}-${skill}`);
+    const spread = new Set(group().kids.map((n) => `${n.s.left},${n.s.top}`)).size;
+    timers[2].f(cx);
+    ok(group().kids.every((n) => {
+      const glide = call(n, "transition", "left")[2];
+      return n.s.left === to.x && n.s.top === to.y && glide.delay + glide.duration === ms;
+    }), `${skill} lands every projectile together on the target`);
+    ok(!b.strike.death && timers[3].ms >= ms && !hunt.swallow(), `${skill} waits for arrival and a right press needs no lucky-click suppression`);
+    const pixels = group().kids[0].kids.map((n) => n.s.bg).join();
+    timers[3].f(cx);
+    timers[4].f(cx);
+    return { skill, ms, spread, pixels };
+  });
+  ok(scenes.map((s) => s.skill).join() === F.BOSS_SKILLS.join(), "bug strikes roll all three styles without repeating a consecutive cast");
+  ok(scenes.map((s) => s.spread).join() === "3,1,1" && new Set(scenes.map((s) => s.pixels)).size === 3, "distinct missile volley, lightning bolt, and ice lance visuals");
+  ok(scenes[1].ms < scenes[0].ms && scenes[0].ms < scenes[2].ms, "lightning is fastest and the lance takes the longest");
 }
 
 // ---- the other mods' copies ----

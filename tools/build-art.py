@@ -170,9 +170,51 @@ def build_wallpaper() -> None:
     a.big(2).convert("RGB").save(os.path.join(ROOT, "mods/office-chrome/wallpaper.png"))
 
 
+# ---- the mascots' shelf ----------------------------------------------------
+
+PROP_ROWS = {
+    "flower": (
+        (
+            "..pPp..",
+            ".pPPPp.",
+            ".pPYPp.",
+            "..pPp..",
+            "...g...",
+            "..gg...",
+            "...g...",
+        ),
+        {"p": (240, 120, 160), "P": (255, 170, 200), "Y": (255, 216, 94), "g": (96, 160, 96)},
+    ),
+    "mushroom": (
+        (
+            "..rrr..",
+            ".rwrrw.",
+            "rrwwwrr",
+            "rrrrrrr",
+            "..ccc..",
+            "..ccc..",
+            "..ccc..",
+        ),
+        {"r": (214, 74, 74), "w": (244, 232, 214), "c": (236, 220, 190)},
+    ),
+}
+
+
+def build_mascots() -> None:
+    """The flowers and mushrooms on the sidebar mascots' shelves."""
+    out = os.path.join(ROOT, "mods/office-mascots/art")
+    os.makedirs(out, exist_ok=True)
+    for name, (rows, colors) in PROP_ROWS.items():
+        a = Art(len(rows[0]), len(rows))
+        for y, row in enumerate(rows):
+            for x, ch in enumerate(row):
+                a.dot(x, y, colors.get(ch))
+        a.big().save(os.path.join(out, f"item-{name}.png"))
+
+
 def main() -> None:
     import sys
-    parts = {"room": build_room, "icons": build_icons, "wallpaper": build_wallpaper}
+    parts = {"room": build_room, "icons": build_icons, "wallpaper": build_wallpaper, "mascots": build_mascots}
     wanted = sys.argv[1:] or list(parts)
     for name in wanted:
         part, _, only = name.partition(":")
