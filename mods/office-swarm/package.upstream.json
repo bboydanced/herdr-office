@@ -1,0 +1,65 @@
+{
+  "name": "herdr-swarm",
+  "version": "0.1.0",
+  "type": "module",
+  "description": "Antigravity-inspired heterogeneous multi-agent Swarm mode & native GPUI board for Herdr (Claude Code, Codex, Pi, Antigravity/agy)",
+  "license": "MIT",
+  "engines": {
+    "node": ">=20.0.0"
+  },
+  "scripts": {
+    "test:python": "python3 -B -m unittest discover -s tests -p 'test_*.py' -v",
+    "test:mod": "node tests/test_mod.mjs",
+    "test": "npm run test:python && npm run test:mod"
+  },
+  "pi": {
+    "extensions": [
+      "extensions/herdr-swarm.ts"
+    ]
+  },
+  "files": [
+    "mods/swarm/main.js",
+    "mods/swarm/mod.json",
+    "mods/swarm/jsconfig.json",
+    "mods/swarm/swarm.py",
+    "mods/swarm/swarm.svg",
+    "mods/swarm/board.svg",
+    "mods/swarm/graph.svg",
+    "mods/swarm/expand.svg",
+    "mods/swarm/peek.svg",
+    "mods/swarm/refresh.svg",
+    "mods/swarm/send.svg",
+    "mods/swarm/bee-queen.svg",
+    "mods/swarm/avatar-queen.svg",
+    "mods/swarm/bee-worker-blue.svg",
+    "mods/swarm/avatar-worker-blue.svg",
+    "mods/swarm/bee-worker-violet.svg",
+    "mods/swarm/avatar-worker-violet.svg",
+    "mods/swarm/bee-worker-amber.svg",
+    "mods/swarm/avatar-worker-amber.svg",
+    "mods/swarm/bee-worker-emerald.svg",
+    "mods/swarm/avatar-worker-emerald.svg",
+    "mods/swarm/bee-worker-muted.svg",
+    "mods/swarm/avatar-worker-muted.svg",
+    "mods/swarm/search.svg",
+    "mods/swarm/filter.svg",
+    "mods/swarm/play.svg",
+    "mods/swarm/pause.svg",
+    "mods/swarm/skip-start.svg",
+    "mods/swarm/chev-left.svg",
+    "mods/swarm/chev-right.svg",
+    "mods/swarm/chev-down.svg",
+    "mods/swarm/check.svg",
+    "extensions/herdr-swarm.ts",
+    "skills/herdr-swarm/SKILL.md",
+    "adapters/claude/commands/herdr-swarm.md",
+    "scripts/install.py",
+    "keys.json",
+    "RECIPE.md",
+    "README.md"
+  ],
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/shentry/herdr-swarm.git"
+  }
+}
