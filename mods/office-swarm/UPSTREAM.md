@@ -38,6 +38,35 @@ import:
   `swarm/<id>/<member>`, worktree dir prefix `swarm-<id>-<member>`, and
   the `HERDR_SWARM_*` environment variables.
 
+Stage 4 (2026-12-09) — UI integration into this repo's office set, done
+by hand (the upstream installer's --integrate-herdr-ui patches the
+author's personal main-timers layout / tabs-timers mod, which do not
+exist here, so it is not used):
+- layouts/office.json: an `office-swarm` block added to the panel-body
+  stack, after the workflows block.
+- mods/office-tabs/main.js: a "Swarm" panel button (icon
+  mods/office-swarm/swarm.svg, neon sign colour #f9e2af), following the
+  existing Files/Office/Workflows panelButton pattern, and
+  `office-swarm` added to the per-space remembered panels list.
+
+Stage 5 (2026-12-09) — installer folded into this repo's install.sh
+(option (b) of the fork plan; scripts/install.py is kept for now, see
+below):
+- install.sh: `office-swarm` added to MODS (so the mod folder, its
+  herdr-app check and its uninstall/data cleanup come along for free).
+- The four companion files outside the Herdr home — the skill under
+  ~/.agents/skills/office-swarm/ and ~/.gemini/config/skills/office-swarm/,
+  the Pi extension under ~/.pi/agent/extensions/, and the Claude command
+  under ~/.claude/commands/ — are installed by a dedicated swarm_file
+  step that keeps the upstream installer's stricter rules: symbolic
+  links on the destination path are refused, a differing destination is
+  refused unless --replace (which backs the old copy up at mode 0600
+  into the run's backup folder first), identical files are left alone,
+  and --dry-run only prints. --uninstall removes the four files.
+- scripts/install.py remains in the tree as the upstream-faithful
+  standalone installer; it and install.sh now overlap on the same
+  targets, so one of them should be retired at stage 6 to avoid drift.
+
 Deviations from a literal tree copy, to avoid clobbering this repo:
 - upstream README.md / RECIPE.md are kept as README.upstream.md /
   RECIPE.upstream.md in this folder (this repo has its own README/RECIPE);
