@@ -6,9 +6,37 @@ herdr-swarm (https://github.com/shentry/herdr-swarm), Copyright (c) 2026
 shentry, MIT License — see LICENSE in this folder.
 
 Pinned upstream commit: 743b4d004275737c536389d9c80d315cb6d23206
-Imported as-is on 2026-12-09 (fork stage 0). Renames to office-swarm,
-the data-home move and UI integration happen in later stages; the full
-attribution entry will be added to the repository NOTICE at stage 6.
+Imported as-is on 2026-12-09 (fork stage 0). The full attribution entry
+will be added to the repository NOTICE at stage 6; UI integration into
+this repo's office layout happens at stage 4.
+
+Stage 1 (2026-12-09) — rename + translate, applied on top of the stage-0
+import:
+- Mod id/name `swarm` -> `office-swarm` (mod.json palette/tab entries,
+  `mod.open --name office-swarm`, panel slot ids in main.js, keys.json
+  `office-swarm.toggle`, install.py targets and UI-integration patches).
+- Skill `herdr-swarm` -> `office-swarm`: `skills/office-swarm/SKILL.md`
+  (frontmatter name/description), install targets under
+  `~/.agents/skills/office-swarm/` and `~/.gemini/config/skills/office-swarm/`.
+- Commands -> `/office-swarm`: Claude adapter file
+  `adapters/claude/commands/office-swarm.md`; Pi extension
+  `extensions/office-swarm.ts` registering `office-swarm` and
+  `office-swarm-board` (function `officeSwarmExtension`).
+- Data home `~/.config/herdr-swarm/` -> `~/.config/office-swarm/`
+  (swarm.py `data_home()`, main.js events watch folder, install.py
+  backup root).
+- Shared docs dir `.herdr-swarm/` -> `.office-swarm/` everywhere,
+  including the git info/exclude marker in swarm.py.
+- Asset paths in main.js and package.upstream.json `files` now point at
+  `mods/office-swarm/`; tests updated to the new names/paths only.
+- User-facing Chinese strings translated to English: swarm.py error
+  messages, the board timestamp format in main.js, and the Pi
+  extension's descriptions/notifications.
+- Kept unchanged (internal identifiers, per fork plan): core filename
+  `swarm.py` and its subcommands, hc labels `herdr.swarm=` /
+  `herdr.swarm.member=` / `herdr.swarm.role=`, git branch prefix
+  `swarm/<id>/<member>`, worktree dir prefix `swarm-<id>-<member>`, and
+  the `HERDR_SWARM_*` environment variables.
 
 Deviations from a literal tree copy, to avoid clobbering this repo:
 - upstream README.md / RECIPE.md are kept as README.upstream.md /

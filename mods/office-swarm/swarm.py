@@ -136,7 +136,7 @@ class SwarmError(Exception):
 
 def data_home() -> Path:
     override = os.environ.get("HERDR_SWARM_HOME")
-    root = Path(override).expanduser() if override else (Path.home() / ".config" / "herdr-swarm")
+    root = Path(override).expanduser() if override else (Path.home() / ".config" / "office-swarm")
     root.mkdir(parents=True, exist_ok=True, mode=0o700)
     try:
         os.chmod(root, 0o700)
@@ -197,12 +197,12 @@ def augmented_path() -> str:
 def resolve_agent_profile(agent_name: str) -> dict[str, Any]:
     raw = (agent_name or "").strip().lower()
     if not raw:
-        raise SwarmError("必须指定 Agent 类型（例如 claude、codex、pi、agy）。", "invalid_agent")
+        raise SwarmError("An agent type is required (e.g. claude, codex, pi, agy).", "invalid_agent")
     canonical = AGENT_ALIASES.get(raw, raw)
     if canonical in AGENT_PROFILES:
         return dict(AGENT_PROFILES[canonical])
     if not re.match(r"^[a-z0-9][a-z0-9._-]{0,31}$", canonical):
-        raise SwarmError(f"不支持的 Agent 标识: {agent_name}", "invalid_agent")
+        raise SwarmError(f"Unsupported agent identifier: {agent_name}", "invalid_agent")
     return {
         "key": canonical,
         "label": agent_name.strip(),
@@ -385,9 +385,9 @@ def run_hc(args: list[str], timeout: float = 20.0) -> tuple[int, str, str]:
         )
         return proc.returncode, proc.stdout, proc.stderr
     except FileNotFoundError as exc:
-        raise SwarmError("未找到 hc (herdr-core) 可执行文件，请检查 PATH 或 HERDR_SWARM_HC。", "hc_missing") from exc
+        raise SwarmError("hc (herdr-core) executable not found; check PATH or HERDR_SWARM_HC.", "hc_missing") from exc
     except subprocess.TimeoutExpired as exc:
-        raise SwarmError(f"hc 命令超时: {' '.join(args[:3])}", "hc_timeout") from exc
+        raise SwarmError(f"hc command timed out: {' '.join(args[:3])}", "hc_timeout") from exc
 
 
 def list_hc_terminals() -> dict[str, dict[str, Any]]:
@@ -469,13 +469,13 @@ def validate_member_name(name: str, allow_coordinator: bool = False) -> str:
     cleaned = (name or "").strip().lower().lstrip("@")
     if not NAME_RE.match(cleaned):
         raise SwarmError(
-            f"成员名称 '{name}' 无效：需为 1-24 位小写字母、数字、- 或 _，且以字母或数字开头。",
+            f"Invalid member name '{name}': must be 1-24 chars of lowercase letters, digits, '-' or '_', starting with a letter or digit.",
             "invalid_name",
         )
     if cleaned in RESERVED_NAMES:
-        raise SwarmError(f"成员名称 '{cleaned}' 为系统保留字。", "reserved_name")
+        raise SwarmError(f"Member name '{cleaned}' is a reserved word.", "reserved_name")
     if not allow_coordinator and (cleaned == "coordinator" or cleaned.startswith("coordinator-")):
-        raise SwarmError("普通成员不能命名为 coordinator。", "reserved_name")
+        raise SwarmError("Regular members cannot be named coordinator.", "reserved_name")
     return cleaned
 
 
@@ -565,7 +565,7 @@ def slugify_branch(branch: str) -> str:
 def create_member_worktree(root_cwd: str, swarm_id: str, member_name: str) -> tuple[str, str]:
     repo = detect_git_repo(root_cwd)
     if not repo:
-        raise SwarmError(f"当前目录不在 Git 仓库中，无法为 @{member_name} 创建独立 worktree: {root_cwd}", "not_git_repo")
+        raise SwarmError(f"Current directory is not inside a Git repository; cannot create a separate worktree for @{member_name}: {root_cwd}", "not_git_repo")
     short_id = swarm_id.replace("sw-", "")[:8]
     branch = f"swarm/{short_id}/{member_name}"
     wt_dir = worktrees_base_dir() / repo["name"] / slugify_branch(f"swarm-{short_id}-{member_name}")
@@ -588,12 +588,12 @@ def create_member_worktree(root_cwd: str, swarm_id: str, member_name: str) -> tu
     res = subprocess.run(cmd, cwd=repo["top"], capture_output=True, text=True, timeout=60.0)
     if res.returncode != 0:
         err = (res.stderr or res.stdout or "").strip()
-        raise SwarmError(f"git worktree 创建失败: {err}", "worktree_failed")
+        raise SwarmError(f"git worktree creation failed: {err}", "worktree_failed")
     return str(wt_dir), branch
 
 
 def ensure_git_exclude_swarm_dir(cwd: str) -> bool:
-    """Add /.herdr-swarm to git's local info/exclude (never touching tracked .gitignore). Returns True if cwd is a git checkout."""
+    """Add /.office-swarm to git's local info/exclude (never touching tracked .gitignore). Returns True if cwd is a git checkout."""
     res = subprocess.run(
         ["git", "--no-optional-locks", "rev-parse", "--git-path", "info/exclude"],
         cwd=cwd,
@@ -608,7 +608,7 @@ def ensure_git_exclude_swarm_dir(cwd: str) -> bool:
     try:
         excl_path.parent.mkdir(parents=True, exist_ok=True)
         existing = excl_path.read_text(encoding="utf-8") if excl_path.exists() else ""
-        marker = "/.herdr-swarm"
+        marker = "/.office-swarm"
         if marker not in [ln.strip() for ln in existing.splitlines()]:
             sep = "" if (not existing or existing.endswith("\n")) else "\n"
             excl_path.write_text(f"{existing}{sep}{marker}\n", encoding="utf-8")
@@ -624,14 +624,14 @@ def swarm_docs_root(swarm_id: str) -> Path:
 
 
 def workspace_docs_rel_or_abs(swarm_id: str, cwd: str) -> str:
-    """Return `.herdr-swarm` when mirrored inside a git repo/worktree, else canonical path."""
-    if os.path.isdir(os.path.join(cwd, ".herdr-swarm")) or ensure_git_exclude_swarm_dir(cwd):
-        return ".herdr-swarm"
+    """Return `.office-swarm` when mirrored inside a git repo/worktree, else canonical path."""
+    if os.path.isdir(os.path.join(cwd, ".office-swarm")) or ensure_git_exclude_swarm_dir(cwd):
+        return ".office-swarm"
     return str(swarm_docs_root(swarm_id))
 
 
 DOC_SHARED_FILES = ("CONTEXT.md", "DECISIONS.md")
-WORKTREE_DIRTY_MSG = "该 worktree 仍有未提交修改；请先合并/提交，或使用 --force 强制清理。"
+WORKTREE_DIRTY_MSG = "This worktree still has uncommitted changes; merge/commit them first, or use --force to discard them."
 
 
 @contextmanager
@@ -677,7 +677,7 @@ def merge_markdown(base: str, ours: str, theirs: str) -> str:
 
 
 def mirror_belongs_to_other_swarm(wt_docs: Path, swarm_id: str) -> bool:
-    """A `.herdr-swarm/` mirror is per checkout; never harvest one that was last written by a different swarm."""
+    """A `.office-swarm/` mirror is per checkout; never harvest one that was last written by a different swarm."""
     try:
         head = (wt_docs / "INDEX.md").read_text(encoding="utf-8").splitlines()[0]
     except (OSError, UnicodeDecodeError, IndexError):
@@ -714,7 +714,7 @@ def _harvest_worktree_docs(swarm_id: str, cwds: list[str]) -> None:
     canon = swarm_docs_root(swarm_id)
     base = canon / ".base"
     for cwd in dict.fromkeys(c for c in cwds if c and os.path.isdir(c)):
-        wt_docs = Path(cwd) / ".herdr-swarm"
+        wt_docs = Path(cwd) / ".office-swarm"
         if not wt_docs.is_dir() or wt_docs.is_symlink() or mirror_belongs_to_other_swarm(wt_docs, swarm_id):
             continue
         for shared_name in DOC_SHARED_FILES:
@@ -898,7 +898,7 @@ def _sync_swarm_docs_locked(conn: sqlite3.Connection, swarm_id: str) -> bool:
             continue
         if not ensure_git_exclude_swarm_dir(cwd):
             continue
-        wt_docs = Path(cwd) / ".herdr-swarm"
+        wt_docs = Path(cwd) / ".office-swarm"
         (wt_docs / "handoffs").mkdir(parents=True, exist_ok=True, mode=0o700)
         for fname in ("INDEX.md", "CONTEXT.md", "DECISIONS.md", "BOARD.md"):
             src = canon / fname
@@ -932,12 +932,12 @@ def remove_member_worktree(repo_main: str | None, wt_path: str, force: bool = Fa
     if not repo_main or not wt_path or not os.path.exists(wt_path):
         return True, ""
     if os.path.abspath(repo_main) == os.path.abspath(wt_path):
-        return False, "不能移除主仓库检出目录。"
+        return False, "Cannot remove the main repository checkout."
     if not force and worktree_is_dirty(wt_path):
         return False, WORKTREE_DIRTY_MSG
     if swarm_id:
         harvest_worktree_handoffs(swarm_id, [wt_path])
-    shutil.rmtree(Path(wt_path) / ".herdr-swarm", ignore_errors=True)
+    shutil.rmtree(Path(wt_path) / ".office-swarm", ignore_errors=True)
     cmd = ["git", "worktree", "remove", *(["--force"] if force else []), wt_path]
     res = subprocess.run(cmd, cwd=repo_main, capture_output=True, text=True, timeout=30.0)
     if res.returncode != 0:
@@ -969,7 +969,7 @@ def build_worker_bootstrap_prompt(
     )
     role_guide = {
         "verifier": (
-            "You are a VERIFIER. Read `.herdr-swarm/CONTEXT.md` and worker handoffs in `.herdr-swarm/handoffs/*.md`, inspect diffs/branches, run tests, and do NOT rubber-stamp. "
+            "You are a VERIFIER. Read `.office-swarm/CONTEXT.md` and worker handoffs in `.office-swarm/handoffs/*.md`, inspect diffs/branches, run tests, and do NOT rubber-stamp. "
             "Report issues on the board mentioning the responsible `@worker`, or report `[verified]` sign-off to `@coordinator`."
         ),
         "monitor": (
@@ -977,7 +977,7 @@ def build_worker_bootstrap_prompt(
             "then post a concise nudge `@mention`ing the one member who should unblock progress."
         ),
         "coordinator": (
-            "You are the COORDINATOR. Write shared architecture/contracts into `.herdr-swarm/CONTEXT.md` (`swarm.py context`), split the goal into non-overlapping worktree slices "
+            "You are the COORDINATOR. Write shared architecture/contracts into `.office-swarm/CONTEXT.md` (`swarm.py context`), split the goal into non-overlapping worktree slices "
             f"(`{cli} add --swarm {swarm_id} --name <worker> --agent <claude|codex|pi|agy|grok> --workspace worktree --thread \"<Group>\" --brief \"...\"`), "
             "and end your turn to wait for `@coordinator` reports. When verified, run "
             f"`{cli} complete --swarm {swarm_id}`."
@@ -1094,7 +1094,7 @@ def spawn_member_terminal(
         code, stdout, stderr = run_hc(hc_args_retry, timeout=25.0)
         if code != 0:
             err_msg = (stderr or stdout or "hc run failed").strip()
-            raise SwarmError(f"启动 @{member_name} ({profile['label']}) 失败: {err_msg}", "spawn_failed")
+            raise SwarmError(f"Failed to start @{member_name} ({profile['label']}): {err_msg}", "spawn_failed")
 
     try:
         info = json.loads(stdout)
@@ -1102,7 +1102,7 @@ def spawn_member_terminal(
     except json.JSONDecodeError:
         address = None
     if not address:
-        raise SwarmError(f"hc run 未返回终端地址: {stdout.strip()}", "spawn_failed")
+        raise SwarmError(f"hc run returned no terminal address: {stdout.strip()}", "spawn_failed")
     return str(address), argv, delivered_inline
 
 
@@ -1312,7 +1312,7 @@ def resolve_context_swarm_and_sender(
     if swarm_id:
         swarm = conn.execute("SELECT * FROM swarms WHERE swarm_id = ?", (swarm_id,)).fetchone()
         if not swarm:
-            raise SwarmError(f"找不到蜂群: {swarm_id}", "not_found")
+            raise SwarmError(f"Swarm not found: {swarm_id}", "not_found")
         if not sender and env_term:
             m = conn.execute(
                 "SELECT name FROM members WHERE swarm_id = ? AND terminal_address = ? AND lifecycle != 'killed'",
@@ -1352,7 +1352,7 @@ def resolve_context_swarm_and_sender(
     if not swarm:
         swarm = conn.execute("SELECT * FROM swarms ORDER BY updated_at DESC LIMIT 1").fetchone()
     if not swarm:
-        raise SwarmError("当前还没有已创建的蜂群。", "no_swarm")
+        raise SwarmError("No swarm has been created yet.", "no_swarm")
     return swarm, sender
 
 
@@ -1366,7 +1366,7 @@ def insert_post(
 ) -> dict[str, Any]:
     text = (body or "").strip()
     if not text:
-        raise SwarmError("看板消息内容不能为空。", "empty_body")
+        raise SwarmError("Board message body cannot be empty.", "empty_body")
     if not conn.in_transaction:
         # Take the write lock before reading MAX(seq) so concurrent posters can never pick the same number
         conn.execute("BEGIN IMMEDIATE")
@@ -1809,7 +1809,7 @@ def serialize_swarm_detail(
 def cmd_init(args: argparse.Namespace) -> dict[str, Any]:
     root_cwd = os.path.abspath(os.path.expanduser(args.cwd or os.getcwd()))
     if not os.path.isdir(root_cwd):
-        raise SwarmError(f"工作目录不存在: {root_cwd}", "invalid_cwd")
+        raise SwarmError(f"Working directory does not exist: {root_cwd}", "invalid_cwd")
     title = (args.title or "").strip() or (summarize_line(args.goal or "", 48) or "Untitled Swarm")
     goal = (args.goal or "").strip()
     space_id = (args.space or "").strip()
@@ -1940,7 +1940,7 @@ def cmd_init(args: argparse.Namespace) -> dict[str, Any]:
             try:
                 specs = json.loads(args.workers_json)
             except json.JSONDecodeError as exc:
-                raise SwarmError("workers_json 格式无效。", "invalid_workers_json") from exc
+                raise SwarmError("Invalid workers_json format.", "invalid_workers_json") from exc
             if isinstance(specs, list):
                 for spec in specs:
                     if not isinstance(spec, dict) or not spec.get("name") or not spec.get("agent"):
@@ -1997,7 +1997,7 @@ def _add_single_member(
     ).fetchone()
     if existing:
         raise SwarmError(
-            f"成员 @{member_name} 已存在于蜂群 {swarm_id} 中（状态: {existing['lifecycle']}）。已移除成员不可复用同名，请使用新名称。",
+            f"Member @{member_name} already exists in swarm {swarm_id} (status: {existing['lifecycle']}). Removed members' names cannot be reused; pick a new name.",
             "duplicate_member",
         )
 
@@ -2011,7 +2011,7 @@ def _add_single_member(
         else:
             workspace_mode = "inherit"
     elif workspace_mode != "inherit":
-        raise SwarmError(f"不支持的 workspace 模式: {workspace_mode}（可选 auto、inherit 或 worktree）。", "invalid_workspace")
+        raise SwarmError(f"Unsupported workspace mode: {workspace_mode} (expected auto, inherit, or worktree).", "invalid_workspace")
 
     roster_rows = conn.execute(
         "SELECT name, role, agent_label FROM members WHERE swarm_id = ? AND lifecycle != 'killed' ORDER BY created_at ASC",
@@ -2090,7 +2090,7 @@ def _add_single_member(
             )
             conn.commit()
             raise SwarmError(
-                f"{exc.message}（@{member_name} 已登记为 Stopped：可用 revive 重试、switch 换引擎，或 kill 移除。）",
+                f"{exc.message} (@{member_name} has been recorded as Stopped: retry with revive, change engine with switch, or remove with kill.)",
                 exc.code,
             ) from exc
 
@@ -2128,14 +2128,14 @@ def _add_single_member(
 def cmd_add(args: argparse.Namespace) -> dict[str, Any]:
     role = (args.role or "worker").strip().lower()
     if role not in ("worker", "verifier", "monitor", "coordinator"):
-        raise SwarmError(f"无效角色: {role}", "invalid_role")
+        raise SwarmError(f"Invalid role: {role}", "invalid_role")
     profile = resolve_agent_profile(args.agent)
     brief_base = (args.brief or "").strip() or f"Join the swarm as @{args.name} ({role}). Read the shared board and report back when ready."
 
     slices = list(args.task_slice or [])
     count = int(args.n or 1)
     if count < 1 or count > 16:
-        raise SwarmError("--n 范围需在 1..16 之间。", "invalid_count")
+        raise SwarmError("--n must be in the range 1..16.", "invalid_count")
 
     added: list[dict[str, Any]] = []
     with connect_db() as conn:
@@ -2221,7 +2221,7 @@ def cmd_steer(args: argparse.Namespace) -> dict[str, Any]:
     target_name = validate_member_name(raw_target, allow_coordinator=True)
     text = (args.body if args.body is not None else " ".join(getattr(args, "message", []) or [])).strip()
     if not text:
-        raise SwarmError("直接指令内容不能为空。", "empty_body")
+        raise SwarmError("Steer message body cannot be empty.", "empty_body")
     with connect_db() as conn:
         swarm, _ = resolve_context_swarm_and_sender(conn, args.swarm, None, args.space)
         member = conn.execute(
@@ -2229,17 +2229,17 @@ def cmd_steer(args: argparse.Namespace) -> dict[str, Any]:
             (swarm["swarm_id"], target_name),
         ).fetchone()
         if not member:
-            raise SwarmError(f"找不到成员 @{target_name}。", "not_found")
+            raise SwarmError(f"Member @{target_name} not found.", "not_found")
         if member["lifecycle"] == "killed":
-            raise SwarmError(f"成员 @{target_name} 已被移除。", "member_killed")
+            raise SwarmError(f"Member @{target_name} has been removed.", "member_killed")
         if not member["terminal_address"]:
-            raise SwarmError(f"成员 @{target_name} 没有关联的活跃终端。", "no_terminal")
+            raise SwarmError(f"Member @{target_name} has no associated live terminal.", "no_terminal")
 
         payload = f"[Direct message from user in Swarm '{swarm['title']}']:\n{text}"
         if os.environ.get("HERDR_SWARM_NO_HC") != "1":
             code, out, err = run_hc(["send", member["terminal_address"], payload], timeout=15.0)
             if code != 0:
-                raise SwarmError(f"向 @{target_name} 发送失败: {(err or out).strip()}", "send_failed")
+                raise SwarmError(f"Failed to send to @{target_name}: {(err or out).strip()}", "send_failed")
     return {"swarm_id": swarm["swarm_id"], "member": target_name, "terminal": member["terminal_address"], "sent": True}
 
 
@@ -2349,7 +2349,7 @@ def cmd_kill(args: argparse.Namespace) -> dict[str, Any]:
             (swarm["swarm_id"], target_name),
         ).fetchone()
         if not member:
-            raise SwarmError(f"找不到成员 @{target_name}。", "not_found")
+            raise SwarmError(f"Member @{target_name} not found.", "not_found")
         has_worktree = member["workspace_mode"] == "worktree" and member["cwd"] != swarm["root_cwd"]
         cleanup = bool(args.cleanup_worktree) and has_worktree
         force = bool(args.force)
@@ -2367,7 +2367,7 @@ def cmd_kill(args: argparse.Namespace) -> dict[str, Any]:
         # worktree, and a dirty one is refused up front, before the terminal is stopped
         if cleanup and not force and os.path.exists(member["cwd"]) and worktree_is_dirty(member["cwd"]):
             raise SwarmError(
-                WORKTREE_DIRTY_MSG + " 若只想停止成员并保留 worktree，请去掉 --cleanup-worktree。",
+                WORKTREE_DIRTY_MSG + " To only stop the member and keep the worktree, drop --cleanup-worktree.",
                 "worktree_dirty",
             )
 
@@ -2410,7 +2410,7 @@ def cmd_diff(args: argparse.Namespace) -> dict[str, Any]:
             (swarm["swarm_id"], target_name),
         ).fetchone()
         if not member:
-            raise SwarmError(f"找不到成员 @{target_name}。", "not_found")
+            raise SwarmError(f"Member @{target_name} not found.", "not_found")
         cwd = member["cwd"]
         branch = member["branch"] or ""
     stat = subprocess.run(
@@ -2459,7 +2459,7 @@ def cmd_close(args: argparse.Namespace) -> dict[str, Any]:
                 dirty = [m["name"] for m in rows if owns_worktree(m) and os.path.exists(m["cwd"]) and worktree_is_dirty(m["cwd"])]
                 if dirty:
                     raise SwarmError(
-                        "以下成员的 worktree 仍有未提交修改：" + "、".join(f"@{n}" for n in dirty) + "；请先合并/提交，或使用 --force 强制清理。",
+                        "The following members' worktrees still have uncommitted changes: " + ", ".join(f"@{n}" for n in dirty) + "; merge/commit them first, or use --force to discard them.",
                         "worktree_dirty",
                     )
             for m in rows:
@@ -2494,9 +2494,9 @@ def cmd_switch(args: argparse.Namespace) -> dict[str, Any]:
             (sid, target_name),
         ).fetchone()
         if not member:
-            raise SwarmError(f"找不到成员 @{target_name}。", "not_found")
+            raise SwarmError(f"Member @{target_name} not found.", "not_found")
         if member["lifecycle"] == "killed":
-            raise SwarmError(f"成员 @{target_name} 已退役；请用 add 新建成员。", "member_killed")
+            raise SwarmError(f"Member @{target_name} has been retired; create a new member with add.", "member_killed")
 
         old_label = member["agent_label"]
         old_addr = member["terminal_address"]
@@ -2550,7 +2550,7 @@ def cmd_switch(args: argparse.Namespace) -> dict[str, Any]:
             )
         except SwarmError as exc:
             raise SwarmError(
-                f"{exc.message}（@{target_name} 的旧终端已停止，工作区与 handoff 检查点完好：可再次 switch，或用 revive 拉起原引擎 {old_label}。）",
+                f"{exc.message} (@{target_name}'s old terminal has stopped; the workspace and handoff checkpoint are intact: switch again, or revive the original engine {old_label}.)",
                 exc.code,
             ) from exc
         pre_max_seq = int(conn.execute("SELECT COALESCE(MAX(seq), 0) FROM posts WHERE swarm_id = ?", (sid,)).fetchone()[0])
@@ -2624,9 +2624,9 @@ def cmd_revive(args: argparse.Namespace) -> dict[str, Any]:
             (swarm["swarm_id"], target_name),
         ).fetchone()
         if not member:
-            raise SwarmError(f"找不到成员 @{target_name}。", "not_found")
+            raise SwarmError(f"Member @{target_name} not found.", "not_found")
         if member["lifecycle"] == "killed":
-            raise SwarmError(f"成员 @{target_name} 已被永久移除；请用 add 新建成员。", "member_killed")
+            raise SwarmError(f"Member @{target_name} has been permanently removed; create a new member with add.", "member_killed")
         profile = resolve_agent_profile(member["agent_key"])
         roster_rows = conn.execute(
             "SELECT name, role, agent_label FROM members WHERE swarm_id = ? AND lifecycle != 'killed'",
@@ -2690,7 +2690,7 @@ def cmd_revive(args: argparse.Namespace) -> dict[str, Any]:
 def cmd_thread(args: argparse.Namespace) -> dict[str, Any]:
     title = (args.title or "").strip()
     if not title:
-        raise SwarmError("必须提供 --title 线程组名称。", "invalid_thread")
+        raise SwarmError("--title (thread group name) is required.", "invalid_thread")
     tid = slugify_id(args.id or title, "thread")
     desc = (args.desc or "").strip()
     with connect_db() as conn:
@@ -2718,7 +2718,7 @@ def cmd_task(args: argparse.Namespace) -> dict[str, Any]:
     task_id = slugify_id(args.id or title or args.member or uuid.uuid4().hex[:6], "task")
     status = (args.status or "in_progress").strip().lower()
     if status not in ("pending", "in_progress", "done", "blocked"):
-        raise SwarmError(f"无效任务状态: {status}", "invalid_task_status")
+        raise SwarmError(f"Invalid task status: {status}", "invalid_task_status")
     with connect_db() as conn:
         swarm, _ = resolve_context_swarm_and_sender(conn, args.swarm, None, args.space)
         sid = swarm["swarm_id"]
@@ -2762,7 +2762,7 @@ def cmd_context(args: argparse.Namespace) -> dict[str, Any]:
             if args.file:
                 src_path = Path(args.file).expanduser()
                 if not src_path.is_file():
-                    raise SwarmError(f"找不到上下文文件: {args.file}", "file_not_found")
+                    raise SwarmError(f"Context file not found: {args.file}", "file_not_found")
                 atomic_write_private(ctx_file, src_path.read_text(encoding="utf-8"))
             elif args.set is not None:
                 atomic_write_private(ctx_file, args.set.strip() + "\n")
@@ -2786,11 +2786,11 @@ def cmd_handoff(args: argparse.Namespace) -> dict[str, Any]:
         sid = swarm["swarm_id"]
         raw_target = args.member or sender or ""
         if not raw_target:
-            raise SwarmError("请通过 --member 指定成员名（或在成员终端内执行）。", "missing_member")
+            raise SwarmError("Specify a member name with --member (or run this inside a member terminal).", "missing_member")
         target_name = validate_member_name(raw_target, allow_coordinator=True)
         member = conn.execute("SELECT * FROM members WHERE swarm_id = ? AND name = ?", (sid, target_name)).fetchone()
         if not member:
-            raise SwarmError(f"找不到成员 @{target_name}。", "not_found")
+            raise SwarmError(f"Member @{target_name} not found.", "not_found")
 
         sync_swarm_docs(conn, sid)
         canon = swarm_docs_root(sid)
@@ -2829,7 +2829,7 @@ def cmd_set_swarm_state(args: argparse.Namespace, new_status: str | None = None)
             conn.execute("UPDATE swarms SET title = ?, updated_at = ? WHERE swarm_id = ?", (title.strip(), now, swarm["swarm_id"]))
         if target_status:
             if target_status not in ("active", "paused", "completed", "archived"):
-                raise SwarmError(f"无效蜂群状态: {target_status}", "invalid_status")
+                raise SwarmError(f"Invalid swarm status: {target_status}", "invalid_status")
             conn.execute("UPDATE swarms SET status = ?, updated_at = ? WHERE swarm_id = ?", (target_status, now, swarm["swarm_id"]))
             if target_status == "completed":
                 summary = (getattr(args, "summary", None) or "").strip()
@@ -3171,7 +3171,7 @@ def main(argv: list[str] | None = None) -> int:
         elif cmd == "agents":
             data = {"agents": installed_agents()}
         else:
-            raise SwarmError(f"未知子命令: {cmd}", "unknown_command")
+            raise SwarmError(f"Unknown subcommand: {cmd}", "unknown_command")
         if cmd in ("init", "add", "post", "kill", "close", "switch", "revive", "complete", "set", "thread", "task", "context", "handoff"):
             touch_pulse()
         elif cmd == "tick" and data.get("deliveries"):

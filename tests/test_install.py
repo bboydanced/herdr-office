@@ -63,23 +63,23 @@ class InstallerTests(unittest.TestCase):
     def test_dry_run_apply_idempotence_replace_backup_and_symlink_refusal(self) -> None:
         dry = self.run_installer("--dry-run", "--integrate-herdr-ui")
         self.assertEqual(dry.returncode, 0, msg=dry.stderr)
-        self.assertFalse((self.app_home / "mods/swarm/main.js").exists())
+        self.assertFalse((self.app_home / "mods/office-swarm/main.js").exists())
 
         applied = self.run_installer("--apply", "--integrate-herdr-ui")
         self.assertEqual(applied.returncode, 0, msg=applied.stderr)
-        self.assertTrue((self.app_home / "mods/swarm/main.js").is_file())
+        self.assertTrue((self.app_home / "mods/office-swarm/main.js").is_file())
         for icon in ("bee-queen.svg", "avatar-queen.svg", "avatar-worker-blue.svg", "play.svg", "search.svg", "check.svg"):
-            self.assertTrue((self.app_home / "mods/swarm" / icon).is_file(), f"missing installed asset {icon}")
-        self.assertTrue((self.home / ".agents/skills/herdr-swarm/SKILL.md").is_file())
-        self.assertTrue((self.home / ".gemini/config/skills/herdr-swarm/SKILL.md").is_file())
-        self.assertTrue((self.home / ".pi/agent/extensions/herdr-swarm.ts").is_file())
-        self.assertTrue((self.home / ".claude/commands/herdr-swarm.md").is_file())
+            self.assertTrue((self.app_home / "mods/office-swarm" / icon).is_file(), f"missing installed asset {icon}")
+        self.assertTrue((self.home / ".agents/skills/office-swarm/SKILL.md").is_file())
+        self.assertTrue((self.home / ".gemini/config/skills/office-swarm/SKILL.md").is_file())
+        self.assertTrue((self.home / ".pi/agent/extensions/office-swarm.ts").is_file())
+        self.assertTrue((self.home / ".claude/commands/office-swarm.md").is_file())
 
         # Personal layout and tabs-timers were wired cleanly
         patched_layout = json.loads((self.app_home / "layouts/main-timers.json").read_text(encoding="utf-8"))
         panel_children = patched_layout["children"][0]["children"][0]["children"]
-        self.assertTrue(any(c["id"] == "swarm" for c in panel_children))
-        self.assertIn('"swarm"', (self.app_home / "mods/tabs-timers/main.js").read_text(encoding="utf-8"))
+        self.assertTrue(any(c["id"] == "office-swarm" for c in panel_children))
+        self.assertIn('"office-swarm"', (self.app_home / "mods/tabs-timers/main.js").read_text(encoding="utf-8"))
 
         # Re-running is idempotent (0 changes needed)
         again = self.run_installer("--apply", "--integrate-herdr-ui")
@@ -87,15 +87,15 @@ class InstallerTests(unittest.TestCase):
         self.assertIn("Already up to date", again.stdout)
 
         # Modified file refuses without --replace, and backs up (0600) with --replace
-        target_js = self.app_home / "mods/swarm/main.js"
+        target_js = self.app_home / "mods/office-swarm/main.js"
         target_js.write_text("// local edit\n", encoding="utf-8")
         refused = self.run_installer("--apply")
         self.assertNotEqual(refused.returncode, 0)
 
         replaced = self.run_installer("--apply", "--replace")
         self.assertEqual(replaced.returncode, 0, msg=replaced.stderr)
-        swarm_backups = list((self.home / ".config/herdr-swarm/backups").rglob("mods/swarm/main.js"))
-        ui_backups = list((self.home / ".config/herdr-swarm/backups").rglob("ui-integration/personal-tabs-mod/main.js"))
+        swarm_backups = list((self.home / ".config/office-swarm/backups").rglob("mods/office-swarm/main.js"))
+        ui_backups = list((self.home / ".config/office-swarm/backups").rglob("ui-integration/personal-tabs-mod/main.js"))
         self.assertEqual(len(swarm_backups), 1)
         self.assertEqual(len(ui_backups), 1)
         self.assertEqual(os.stat(swarm_backups[0]).st_mode & 0o777, 0o600)

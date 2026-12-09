@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Preview or install Herdr Swarm source files, skills, and optional personal layout integration."""
+"""Preview or install Office Swarm source files, skills, and optional personal layout integration."""
 from __future__ import annotations
 
 import argparse
@@ -82,28 +82,28 @@ def build_file_plan(
     with_adapters: bool,
 ):
     files = [
-        (PROJECT / "mods/swarm" / name, app_home / "mods/swarm" / name, 0o755 if name == "swarm.py" else 0o644)
+        (PROJECT / "mods/office-swarm" / name, app_home / "mods/office-swarm" / name, 0o755 if name == "swarm.py" else 0o644)
         for name in MOD_FILES
     ]
     if with_adapters:
         files.append((
-            PROJECT / "extensions/herdr-swarm.ts",
-            pi_agent_dir / "extensions/herdr-swarm.ts",
+            PROJECT / "extensions/office-swarm.ts",
+            pi_agent_dir / "extensions/office-swarm.ts",
             0o644,
         ))
         files.append((
-            PROJECT / "skills/herdr-swarm/SKILL.md",
-            agents_dir / "skills/herdr-swarm/SKILL.md",
+            PROJECT / "skills/office-swarm/SKILL.md",
+            agents_dir / "skills/office-swarm/SKILL.md",
             0o644,
         ))
         files.append((
-            PROJECT / "skills/herdr-swarm/SKILL.md",
-            agy_config_dir / "skills/herdr-swarm/SKILL.md",
+            PROJECT / "skills/office-swarm/SKILL.md",
+            agy_config_dir / "skills/office-swarm/SKILL.md",
             0o644,
         ))
         files.append((
-            PROJECT / "adapters/claude/commands/herdr-swarm.md",
-            claude_dir / "commands/herdr-swarm.md",
+            PROJECT / "adapters/claude/commands/office-swarm.md",
+            claude_dir / "commands/office-swarm.md",
             0o644,
         ))
     return files
@@ -132,14 +132,14 @@ def compute_ui_integration_patches(app_home: Path) -> list[tuple[str, Path, byte
             panel_body = find_node(tree, "panel-body")
             if panel_body and isinstance(panel_body.get("children"), list):
                 has_swarm = any(
-                    isinstance(c, dict) and (c.get("id") == "swarm" or (c.get("content") or {}).get("mod") == "swarm")
+                    isinstance(c, dict) and (c.get("id") == "office-swarm" or (c.get("content") or {}).get("mod") == "office-swarm")
                     for c in panel_body["children"]
                 )
                 if not has_swarm:
                     panel_body["children"].append({
-                        "id": "swarm",
+                        "id": "office-swarm",
                         "type": "block",
-                        "content": {"mod": "swarm"},
+                        "content": {"mod": "office-swarm"},
                     })
                     encoded = (json.dumps(tree, ensure_ascii=False, indent=2) + "\n").encode("utf-8")
                     patches.append(("personal-layout", layout_path, encoded))
@@ -148,16 +148,16 @@ def compute_ui_integration_patches(app_home: Path) -> list[tuple[str, Path, byte
     if tabs_mod.exists():
         safe_path(tabs_mod)
         src = tabs_mod.read_text(encoding="utf-8")
-        if '"swarm"' not in src:
+        if '"office-swarm"' not in src:
             old_enabled = 'const enabled = basePanels.includes("context-bridge") ? basePanels : [...basePanels, "context-bridge"];'
             new_enabled = (
                 'const withBridge = basePanels.includes("context-bridge") ? basePanels : [...basePanels, "context-bridge"];\n'
-                '    const enabled = withBridge.includes("swarm") ? withBridge : [...withBridge, "swarm"];'
+                '    const enabled = withBridge.includes("office-swarm") ? withBridge : [...withBridge, "office-swarm"];'
             )
             old_btn = '.when(enabled.includes("context-bridge"), el => el.child(panelButton("context-bridge", "Bridge", "mods/context-bridge/bridge.svg")))'
             new_btn = (
                 old_btn
-                + '\n      .when(enabled.includes("swarm"), el => el.child(panelButton("swarm", "Swarm", "mods/swarm/swarm.svg")))'
+                + '\n      .when(enabled.includes("swarm"), el => el.child(panelButton("office-swarm", "Swarm", "mods/office-swarm/swarm.svg")))'
             )
             if old_enabled in src and old_btn in src:
                 updated = src.replace(old_enabled, new_enabled, 1).replace(old_btn, new_btn, 1)
@@ -172,10 +172,10 @@ def compute_ui_integration_patches(app_home: Path) -> list[tuple[str, Path, byte
             changed = False
             if isinstance(glob, dict):
                 if "cmd-alt-s" not in glob:
-                    glob["cmd-alt-s"] = "swarm.toggle"
+                    glob["cmd-alt-s"] = "office-swarm.toggle"
                     changed = True
                 if "cmd-shift-s" not in glob:
-                    glob["cmd-shift-s"] = {"command": "mod.open", "args": {"name": "swarm"}}
+                    glob["cmd-shift-s"] = {"command": "mod.open", "args": {"name": "office-swarm"}}
                     changed = True
             if changed:
                 encoded = (json.dumps(keys_obj, ensure_ascii=False, indent=2) + "\n").encode("utf-8")
@@ -202,7 +202,7 @@ def preflight(files, replace: bool = False):
 
 
 def apply_changes(changes, home: Path):
-    backup_root = home / ".config/herdr-swarm/backups" / ("install-" + uuid.uuid4().hex[:12])
+    backup_root = home / ".config/office-swarm/backups" / ("install-" + uuid.uuid4().hex[:12])
     existing = [(label, target) for label, target, _data, _mode in changes if target.exists()]
     for label, target in existing:
         safe_label = label.lstrip("/").replace("..", "__")
@@ -276,7 +276,7 @@ def main(argv: list[str] | None = None) -> int:
             print("Dry run only. Re-run with --apply to write changes.")
         return 0
     except (OSError, ValueError, json.JSONDecodeError) as exc:
-        print("Swarm installation refused: " + str(exc), file=sys.stderr)
+        print("Office Swarm installation refused: " + str(exc), file=sys.stderr)
         return 1
 
 

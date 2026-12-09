@@ -3,7 +3,7 @@ import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import vm from "node:vm";
 
-const sourcePath = fileURLToPath(new URL("../mods/swarm/main.js", import.meta.url));
+const sourcePath = fileURLToPath(new URL("../mods/office-swarm/main.js", import.meta.url));
 const source = readFileSync(sourcePath, "utf8");
 const transformed =
   source
@@ -84,7 +84,7 @@ let mockResponse = {
 
 const rootLayout = {
   id: "root",
-  children: [{ id: "panel", hidden: true, children: [{ id: "panel-body", active: "files", children: [{ id: "swarm" }] }] }],
+  children: [{ id: "panel", hidden: true, children: [{ id: "panel-body", active: "files", children: [{ id: "office-swarm" }] }] }],
 };
 
 const fakeWindow = {
@@ -197,7 +197,7 @@ view.detail = {
   ],
   task_summary: { done: 1, total: 2 },
   docs: {
-    dir: "/repo/.herdr-swarm",
+    dir: "/repo/.office-swarm",
     context_md: "# Shared Context\nAPI contracts here.",
     decisions_md: "# Decisions\n- Use JWT",
     index_md: "# Index",

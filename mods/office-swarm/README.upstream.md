@@ -24,13 +24,13 @@
 python3 scripts/install.py --dry-run --integrate-herdr-ui
 ```
 
-确认无误后执行安装（包含 Herdr Mod、通用 `herdr-swarm` Skill、Pi `/swarm` 扩展、Claude `/herdr-swarm` 命令，以及个人克隆布局顶栏的 `Swarm` 按钮与快捷键）：
+确认无误后执行安装（包含 Herdr Mod、通用 `office-swarm` Skill、Pi `/office-swarm` 扩展、Claude `/office-swarm` 命令，以及个人克隆布局顶栏的 `Swarm` 按钮与快捷键）：
 
 ```sh
 python3 scripts/install.py --apply --integrate-herdr-ui
 ```
 
-若后续更新代码后需要覆盖已安装的蜂群文件（会自动将旧文件以 `0600` 权限备份至 `~/.config/herdr-swarm/backups/`）：
+若后续更新代码后需要覆盖已安装的蜂群文件（会自动将旧文件以 `0600` 权限备份至 `~/.config/office-swarm/backups/`）：
 
 ```sh
 python3 scripts/install.py --apply --replace --integrate-herdr-ui
@@ -41,8 +41,8 @@ python3 scripts/install.py --apply --replace --integrate-herdr-ui
 ## 打开蜂群面板的三种方式
 
 1. **顶栏右侧 `Swarm` 按钮 / 快捷键 `Cmd+Alt+S`**：在当前工作空间右侧面板栈展开或收起 Swarm 侧边栏（与 `Files`、`Changes`、`Bridge` 并列，按 Space 记忆状态）。
-2. **快捷键 `Cmd+Shift+S` 或命令面板 `Swarm: Open Multi-Agent Board`**：呼出 `780×780` 独立大看板窗口（也可以执行 `herdr-app do mod.open --name swarm`）。
-3. **独立标签页**：执行 `herdr-app do tab.new --name Swarm --mod swarm`，将其作为标准 Tab 打开并支持与终端左右分屏。
+2. **快捷键 `Cmd+Shift+S` 或命令面板 `Swarm: Open Multi-Agent Board`**：呼出 `780×780` 独立大看板窗口（也可以执行 `herdr-app do mod.open --name office-swarm`）。
+3. **独立标签页**：执行 `herdr-app do tab.new --name "Office Swarm" --mod office-swarm`，将其作为标准 Tab 打开并支持与终端左右分屏。
 
 ---
 
@@ -50,10 +50,10 @@ python3 scripts/install.py --apply --replace --integrate-herdr-ui
 
 ### 方式一：在任意终端 Agent 中用命令发起（Agent 驱动 Coordinator）
 
-- **Pi**：直接输入 `/swarm <任务描述>`（由 `extensions/herdr-swarm.ts` 提供），当前 Pi 会话自动注册为 `@coordinator` 并打开右侧 Swarm 面板。
-- **Claude Code**：输入 `/herdr-swarm <任务描述>`（由 `~/.claude/commands/herdr-swarm.md` 提供）。
-- **Antigravity (`agy`)**：输入 `/herdr-swarm <任务描述>`（已全局安装至 `~/.gemini/config/skills/herdr-swarm/`，避免与 AGY 内置同构 `/swarm` 冲突）或直接描述使用 `herdr-swarm`。
-- **Codex / 其他支持 `~/.agents/skills` 的客户端**：直接告诉它「使用 `herdr-swarm` 组建异构蜂群完成……」。
+- **Pi**：直接输入 `/office-swarm <任务描述>`（由 `extensions/office-swarm.ts` 提供），当前 Pi 会话自动注册为 `@coordinator` 并打开右侧 Swarm 面板。
+- **Claude Code**：输入 `/office-swarm <任务描述>`（由 `~/.claude/commands/office-swarm.md` 提供）。
+- **Antigravity (`agy`)**：输入 `/office-swarm <任务描述>`（已全局安装至 `~/.gemini/config/skills/office-swarm/`，避免与 AGY 内置同构 `/swarm` 冲突）或直接描述使用 `office-swarm`。
+- **Codex / 其他支持 `~/.agents/skills` 的客户端**：直接告诉它「使用 `office-swarm` 组建异构蜂群完成……」。
 
 ### 方式二：在 Herdr Swarm 面板中可视化编排（UI 驱动）
 
@@ -71,10 +71,10 @@ python3 scripts/install.py --apply --replace --integrate-herdr-ui
 
 ## 核心 CLI 参考 (`swarm.py`)
 
-所有 Agent 与面板底层共用零第三方依赖的 Python 标准库核心 `~/.config/herdr-app/mods/swarm/swarm.py`：
+所有 Agent 与面板底层共用零第三方依赖的 Python 标准库核心 `~/.config/herdr-app/mods/office-swarm/swarm.py`：
 
 ```sh
-SWARM="python3 ~/.config/herdr-app/mods/swarm/swarm.py"
+SWARM="python3 ~/.config/herdr-app/mods/office-swarm/swarm.py"
 
 # 1. 查看本机已检出的异构 Agent 列表
 $SWARM agents
@@ -109,7 +109,7 @@ $SWARM complete --summary "全部模块验证通过并已合并。"
 
 ```sh
 npm test
-herdr-app check ./mods/swarm
+herdr-app check ./mods/office-swarm
 ```
 
 测试全部运行于临时隔离目录（`HERDR_SWARM_HOME` 与模拟 `hc` 状态），不会向真实运行中的 Agent 注入消息，也不会触碰真实用户数据库，也不读取你的全局 git 配置与 hook。
@@ -119,6 +119,6 @@ herdr-app check ./mods/swarm
 - **看板序号**：发帖在 `BEGIN IMMEDIATE` 写事务内分配 `#seq`，多个成员同时发帖不会撞号。
 - **不在写事务里做慢操作**：`hc run` / `hc send` / git 子进程都在提交之后执行，一次慢投递不会让其他成员发帖超时。
 - **投递先认领再发送**：调度器用一次条件更新认领某成员的未读，再复查终端状态后才 `hc send`，后台 daemon 与 CLI 不会重复投递；认领 18 秒后过期。
-- **共享文档三方合并**：`.herdr-swarm/` 里的 `CONTEXT.md`、`DECISIONS.md`、`handoffs/*.md` 以上次镜像出去的版本（`docs/.base/`）为基准做合并，多个 worktree 各自的修改都会保留。
+- **共享文档三方合并**：`.office-swarm/` 里的 `CONTEXT.md`、`DECISIONS.md`、`handoffs/*.md` 以上次镜像出去的版本（`docs/.base/`）为基准做合并，多个 worktree 各自的修改都会保留。
 - **面板轮询只读**：`snapshot` 不再同步文档；同步发生在 `init`、`add`、`post`、`handoff`、`context`、`switch`、`revive`、`board`、`status`。
 - **启动失败不留孤儿**：Coordinator 启动失败时回收刚建的蜂群；Worker 启动失败时保留为 `Stopped` 成员，可 `revive`、`switch` 或 `kill`。

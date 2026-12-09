@@ -1,4 +1,4 @@
-// Herdr Swarm: Antigravity-style heterogeneous multi-agent swarm panel.
+// Office Swarm: Antigravity-style heterogeneous multi-agent swarm panel.
 // 4-tab layout: Overview (Goal / Tasks / Threads / The team), Board (Search + Rich Feed + Composer),
 // Members (Heterogeneous CLI Engines + Worktree Handoffs + Hot-Swap), Graph (Hive Honeycomb + Mentions + Replay).
 import { View, div, svg, image, PathBuilder } from "gpui-kit";
@@ -84,22 +84,22 @@ function workerTone(member) {
 
 function memberAvatarPath(member, muted = false) {
   if (member?.role === "coordinator" || member?.name === "coordinator") {
-    return "mods/swarm/avatar-queen.svg";
+    return "mods/office-swarm/avatar-queen.svg";
   }
   if (muted || member?.lifecycle === "killed") {
-    return "mods/swarm/avatar-worker-muted.svg";
+    return "mods/office-swarm/avatar-worker-muted.svg";
   }
-  return `mods/swarm/avatar-worker-${workerTone(member)}.svg`;
+  return `mods/office-swarm/avatar-worker-${workerTone(member)}.svg`;
 }
 
 function memberBeePath(member, muted = false) {
   if (member?.role === "coordinator" || member?.name === "coordinator") {
-    return "mods/swarm/bee-queen.svg";
+    return "mods/office-swarm/bee-queen.svg";
   }
   if (muted) {
-    return "mods/swarm/bee-worker-muted.svg";
+    return "mods/office-swarm/bee-worker-muted.svg";
   }
-  return `mods/swarm/bee-worker-${workerTone(member)}.svg`;
+  return `mods/office-swarm/bee-worker-${workerTone(member)}.svg`;
 }
 
 function agentIcon(meta, size, color) {
@@ -199,7 +199,7 @@ function formatBoardTimestamp(epochSeconds) {
   const day = d.getDate();
   const hh = String(d.getHours()).padStart(2, "0");
   const mm = String(d.getMinutes()).padStart(2, "0");
-  return `${m}月${day}日 ${hh}:${mm}`;
+  return `${m}/${day} ${hh}:${mm}`;
 }
 
 function formatDurationSpan(posts) {
@@ -392,7 +392,7 @@ export default class SwarmPanel extends View {
     this.playbackTask = null;
     this.selectedHexId = "";
 
-    // Docs drawer state (.herdr-swarm/ worktree handoffs)
+    // Docs drawer state (.office-swarm/ worktree handoffs)
     this.activeDocTab = "CONTEXT.md";
 
     // Form fields
@@ -473,7 +473,7 @@ export default class SwarmPanel extends View {
     this.switchModelInput.on("blur", (_e, cx) => { this.inputFocused = false; cx.notify(); });
     this.switchModelInput.on("submit", (_e, cx) => this.submitSwitchEngine(cx));
 
-    this.docAppendInput = InputState.new({ placeholder: "Append note, decision, or handoff checkpoint to .herdr-swarm/…" });
+    this.docAppendInput = InputState.new({ placeholder: "Append note, decision, or handoff checkpoint to .office-swarm/…" });
     this.docAppendInput.on("focus", (_e, cx) => { this.inputFocused = true; cx.notify(); });
     this.docAppendInput.on("blur", (_e, cx) => { this.inputFocused = false; cx.notify(); });
     this.docAppendInput.on("submit", (_e, cx) => this.submitDocAppend(cx));
@@ -495,7 +495,7 @@ export default class SwarmPanel extends View {
         } else if (cmd === "toggle" || cmd === "collapse" || cmd === "expand") {
           this.toggleSidePanel(cmd, cx);
         } else if (cmd === "board") {
-          run("mod.open", { name: "swarm" });
+          run("mod.open", { name: "office-swarm" });
         } else if (cmd === "board-tab") {
           this.tab = "board";
           this.drawer = null;
@@ -626,9 +626,9 @@ export default class SwarmPanel extends View {
     const panel = findNode(root, "panel");
     const body = findNode(root, "panel-body");
     if (!panel || !body) return true;
-    const hasSwarmSlot = (body.children ?? []).some(c => c.id === "swarm");
+    const hasSwarmSlot = (body.children ?? []).some(c => c.id === "office-swarm");
     if (!hasSwarmSlot) return true;
-    return !panel.hidden && body.active === "swarm";
+    return !panel.hidden && body.active === "office-swarm";
   }
 
   toggleSidePanel(mode, cx) {
@@ -636,14 +636,14 @@ export default class SwarmPanel extends View {
     const panel = findNode(root, "panel");
     const body = findNode(root, "panel-body");
     if (!panel || !body) {
-      run("mod.open", { name: "swarm" });
+      run("mod.open", { name: "office-swarm" });
       return;
     }
-    const active = !panel.hidden && body.active === "swarm";
+    const active = !panel.hidden && body.active === "office-swarm";
     if (mode === "collapse" || (mode === "toggle" && active)) {
       run("layout.hide", { id: "panel" });
     } else {
-      run("layout.select", { stack: "panel-body", child: "swarm" });
+      run("layout.select", { stack: "panel-body", child: "office-swarm" });
       run("layout.show", { id: "panel" });
       this.refresh(cx, true);
     }
@@ -653,7 +653,7 @@ export default class SwarmPanel extends View {
   startEventWatch(cx) {
     if (this.watching) return;
     this.watching = true;
-    const eventsDir = `${home()}/.config/herdr-swarm/events`;
+    const eventsDir = `${home()}/.config/office-swarm/events`;
     cx.spawn(async cx => {
       try {
         await this.command(["agents"]);
@@ -676,7 +676,7 @@ export default class SwarmPanel extends View {
   }
 
   async command(args) {
-    const script = `${appHome()}/mods/swarm/swarm.py`;
+    const script = `${appHome()}/mods/office-swarm/swarm.py`;
     const res = await exec(this.python, [script, ...args], { timeout: 25000 });
     let parsed;
     try {
@@ -1082,7 +1082,7 @@ export default class SwarmPanel extends View {
         this.swarmGoalInput.set_value("");
         this.drawer = null;
         this.tab = "overview";
-        this.notice = `Swarm "${created.swarm?.title}" ready (.herdr-swarm/ initialized)`;
+        this.notice = `Swarm "${created.swarm?.title}" ready (.office-swarm/ initialized)`;
       } catch (err) {
         this.error = String(err?.message ?? err);
       } finally {
@@ -1236,7 +1236,7 @@ export default class SwarmPanel extends View {
         } else if (this.activeDocTab.startsWith("handoffs/")) {
           const member = this.activeDocTab.replace(/^handoffs\//, "").replace(/\.md$/, "");
           await this.command(["handoff", "--swarm", swarmId, "--member", member, "--notes", text, "--include-git"]);
-          this.notice = `Handoff checkpoint synced to .herdr-swarm/handoffs/${member}.md`;
+          this.notice = `Handoff checkpoint synced to .office-swarm/handoffs/${member}.md`;
         } else {
           await this.command(["context", "--swarm", swarmId, "--append", text]);
           this.notice = "CONTEXT.md updated & mirrored across all worktrees";
@@ -1310,7 +1310,7 @@ export default class SwarmPanel extends View {
             : `Retired @${member.name}`;
         } else if (action === "revive") {
           await this.command(["revive", "--swarm", swarmId, "--member", member.name]);
-          this.notice = `Revived @${member.name} with .herdr-swarm/ handoff context`;
+          this.notice = `Revived @${member.name} with .office-swarm/ handoff context`;
         } else if (action === "diff") {
           this.diffSnapshot = await this.command(["diff", "--swarm", swarmId, "--member", member.name]);
           this.drawer = "diff";
@@ -1553,7 +1553,7 @@ export default class SwarmPanel extends View {
                 c,
                 "hdr-docs",
                 compactHdr ? "Docs" : docsCount > 0 ? `Docs ${docsCount}` : "Docs",
-                "Worktree context & handoff Markdown files (.herdr-swarm/)",
+                "Worktree context & handoff Markdown files (.office-swarm/)",
                 (_e, cx) => this.openDocsDrawer(this.activeDocTab, cx),
                 this.drawer === "docs"
               )
@@ -1588,9 +1588,9 @@ export default class SwarmPanel extends View {
               this.ghostBtn(
                 c,
                 "hdr-expand",
-                svg("mods/swarm/expand.svg").size(13),
+                svg("mods/office-swarm/expand.svg").size(13),
                 "Open expanded Swarm window",
-                () => run("mod.open", { name: "swarm" })
+                () => run("mod.open", { name: "office-swarm" })
               )
             )
           )
@@ -1599,7 +1599,7 @@ export default class SwarmPanel extends View {
               this.ghostBtn(
                 c,
                 "hdr-refresh",
-                svg("mods/swarm/refresh.svg").size(12.5),
+                svg("mods/office-swarm/refresh.svg").size(12.5),
                 "Refresh swarm snapshot & worktree handoffs",
                 (_e, cx) => this.refresh(cx, true)
               )
@@ -1849,7 +1849,7 @@ export default class SwarmPanel extends View {
                   .cursor_pointer()
                   .hover(s => s.bg(c.cardHover).text_color(c.fg))
                   .on_click((_e, cx) => this.openDocsDrawer("CONTEXT.md", cx))
-                  .child(`.herdr-swarm/ · ${handoffCount} handoff${handoffCount === 1 ? "" : "s"}`)
+                  .child(`.office-swarm/ · ${handoffCount} handoff${handoffCount === 1 ? "" : "s"}`)
               )
           )
           .child(div().text_size(15.5).font_semibold().text_color(c.fg).child(headline))
@@ -1889,7 +1889,7 @@ export default class SwarmPanel extends View {
                   .bg(allTasksDone ? c.greenSoft : c.cardRaised)
                   .child(
                     allTasksDone
-                      ? svg("mods/swarm/check.svg").size(12).text_color(c.green)
+                      ? svg("mods/office-swarm/check.svg").size(12).text_color(c.green)
                       : div().size(7).rounded(4).bg(summary.total > 0 ? c.blue : c.dim)
                   )
               )
@@ -1902,7 +1902,7 @@ export default class SwarmPanel extends View {
                   .child(div().text_size(13.5).text_color(c.muted).child("tasks done"))
               )
               .child(
-                svg(this.tasksExpanded ? "mods/swarm/chev-down.svg" : "mods/swarm/chev-down.svg")
+                svg(this.tasksExpanded ? "mods/office-swarm/chev-down.svg" : "mods/office-swarm/chev-down.svg")
                   .size(14)
                   .text_color(c.dim)
               )
@@ -2013,7 +2013,7 @@ export default class SwarmPanel extends View {
                                 )
                                 .child(div().text_size(12.5).text_color(c.muted).child(`${th.done_count}/${th.total_count}`))
                                 .child(
-                                  svg(expanded ? "mods/swarm/chev-down.svg" : "mods/swarm/chev-right.svg")
+                                  svg(expanded ? "mods/office-swarm/chev-down.svg" : "mods/office-swarm/chev-right.svg")
                                     .size(13)
                                     .text_color(c.dim)
                                 )
@@ -2275,7 +2275,7 @@ export default class SwarmPanel extends View {
               .border_color(c.border)
               .bg(c.inputBg)
               .items_center()
-              .child(svg("mods/swarm/search.svg").size(14).flex_none().text_color(c.dim))
+              .child(svg("mods/office-swarm/search.svg").size(14).flex_none().text_color(c.dim))
               .child(
                 Input.new(this.searchInput)
                   .flex_1()
@@ -2321,7 +2321,7 @@ export default class SwarmPanel extends View {
                 this.showFilterBar = !this.showFilterBar;
                 cx.notify();
               })
-              .child(svg("mods/swarm/filter.svg").size(15).text_color(hasFilters ? c.blue : c.muted))
+              .child(svg("mods/office-swarm/filter.svg").size(15).text_color(hasFilters ? c.blue : c.muted))
           )
       )
       // Collapsible Filter Chip Strip
@@ -2519,7 +2519,7 @@ export default class SwarmPanel extends View {
                   .cursor_pointer()
                   .tooltip("Post to shared board & wake @mentioned members")
                   .on_click((_e, cx) => this.submitBoardPost(cx))
-                  .child(svg("mods/swarm/send.svg").size(14))
+                  .child(svg("mods/office-swarm/send.svg").size(14))
               )
           )
       );
@@ -2670,7 +2670,7 @@ export default class SwarmPanel extends View {
                 .child(actionChip(`act-keep-${m.name}`, m.hasPane ? "Focus" : "Tab", "Keep terminal open as a tab", (_e, cx) => this.memberAction("keep", m, cx)))
                 .child(actionChip(`act-steer-${m.name}`, "Steer", "Send direct off-board terminal message", (_e, cx) => this.memberAction("steer", m, cx)))
             )
-            .child(actionChip(`act-handoff-${m.name}`, "Handoff Doc", "Open .herdr-swarm/ handoff checkpoint", (_e, cx) => this.memberAction("handoff", m, cx)))
+            .child(actionChip(`act-handoff-${m.name}`, "Handoff Doc", "Open .office-swarm/ handoff checkpoint", (_e, cx) => this.memberAction("handoff", m, cx)))
             .child(actionChip(`act-at-${m.name}`, "@Board", "Mention on shared board", (_e, cx) => this.prefillMention(m.name, cx)))
             .when(m.agent_key !== "human", x =>
               x.child(actionChip(`act-switch-${m.name}`, "Switch Engine", "Hot-swap CLI agent (auto-snapshots git checkpoint into handoff doc)", (_e, cx) => this.memberAction("switch", m, cx)))
@@ -2866,13 +2866,13 @@ export default class SwarmPanel extends View {
           .flex_none()
           .items_center()
           .child(
-            ctrlIconBtn("rp-first", "mods/swarm/skip-start.svg", "Jump to post #1", (_e, cx) => {
+            ctrlIconBtn("rp-first", "mods/office-swarm/skip-start.svg", "Jump to post #1", (_e, cx) => {
               this.stopPlayback();
               this.setReplaySeq(maxSeq ? 1 : null, cx);
             })
           )
           .child(
-            ctrlIconBtn("rp-prev", "mods/swarm/chev-left.svg", "Previous post", (_e, cx) => {
+            ctrlIconBtn("rp-prev", "mods/office-swarm/chev-left.svg", "Previous post", (_e, cx) => {
               this.stopPlayback();
               this.setReplaySeq(Math.max(1, curSeq - 1), cx);
             })
@@ -2880,14 +2880,14 @@ export default class SwarmPanel extends View {
           .child(
             ctrlIconBtn(
               "rp-play",
-              this.replayPlaying ? "mods/swarm/pause.svg" : "mods/swarm/play.svg",
+              this.replayPlaying ? "mods/office-swarm/pause.svg" : "mods/office-swarm/play.svg",
               this.replayPlaying ? "Pause replay (Space)" : "Play timeline replay (Space)",
               (_e, cx) => this.togglePlayback(cx),
               true
             )
           )
           .child(
-            ctrlIconBtn("rp-next", "mods/swarm/chev-right.svg", "Next post", (_e, cx) => {
+            ctrlIconBtn("rp-next", "mods/office-swarm/chev-right.svg", "Next post", (_e, cx) => {
               this.stopPlayback();
               const next = curSeq + 1;
               this.setReplaySeq(next >= maxSeq ? null : next, cx);
@@ -3028,7 +3028,7 @@ export default class SwarmPanel extends View {
                   cx.notify();
                 })
                 .child(div().text_size(12).text_color(c.muted).child(this.replayPacing === "even" ? "Even pacing" : "Real time"))
-                .child(svg("mods/swarm/chev-down.svg").size(11).text_color(c.dim))
+                .child(svg("mods/office-swarm/chev-down.svg").size(11).text_color(c.dim))
             )
           )
           // Speed cycler
@@ -3272,7 +3272,7 @@ export default class SwarmPanel extends View {
             this.selectedHexId = this.selectedHexId === "coordinator" ? "" : "coordinator";
             cx.notify();
           })
-          .child(image("mods/swarm/bee-queen.svg").w(queenSize).h(queenSize).flex_none())
+          .child(image("mods/office-swarm/bee-queen.svg").w(queenSize).h(queenSize).flex_none())
           .child(
             div()
               .text_size(compactHex ? 11.5 : 13.5)
@@ -3626,7 +3626,7 @@ export default class SwarmPanel extends View {
         .bg(c.card)
         .border_t(1)
         .border_color(c.borderSubtle)
-        .child(image("mods/swarm/avatar-queen.svg").w(24).h(24).rounded(6).flex_none())
+        .child(image("mods/office-swarm/avatar-queen.svg").w(24).h(24).rounded(6).flex_none())
         .child(
           v_flex()
             .flex_1()
@@ -3682,7 +3682,7 @@ export default class SwarmPanel extends View {
   }
 
   // ---------------------------------------------------------------------------
-  // Drawers: Worktree Docs (.herdr-swarm/), New Swarm, Add Member, Steer, Switch Engine, Diff
+  // Drawers: Worktree Docs (.office-swarm/), New Swarm, Add Member, Steer, Switch Engine, Diff
   // ---------------------------------------------------------------------------
 
   renderDocsDrawer(c) {
@@ -3718,7 +3718,7 @@ export default class SwarmPanel extends View {
               .flex_1()
               .min_w(0)
               .gap(2)
-              .child(div().font_semibold().text_size(13.5).text_color(c.fg).child("Worktree Context & Handoffs (.herdr-swarm/)"))
+              .child(div().font_semibold().text_size(13.5).text_color(c.fg).child("Worktree Context & Handoffs (.office-swarm/)"))
               .child(div().truncate().text_size(11).text_color(c.dim).child("Mirrored across all Herdr worktrees (git info/exclude clean) · KV-cache-friendly progressive handoff"))
           )
           .child(
@@ -3907,7 +3907,7 @@ export default class SwarmPanel extends View {
               .child("Back")
           )
       )
-      .child(div().text_size(12).text_color(c.dim).child("Coordinate Claude Code, Codex, Pi, Antigravity & Grok across Herdr git worktrees with .herdr-swarm/ doc handoffs."))
+      .child(div().text_size(12).text_color(c.dim).child("Coordinate Claude Code, Codex, Pi, Antigravity & Grok across Herdr git worktrees with .office-swarm/ doc handoffs."))
       .child(
         Input.new(this.swarmTitleInput)
           .h(34)
@@ -4093,7 +4093,7 @@ export default class SwarmPanel extends View {
         h_flex()
           .gap(6)
           .flex_wrap()
-          .child(chip("ws-worktree", "worktree · Isolated Git Branch + .herdr-swarm/", this.newMemberWorkspace === "worktree", (_e, cx) => {
+          .child(chip("ws-worktree", "worktree · Isolated Git Branch + .office-swarm/", this.newMemberWorkspace === "worktree", (_e, cx) => {
             this.newMemberWorkspace = "worktree"; cx.notify();
           }))
           .child(chip("ws-inherit", "inherit · Shared Repo", this.newMemberWorkspace === "inherit", (_e, cx) => {
@@ -4269,7 +4269,7 @@ export default class SwarmPanel extends View {
             v_flex()
               .gap(2)
               .child(div().text_size(12.5).font_semibold().text_color(c.fg).child(`Hot-Swap @${this.switchTarget} Agent Engine`))
-              .child(div().text_size(11).text_color(c.dim).child("Snapshots git status/diff into .herdr-swarm/handoffs/ and boots replacement in the same worktree."))
+              .child(div().text_size(11).text_color(c.dim).child("Snapshots git status/diff into .office-swarm/handoffs/ and boots replacement in the same worktree."))
           )
           .child(
             div()
@@ -4330,7 +4330,7 @@ export default class SwarmPanel extends View {
       .items_center()
       .justify_center()
       .bg(c.bg)
-      .child(image("mods/swarm/avatar-queen.svg").w(60).h(60).rounded(14))
+      .child(image("mods/office-swarm/avatar-queen.svg").w(60).h(60).rounded(14))
       .child(div().font_semibold().text_size(15.5).text_color(c.fg).child("No active swarm in this space"))
       .child(
         div()
@@ -4363,7 +4363,7 @@ export default class SwarmPanel extends View {
           .text_center()
           .text_size(11.5)
           .text_color(c.dim)
-          .child("Or invoke /herdr-swarm inside any agent terminal.")
+          .child("Or invoke /office-swarm inside any agent terminal.")
       );
   }
 

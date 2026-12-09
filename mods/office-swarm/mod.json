@@ -7,15 +7,15 @@
   },
   "palette": [
     {
-      "title": "Swarm: Open Multi-Agent Board",
+      "title": "Office Swarm: Open Multi-Agent Board",
       "command": "mod.open",
-      "args": { "name": "swarm" },
+      "args": { "name": "office-swarm" },
       "words": "swarm board agents antigravity agy claude codex pi"
     },
     {
-      "title": "Swarm: Open Board in New Tab",
+      "title": "Office Swarm: Open Board in New Tab",
       "command": "tab.new",
-      "args": { "name": "Swarm", "mod": "swarm" },
+      "args": { "name": "Office Swarm", "mod": "office-swarm" },
       "words": "swarm tab multi-agent"
     }
   ]

@@ -1,6 +1,6 @@
 {
   "global": {
-    "cmd-alt-s": "swarm.toggle",
-    "cmd-shift-s": { "command": "mod.open", "args": { "name": "swarm" } }
+    "cmd-alt-s": "office-swarm.toggle",
+    "cmd-shift-s": { "command": "mod.open", "args": { "name": "office-swarm" } }
   }
 }

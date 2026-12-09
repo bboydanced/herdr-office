@@ -10,7 +10,7 @@ import unittest
 from unittest import mock
 
 PROJECT = Path(__file__).resolve().parents[1]
-SWARM_SCRIPT = PROJECT / "mods/swarm/swarm.py"
+SWARM_SCRIPT = PROJECT / "mods/office-swarm/swarm.py"
 
 
 class SwarmCoreTests(unittest.TestCase):
@@ -385,7 +385,7 @@ else:
         self.assertEqual(backend["branch"], wt_branch)
         self.assertTrue(any("Switched @backend engine" in p["body"] for p in snap["active"]["posts"]))
         # Switch MUST have auto-captured uncommitted worktree checkpoint into handoffs/backend.md
-        ho_file = Path(wt_cwd) / ".herdr-swarm/handoffs/backend.md"
+        ho_file = Path(wt_cwd) / ".office-swarm/handoffs/backend.md"
         self.assertTrue(ho_file.is_file())
         ho_text = ho_file.read_text(encoding="utf-8")
         self.assertIn("Auto-Captured Engine Switch Snapshot", ho_text)
@@ -405,10 +405,10 @@ else:
         )
         swarm_id = init["swarm"]["swarm_id"]
 
-        # 1. .herdr-swarm/ mirrored into repo while keeping git status 100% clean via .git/info/exclude
-        self.assertTrue((self.repo / ".herdr-swarm/INDEX.md").is_file())
-        self.assertTrue((self.repo / ".herdr-swarm/CONTEXT.md").is_file())
-        self.assertTrue((self.repo / ".herdr-swarm/DECISIONS.md").is_file())
+        # 1. .office-swarm/ mirrored into repo while keeping git status 100% clean via .git/info/exclude
+        self.assertTrue((self.repo / ".office-swarm/INDEX.md").is_file())
+        self.assertTrue((self.repo / ".office-swarm/CONTEXT.md").is_file())
+        self.assertTrue((self.repo / ".office-swarm/DECISIONS.md").is_file())
         st = subprocess.run(["git", "status", "--porcelain"], cwd=self.repo, capture_output=True, text=True, check=True)
         self.assertEqual(st.stdout.strip(), "", msg=f"git status polluted: {st.stdout}")
 
@@ -461,13 +461,13 @@ else:
         )
 
         # Verify shared CONTEXT.md & DECISIONS.md were mirrored cleanly into the isolated worktree
-        self.assertIn("token bucket limiter", (wt_cwd / ".herdr-swarm/DECISIONS.md").read_text(encoding="utf-8"))
-        self.assertIn("JSON envelope", (wt_cwd / ".herdr-swarm/CONTEXT.md").read_text(encoding="utf-8"))
+        self.assertIn("token bucket limiter", (wt_cwd / ".office-swarm/DECISIONS.md").read_text(encoding="utf-8"))
+        self.assertIn("JSON envelope", (wt_cwd / ".office-swarm/CONTEXT.md").read_text(encoding="utf-8"))
         wt_st = subprocess.run(["git", "status", "--porcelain"], cwd=wt_cwd, capture_output=True, text=True, check=True)
         self.assertEqual(wt_st.stdout.strip(), "", msg=f"worktree git status polluted: {wt_st.stdout}")
 
         # 4. Worker edits handoff doc directly inside its worktree AND appends via CLI -> harvested back to main repo!
-        wt_ho = wt_cwd / ".herdr-swarm/handoffs/e2e-runner.md"
+        wt_ho = wt_cwd / ".office-swarm/handoffs/e2e-runner.md"
         self.assertTrue(wt_ho.is_file())
         wt_ho.write_text(wt_ho.read_text(encoding="utf-8") + "\n## Direct Edit\n- Scenario A-D passing.\n", encoding="utf-8")
         # Bump mtime slightly so harvest detects direct worktree edit deterministically
@@ -484,7 +484,7 @@ else:
             "--next",
             "Await @verifier review",
         )
-        main_ho = (self.repo / ".herdr-swarm/handoffs/e2e-runner.md").read_text(encoding="utf-8")
+        main_ho = (self.repo / ".office-swarm/handoffs/e2e-runner.md").read_text(encoding="utf-8")
         self.assertIn("Scenario A-D passing", main_ho)
         self.assertIn("E2E A-D implemented", main_ho)
 
@@ -607,14 +607,14 @@ else:
         swarm_id = self._new_swarm("Shared Decisions")
         wt_a = Path(self._add(swarm_id, "a", workspace="worktree")["added"][0]["cwd"])
         wt_b = Path(self._add(swarm_id, "b", workspace="worktree")["added"][0]["cwd"])
-        mirrors = [self.repo / ".herdr-swarm", wt_a / ".herdr-swarm", wt_b / ".herdr-swarm"]
+        mirrors = [self.repo / ".office-swarm", wt_a / ".office-swarm", wt_b / ".office-swarm"]
 
         def append(path: Path, line: str) -> None:
             path.write_text(path.read_text(encoding="utf-8") + line + "\n", encoding="utf-8")
 
         # Two workers record decisions in their own worktrees between syncs: both must survive everywhere
-        append(wt_a / ".herdr-swarm/DECISIONS.md", "- A: handlers use snake_case")
-        append(wt_b / ".herdr-swarm/DECISIONS.md", "- B: API returns Result<T>")
+        append(wt_a / ".office-swarm/DECISIONS.md", "- A: handlers use snake_case")
+        append(wt_b / ".office-swarm/DECISIONS.md", "- B: API returns Result<T>")
         self.run_cli("post", "--swarm", swarm_id, "--from", "a", "--body", "@coordinator decisions recorded")
         for mirror in mirrors:
             text = (mirror / "DECISIONS.md").read_text(encoding="utf-8")
@@ -622,7 +622,7 @@ else:
             self.assertIn("- B: API returns Result<T>", text, msg=str(mirror))
 
         # A direct worktree edit and a CLI write to the same file are merged as well
-        append(wt_b / ".herdr-swarm/DECISIONS.md", "- B2: paginate with cursors")
+        append(wt_b / ".office-swarm/DECISIONS.md", "- B2: paginate with cursors")
         self.run_cli("context", "--swarm", swarm_id, "--decision", "C: errors use problem+json")
         for mirror in mirrors:
             text = (mirror / "DECISIONS.md").read_text(encoding="utf-8")
@@ -631,14 +631,14 @@ else:
             self.assertEqual(text.count("- B2: paginate with cursors"), 1)
 
         # snapshot (polled by the UI) only reads: it neither harvests worktree edits nor rewrites any mirror
-        append(wt_a / ".herdr-swarm/handoffs/a.md", "- Direct note not synced yet")
+        append(wt_a / ".office-swarm/handoffs/a.md", "- Direct note not synced yet")
         before = {p: p.stat().st_mtime_ns for m in mirrors for p in m.rglob("*.md")}
         snap = self.run_cli("snapshot", "--swarm", swarm_id)
         self.assertEqual(before, {p: p.stat().st_mtime_ns for m in mirrors for p in m.rglob("*.md")})
         a_doc = next(h for h in snap["active"]["docs"]["handoffs"] if h["member"] == "a")
         self.assertNotIn("Direct note not synced yet", a_doc["content"])
         self.run_cli("post", "--swarm", swarm_id, "--from", "a", "--body", "@coordinator handoff updated")
-        self.assertIn("Direct note not synced yet", (self.repo / ".herdr-swarm/handoffs/a.md").read_text(encoding="utf-8"))
+        self.assertIn("Direct note not synced yet", (self.repo / ".office-swarm/handoffs/a.md").read_text(encoding="utf-8"))
 
     def test_spawn_failure_leaves_no_orphans(self) -> None:
         fail_run = {"TEST_HC_FAIL_RUN": "1"}
@@ -658,7 +658,7 @@ else:
         flaky = next(m for m in self.run_cli("snapshot", "--swarm", swarm_id)["active"]["members"] if m["name"] == "flaky")
         self.assertEqual((flaky["lifecycle"], flaky["state"], flaky["terminal_address"]), ("stopped", "stopped", None))
         self.assertTrue(Path(flaky["cwd"]).is_dir())
-        self.assertTrue((Path(flaky["cwd"]) / ".herdr-swarm/handoffs/flaky.md").is_file())
+        self.assertTrue((Path(flaky["cwd"]) / ".office-swarm/handoffs/flaky.md").is_file())
 
         revived = self.run_cli("revive", "--swarm", swarm_id, "--member", "flaky")
         self.assertTrue(revived["revived"])
