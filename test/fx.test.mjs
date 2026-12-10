@@ -32,9 +32,13 @@ const fxModule = `data:text/javascript,${encodeURIComponent(src
 const F = await import(fxModule);
 const FX = (await import(`data:text/javascript,${encodeURIComponent(assets)}`)).FX;
 const bugs = readFileSync(new URL("../mods/office-agents/bugs.js", import.meta.url), "utf8");
+const aimAssets = readFileSync(new URL("../mods/office-agents/fx/aim/assets.js", import.meta.url), "utf8");
+const aimModule = `data:text/javascript,${encodeURIComponent(aimAssets)}`;
+const { AIM_DIRECTIONS, BOSS_AIM } = await import(aimModule);
 const H = await import(`data:text/javascript,${encodeURIComponent(bugs
   .replace(/^import \{ div, image \} from "gpui-kit";$/m, mock)
   .replace(/^import \{ FX \} from "\.\/fx\/assets\.js";$/m, `const FX = ${JSON.stringify(FX)};`)
+  .replace(/^import \{ AIM_DIRECTIONS, BOSS_AIM \} from "\.\/fx\/aim\/assets\.js";$/m, `import { AIM_DIRECTIONS, BOSS_AIM } from ${JSON.stringify(aimModule)};`)
   .replace(/^import \{ FX_END, pickBossSkill, place \} from "\.\/fx\.js";$/m, `import { FX_END, pickBossSkill, place } from ${JSON.stringify(fxModule)};`))}`);
 
 // ---- the assets ----
@@ -55,6 +59,26 @@ for (const name of F.BOSS_FX) {
   ok(fx.h <= 136 && fx.w <= 320, `${name}: ${fx.w}x${fx.h}, as tall as the boss's band at most`);
   ok(fx.ox >= 0 && fx.ox <= fx.w && fx.oy >= 0 && fx.oy <= fx.h, `${name}: its point (${fx.ox}, ${fx.oy}) in its box`);
   ok(name === F.BOSS_CHARGE ? fx.loop === true : !fx.loop && fx.ms >= 500 && fx.ms <= 5000, `${name}: ${fx.loop ? "a loop" : `${fx.ms} ms`}`);
+}
+function webpDuration(webp) {
+  let duration = 0;
+  for (let i = 12; i + 8 <= webp.length;) {
+    const size = webp.readUInt32LE(i + 4);
+    if (webp.toString("ascii", i, i + 4) === "ANMF") duration += webp.readUIntLE(i + 20, 3);
+    i += 8 + size + size % 2;
+  }
+  return duration;
+}
+for (const name of F.BOSS_SKILLS) {
+  const spell = BOSS_AIM[name];
+  const original = readFileSync(new URL(`../mods/office-agents/fx/${name}.webp`, import.meta.url));
+  ok(spell.aim.length === AIM_DIRECTIONS && spell.ms === webpDuration(original) && spell.hit > 0 && spell.hit < spell.ms,
+    `${name} has a full set of bearings and preserves the original timeline`);
+  for (const [index, frame] of spell.aim.entries()) {
+    const file = readFileSync(new URL(`../mods/office-agents/fx/aim/${name}-${index}.webp`, import.meta.url));
+    ok(webpDuration(file) === spell.ms && Math.abs(Math.hypot(frame.dx, frame.dy) - spell.range) < 0.001,
+      `${name}/${index} stays animated and retains the original hand-to-target distance`);
+  }
 }
 ok(Object.values(F.PLAYS).every((name) => !FX[name].loop), "what you do plays once");
 for (const name of F.LUCKY) {
@@ -309,7 +333,7 @@ const call = (n, k, arg) => n.calls.find((c) => c[0] === k && (arg === undefined
   const lx = call(outer, "loop", "left")?.[2], ly = call(outer.kids[0], "loop", "top")?.[2];
   ok(lx && lx.from === b.x.from && lx.to === b.x.to && lx.period === b.x.period, "across: a native loop between its two points");
   ok(ly && ly.from === 0 && ly.to === b.y.to - b.y.from && ly.period === b.y.period, "up and down: another, no renders");
-  const hit = () => find(`bug-hit-${b.id}`), bolt = () => find(`bug-missile-${b.id}-0`);
+  const hit = () => find(`bug-hit-${b.id}`), cast = () => find(`bug-cast-${b.id}`);
   ok(call(hit(), "on_mouse_down", "left") && call(hit(), "on_mouse_down", "right"), "either button can target a bug");
   let stopped = 0;
   const ecx = { ...cx, stop_propagation: () => stopped++ };
@@ -322,22 +346,30 @@ const call = (n, k, arg) => n.calls.find((c) => c[0] === k && (arg === undefined
   press("left");
   ok(stopped === 1 && hunt.swallow() && !hunt.swallow(), "bug press stops propagation; release is not a lucky click");
   ok(hunt.firing() && renders === n + 1 && squashes === 0 && !b.strike.death, "a click starts the cast without killing the bug");
-  ok(bolt().s.left === from.x && bolt().s.top === from.y && hit().s.opacity === 1, "bolt starts at the hand and the sprite is still fully visible");
+  const { frame, scale, hit: impactMs, ms } = b.strike.aim;
+  const near = (a, b) => Math.abs(a - b) < 0.001;
+  ok(near(cast().s.left + frame.ox * scale, from.x) && near(cast().s.top + frame.oy * scale, from.y) && hit().s.opacity === 1,
+    "original spell starts at the hand and the sprite is still fully visible");
   ok(find(`bug-${b.id}`).s.left === 240 + sprite.ox && find(`bug-${b.id}`).s.top === 400 + sprite.oy, "the live sprite is pinned at its painted position, even at 2x zoom");
   stay.f(cx);
   ok(hunt.bugs.includes(b), "natural expiry does not interrupt a strike");
-  timers.shift().f(cx);
-  ok(bolt().s.left === 240 + sprite.w / 2 && bolt().s.top === 400 + sprite.h / 2 && call(bolt(), "transition", "left")[2].duration === b.strike.ms, "the native flight ends at the sprite center");
-  ok(hit().s.opacity === 1 && squashes === 0 && timers[0].ms >= b.strike.ms, "no fade or score before arrival");
+  const ready = timers.shift();
+  ready.f(cx);
+  ok(near(cast().s.left + (frame.ox + frame.dx) * scale, 240 + sprite.w / 2)
+    && near(cast().s.top + (frame.oy + frame.dy) * scale, 400 + sprite.h / 2)
+    && call(cast(), "transition", "left")[2].duration + ready.ms === impactMs, "the original impact reaches the center of the zoomed sprite");
+  ok(hit().s.opacity === 1 && squashes === 0 && timers[0].ms >= impactMs, "no fade or score before arrival");
   pick({ local_position: { x: 20, y: 64 } }, ecx);
   press("left");
-  ok(timers.length === 1, "a repeat press does not start a second strike");
+  ok(timers.length === 2, "a repeat press does not start a second strike");
   timers.shift().f(cx);
-  ok(!hunt.firing() && !bolt() && squashes === 1 && H.BUG_DEATH.includes(b.strike.death), "arrival plays the impact and counts once");
+  ok(!hunt.firing() && cast() && squashes === 1 && H.BUG_DEATH.includes(b.strike.death), "arrival scores once while the original spell plays out");
   ok(hit().s.opacity === 0 && call(hit(), "transition", "opacity")[2].duration >= 500 && find(`bug-impact-${b.id}`), "the original sprite fades gradually with the impact");
-  ok(timers[0].ms === FX[b.strike.death].ms - F.FX_END, "impact stays for the animation");
+  ok(timers[0].ms === ms - F.FX_END && timers[1].ms === FX[b.strike.death].ms - F.FX_END, "spell and impact each keep their original duration");
   timers.shift().f(cx);
-  ok(!find(`bug-${b.id}`), "gone when the impact ends");
+  ok(!cast() && hit(), "the spell can finish while the bug's impact remains");
+  timers.shift().f(cx);
+  ok(!find(`bug-${b.id}`), "gone when both effects end");
   timers = [];
   hunt.bugs = []; hunt.spawn(cx);
   const m = renders;
@@ -347,7 +379,7 @@ const call = (n, k, arg) => n.calls.find((c) => c[0] === k && (arg === undefined
 
 {
   // Pick the same random bucket twice, then the opposite bucket: no repeats,
-  // all three travel styles, and every missile arrives before the impact.
+  // and each strike draws the aimed version of the exact right-click spell.
   let roll = 0;
   const hunt = new H.BugHunt(() => true, () => {}, () => roll);
   hunt.box = { width: 368, height: 800 };
@@ -363,24 +395,23 @@ const call = (n, k, arg) => n.calls.find((c) => c[0] === k && (arg === undefined
     const hit = all(stage()).find((n) => n.s.id === `bug-hit-${b.id}`);
     roll = castRoll;
     call(hit, "on_mouse_down", "right")[2](ev(8, 8), ecx);
-    call(stage(), "on_mouse_down", "right")[2](ev(288, 500), ecx);
-    const { skill, ms, to } = b.strike;
-    const group = () => all(stage()).find((n) => n.s.id === `bug-bolt-${b.id}-${skill}`);
-    const spread = new Set(group().kids.map((n) => `${n.s.left},${n.s.top}`)).size;
+    call(stage(), "on_mouse_down", "right")[2](ev(8, 76), ecx);
+    const { skill, hit: hitMs, index } = b.strike.aim;
+    const art = () => hunt.draw(hand).flatMap((node) => all(node.__node)).find((n) => n.s.id === `bug-cast-art-${b.id}`);
+    ok(index > AIM_DIRECTIONS / 2 && art()?.arg.endsWith(`/aim/${skill}-${index}.webp`), `${skill} aims up and left with the original WebP frames`);
     timers[2].f(cx);
-    ok(group().kids.every((n) => {
-      const glide = call(n, "transition", "left")[2];
-      return n.s.left === to.x && n.s.top === to.y && glide.delay + glide.duration === ms;
-    }), `${skill} lands every projectile together on the target`);
-    ok(!b.strike.death && timers[3].ms >= ms && !hunt.swallow(), `${skill} waits for arrival and a right press needs no lucky-click suppression`);
-    const pixels = group().kids[0].kids.map((n) => n.s.bg).join();
+    ok(!b.strike.death && timers[3].ms >= hitMs && !hunt.swallow(), `${skill} waits for arrival and a right press needs no lucky-click suppression`);
+    roll = 0; // the shorter poof ends before the ice spell's lingering frost
     timers[3].f(cx);
-    timers[4].f(cx);
-    return { skill, ms, spread, pixels };
+    const first = timers[3].ms + timers[5].ms < timers[4].ms ? 5 : 4;
+    timers[first].f(cx);
+    if (skill === "ice-lance-throw") ok(first === 5 && art() && b.strike.deathDone, "ice can keep playing after the bug's own effect ends");
+    timers[9 - first].f(cx);
+    ok(!hunt.bugs.includes(b), `${skill} cleans up once both animations finish`);
+    return { skill, hitMs };
   });
   ok(scenes.map((s) => s.skill).join() === F.BOSS_SKILLS.join(), "bug strikes roll all three styles without repeating a consecutive cast");
-  ok(scenes.map((s) => s.spread).join() === "3,1,1" && new Set(scenes.map((s) => s.pixels)).size === 3, "distinct missile volley, lightning bolt, and ice lance visuals");
-  ok(scenes[1].ms < scenes[0].ms && scenes[0].ms < scenes[2].ms, "lightning is fastest and the lance takes the longest");
+  ok(scenes[1].hitMs < scenes[0].hitMs && scenes[0].hitMs < scenes[2].hitMs, "each original spell has its own impact timing");
 }
 
 // ---- the other mods' copies ----

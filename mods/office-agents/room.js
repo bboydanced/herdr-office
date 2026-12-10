@@ -23,13 +23,9 @@ const BOOKS = ["#f0645a", "#f6d36a", "#8fc6ea", "#a6da95", "#c6aee8", "#f29a86"]
 const seeded = (s) => () => (s = (s * 16807) % 2147483647) / 2147483647;
 const twinkler = (id) => (el, key, from, to, period) => el.id(`${id}-${key}`).loop("opacity", { from, to, period });
 
-// The windows onto the city (in cells: left, top, width, height), and their
-// glass in points, for what shows through it (season.js).
+// The windows onto the city (in cells: left, top, width, height).
 const SIDE_WINDOWS = [[14, 2, 27, 13], [57, 2, 27, 13]];
 const BOSS_WINDOWS = [[3, 3, 44, 22], [328, 3, 50, 22]];
-const glassOf = ([x, y, w, h]) => ({ x: (x + 1) * 2, y: (y + 1) * 2, width: (w - 2) * 2, height: (h - 2) * 2 });
-export const SIDE_GLASS = SIDE_WINDOWS.map(glassOf);
-export const BOSS_GLASS = BOSS_WINDOWS.map(glassOf);
 
 // Things whose left edge (in cells) is past `shown` points are left out: what
 // holds the picture clips them anyway, and every block is a node to lay out.

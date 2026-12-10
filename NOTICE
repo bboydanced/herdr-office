@@ -45,16 +45,6 @@ follows the limits display of herdr-pixel-hq-plus by NebulaTris
 (https://github.com/NebulaTris/herdr-pixel-hq-plus), whose statusline-cache format
 the collector also reads. The implementation here is original.
 
-The seasons' snow and shooting stars (mods/office-agents/season.js) are a port
-to Herdr's blocks and transitions of the Snow and Shooting stars effects of
-pixelfx (https://github.com/patch-gg/pixelfx), Copyright (c) 2026 Patch, MIT
-License, whose snow recipe (depths falling at their own speeds with a sway, a
-wind, flakes settling on a drift) is adapted from Sprite Fusion's snow
-(https://www.spritefusion.com/pixel-art-vfx/snow) and whose glints from Sprite
-Fusion's sparkle (https://www.spritefusion.com/pixel-art-vfx/sparkle), both
-Copyright (c) 2026 Hugo Duprez, MIT License: the same palettes, depths,
-speeds and angles, redrawn as moving blocks.
-
 The pixel effects in mods/office-agents/fx (spell-charge, spawn-portal,
 collect-burst, respawn-beam, poof, soul-rise and blink-in, the boss's
 arcane-missiles, chain-lightning, ice-lance-throw, level-up and boss-charge,
@@ -71,8 +61,7 @@ Patch, MIT License, which adapt Sprite Fusion's open-source pixel art VFX
 (https://www.spritefusion.com/pixel-art-vfx), Copyright (c) 2026 Hugo Duprez,
 MIT License.
 
-The seasons themselves (snow over the holidays, a winter hat on the staff) are
-inspired by Obsidian Prism (https://github.com/RMvdesi/obsidian-prism),
+The staff's holiday hats are inspired by Obsidian Prism (https://github.com/RMvdesi/obsidian-prism),
 Copyright (C) 2026 RMvdesi, GPL-3.0. No code or art is copied from it; the
 Santa hat in mods/office-agents/figure.js is drawn here. So are the
 mascots (mods/office-mascots): its "All Four" companions gave the
