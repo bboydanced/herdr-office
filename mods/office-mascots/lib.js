@@ -45,13 +45,15 @@ const APPROACH = 120;                         // points a second walking to a sh
 const HOP_STAND = [900, 2_200];               // up there before hopping down again
 const HOP_REST = /** @type {[number, number]} */ ([450, 1_400]); // on the floor between bounces
 export const PROP = 14;                       // a flower or a mushroom
-export const MINI = 18;                       // a little agent, a touch bigger so it reads
+export const MINI = 22;                       // a little agent, bigger so it reads crisply
 export const ITEM_FALL = 300;                 // a knocked flower or mushroom drops this long
 const ITEM_BACK = [6_000, 14_000];            // until it is back on its shelf
 const MINI_BACK = [8_000, 18_000];            // until a eaten little agent is back
 const REACH = 22;                             // what a landing covers either side of it
 export const GROW = 0.25;                     // a mushroom eaten makes a mascot this much bigger
 export const BIG = 1.5;                       // and no bigger
+export const MUSHROOM_MS = 20_000;            // mushroom growth wears off so sizes stay balanced
+export const POP_MS = 650;                    // sparkle pop-up duration on mushroom/bug eat
 // The Mario bits: a pipe on the floor that grows mushrooms, and stone blocks
 // over the strip that a head-butt opens, dropping a mushroom it held.
 export const PIPE = { f: 0.07, h: 18, w: 16 };
@@ -59,8 +61,9 @@ export const PIPE = { f: 0.07, h: 18, w: 16 };
 export const mushroomPipe = (s) => s.warpPipes ? portsAt(s.width)[0] : { x: s.width * PIPE.f, h: PIPE.h };
 /** @param {*} s */
 export const floorHeight = (s) => Math.max(0, s.h - (s.warpPipes ? GROUND_DEPTH : 0));
-/** @param {{warpPipes?: boolean}} s @param {{scale?: number}} m */
-export const mascotScale = (s, m) => (s.warpPipes ? 0.82 : 1) * (m.scale ?? 1);
+export const STAGE_SCALE = 0.92;
+/** @param {{warpPipes?: boolean, panePipe?: boolean, combat?: boolean}} s @param {{scale?: number}} m */
+export const mascotScale = (s, m) => (s?.warpPipes || s?.panePipe || s?.combat ? STAGE_SCALE : 1) * (m.scale ?? 1);
 export const BLOCKS = [
   { f: 0.34, h: 58 },
   { f: 0.62, h: 62 },
@@ -122,6 +125,10 @@ export function stage(width, now, rand = Math.random, h = 0, kinds = KINDS) {
     warpAt: now + WARP_AGAIN,
     crossWarpAt: now + CROSS_WARP_AGAIN,
     departures: [],
+    encounters: [],
+    encounterSeq: 0,
+    pops: [],
+    popSeq: 0,
     ground: [],
   };
   spread(s);
@@ -157,12 +164,15 @@ export function revive(saved, now, rand = Math.random, opts = {}) {
   if (!Number.isFinite(s.warpAt)) s.warpAt = now + WARP_AGAIN;
   if (!Number.isFinite(s.crossWarpAt)) s.crossWarpAt = now + CROSS_WARP_AGAIN;
   s.departures = [];
+  s.pops = [];
+  if (!Number.isFinite(s.popSeq)) s.popSeq = 0;
   const blocks = Array.isArray(s.blocks) && s.blocks.length === BLOCKS.length
     && s.blocks.every((b) => Number.isFinite(b.f) && Number.isFinite(b.h) && Number.isFinite(b.back));
   if (!blocks) s.blocks = BLOCKS.map((b) => ({ ...b, open: 0, back: 0 }));
-  if (s.encounter && (!s.list.some((m) => m.kind === s.encounter.chaser) || !s.list.some((m) => m.kind === s.encounter.runner))) {
-    s.encounter = null;
-  }
+  const rawEncounters = Array.isArray(s.encounters) ? s.encounters : (s.encounter ? [s.encounter] : []);
+  s.encounters = rawEncounters.filter((e) => e && s.list.some((m) => m.kind === e.chaser) && s.list.some((m) => m.kind === e.runner));
+  s.encounter = s.encounters[0] ?? null;
+  if (!Number.isFinite(s.encounterSeq)) s.encounterSeq = s.encounters.length;
   for (const m of s.list) if (m.on && !holderOf(s, m)) m.on = null;
   for (const m of s.list) {
     const wasHeld = m.held;
@@ -265,8 +275,9 @@ export function play(m, clip, now) {
 
 // Stops a stroll or a hop where it got to horizontally.
 function stop(s, m, now) {
-  if (encounterRole(s, m)) finishEncounter(s, now);
-  if (s.patrol && m.hop) m.lift = 0;
+  const enc = encounterOf(s, m);
+  if (enc) finishEncounter(s, now, Math.random, enc);
+  if (canCombat(s) && m.hop) m.lift = 0;
   m.hop = null;
   if (m.warp) { m.warp = null; m.lift = 0; }
   if (!m.walk) return;
@@ -416,8 +427,15 @@ function wander(s, now, rand) {
 
 // A click chooses the exit; otherwise a mascot takes a random route. A
 // ground-level destination must be approached through the opposite entrance.
-/** @param {*} s @param {number|null} target @param {number} now */
-export function sendThroughPipe(s, target, now, rand = Math.random) {
+/** @param {*} m @param {*} port */
+function portStandX(m, port) {
+  if (port.horizontal === "r") return port.x - box(m).x - box(m).w;
+  if (port.horizontal === "l") return port.x - box(m).x;
+  return port.x - box(m).x - box(m).w / 2;
+}
+
+/** @param {*} s @param {number|null} target @param {number} now @param {() => number} [rand] @param {{ force?: boolean }} [opts] */
+export function sendThroughPipe(s, target, now, rand = Math.random, opts = {}) {
   if (!s.warpPipes || s.width < PIPE_MIN_W || s.h < FIELD_H - 1) return false;
   const ports = portsAt(s.width);
   if (target != null && !ports[target]) return false;
@@ -428,17 +446,20 @@ export function sendThroughPipe(s, target, now, rand = Math.random) {
     warp.to = target;
     return warpPhase(active, "sink", now);
   }
+  const force = Boolean(opts?.force);
   /** @type {*[]} */
   const candidates = s.list.filter((/** @type {*} */ m) =>
-    !m.held && !m.asleep && !m.fall && !m.lift && alone(s, m) && (!m.hop || m.hop === "to"));
+    !m.held && !m.asleep && !m.fall && alone(s, m)
+    && (force || (!m.lift && !encounterRole(s, m) && (!m.hop || m.hop === "to"))));
   const entrants = candidates.flatMap((/** @type {*} */ m) => GROUND_PORTS.filter((p) => p !== target).map((port) => {
-    const x = ports[port].x - (mid(m) - m.x);
+    const x = portStandX(m, ports[port]);
     return { m, port, x, distance: Math.abs(xAt(m, now) - x) };
   }));
   const entrance = entrants.sort((a, b) => a.distance - b.distance)[0];
   if (!entrance) return false;
   const { m, port, x, distance } = entrance;
   stop(s, m, now);
+  m.lift = 0;
   const ms = Math.max(180, Math.round(distance / APPROACH * 1000));
   const exits = ports.map((_, i) => i).filter((i) => i !== port);
   m.warp = { phase: "approach", port, home: port, to: target ?? exits[Math.floor(rand() * exits.length)], at: now + ms };
@@ -449,26 +470,38 @@ export function sendThroughPipe(s, target, now, rand = Math.random) {
   return true;
 }
 
-/** @param {*} s @param {string} toSpot @param {number} toPort @param {number} now */
-export function sendToSpot(s, toSpot, toPort, now, rand = Math.random) {
+/** @param {*} s @param {string} toSpot @param {number} toPort @param {number} now @param {() => number} [rand] @param {{ force?: boolean }} [opts] */
+export function sendToSpot(s, toSpot, toPort, now, rand = Math.random, opts = {}) {
   const sidebarOk = Boolean(s.warpPipes && s.width >= PIPE_MIN_W && s.h >= FIELD_H - 1);
   const paneOk = Boolean(s.panePipe && s.width >= PIPE_MIN_W);
   if (!sidebarOk && !paneOk) return false;
-  if (!toSpot || s.list.some((/** @type {*} */ m) => m.warp)) return false;
+  if (!toSpot) return false;
+  const active = s.list.find((/** @type {*} */ m) => m.warp);
+  if (active) {
+    if (opts?.force && active.warp.phase === "stand") {
+      active.warp.toSpot = toSpot;
+      active.warp.toPort = toPort;
+      return warpPhase(active, "sink", now);
+    }
+    return false;
+  }
   const ports = stagePorts(s);
   const entrancePort = s.warpPipes ? SIDEBAR_PORTAL_PORT : PANE_PORTAL_PORT;
   const port = ports[entrancePort];
   if (!port) return false;
+  const force = Boolean(opts?.force);
   /** @type {*[]} */
   const candidates = s.list.filter((/** @type {*} */ m) =>
-    !m.held && !m.asleep && !m.fall && !m.lift && !m.warp && alone(s, m) && !encounterRole(s, m) && (!m.hop || m.hop === "to"));
+    !m.held && !m.asleep && !m.fall && !m.warp && alone(s, m)
+    && (force || (!m.lift && !encounterRole(s, m) && (!m.hop || m.hop === "to"))));
   const pick = candidates.map((/** @type {*} */ m) => {
-    const x = port.x - (mid(m) - m.x);
+    const x = portStandX(m, port);
     return { m, x, distance: Math.abs(xAt(m, now) - x) };
   }).sort((a, b) => a.distance - b.distance)[0];
   if (!pick) return false;
   const { m, x, distance } = pick;
   stop(s, m, now);
+  m.lift = 0;
   const ms = Math.max(180, Math.round(distance / APPROACH * 1000));
   m.warp = { phase: "approach", port: entrancePort, home: entrancePort, to: entrancePort, toSpot, toPort, at: now + ms };
   m.walk = { from: m.x, t0: now, ms };
@@ -484,6 +517,7 @@ export function receiveFromPipe(s, transfer, now, rand = Math.random) {
   if (s.list.some((/** @type {*} */ m) => m.kind === transfer.kind)) return false;
   const m = makeMascot(transfer.kind, now, rand);
   m.scale = Number.isFinite(transfer.scale) ? transfer.scale : 1;
+  m.bigUntil = Number.isFinite(transfer.bigUntil) ? transfer.bigUntil : 0;
   m.bossMove = transfer.bossMove ?? null;
   if (transfer.face === "l" || transfer.face === "r") m.face = transfer.face;
   m.pokes = Number.isFinite(transfer.pokes) ? transfer.pokes : 0;
@@ -496,8 +530,9 @@ export function receiveFromPipe(s, transfer, now, rand = Math.random) {
       ? transfer.toPort
       : (ports[fallbackPort] ? fallbackPort : 0);
     const port = ports[portIndex];
-    m.x = port.x - box(m).x - box(m).w / 2;
-    m.lift = port.h - (port.hanging ? ART.h * mascotScale(s, m) : 0);
+    m.x = portStandX(m, port);
+    m.lift = port.horizontal ? 0 : port.h - (port.hanging ? ART.h * mascotScale(s, m) : 0);
+    if (port.horizontal) m.face = port.horizontal === "r" ? "l" : "r";
     m.warp = { phase: "arrive", port: portIndex, home: portIndex, to: portIndex, at: now + WARP_MS.arrive };
     s.list.push(m);
   } else {
@@ -552,10 +587,17 @@ function advanceWarp(s, m, now) {
   if (now < w.at) return false;
   const ports = stagePorts(s);
   switch (w.phase) {
-    case "approach":
-      if (!ports[w.port]) { m.warp = null; m.lift = 0; return true; }
-      m.lift = ports[w.port].h;
+    case "approach": {
+      const port = ports[w.port];
+      if (!port) { m.warp = null; m.lift = 0; return true; }
+      if (port.horizontal) {
+        m.lift = 0;
+        m.face = port.horizontal;
+        return warpPhase(m, "mouth", now);
+      }
+      m.lift = port.h;
       return warpPhase(m, "jump", now);
+    }
     case "jump": return warpPhase(m, "mouth", now);
     case "mouth": return warpPhase(m, "sink", now);
     case "sink": {
@@ -571,6 +613,7 @@ function advanceWarp(s, m, now) {
           toPort: w.toPort ?? (w.toSpot === "pane" ? PANE_PORTAL_PORT : SIDEBAR_PORTAL_PORT),
           at: now,
           scale: m.scale ?? 1,
+          bigUntil: m.bigUntil ?? 0,
           bossMove: m.bossMove ?? null,
           face: m.face,
           pokes: m.pokes ?? 0,
@@ -583,9 +626,10 @@ function advanceWarp(s, m, now) {
       w.port = w.to;
       const port = ports[w.port];
       if (!port) { m.warp = null; m.lift = 0; return true; }
-      m.x = port.x - box(m).x - box(m).w / 2;
-      // A hanging pipe releases a mascot feet-first below its lip.
-      m.lift = port.h - (port.hanging ? ART.h * mascotScale(s, m) : 0);
+      m.x = portStandX(m, port);
+      // A hanging pipe releases a mascot feet-first below its lip; horizontal slides out on the floor.
+      m.lift = port.horizontal ? 0 : port.h - (port.hanging ? ART.h * mascotScale(s, m) : 0);
+      if (port.horizontal) m.face = port.horizontal === "r" ? "l" : "r";
       return warpPhase(m, "arrive", now);
     }
     case "arrive": return warpPhase(m, "emerge", now);
@@ -598,7 +642,7 @@ function advanceWarp(s, m, now) {
       return warpPhase(m, "sink", now);
     case "land":
       m.warp = null;
-      m.hopAt = now + 500;
+      m.hopAt = now + 220;
       return true;
     default: return false;
   }
@@ -610,16 +654,34 @@ export function enableBossMoves(s, now) {
   s.bossAt ??= now + 3500;
 }
 
+/** @param {*} s */
+const canCombat = (s) => Boolean(s.patrol || s.combat);
+
 /** @param {*} s @param {*} m */
 export function cycleBossMove(s, m) {
-  if (!s.patrol) return false;
+  if (!canCombat(s)) return false;
   m.bossMove = BOSS_MOVES[(BOSS_MOVES.indexOf(m.bossMove) + 1) % BOSS_MOVES.length];
   return true;
 }
 
 /** @param {*} s @param {*} m */
+function encounterOf(s, m) {
+  const list = s.encounters ?? (s.encounter ? [s.encounter] : []);
+  return list.find((/** @type {*} */ e) => e && (e.chaser === m.kind || e.runner === m.kind)) ?? null;
+}
+
+/** @param {*} s */
+function syncEncounters(s) {
+  if (!Array.isArray(s.encounters)) s.encounters = s.encounter ? [s.encounter] : [];
+  s.encounter = s.encounters[0] ?? null;
+  if (s.encounters.length) {
+    s.encounterAt = Math.min(...s.encounters.map((/** @type {*} */ e) => e.at ?? Infinity));
+  }
+}
+
+/** @param {*} s @param {*} m */
 export function usedBossMove(s, m) {
-  return s.encounter?.used?.[m.kind] ?? null;
+  return encounterOf(s, m)?.used?.[m.kind] ?? null;
 }
 
 /** @param {*} s @param {number} now @param {() => number} rand @param {boolean} visible */
@@ -633,139 +695,164 @@ function giftBossMove(s, now, rand, visible) {
   return true;
 }
 
-// A single playful scene at a time, between two nearby grounded mascots.
+// Multiple playful scenes can run at once, pairing any nearby grounded mascots.
 /** @param {*} s @param {*} m */
 export function encounterRole(s, m) {
-  const e = s.encounter;
-  if (e?.phase === "air" && (e.chaser === m.kind || e.runner === m.kind)) return "air";
-  if (e?.chaser === m.kind) return e.phase === "chase" ? "chase" : "spar";
-  if (e?.runner === m.kind) return e.phase === "chase" ? "flee" : "oof";
+  const e = encounterOf(s, m);
+  if (!e) return null;
+  if (e.phase === "air") return "air";
+  if (e.chaser === m.kind) return e.phase === "chase" ? "chase" : "spar";
+  if (e.runner === m.kind) return e.phase === "chase" ? "flee" : "oof";
   return null;
 }
 
 /** @param {*} s @param {number} now @param {() => number} rand */
 export function resetEncounter(s, now, rand = Math.random) {
+  s.encounters = [];
   s.encounter = null;
-  s.encounterAt = now + between(PLAY_PAUSE, rand());
+  const next = now + between(PLAY_PAUSE, rand());
+  s.nextEncounterAt = next;
+  s.encounterAt = next;
 }
 
-/** @param {*} s @param {number} now @param {() => number} rand */
-function finishEncounter(s, now, rand = Math.random) {
-  const actors = s.list.filter((/** @type {*} */ m) => encounterRole(s, m));
-  resetEncounter(s, now, rand);
+/** @param {*} s @param {number} now @param {() => number} rand @param {*} [target] */
+function finishEncounter(s, now, rand = Math.random, target = null) {
+  if (!Array.isArray(s.encounters)) s.encounters = s.encounter ? [s.encounter] : [];
+  const removing = target ? s.encounters.filter((/** @type {*} */ e) => e === target) : [...s.encounters];
+  if (!removing.length) return;
+  const kinds = new Set(removing.flatMap((/** @type {*} */ e) => [e.chaser, e.runner]));
+  s.encounters = target ? s.encounters.filter((/** @type {*} */ e) => e !== target) : [];
+  const actors = s.list.filter((/** @type {*} */ m) => kinds.has(m.kind));
+  const next = now + between(PLAY_PAUSE, rand());
+  if (!s.encounters.length) {
+    s.encounter = null;
+    s.nextEncounterAt = next;
+    s.encounterAt = next;
+  } else {
+    s.nextEncounterAt = Math.min(s.nextEncounterAt ?? next, next);
+    syncEncounters(s);
+  }
   for (const m of actors) stop(s, m, now);
 }
 
 /** @param {*} s @param {number} now @param {() => number} rand */
 function startEncounter(s, now, rand) {
-  const candidates = s.list.filter((/** @type {*} */ m) =>
-    !m.held && !m.asleep && !m.lift && !m.fall && !m.slide && !m.warp && alone(s, m) && (m.clip === "idle" || m.clip === "walk"));
-  const ready = candidates.map((/** @type {*} */ m) => ({ m, c: xAt(m, now) + mid(m) - m.x }))
-    .sort((/** @type {{c: number}} */ a, /** @type {{c: number}} */ b) => a.c - b.c);
-  /** @type {*[]} */
-  const pairs = [];
-  for (let i = 1; i < ready.length; i++) {
-    const a = ready[i - 1], b = ready[i], gap = b.c - a.c;
-    const leftRoom = a.c - box(a.m).w / 2, rightRoom = s.width - b.c - box(b.m).w / 2;
-    if (gap > 180 || Math.max(leftRoom, rightRoom) < 64) continue;
-    pairs.push({ a, b, gap, room: Math.max(leftRoom, rightRoom), right: rightRoom >= leftRoom,
-      armed: Boolean(a.m.bossMove || b.m.bossMove) });
+  if (!Array.isArray(s.encounters)) s.encounters = s.encounter ? [s.encounter] : [];
+  let started = false;
+  for (;;) {
+    const candidates = s.list.filter((/** @type {*} */ m) =>
+      !m.held && !m.asleep && !m.lift && !m.fall && !m.slide && !m.warp && !encounterRole(s, m)
+      && alone(s, m) && (m.clip === "idle" || m.clip === "walk"));
+    const ready = candidates.map((/** @type {*} */ m) => ({ m, c: xAt(m, now) + mid(m) - m.x }))
+      .sort((/** @type {{c: number}} */ a, /** @type {{c: number}} */ b) => a.c - b.c);
+    /** @type {*[]} */
+    const pairs = [];
+    const minRoom = Math.min(64, Math.max(24, s.width * 0.14));
+    for (let i = 1; i < ready.length; i++) {
+      const a = ready[i - 1], b = ready[i], gap = b.c - a.c;
+      const leftRoom = a.c - box(a.m).w / 2, rightRoom = s.width - b.c - box(b.m).w / 2;
+      if (gap > 180 || Math.max(leftRoom, rightRoom) < minRoom) continue;
+      pairs.push({ a, b, gap, room: Math.max(leftRoom, rightRoom), right: rightRoom >= leftRoom,
+        armed: Boolean(a.m.bossMove || b.m.bossMove) });
+    }
+    // A held Boss move is worth waiting for: its pair goes before a nearer unarmed one.
+    pairs.sort((x, y) => Number(y.armed) - Number(x.armed) || x.gap - y.gap);
+    const best = pairs[0];
+    if (!best) break;
+    const { a, b, right, room } = best;
+    const pair = { chase: right ? a : b, run: right ? b : a, dir: right ? 1 : -1, room };
+    const { chase, run, dir } = pair;
+    const dash = chase.m.bossMove === "dash";
+    const travel = Math.max(12, Math.min(room - RECOIL, between([85, 145], rand()) + (dash ? 45 : 0)));
+    const gap = (box(chase.m).w + box(run.m).w) / 2 + (dash ? 3 : 16);
+    const end = run.c + dir * travel;
+    const ms = Math.round((620 + travel * 3) * (dash ? 0.68 : 1));
+    for (const [m, c] of [[chase.m, end - dir * gap], [run.m, end]]) {
+      stop(s, m, now);
+      m.walk = { from: m.x, t0: now, ms };
+      m.x = clamp(c - (mid(m) - m.x), lo(m), hi(s, m));
+      m.face = dir > 0 ? "r" : "l";
+      play(m, "walk", now);
+    }
+    const enc = { id: ++s.encounterSeq || (s.encounterSeq = 1), chaser: chase.m.kind, runner: run.m.kind, dir, phase: "chase", used: {}, at: now + ms };
+    if (dash) {
+      chase.m.bossMove = null;
+      enc.used[chase.m.kind] = "dash";
+    }
+    s.encounters.push(enc);
+    started = true;
   }
-  // A held Boss move is worth waiting for: its pair goes before a nearer unarmed one.
-  pairs.sort((x, y) => Number(y.armed) - Number(x.armed) || x.gap - y.gap);
-  const best = pairs[0];
-  if (!best) { s.encounterAt = now + PLAY_RETRY; return false; }
-  const { a, b, right, room } = best;
-  const pair = { chase: right ? a : b, run: right ? b : a, dir: right ? 1 : -1, room };
-  const { chase, run, dir } = pair;
-  const dash = chase.m.bossMove === "dash";
-  const travel = Math.min(room - RECOIL, between([85, 145], rand()) + (dash ? 45 : 0));
-  const gap = (box(chase.m).w + box(run.m).w) / 2 + (dash ? 3 : 16);
-  const end = run.c + dir * travel;
-  const ms = Math.round((620 + travel * 3) * (dash ? 0.68 : 1));
-  for (const [m, c] of [[chase.m, end - dir * gap], [run.m, end]]) {
-    stop(s, m, now);
-    m.walk = { from: m.x, t0: now, ms };
-    m.x = clamp(c - (mid(m) - m.x), lo(m), hi(s, m));
-    m.face = dir > 0 ? "r" : "l";
-    play(m, "walk", now);
+  if (!started) {
+    s.nextEncounterAt = now + PLAY_RETRY;
+    if (!s.encounters.length) s.encounterAt = s.nextEncounterAt;
+    return false;
   }
-  s.encounter = { chaser: chase.m.kind, runner: run.m.kind, dir, phase: "chase", used: {} };
-  if (dash) {
-    chase.m.bossMove = null;
-    s.encounter.used[chase.m.kind] = "dash";
-  }
-  s.encounterAt = now + ms;
+  s.nextEncounterAt = now + between(PLAY_PAUSE, rand());
+  syncEncounters(s);
   return true;
 }
 
-// One Volley lets both actors take off and trade a short exchange. The orb is
-// mounted at the source during charge, then native motion carries it to the hit.
-/** @param {*} s @param {*} chaser @param {*} runner @param {number} now */
-function startVolley(s, chaser, runner, now) {
-  const e = s.encounter;
+// One Volley lets both actors trade spells right where they stand (no forced jump).
+/** @param {*} s @param {*} e @param {*} chaser @param {*} runner @param {number} now */
+function startVolley(s, e, chaser, runner, now) {
   const turn = chaser.bossMove === "volley" ? chaser.kind : runner.kind;
-  const half = Math.min(68, Math.max(0, s.width / 2 - 18));
+  const half = Math.min(68, Math.max(20, s.width / 2 - 20));
   const center = clamp((mid(chaser) + mid(runner)) / 2, 18 + half, s.width - 18 - half);
+  const stepMs = 180;
   for (const m of [chaser, runner]) {
     const front = m === chaser;
     if (m.bossMove === "volley") { m.bossMove = null; e.used[m.kind] = "volley"; }
-    m.walk = { from: m.x, t0: now, ms: HOP_MS };
+    m.walk = { from: m.x, t0: now, ms: stepMs };
     const target = center + (front ? -1 : 1) * e.dir * half;
     m.x = clamp(target - (mid(m) - m.x), lo(m), hi(s, m));
     m.face = center > mid(m) ? "r" : "l";
-    m.lift = clamp(front ? 32 : 23, 0, s.h - ART.h - 22);
-    m.hop = "rise";
+    m.lift = 0;
+    m.hop = null;
     play(m, "walk", now);
   }
   e.phase = "air";
-  e.air = { step: "rise", turn, index: 0, shot: null, last: null };
-  s.encounterAt = now + HOP_MS;
+  e.air = { step: "ready", turn, index: 0, shot: null, last: null };
+  e.at = now + stepMs;
+  syncEncounters(s);
 }
 
-// The mod's `volley` command: the two nearest mascots take off at once.
+// The mod's `volley` command: the two nearest free mascots start trading spells at once.
 /** @param {*} s @param {number} now */
 export function forceVolley(s, now) {
-  if (!s.patrol || s.encounter) return false;
-  const ready = s.list.filter((/** @type {*} */ m) => !m.held && !m.asleep && !m.lift && !m.fall && !m.slide && !m.warp && alone(s, m));
+  if (!canCombat(s)) return false;
+  if (!Array.isArray(s.encounters)) s.encounters = s.encounter ? [s.encounter] : [];
+  const ready = s.list.filter((/** @type {*} */ m) => !m.held && !m.asleep && !m.lift && !m.fall && !m.slide && !m.warp && !encounterRole(s, m) && alone(s, m));
   if (ready.length < 2) return false;
   let a = ready[0], b = ready[1];
   for (const x of ready) for (const y of ready) {
     if (x !== y && Math.abs(mid(x) - mid(y)) < Math.abs(mid(a) - mid(b))) { a = x; b = y; }
   }
   if (mid(a) > mid(b)) [a, b] = [b, a];
-  s.encounter = { chaser: a.kind, runner: b.kind, dir: 1, phase: "chase", used: {} };
-  startVolley(s, a, b, now);
+  const enc = { id: ++s.encounterSeq || (s.encounterSeq = 1), chaser: a.kind, runner: b.kind, dir: 1, phase: "chase", used: {}, at: now };
+  s.encounters.push(enc);
+  startVolley(s, enc, a, b, now);
   return true;
 }
 
-/** @param {*} s @param {number} now @param {() => number} rand */
-function advanceVolley(s, now, rand) {
-  const e = s.encounter, a = e.air;
+/** @param {*} s @param {*} e @param {number} now @param {() => number} rand */
+function advanceVolley(s, e, now, rand) {
+  const a = e.air;
   const from = s.list.find((/** @type {*} */ m) => m.kind === a.turn);
   const to = s.list.find((/** @type {*} */ m) => m.kind === (a.turn === e.chaser ? e.runner : e.chaser));
-  if (!from || !to) return finishEncounter(s, now, rand);
-  if (a.step === "land") return finishEncounter(s, now, rand);
+  if (!from || !to) return finishEncounter(s, now, rand, e);
   if (a.step === "charge") {
     a.go = true;
     a.step = "flight";
-    s.encounterAt = now + Math.max(0, a.shot.hit - CAST_READY);
+    e.at = now + Math.max(0, a.shot.hit - CAST_READY);
   } else if (a.step === "flight") {
     const shield = to.bossMove === "shield";
     if (shield) { to.bossMove = null; e.used[to.kind] = "shield"; }
     play(to, shield ? "happy" : "wow", now);
     a.step = "hit";
     a.shot.blocked = shield;
-    s.encounterAt = now + HIT_SETTLE;
+    e.at = now + HIT_SETTLE;
   } else if (a.step === "hit" && a.index + 1 === VOLLEY_SHOTS) {
-    for (const m of [from, to]) {
-      m.hop = "fall";
-      m.lift = 0;
-      play(m, "land", now);
-    }
-    a.step = "land";
-    a.shot = null;
-    s.encounterAt = now + HOP_MS;
+    return finishEncounter(s, now, rand, e);
   } else {
     const returnShot = a.step === "hit";
     const caster = returnShot ? to : from, target = returnShot ? from : to;
@@ -776,48 +863,55 @@ function advanceVolley(s, now, rand) {
     const skill = pickSpell(a.last, rand);
     a.last = skill;
     const floor = floorHeight(s);
-    a.shot = { ...aimSpell(skill, { x: mid(caster), y: floor - caster.lift - 12 },
-      { x: mid(target), y: floor - target.lift - 12 }), blocked: false };
+    const casterY = floor - caster.lift - Math.round(12 * mascotScale(s, caster));
+    const targetY = floor - target.lift - Math.round(12 * mascotScale(s, target));
+    a.shot = { ...aimSpell(skill, { x: mid(caster), y: casterY }, { x: mid(target), y: targetY }), blocked: false };
     a.step = "charge";
     a.go = false;
     play(caster, "special", now);
-    s.encounterAt = now + CAST_READY;
+    e.at = now + CAST_READY;
   }
+  syncEncounters(s);
 }
 
 /** @param {*} s @param {number} now @param {() => number} rand @param {boolean} visible */
 function advanceEncounter(s, now, rand, visible) {
-  if (!(now >= s.encounterAt)) return false;
-  const e = s.encounter;
-  if (!e) return visible && startEncounter(s, now, rand);
-  if (e.phase === "air" && visible) {
-    advanceVolley(s, now, rand);
-    return true;
-  }
-  if (e.phase === "chase" && visible) {
-    const chaser = s.list.find((/** @type {*} */ m) => m.kind === e.chaser);
-    const runner = s.list.find((/** @type {*} */ m) => m.kind === e.runner);
-    if (!chaser || !runner) { finishEncounter(s, now, rand); return true; }
-    runner.face = e.dir > 0 ? "l" : "r";
-    if (chaser.bossMove === "volley" || runner.bossMove === "volley") {
-      startVolley(s, chaser, runner, now);
-      return true;
+  if (!Array.isArray(s.encounters)) s.encounters = s.encounter ? [s.encounter] : [];
+  let changed = false;
+  for (const e of [...s.encounters]) {
+    if (!(now >= e.at)) continue;
+    if (e.phase === "air" && visible) {
+      advanceVolley(s, e, now, rand);
+    } else if (e.phase === "chase" && visible) {
+      const chaser = s.list.find((/** @type {*} */ m) => m.kind === e.chaser);
+      const runner = s.list.find((/** @type {*} */ m) => m.kind === e.runner);
+      if (!chaser || !runner) { finishEncounter(s, now, rand, e); changed = true; continue; }
+      runner.face = e.dir > 0 ? "l" : "r";
+      if (chaser.bossMove === "volley" || runner.bossMove === "volley") {
+        startVolley(s, e, chaser, runner, now);
+        changed = true;
+        continue;
+      }
+      const stun = chaser.bossMove === "stun", shield = runner.bossMove === "shield";
+      if (stun) { chaser.bossMove = null; e.used[chaser.kind] = "stun"; }
+      if (shield) { runner.bossMove = null; e.used[runner.kind] = "shield"; }
+      if (!shield) {
+        runner.x = clamp(runner.x + e.dir * RECOIL, lo(runner), hi(s, runner));
+        runner.slide = true;
+      }
+      play(chaser, "special", now);
+      play(runner, shield ? "happy" : stun ? "sulk" : "wow", now);
+      e.phase = "spar";
+      e.at = Math.max(chaser.until, runner.until);
+      syncEncounters(s);
+    } else {
+      finishEncounter(s, now, rand, e);
     }
-    const stun = chaser.bossMove === "stun", shield = runner.bossMove === "shield";
-    if (stun) { chaser.bossMove = null; e.used[chaser.kind] = "stun"; }
-    if (shield) { runner.bossMove = null; e.used[runner.kind] = "shield"; }
-    if (!shield) {
-      runner.x = clamp(runner.x + e.dir * RECOIL, lo(runner), hi(s, runner));
-      runner.slide = true;
-    }
-    play(chaser, "special", now);
-    play(runner, shield ? "happy" : stun ? "sulk" : "wow", now);
-    e.phase = "spar";
-    s.encounterAt = Math.max(chaser.until, runner.until);
-  } else {
-    finishEncounter(s, now, rand);
+    changed = true;
   }
-  return true;
+  const spawnAt = s.nextEncounterAt ?? s.encounterAt;
+  if (visible && now >= spawnAt && startEncounter(s, now, rand)) changed = true;
+  return changed;
 }
 
 // The terminal strip has no scenery: walk toward an edge, hop forward,
@@ -865,10 +959,16 @@ function patrol(s, now, rand, visible) {
 // the window shows, else nobody sets off. True if anything changed.
 export function tick(s, now, rand = Math.random, visible = true) {
   let changed = false;
+  if (Array.isArray(s.pops) && s.pops.length) {
+    const before = s.pops.length;
+    s.pops = s.pops.filter((p) => now < p.at + POP_MS);
+    if (s.pops.length !== before) changed = true;
+  }
   for (const m of s.list) {
     if (m.held) continue;
     if (m.walk && now >= m.walk.t0 + m.walk.ms) { m.walk = null; play(m, rest(s, m), now); changed = true; }
     if (m.until && now >= m.until) { play(m, rest(s, m), now); m.slide = m.fall = false; changed = true; }
+    if ((m.scale ?? 1) > 1 && m.bigUntil && now >= m.bigUntil) { m.scale = 1; m.bigUntil = 0; changed = true; }
     if (!s.bounce && !s.patrol && !m.asleep && !m.walk && m.clip === "idle" && alone(s, m) && now >= m.napAt) {
       m.asleep = true; m.wakeAt = now + between(NAP, rand()); play(m, "sleep", now); changed = true;
     } else if (m.asleep && m.clip === "sleep" && now >= m.wakeAt) {
@@ -907,6 +1007,9 @@ export function tick(s, now, rand = Math.random, visible = true) {
         if ((gm.knocked && now < gm.knocked + ITEM_FALL) || Math.abs((gm.pipe ? pipe.x : xOf(gm.f)) - c) >= REACH) return true;
         if (gm.pipe) s.pipe.back = now + between(PIPE_BACK, rand());
         m.scale = Math.min(BIG, (m.scale ?? 1) + GROW);
+        m.bigUntil = now + MUSHROOM_MS;
+        s.popSeq = (s.popSeq ?? 0) + 1;
+        (s.pops ??= []).push({ id: s.popSeq, x: c, y: Math.max(12, floorHeight(s) - 18), color: "#ffd477", kind: "grow", at: now });
         play(m, "happy", now);
         ate = true;
         return false;
@@ -915,9 +1018,14 @@ export function tick(s, now, rand = Math.random, visible = true) {
     };
     // The pipe grows one when it has none.
     if (now >= s.pipe.back && !(s.ground ?? []).some((gm) => gm.pipe)) {
-      s.ground.push({ pipe: true, knocked: 0 });
+      s.groundSeq = (s.groundSeq ?? 0) + 1;
+      s.ground.push({ id: s.groundSeq, pipe: true, knocked: 0 });
       s.pipe.back = Number.MAX_SAFE_INTEGER;
       changed = true;
+    }
+    if (s.combat) {
+      if (giftBossMove(s, now, rand, visible)) changed = true;
+      if (advanceEncounter(s, now, rand, visible)) changed = true;
     }
     for (const m of [...s.list]) {
       if (m.asleep && !m.held) { awake(m, now, rand); play(m, "land", now); changed = true; }
@@ -925,6 +1033,7 @@ export function tick(s, now, rand = Math.random, visible = true) {
       if (m.hop && (m.held || m.fall)) m.hop = null;
       if (!m.held && (!m.hop || m.hop === "to") && (!m.warp || m.warp.phase === "approach") && eat(m, now)) changed = true;
       if (m.warp) { if (advanceWarp(s, m, now)) changed = true; continue; }
+      if (encounterRole(s, m)) continue;
       if (m.hop === "to" && now >= m.hopAt) {
         m.hop = "rise";
         m.lift = lift(m);
@@ -937,7 +1046,10 @@ export function tick(s, now, rand = Math.random, visible = true) {
           if (blk.back <= now) {
             blk.open = now;
             blk.back = now + between(BLOCK_BACK, rand());
-            s.ground.push({ pipe: false, f: blk.f, h: blk.h, knocked: now });
+            if ((s.ground ?? []).filter((gm) => !gm.pipe).length < 2) {
+              s.groundSeq = (s.groundSeq ?? 0) + 1;
+              s.ground.push({ id: s.groundSeq, pipe: false, f: blk.f, h: blk.h, knocked: now });
+            }
             play(m, "happy", now);
           }
           m.hop = "fall";
@@ -955,7 +1067,12 @@ export function tick(s, now, rand = Math.random, visible = true) {
             it.back = now + between(ITEM_BACK, rand());
           }
           for (const mn of s.minis ?? []) {
-            if (mn.shelf === m.hopShelf && mn.back <= now && Math.abs(xOf(mn.f) - c) < REACH) { mn.eaten = now; mn.back = now + between(MINI_BACK, rand()); }
+            if (mn.shelf === m.hopShelf && mn.back <= now && Math.abs(xOf(mn.f) - c) < REACH) {
+              mn.eaten = now;
+              mn.back = now + between(MINI_BACK, rand());
+              s.popSeq = (s.popSeq ?? 0) + 1;
+              (s.pops ??= []).push({ id: s.popSeq, x: xOf(mn.f), y: Math.max(12, floorHeight(s) - SHELVES[mn.shelf].h - 14), color: "#5eead4", kind: "bug", at: now });
+            }
           }
           play(m, "happy", now);
           changed = true;
@@ -982,7 +1099,7 @@ export function tick(s, now, rand = Math.random, visible = true) {
         if (sendThroughPipe(s, null, now, rand)) changed = true;
       }
       for (const m of s.list) {
-        if (m.held || m.hop || m.warp || m.asleep || m.clip !== "idle" || !alone(s, m) || now < m.hopAt) continue;
+        if (m.held || m.hop || m.warp || m.asleep || m.clip !== "idle" || !alone(s, m) || encounterRole(s, m) || now < m.hopAt) continue;
         const b = box(m), sc = mascotScale(s, m);
         const open = (s.blocks ?? []).flatMap((blk, j) => (blk.back <= now ? [j] : []));
         let to;
@@ -1018,13 +1135,23 @@ export function tick(s, now, rand = Math.random, visible = true) {
 
 // When tick has something to do next.
 export function nextAt(s) {
-  let at = s.patrol ? Math.min(s.encounterAt ?? Infinity, s.bossAt ?? Infinity) : s.bounce ? Infinity : s.wanderAt;
-  if (s.peerSpot && (s.warpPipes || s.panePipe) && s.list.length > 0 && Number.isFinite(s.crossWarpAt)) {
+  if (!s.list.length) {
+    let at = Infinity;
+    for (const p of s.pops ?? []) at = Math.min(at, p.at + POP_MS);
+    return at;
+  }
+  let at = canCombat(s) ? Math.min(s.encounterAt ?? Infinity, s.nextEncounterAt ?? Infinity, s.bossAt ?? Infinity) : s.bounce ? Infinity : s.wanderAt;
+  if (canCombat(s)) {
+    for (const e of s.encounters ?? []) if (Number.isFinite(e.at)) at = Math.min(at, e.at);
+  }
+  if (s.peerSpot && (s.warpPipes || s.panePipe) && Number.isFinite(s.crossWarpAt)) {
     at = Math.min(at, s.crossWarpAt);
   }
+  for (const p of s.pops ?? []) at = Math.min(at, p.at + POP_MS);
   for (const m of s.list) {
     if (m.held) continue;
     if (m.walk) at = Math.min(at, m.walk.t0 + m.walk.ms);
+    if ((m.scale ?? 1) > 1 && m.bigUntil) at = Math.min(at, m.bigUntil);
     if (m.until) at = Math.min(at, m.until);
     else if (m.asleep && m.clip === "sleep") at = Math.min(at, m.wakeAt);
     else if (!s.bounce && !s.patrol && !m.asleep && !m.walk && m.clip === "idle" && alone(s, m)) at = Math.min(at, m.napAt);
@@ -1038,7 +1165,7 @@ export function nextAt(s) {
     if (s.warpPipes) at = Math.min(at, s.warpAt);
     for (const m of s.list) {
       if (m.warp) { at = Math.min(at, m.warp.at); continue; }
-      if (m.held || m.asleep || (!m.hop && !(m.clip === "idle" && alone(s, m)))) continue;
+      if (m.held || m.asleep || encounterRole(s, m) || (!m.hop && !(m.clip === "idle" && alone(s, m)))) continue;
       at = Math.min(at, m.hopAt);
     }
     for (const it of s.items ?? []) {

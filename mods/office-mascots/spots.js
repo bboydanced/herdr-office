@@ -8,14 +8,13 @@ import { FIELD_H } from "./pipes.js";
 /** @param {Spot} spot */
 export const stageHeight = (spot) => spot === "agents" ? FIELD_H : STAGE_H;
 
-const PANE_MAX_W = 760;
 export const SPOTS = /** @type {const} */ (["pane", "agents"]);
 /** @typedef {(typeof SPOTS)[number]} Spot */
 /** @typedef {{ id?: string, children?: LayoutNode[], hidden?: boolean, size?: { px?: number }, padding?: number, gap?: number }} LayoutNode */
 /** @typedef {{ x: number, y: number, w: number }} Placement */
-// Points in from the edge: the pane's clear of its scrollbar, the list's of
-// the sidebar's border. The list's window spans the sidebar's width.
-const INSET = { pane: { x: 16, y: 6 }, agents: { x: 8, y: 3 } };
+// Points in from the edges: pane's left sits flush against the sidebar (2px border)
+// and clears its right scrollbar (16px); agents' right sits flush against the divider (2px).
+const INSET = { pane: { l: 2, r: 16, y: 6 }, agents: { l: 8, r: 2, y: 3 } };
 const MIN_W = 120;   // narrower than this, no room for the shelf and its mascots
 
 /** @param {LayoutNode|null} node @param {string} id @returns {LayoutNode|null} */
@@ -42,9 +41,11 @@ export function spots(root, viewport, zoom = 1) {
   const W = viewport.width / zoom, H = viewport.height / zoom;
   const pad = root.padding ?? 0, gap = root.gap ?? 0;
   const side = px(find(root, "sidebar"));
-  /** @param {Spot} spot @param {number} right @param {number} bottom @param {number} left @param {number} width */
-  const corner = (spot, right, bottom, left, width) => {
-    const x = right - INSET[spot].x - width, y = bottom - INSET[spot].y - stageHeight(spot);
+  /** @param {Spot} spot @param {number} right @param {number} bottom @param {number} left */
+  const span = (spot, right, bottom, left) => {
+    const x = left + INSET[spot].l;
+    const width = right - INSET[spot].r - x;
+    const y = bottom - INSET[spot].y - stageHeight(spot);
     if (width >= MIN_W && x >= left && y >= 0) out[spot] = { x: Math.round(x * zoom), y: Math.round(y * zoom), w: Math.round(width * zoom) };
   };
   const main = find(root, "main");
@@ -53,13 +54,11 @@ export function spots(root, viewport, zoom = 1) {
     const left = pad + (side ? side + gap : 0);
     const right = W - pad - (panel ? panel + (find(root, "work-body")?.gap ?? 0) : 0);
     const bottom = H - pad - (status ? status + (find(root, "work")?.gap ?? 0) : 0);
-    const width = Math.min(PANE_MAX_W, right - left - 2 * INSET.pane.x);
-    corner("pane", right, bottom, left, width);
+    span("pane", right, bottom, left);
   }
   const agents = find(root, "agents");
   if (agents && !agents.hidden && side) {
-    // Across the whole sidebar, not the bottom-right corner of 200 points.
-    corner("agents", pad + side, H - pad - px(find(root, "sidebar-footer")), pad, side - 2 * INSET.agents.x);
+    span("agents", pad + side, H - pad - px(find(root, "sidebar-footer")), pad);
   }
   return out;
 }

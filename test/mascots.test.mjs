@@ -219,13 +219,14 @@ const span = (m) => [m.x + ART.species[m.kind].box.x, m.x + ART.species[m.kind].
   const rand = seq(0.9), s = mario();
   const ports = P.portsAt(s.width), floor = P.FIELD_H - P.GROUND_DEPTH;
   ok(ports.length === 5 && ports[3].h + ART.h * M.BIG <= floor, "warp: a fully grown mascot fits on the tallest upright pipe");
-  ok(P.PIPE_W === 34 && Math.abs(ports[0].h - ports[0].base) === 34, "warp: ground pipes are slightly narrower and shorter");
-  ok(ports.every((p) => Math.abs(p.h - p.base) >= 30), "warp: every pipe still has a tall body, not just a rim");
-  ok(M.mascotScale(s, { scale: 1 }) === 1 && M.mascotScale({ warpPipes: true }, { scale: M.BIG }) === 0.82 * M.BIG,
-    "warp: only sidebar sprites are shrunk, preserving mushroom growth");
+  ok(P.PIPE_W === 26 && Math.abs(ports[0].h - ports[0].base) === 28 && ports[1].horizontal === "r", "warp: pipes are compact and the right portal pipe is horizontal");
+  ok(ports.every((p) => Math.abs(p.h - p.base) >= 26), "warp: every pipe still has a clear body, not just a rim");
+  ok(M.mascotScale(s, { scale: 1 }) === 1 && M.mascotScale({ warpPipes: true }, { scale: M.BIG }) === M.STAGE_SCALE * M.BIG
+    && M.mascotScale({ panePipe: true }, { scale: M.BIG }) === M.STAGE_SCALE * M.BIG,
+    "warp: sidebar and terminal mascots share the same smaller base size while preserving mushroom growth");
   for (const width of [120, 200, 320]) {
     const [left, right, lower, middle, upper] = P.portsAt(width);
-    ok(left.x < width / 4 && right.x > width * 3 / 4 && left.h === right.h, "warp: ground mouths are at opposite ends at each width");
+    ok(left.x < width / 4 && right.x > width * 3 / 4 && right.horizontal === "r", "warp: ground mouths are at opposite ends at each width");
     ok(upper.x < middle.x && middle.x < lower.x && lower.h < middle.h && middle.h < upper.h, "warp: mouth positions rise across the stage toward the ceiling pipe");
     ok(upper.hanging && upper.base === floor, "warp: the inverted pipe is attached to the ceiling");
   }
@@ -465,7 +466,7 @@ for (const exit of [0, 1]) {
   ok([s.encounter?.chaser, s.encounter?.runner].includes(byX[2].kind), "pane play: a held Boss move brings its owner into the next scene");
 }
 
-// A Volley takes both actors airborne: four shots back and forth, then both land.
+// A Volley trades four grounded spells back and forth (no forced jump), and multiple pairs can fight at once.
 {
   const rand = seq(0.5);
   const start = () => {
@@ -479,23 +480,25 @@ for (const exit of [0, 1]) {
     return { s, chaser: get(s, s.encounter.chaser), runner };
   };
   const { s, chaser, runner } = start();
-  ok(s.encounter.phase === "air" && s.encounter.air.step === "rise", "Volley: the chase ends with both airborne");
-  ok(!runner.bossMove && M.usedBossMove(s, runner) === "volley", "Volley: the move is spent on take-off");
-  ok(chaser.lift > 0 && runner.lift > 0 && chaser.face !== runner.face, "Volley: both lift off, facing each other");
+  ok(s.encounter.phase === "air" && s.encounter.air.step === "ready", "Volley: the chase ends ready to cast");
+  ok(!runner.bossMove && M.usedBossMove(s, runner) === "volley", "Volley: the move is spent on volley start");
+  ok(chaser.lift === 0 && runner.lift === 0 && chaser.face !== runner.face, "Volley: both stay grounded, facing each other");
 
   // The chaser shields, so the runner's first shot is blocked.
   chaser.bossMove = "shield";
   const steps = [], shots = [];
-  let blocked = false, now = s.encounterAt;
-  for (let i = 0; i < 60 && s.encounter; i++) {
-    now = Math.max(now + 1, s.encounterAt);
+  let blocked = false, now = s.encounter.at;
+  for (let i = 0; i < 60 && s.encounters.some((e) => e.chaser === chaser.kind); i++) {
+    const enc = s.encounters.find((e) => e.chaser === chaser.kind);
+    now = Math.max(now + 1, enc.at);
     M.tick(s, now, rand);
-    const air = s.encounter?.air;
+    const cur = s.encounters.find((e) => e.chaser === chaser.kind);
+    const air = cur?.air;
     if (!air) break;
     if (!steps.includes(air.step)) steps.push(air.step);
     if (air.step === "charge") {
       const shooter = get(s, air.turn);
-      const target = get(s, air.turn === s.encounter.chaser ? s.encounter.runner : s.encounter.chaser);
+      const target = get(s, air.turn === cur.chaser ? cur.runner : cur.chaser);
       shots.push({ kind: air.turn, skill: air.shot.skill,
         facesTarget: (mid(target) > mid(shooter) ? "r" : "l") === shooter.face });
     }
@@ -508,18 +511,33 @@ for (const exit of [0, 1]) {
   ok(shots.every((shot) => shot.facesTarget), "Volley: the shooter turns to its target");
   ok(shots.every((shot) => SP.SPELL_NAMES.includes(shot.skill)) && new Set(shots.map((shot) => shot.skill)).size >= 2,
     "Volley: the Boss's spells, never the same twice running");
-  ok(steps.includes("flight") && steps.includes("hit") && steps.includes("land"), "Volley: it flies, hits and lands");
+  ok(steps.includes("flight") && steps.includes("hit"), "Volley: it flies and hits without jumping");
   ok(blocked, "Volley: the shield blocks a shot");
-  ok(!s.encounter && chaser.lift === 0 && runner.lift === 0, "Volley: both land and the scene ends");
+  ok(!s.encounters.some((e) => e.chaser === chaser.kind) && chaser.lift === 0 && runner.lift === 0, "Volley: scene ends grounded");
 
-  // The mod's `volley` command shows it at once.
+  // The mod's `volley` command can launch multiple concurrent volleys (all 4 mascots fighting at once).
   const cmd = fresh(760);
   ok(!M.forceVolley(cmd, T0), "Volley command: nothing outside the pane");
   cmd.patrol = true;
-  ok(M.forceVolley(cmd, T0) && cmd.encounter.phase === "air" && cmd.encounter.air.step === "rise",
-    "Volley command: two mascots take off at once");
-  ok(cmd.list.filter((m) => m.lift > 0).length === 2, "Volley command: only the pair is airborne");
-  ok(!M.forceVolley(cmd, T0), "Volley command: a scene is already running");
+  ok(M.forceVolley(cmd, T0) && cmd.encounters.length === 1 && cmd.encounter.phase === "air",
+    "Volley command: first pair starts trading spells");
+  ok(cmd.list.every((m) => m.lift === 0), "Volley command: no forced jump");
+  ok(M.forceVolley(cmd, T0) && cmd.encounters.length === 2, "Volley command: second pair starts fighting at the same time");
+  ok(!M.forceVolley(cmd, T0), "Volley command: no free pair left when all 4 are fighting");
+
+  // Sidebar combat: Boss moves and spell volleys work on the narrower sidebar playfield too.
+  const side = fresh(267, P.FIELD_H);
+  side.bounce = side.warpPipes = side.combat = true;
+  const sideCrab = get(side, "crab");
+  ok(M.cycleBossMove(side, sideCrab) && sideCrab.bossMove === "dash", "sidebar combat: Boss moves cycle on the sidebar");
+  ok(M.forceVolley(side, T0) && side.encounter?.phase === "air", "sidebar combat: Volley launches on the sidebar");
+  let snow = side.encounter.at, sideShots = 0;
+  for (let i = 0; i < 60 && side.encounter; i++) {
+    snow = Math.max(snow + 1, M.nextAt(side));
+    M.tick(side, snow, rand);
+    if (side.encounter?.air?.step === "charge") sideShots++;
+  }
+  ok(sideShots === 4 && !side.encounter, "sidebar combat: four spells traded grounded");
 }
 
 // ---- where their windows sit over the Office layout ----
@@ -537,12 +555,13 @@ for (const exit of [0, 1]) {
   ok(office.floating?.some((f) => f.content?.mod === "office-mascots" && f.content?.props?.launcher), "spots: the Office layout floats the mascots' launcher");
   // Measured in Herdr: a 1920 x 1001 window, sidebar 283, panel 592.
   const a = S.spots(layout(283, 592), { width: 1920, height: 1001 });
-  ok(a.pane?.x === 536 && a.pane?.y === 863 && a.pane?.w === 760, `spots: the wider pane stage stays clear of the panel (${JSON.stringify(a.pane)})`);
+  ok(a.pane?.x === 301 && a.pane?.y === 863 && a.pane?.w === 995, `spots: the pane stage spans flush from the sidebar to clear of the panel (${JSON.stringify(a.pane)})`);
   ok(S.stageHeight("agents") === P.FIELD_H && S.stageHeight("pane") === M.STAGE_H, "spots: only the sidebar is taller");
-  ok(a.agents?.x === 16 && a.agents?.y === 921 - P.FIELD_H && a.agents?.w === 267, `spots: the Office Agent list's full width, above the sidebar footer (${JSON.stringify(a.agents)})`);
-  ok(S.spots(layout(283, null), { width: 1920, height: 1001 }).pane.x === 1136, "spots: the panel hidden, the pane reaches the window's right");
+  ok(a.agents?.x === 16 && a.agents?.y === 921 - P.FIELD_H && a.agents?.w === 273, `spots: the Office Agent list reaches flush to the divider, above the sidebar footer (${JSON.stringify(a.agents)})`);
+  const full = S.spots(layout(283, null), { width: 1920, height: 1001 });
+  ok(full.pane.x === 301 && full.pane.w === 1595, "spots: the panel hidden, the pane spans from the sidebar to the window's right");
   const narrow = S.spots(layout(283, 592), { width: 1100, height: 1001 });
-  ok(narrow.pane?.x === 315 && narrow.pane?.w === 161, "spots: the pane stage shrinks between the sidebar and the right panel");
+  ok(narrow.pane?.x === 301 && narrow.pane?.w === 175, "spots: the pane stage shrinks between the sidebar and the right panel");
   const tooNarrow = S.spots(layout(283, 592), { width: 1000, height: 1001 });
   ok(!tooNarrow.pane && tooNarrow.agents, "spots: only the sidebar stage remains when the pane is too narrow");
   const rail = S.spots(layout(44, null), { width: 1920, height: 1001 });
@@ -591,7 +610,7 @@ for (const exit of [0, 1]) {
   const rand = seq(0.5);
   ok(P.SIDEBAR_PORTAL_PORT === 1 && P.PANE_PORTAL_PORT === 0, "pipes: portal port constants match sidebar right / pane left");
   const panePorts = P.panePortsAt(760);
-  ok(panePorts.length === 1 && panePorts[0].h === 34 && panePorts[0].base === 0 && panePorts[0].x === 23, "pipes: panePortsAt places left ground pipe");
+  ok(panePorts.length === 1 && panePorts[0].h === P.PIPE_W && panePorts[0].base === 0 && panePorts[0].horizontal === "l", "pipes: panePortsAt places left horizontal ground pipe");
   ok(panePorts[0].h + ART.h * M.BIG <= M.STAGE_H, "pipes: fully grown mascot fits above pane pipe within STAGE_H");
   ok(P.stagePorts({ warpPipes: true, width: 200 }).length === 5, "pipes: stagePorts returns 5 sidebar ports");
   ok(P.stagePorts({ panePipe: true, width: 760 }).length === 1, "pipes: stagePorts returns 1 pane port");
