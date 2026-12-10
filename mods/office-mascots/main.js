@@ -72,6 +72,12 @@ export default class Mascots extends View {
     this.spot = p.spot ?? null;
     const now = Date.now();
     const saved = this.spot ? M.revive(readStage(this.spot), now, Math.random, { partial: true }) : null;
+    if (saved && this.spot) {
+      const owned = new Set(rosterFor(this.spot));
+      saved.list = saved.list.filter((m) => owned.has(m.kind));
+      for (const m of saved.list) if (m.on && !owned.has(m.on)) m.on = null;
+      M.place(saved);
+    }
     this.s = saved ?? M.stage(0, now, Math.random, 0, this.spot ? rosterFor(this.spot) : M.KINDS);
     this.s.patrol = this.spot === "pane";
     this.s.bounce = this.spot === "agents";
@@ -133,6 +139,8 @@ export default class Mascots extends View {
     const keyOf = (at) => (at ? `${at.x},${at.y},${at.w}` : "");
     /** @param {ReturnType<typeof S.spots>} want @param {*} cx */
     const apply = (want, cx) => {
+      const active = S.SPOTS.filter((spot) => want[spot]);
+      this.publish(active);
       let changed = false;
       for (const spot of S.SPOTS) {
         const at = want[spot] ?? null, key = keyOf(at), had = this.open[spot];
@@ -150,10 +158,7 @@ export default class Mascots extends View {
           for (const id of this.doomed.splice(0)) try { closeOverlay(id); } catch { /* already closed */ }
         });
       }
-      if (changed) {
-        sessionStorage.setItem(OPEN, JSON.stringify(Object.values(this.open).filter(Boolean).map((o) => o.id)));
-        this.publish(S.SPOTS.filter((spot) => want[spot]));
-      }
+      if (changed) sessionStorage.setItem(OPEN, JSON.stringify(Object.values(this.open).filter(Boolean).map((o) => o.id)));
       return changed;
     };
     const look = (cx) => {
@@ -191,7 +196,12 @@ export default class Mascots extends View {
     if (sig === this.spots) return;
     this.spots = sig;
     setShared(ACTIVE_SPOTS, JSON.stringify(active));
-    if (!shared(ROSTER)) setShared(ROSTER, JSON.stringify(DEFAULT_ROSTER));
+    if (!shared(ROSTER) && active.length) {
+      const init = active.length === 1
+        ? Object.fromEntries(M.KINDS.map((kind) => [kind, active[0]]))
+        : DEFAULT_ROSTER;
+      setShared(ROSTER, JSON.stringify(init));
+    }
   }
 
   // One timer, for whatever tick has to do next.
@@ -250,19 +260,22 @@ export default class Mascots extends View {
     const now = Date.now();
     let changed = false;
     const other = this.spot === "pane" ? "agents" : "pane";
-    const peer = readShared(ACTIVE_SPOTS, []).includes(other) ? other : null;
+    const active = readShared(ACTIVE_SPOTS, []);
+    const peer = active.includes(other) ? other : null;
     if (peer !== this.s.peerSpot) {
       this.s.peerSpot = peer;
       changed = true;
-      // The other window closed: anyone on its way there comes back here.
-      if (!peer) {
-        const transit = readShared(TRANSIT, []);
-        const back = transit.filter((t) => t.toSpot === other);
-        if (back.length) {
-          setShared(TRANSIT, JSON.stringify(transit.filter((t) => t.toSpot !== other)));
-          this.attribute(back.map((t) => t.kind));
-          if (M.reclaimMascots(this.s, back.map((t) => t.kind), now, Math.random)) changed = true;
-        }
+    }
+    // The other window is closed: reclaim anyone stranded there or in transit to it.
+    if (!peer && active.includes(this.spot)) {
+      const transit = readShared(TRANSIT, []);
+      if (transit.some((t) => t.toSpot === other)) {
+        setShared(TRANSIT, JSON.stringify(transit.filter((t) => t.toSpot !== other)));
+      }
+      const missing = M.KINDS.filter((kind) => !this.s.list.some((m) => m.kind === kind));
+      if (missing.length) {
+        this.attribute(missing);
+        if (M.reclaimMascots(this.s, missing, now, Math.random)) changed = true;
       }
     }
     const transit = readShared(TRANSIT, []);
