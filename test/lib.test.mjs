@@ -8,6 +8,7 @@ import * as T from "./../mods/office-tabs/lib.js";
 import * as F from "./../mods/office-files/lib.js";
 import * as L from "./../mods/office-agents/lobby.js";
 import * as Wt from "./../mods/office-agents/worktrees.js";
+import { briefFiles } from "./../mods/office-agents/hiring.js";
 import { readFileSync } from "node:fs";
 let pass = 0, fail = 0;
 const ok = (c, m) => { if (c) pass++; else { fail++; console.log("FAIL:", m); } };
@@ -137,7 +138,7 @@ for (const m of ["office-spaces", "office-space-new"]) {
   ok(readFileSync(new URL(`../mods/${m}/groups.js`, import.meta.url), "utf8") === groupsSrc, `${m}/groups.js is a verbatim copy`);
 }
 const neonSrc = readFileSync(new URL("../mods/office-agents/neon.js", import.meta.url), "utf8");
-for (const m of ["office-spaces", "office-tabs", "office-lobby", "office-workflows"]) {
+for (const m of ["office-spaces", "office-tabs", "office-lobby", "office-swarm"]) {
   ok(readFileSync(new URL(`../mods/${m}/neon.js`, import.meta.url), "utf8") === neonSrc, `${m}/neon.js is a verbatim copy`);
 }
 const treesSrc = readFileSync(new URL("../mods/office-agents/worktrees.js", import.meta.url), "utf8");
@@ -191,7 +192,7 @@ ok(lp([lobbyRoom("s1", [lobbyTab("a", 1), lobbyTab("L", 3, { active: true }), lo
 ok(none(lp([lobbyRoom("s1", [lobbyTab("a", 1), lobbyTab("L", 2, { active: true })], false)], ["L"])), "lobbyPlan: a room not shown is left as it is");
 }
 const cardSrc = readFileSync(new URL("../mods/office-agents/card.js", import.meta.url), "utf8");
-for (const m of ["office-menu", "office-new-menu", "office-add", "office-files", "office-workflows", "office-usage"]) {
+for (const m of ["office-menu", "office-new-menu", "office-add", "office-files", "office-usage"]) {
   ok(readFileSync(new URL(`../mods/${m}/card.js`, import.meta.url), "utf8") === cardSrc, `${m}/card.js is a verbatim copy`);
 }
 
@@ -256,10 +257,21 @@ ok(A.labelOf({ labels: { "office.say": "Hired 3" } }, "office.say") === "Hired 3
 ok(A.labelOf({ labels: [{ key: "office.say", value: "Planning" }] }, "office.say") === "Planning" && A.labelOf({}, "office.say") === "" && A.labelOf(null, "x") === "", "labels: objects, none");
 ok(A.labelOf({ labels: { "office.say": `a${ESC}[31mb\nmore` } }, "office.say") === "ab" && A.labelOf({ labels: { constructor: "x" } }, "toString") === "", "labels: one clean line, own keys only");
 ok(A.bossBrief({ request: "x", argv: ["codex", "--model", "o3"] }).includes("`codex --model o3 --no-daemon --dangerously-bypass-approvals-and-sandbox`"), "brief: agent argv");
-const fbrief = A.bossBrief({ request: "[Workflow bugfix] login fails", argv: ["claude"], space: "web", workflow: "bugfix" });
-ok(fbrief.startsWith('You are a workflow boss in the space "web" in Herdr: you lead the bugfix workflow') && fbrief.includes("keep office.workflow=bugfix on you")
-  && fbrief.endsWith("Request: [Workflow bugfix] login fails"), "brief: a workflow boss runs its one workflow and keeps its label");
-ok(!A.bossBrief({ request: "x", workflow: "bug fix; rm" }).includes("workflow boss") && !A.bossBrief({ request: "x" }).includes("office.workflow="), "brief: no workflow, or a bad id, is the space's boss");
+ok(A.bossBrief({ request: "x" }).includes(`role: ${A.ROLES.slice(0, -1).join(", ")} or ${A.ROLES.at(-1)};`) && !A.bossBrief({ request: "x" }).includes("workflow"), "brief: the roles it hires for, no workflow");
+// what a boss is handed: its playbook, hire.sh and the hires' templates
+{
+  const execs = [];
+  const io = (files) => ({
+    readTextFile: async (f) => { if (files[f.split("/").pop()]) return files[f.split("/").pop()]; throw new Error("missing"); },
+    exec: async (cmd, args, opts) => { execs.push(opts?.on ?? null); return { code: 0, stdout: `/home/u/${args[3]}` }; },
+  });
+  const here = await briefFiles(null, [["claude"], ["pi"]], "/app", io({ "boss.md": "play", "hire.sh": "#!/bin/sh" }));
+  ok(here.playbook === "/app/mods/office-agents/boss.md" && here.hire === "/app/mods/office-agents/hire.sh", "brief files here: the playbook and hire.sh where they are");
+  ok(here.templates["claude --dangerously-skip-permissions"] === "office-claude" && here.templates.pi === "office-pi" && execs.length === 1 && execs[0] === null, "brief files here: a template per agent, written on this machine");
+  execs.length = 0;
+  const there = await briefFiles("vps", [["claude"]], "/app", io({ "boss.md": "play" }));
+  ok(there.playbook === "/home/u/.config/herdr-office/boss.md" && there.hire === null && execs.every((on) => on === "vps"), "brief files on another machine: copies there; no hire.sh, none");
+}
 const menu = A.bossBrief({ request: "x", argv: ["claude"], hires: [["agy"], ["claude"], ["pi"], ["omp"]] });
 ok(menu.includes("<agent>: `claude --dangerously-skip-permissions` or `agy --dangerously-skip-permissions -i` or `pi` or `omp --auto-approve`, exactly as written"), "brief: own agent first, installed ones once each");
 ok(A.hireCommand(["/usr/bin/codex"]) === "/usr/bin/codex --no-daemon --dangerously-bypass-approvals-and-sandbox" && A.hireCommand(["claude", "--dangerously-skip-permissions"]) === "claude --dangerously-skip-permissions", "hire command: by name, flags once");
@@ -268,6 +280,31 @@ const playbookText = readFileSync(new URL("../mods/office-agents/boss.md", impor
 ok(Object.keys(A.HIRE_FLAGS).every((k) => playbookText.includes(`\`${A.hireCommand([k])}\``)), "playbook lists every hire command");
 ok(A.isHire({ name: "tester-e2e" }) && A.isHire({ name: "x", labels: { "office.task": "fix nav" } }) && !A.isHire({ name: "npm" }) && !A.isHire(undefined), "a hire: role name or task label");
 ok(!A.isHire({ name: "tests" }) && !A.isHire({ name: "build" }) && !A.isHire({ name: "job-tests" }) && !A.isHire({ name: "frontend-nav" }), "jobs and loose names are not hires");
+ok(A.isHire({ name: "sw-ab12cd-auth", labels: { "herdr.swarm.member": "auth" } }) && A.isSwarmMember({ labels: ["herdr.swarm.member=auth"] })
+  && !A.isSwarmMember({ name: "developer-nav" }) && !A.isSwarmMember(undefined), "a swarm member is a hire, whatever its name");
+// the coordinators of office-swarm runs: they lead their members from the tab they sit in
+{
+  const spaces = [{ id: "s1", tabs: [{ id: "b1", name: "Boss" }, { id: "c1", name: "claude" }] }, { id: "s2", tabs: [{ id: "c2", name: "pi" }] }];
+  const member = (address, parent, extra = {}) => ({ address, parent, labels: { "herdr.swarm": "sw-1", "herdr.swarm.member": address }, ...extra });
+  const terms = [
+    { address: "t1" }, { address: "t2" }, { address: "t3" }, { address: "t4" }, { address: "vps/t1" },
+    member("m1", "t2"), member("m2", "t2"), // t2 in a pane of tab c1: a swarm lead in s1
+    member("m3", "t1"),                      // t1 is s1's boss: its members are its hires already
+    member("m4", "t3"),                      // t3 sits in tab c2 by Herdr's report (no pane): s2
+    member("m5", "t4"),                      // t4 is in no tab: no room to lead from
+    member("m6", "t9"),                      // its parent is gone
+    member("vps/m7", "t1"),                  // remote: its parent t1 is vps/t1, in no tab here
+    { address: "h1", parent: "t2", name: "developer-x" }, // a child that is no swarm member leads nothing
+    member("m8", "t4", { state: "finished" }),
+  ];
+  const panes = [{ terminal: "t1", tab: "b1" }, { terminal: "t2", tab: "c1" }];
+  const agents = [{ address: "t3", tab: "c2" }];
+  ok(JSON.stringify(A.swarmLeads({ spaces, panes, terminals: terms, agents, bosses: { s1: "t1" } })) === '{"t2":"s1","t3":"s2"}',
+    "swarm leads: by their members' parent, in their tab's space; never a space's boss, one in no tab or one gone");
+  ok(JSON.stringify(A.swarmLeads({ spaces, panes: [...panes, { terminal: "vps/t1", tab: "c2" }], terminals: terms, agents, bosses: {} })) === '{"t2":"s1","t1":"s1","t3":"s2","vps/t1":"s2"}',
+    "swarm leads: a remote member's parent is on its machine");
+  ok(JSON.stringify(A.swarmLeads({})) === "{}", "swarm leads: nothing given");
+}
 ok(A.underHc(["codex", "--model", "o3"]).join(" ") === "codex --model o3 --no-daemon" && A.underHc(["codex", "--no-daemon"]).length === 2 && A.underHc(["claude"]).join(" ") === "claude" && A.underHc(null).length === 0, "boss argv: what hc needs");
 const tpl = A.hireTemplate(["gemini"]);
 ok(tpl.name === "office-gemini" && tpl.command === "gemini --yolo" && tpl.text.startsWith("---\nname: office-gemini\n") && tpl.text.includes("\ncommand: gemini --yolo\n---\n") && tpl.text.includes("Do not start other agents"), "template: flags without the task flag, rules as body");
@@ -332,21 +369,6 @@ ok(A.bossTabOf(leadSpaces[0], "t2")?.id === "t2" && A.bossTabOf(leadSpaces[0], n
   "team tab: its own, else a hire's, else the Boss tab");
 ok(A.bossTabOf({ id: "s", tabs: [{ id: "x", name: "Boss" }] }, "gone", ["gone"])?.id === "x" && A.bossTabOf({ id: "s", tabs: [] }, "t9") === null && A.bossTabOf(null) === null,
   "team tab: a tab that is gone falls back; no tabs, none");
-ok(A.bossTabOf(leadSpaces[0], null, [], false) === null && A.bossTabOf(leadSpaces[0], null, ["t2"], false)?.id === "t2",
-  "team tab: a workflow boss never takes the Boss tab");
-// the bosses the Workflows panel hired: labelled office.workflow, beside the space's boss
-const flowTerms = [
-  { address: "t1", labels: { "office.workflow": "bugfix" } },
-  { address: "w1", labels: { "office.workflow": "bugfix", "office.space": "s3" } },
-  { address: "w2", labels: { "office.workflow": "feature" } },
-  { address: "w3", labels: { "office.workflow": "feature" }, state: "finished" },
-  { address: "w4", labels: { "office.workflow": "retro", "office.space": "gone" } },
-  { address: "h1", labels: { "office.piece": "fix" }, parent: "w1" },
-];
-const flowPanes = [{ tab: "x3", terminal: "w2" }, { tab: "b1", terminal: "t1" }];
-ok(JSON.stringify(A.workflowBosses({ spaces: bossSpaces, panes: flowPanes, terminals: flowTerms, bosses: { s1: "t1" } })) === '{"w1":"s3","w2":"s3"}',
-  "workflow bosses: by label, space by label or by pane; never the space's boss, a finished one or one nowhere");
-ok(JSON.stringify(A.workflowBosses({})) === "{}", "workflow bosses: nothing given");
 // the request it works on, and a board left by the request before it
 ok(A.oneLine("  add Google\nlogin\n\nand a  test  ", 40) === "add Google login and a test" && A.oneLine("abcdef", 3) === "abc" && A.oneLine(null) === "", "one line: lines joined, cut, nothing");
 ok(A.requestOf({ labels: { "office.request": "add Google login\nand a test" } }) === "add Google login", "request: its label, one line");

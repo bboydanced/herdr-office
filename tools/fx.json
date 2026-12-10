@@ -2,7 +2,7 @@
   "pixelfx": "https://github.com/patch-gg/pixelfx",
   "commit": "5294518ce7c72e48b6100a744596e0acf57f2826",
   "out": "mods/office-agents/fx",
-  "copies": ["mods/office-spaces/fx", "mods/office-tabs/fx", "mods/office-chrome/fx", "mods/office-files/fx", "mods/office-workflows/fx"],
+  "copies": ["mods/office-spaces/fx", "mods/office-tabs/fx", "mods/office-chrome/fx", "mods/office-files/fx"],
   "effects": [
     { "id": "arcane/spell-charge" },
     { "id": "spawn/spawn-portal", "fps": 10 },

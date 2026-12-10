@@ -44,7 +44,6 @@ for (const st of ["working", "blocked", "done", "idle", "cast"]) {
   ok(!colours(F.bossFigure("b", st, 64, 88).__node).has(RED) && colours(F.bossFigure("b", st, 64, 88, { hat: true }).__node).has(RED), `the boss ${st}: a hat only when asked`);
 }
 ok(!colours(F.bustFigure("p", "developer", 88).__node).has(RED), "portraits keep no hat");
-ok(readFileSync(new URL("../mods/office-workflows/figure.js", import.meta.url), "utf8") === figSrc, "office-workflows/figure.js is a verbatim copy");
 
 console.log(`pass=${pass} fail=${fail}`);
 process.exit(fail ? 1 : 0);

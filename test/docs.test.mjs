@@ -9,7 +9,7 @@ import { readFileSync, readdirSync, statSync, existsSync } from "node:fs";
 import { join, dirname, resolve, relative, basename } from "node:path";
 import { fileURLToPath } from "node:url";
 import * as A from "../mods/office-agents/lib.js";
-import { ROLES } from "../mods/office-workflows/lib.js";
+const { ROLES } = A;
 
 let pass = 0, fail = 0;
 const ok = (c, m) => { if (c) pass++; else { fail++; console.log("FAIL:", m); } };

@@ -6,8 +6,7 @@ member of staff at their own desk: you see who is typing, who is waiting on
 you and who has dozed off, and one click takes you to their terminal. One
 agent can be the room's Boss — a team lead you give requests to. The Boss
 plans, hires other agents (whichever agent CLIs you have installed) into
-Herdr terminals, follows their work through ready-made workflows (bugfix,
-feature, refactor, investigation and more), checks it at gates it runs
+Herdr terminals, follows each piece of the work on a whiteboard, checks it
 itself, and reports back to you.
 
 ![Herdr Office](preview.png)
@@ -29,7 +28,7 @@ office shows and does.
   agent CLI you picked with flags that skip its permission prompts
   (`HIRE_FLAGS` in `mods/office-agents/hiring.js`), so only hire agents you
   trust, in projects you trust. The Boss merges nothing without your approval.
-- The mods run git, ripgrep, `hc` and the shell commands a workflow's checks
+- The mods run git, ripgrep, `hc` and the shell commands the Boss's checks
   name, where your spaces live. Search's Replace writes only into files git
   calls clean, after showing you the plan.
 - The usage meter's Node collector reads the session logs Claude Code, Codex
@@ -49,6 +48,5 @@ missing.
 ## Rebuilding from this recipe
 
 `layouts/office.json` is the window; each mod's `main.js` opens with what it
-draws; the workflow contracts are `WORKFLOWS` in `mods/office-workflows/lib.js`;
-the Boss's behaviour is `mods/office-agents/boss.md`. `npm test` pins the
+draws; the Boss's behaviour is `mods/office-agents/boss.md`. `npm test` pins the
 libraries and checks these docs against the code.
