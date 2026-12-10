@@ -584,5 +584,225 @@ for (const exit of [0, 1]) {
   ok(Object.keys(S.spots(null, { width: 1920, height: 1001 })).length === 0 && Object.keys(S.spots(office, null)).length === 0, "spots: nothing to measure, no windows");
 }
 
+// ---- unified roster & cross-stage warp pipes ----
+
+// 1. Pipe geometry helpers & subset stages (0..4 mascots, revive partial/unified)
+{
+  const rand = seq(0.5);
+  ok(P.SIDEBAR_PORTAL_PORT === 1 && P.PANE_PORTAL_PORT === 0, "pipes: portal port constants match sidebar right / pane left");
+  const panePorts = P.panePortsAt(760);
+  ok(panePorts.length === 1 && panePorts[0].h === 34 && panePorts[0].base === 0 && panePorts[0].x === 23, "pipes: panePortsAt places left ground pipe");
+  ok(panePorts[0].h + ART.h * M.BIG <= M.STAGE_H, "pipes: fully grown mascot fits above pane pipe within STAGE_H");
+  ok(P.stagePorts({ warpPipes: true, width: 200 }).length === 5, "pipes: stagePorts returns 5 sidebar ports");
+  ok(P.stagePorts({ panePipe: true, width: 760 }).length === 1, "pipes: stagePorts returns 1 pane port");
+  ok(P.stagePorts({ width: 400 }).length === 0, "pipes: stagePorts returns empty for desk stage");
+
+  // 0-mascot stage guards
+  const empty = M.stage(0, T0, rand, M.STAGE_H, []);
+  ok(empty.list.length === 0 && Array.isArray(empty.departures) && Number.isFinite(empty.crossWarpAt), "subset(0): initializes empty stage");
+  ok(M.resize(empty, 400, M.STAGE_H, T0), "subset(0): resize succeeds");
+  M.towerAll(empty, T0, rand);
+  M.napAll(empty, T0, rand);
+  M.wakeAll(empty, T0, rand);
+  ok(M.separate(empty, null).length === 0, "subset(0): separate is a no-op");
+  empty.patrol = true;
+  empty.panePipe = true;
+  empty.peerSpot = "agents";
+  M.resetEncounter(empty, T0, rand);
+  M.enableBossMoves(empty, T0);
+  ok(!M.forceVolley(empty, T0), "subset(0): forceVolley returns false");
+  ok(!M.sendToSpot(empty, "agents", P.SIDEBAR_PORTAL_PORT, T0, rand), "subset(0): sendToSpot returns false");
+  M.tick(empty, T0 + 20_000, rand, true);
+  ok(empty.list.length === 0, "subset(0): tick runs safely on empty patrol stage");
+  const emptySidebar = M.stage(200, T0, rand, P.FIELD_H, []);
+  emptySidebar.bounce = emptySidebar.warpPipes = true;
+  ok(!M.sendThroughPipe(emptySidebar, null, T0, rand), "subset(0): sendThroughPipe returns false");
+
+  // 1-mascot stage guards
+  const solo = M.stage(300, T0, rand, M.STAGE_H, ["dragon"]);
+  solo.patrol = true;
+  solo.panePipe = true;
+  M.resetEncounter(solo, T0, rand);
+  M.enableBossMoves(solo, T0);
+  ok(solo.list.length === 1 && solo.list[0].kind === "dragon", "subset(1): creates single-mascot stage");
+  M.towerAll(solo, T0, rand);
+  ok(solo.list[0].on === null, "subset(1): towerAll keeps solo mascot grounded");
+  ok(!M.forceVolley(solo, T0), "subset(1): forceVolley requires 2 mascots");
+  M.tick(solo, solo.encounterAt, rand, true);
+  ok(!solo.encounter, "subset(1): encounter does not start with 1 mascot");
+
+  // revive with partial / unified vs strict
+  const sub2 = M.stage(260, T0, rand, P.FIELD_H, ["crab", "cat"]);
+  const raw2 = JSON.parse(JSON.stringify(sub2));
+  ok(M.revive(raw2, T0 + 10, rand) === null, "revive: strict mode still rejects partial list");
+  const revivedOpt = M.revive(raw2, T0 + 10, rand, { partial: true });
+  ok(revivedOpt && revivedOpt.list.length === 2 && Array.isArray(revivedOpt.departures) && Number.isFinite(revivedOpt.crossWarpAt),
+    "revive: opts.partial accepts subset and initializes departures/crossWarpAt");
+  raw2.unified = true;
+  const revivedUnified = M.revive(raw2, T0 + 10, rand);
+  ok(revivedUnified && revivedUnified.list.length === 2, "revive: saved.unified accepts subset");
+  const raw0 = JSON.parse(JSON.stringify(empty));
+  raw0.unified = true;
+  ok(M.revive(raw0, T0 + 10, rand)?.list.length === 0, "revive: accepts 0-mascot unified stage");
+  ok(M.revive({ unified: true, list: [{ kind: "crab" }, { kind: "crab" }] }, T0, rand) === null, "revive: rejects duplicate kinds in unified mode");
+  ok(M.revive({ unified: true, list: [{ kind: "unknown" }] }, T0, rand) === null, "revive: rejects invalid kinds in unified mode");
+}
+
+// 2. Cross-stage pipe travel: sidebar -> pane and pane -> sidebar preserving scale & bossMove
+{
+  const rand = seq(0.5);
+  const sidebar = M.stage(260, T0, rand, P.FIELD_H, ["crab", "cat"]);
+  sidebar.spot = "agents";
+  sidebar.bounce = sidebar.warpPipes = true;
+  sidebar.peerSpot = "pane";
+
+  const pane = M.stage(760, T0, rand, M.STAGE_H, ["dragon", "whale"]);
+  pane.spot = "pane";
+  pane.patrol = pane.panePipe = true;
+  pane.peerSpot = "agents";
+  M.resetEncounter(pane, T0, rand);
+  M.enableBossMoves(pane, T0);
+
+  // Give crab mushroom growth and a queued bossMove
+  const crab = get(sidebar, "crab");
+  crab.scale = 1.25;
+  crab.bossMove = "volley";
+  crab.pokes = 2;
+  crab.lastPoke = T0 - 500;
+  // Place crab closest to right portal pipe (port 1)
+  const rightPort = P.portsAt(sidebar.width)[P.SIDEBAR_PORTAL_PORT];
+  crab.x = rightPort.x - ART.species.crab.box.x - ART.species.crab.box.w / 2 - 5;
+
+  ok(M.sendToSpot(sidebar, "pane", P.PANE_PORTAL_PORT, T0, rand), "cross-warp: sidebar sends nearest mascot to pane");
+  ok(!M.sendToSpot(sidebar, "pane", P.PANE_PORTAL_PORT, T0, rand), "cross-warp: rejects second concurrent warp on sidebar");
+  ok(crab.warp?.phase === "approach" && crab.warp.port === P.SIDEBAR_PORTAL_PORT && crab.warp.toSpot === "pane",
+    "cross-warp: mascot approaches sidebar portal port 1");
+
+  // Advance approach -> jump -> mouth -> sink -> depart
+  let now = T0;
+  for (let i = 0; i < 4; i++) {
+    now = crab.warp.at;
+    M.tick(sidebar, now, rand, true);
+  }
+  ok(!get(sidebar, "crab") && sidebar.list.length === 1, "cross-warp: crab removed from sidebar after sink");
+  const departures = M.drainDepartures(sidebar);
+  ok(departures.length === 1 && M.drainDepartures(sidebar).length === 0, "cross-warp: drainDepartures returns and clears departures");
+  const tx = departures[0];
+  ok(tx.kind === "crab" && tx.fromSpot === "agents" && tx.toSpot === "pane" && tx.toPort === P.PANE_PORTAL_PORT
+    && tx.scale === 1.25 && tx.bossMove === "volley" && tx.pokes === 2,
+    "cross-warp: transfer preserves scale, bossMove, pokes, and routing");
+
+  // Receive on pane
+  ok(M.receiveFromPipe(pane, tx, now, rand), "cross-warp: pane receives crab via pipe");
+  ok(!M.receiveFromPipe(pane, tx, now, rand), "cross-warp: receiveFromPipe is idempotent (no duplicate)");
+  ok(!M.receiveFromPipe(pane, { kind: "not-a-kind" }, now, rand), "cross-warp: receiveFromPipe rejects invalid kind");
+  const arrived = get(pane, "crab");
+  ok(arrived && arrived.scale === 1.25 && arrived.bossMove === "volley" && arrived.warp?.phase === "arrive" && arrived.warp.port === P.PANE_PORTAL_PORT,
+    "cross-warp: arrived mascot keeps scale & bossMove and starts in arrive phase");
+  ok(M.nextAt(pane) <= arrived.warp.at, "cross-warp: nextAt includes m.warp.at on panePipe");
+
+  // While warping on pane, patrol / encounter / forceVolley / giftBossMove skip warping mascot
+  arrived.bossMove = null;
+  pane.bossAt = now;
+  const beforeWarpAt = arrived.warp.at;
+  M.tick(pane, now + 1, rand, true);
+  ok(arrived.warp?.phase === "arrive" && arrived.warp.at === beforeWarpAt && !arrived.bossMove,
+    "cross-warp: warping mascot on pane is skipped by patrol and giftBossMove");
+  arrived.bossMove = "volley";
+
+  // Advance arrive -> emerge -> land -> done on pane
+  now = arrived.warp.at;
+  M.tick(pane, now, rand, true);
+  ok(arrived.warp?.phase === "emerge", "cross-warp: pane transitions arrive -> emerge");
+  now = arrived.warp.at;
+  M.tick(pane, now, rand, true);
+  ok(arrived.warp?.phase === "land" && arrived.lift === 0, "cross-warp: pane transitions emerge -> land");
+  now = arrived.warp.at;
+  M.tick(pane, now, rand, true);
+  ok(!arrived.warp && arrived.scale === 1.25 && arrived.bossMove === "volley",
+    "cross-warp: crab lands on pane with scale and bossMove intact");
+
+  // Travel back pane -> sidebar
+  arrived.x = P.panePortsAt(pane.width)[0].x - ART.species.crab.box.x - ART.species.crab.box.w / 2 + 4;
+  ok(M.sendToSpot(pane, "agents", P.SIDEBAR_PORTAL_PORT, now, rand), "cross-warp: pane sends mascot back to sidebar");
+  ok(arrived.warp?.phase === "approach" && arrived.warp.port === P.PANE_PORTAL_PORT && arrived.warp.toSpot === "agents",
+    "cross-warp: mascot approaches pane portal port 0");
+  for (let i = 0; i < 4; i++) {
+    now = arrived.warp.at;
+    M.tick(pane, now, rand, true);
+  }
+  ok(!get(pane, "crab") && pane.list.length === 2, "cross-warp: crab removed from pane after sink");
+  const backTx = M.drainDepartures(pane)[0];
+  ok(backTx?.kind === "crab" && backTx.fromSpot === "pane" && backTx.toSpot === "agents" && backTx.scale === 1.25 && backTx.bossMove === "volley",
+    "cross-warp: return transfer preserves scale and bossMove");
+  ok(M.receiveFromPipe(sidebar, backTx, now, rand), "cross-warp: sidebar receives returning mascot");
+  const returned = get(sidebar, "crab");
+  ok(returned && returned.scale === 1.25 && returned.bossMove === "volley" && returned.warp?.phase === "arrive" && returned.warp.port === P.SIDEBAR_PORTAL_PORT,
+    "cross-warp: returned mascot arrives at sidebar port 1 with scale & bossMove intact");
+
+  // Floor fallback when stage has no pipes or is too narrow
+  const narrow = M.stage(80, T0, rand, M.STAGE_H, ["crab"]);
+  narrow.panePipe = true;
+  ok(M.receiveFromPipe(narrow, { kind: "whale", scale: 1.5, bossMove: "shield" }, T0, rand), "receiveFromPipe: falls back to floor when narrow");
+  const landedWhale = get(narrow, "whale");
+  ok(landedWhale && !landedWhale.warp && landedWhale.lift === 0 && landedWhale.scale === 1.5 && landedWhale.bossMove === "shield",
+    "receiveFromPipe: floor fallback preserves scale & bossMove with lift 0");
+}
+
+// 3. reclaimMascots when peer closes
+{
+  const rand = seq(0.5);
+  const pane = M.stage(760, T0, rand, M.STAGE_H, ["dragon", "whale"]);
+  pane.patrol = pane.panePipe = true;
+  ok(M.reclaimMascots(pane, ["crab", "cat", "dragon", "invalid"], T0, rand), "reclaim: adds missing valid kinds");
+  ok(pane.list.length === 4, "reclaim: restores full 4-mascot roster without duplicates");
+  const crab = get(pane, "crab"), cat = get(pane, "cat");
+  ok(crab.warp?.phase === "arrive" && crab.warp.port === P.PANE_PORTAL_PORT, "reclaim: first reclaimed arrives via free pipe");
+  ok(!cat.warp && cat.lift === 0, "reclaim: second reclaimed lands cleanly on floor while pipe is busy");
+  ok(!M.reclaimMascots(pane, ["crab", "cat"], T0, rand), "reclaim: idempotent when all kinds already present");
+}
+
+// 4. Auto cross-warp in tick and nextAt
+{
+  // Sidebar -> pane auto cross-warp (2 mascots)
+  const rand = seq(0.5);
+  const sidebar = M.stage(260, T0, rand, P.FIELD_H, ["crab", "cat"]);
+  sidebar.bounce = sidebar.warpPipes = true;
+  sidebar.peerSpot = "pane";
+  sidebar.crossWarpAt = T0 + 1000;
+  sidebar.warpAt = T0 + 99_000;
+  ok(M.nextAt(sidebar) <= sidebar.crossWarpAt, "auto cross-warp: nextAt includes crossWarpAt on sidebar");
+  M.tick(sidebar, sidebar.crossWarpAt, rand, false);
+  ok(sidebar.list.every((m) => !m.warp), "auto cross-warp: does not fire while hidden");
+  M.tick(sidebar, sidebar.crossWarpAt, rand, true);
+  ok(sidebar.list.some((m) => m.warp?.toSpot === "pane" && m.warp.toPort === P.PANE_PORTAL_PORT),
+    "auto cross-warp: sidebar dispatches mascot to pane when due");
+  ok(sidebar.crossWarpAt === T0 + 1000 + M.CROSS_WARP_AGAIN, "auto cross-warp: reschedules crossWarpAt");
+
+  // Pane -> sidebar auto cross-warp (1 mascot probability gate)
+  const soloPane = M.stage(760, T0, seq(0.5), M.STAGE_H, ["dragon"]);
+  soloPane.patrol = soloPane.panePipe = true;
+  soloPane.peerSpot = "agents";
+  soloPane.crossWarpAt = T0 + 1000;
+  ok(M.nextAt(soloPane) <= soloPane.crossWarpAt, "auto cross-warp: nextAt includes crossWarpAt on pane");
+  M.tick(soloPane, soloPane.crossWarpAt, seq(0.9), true);
+  ok(!soloPane.list[0].warp, "auto cross-warp: solo mascot skips when rand >= 0.35");
+  soloPane.crossWarpAt = T0 + 2000;
+  soloPane.list[0].hop = null;
+  soloPane.list[0].walk = null;
+  soloPane.list[0].lift = 0;
+  soloPane.list[0].clip = "idle";
+  M.tick(soloPane, soloPane.crossWarpAt, seq(0.1), true);
+  ok(soloPane.list[0].warp?.toSpot === "agents" && soloPane.list[0].warp.toPort === P.SIDEBAR_PORTAL_PORT,
+    "auto cross-warp: solo mascot warps to sidebar when rand < 0.35");
+
+  // Empty stage omits crossWarpAt from nextAt
+  const emptyPane = M.stage(760, T0, seq(0.5), M.STAGE_H, []);
+  emptyPane.patrol = emptyPane.panePipe = true;
+  emptyPane.peerSpot = "agents";
+  emptyPane.crossWarpAt = T0 + 500;
+  ok(M.nextAt(emptyPane) === Infinity, "auto cross-warp: empty stage omits crossWarpAt from nextAt");
+}
+
 console.log(`mascots: ${pass} passed, ${fail} failed`);
 process.exit(fail ? 1 : 0);

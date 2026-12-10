@@ -8,7 +8,7 @@
 // or, `on` another (by kind), on that one's head: a tower. `lift` is how far
 // its frame's foot is above the ground, in points. Times are ms.
 import { ART } from "./art/assets.js";
-import { FIELD_H, GROUND_DEPTH, GROUND_PORTS, PIPE_MIN_W, WARP_MS, portsAt } from "./pipes.js";
+import { FIELD_H, GROUND_DEPTH, GROUND_PORTS, PANE_PORTAL_PORT, PIPE_MIN_W, SIDEBAR_PORTAL_PORT, WARP_MS, portsAt, stagePorts } from "./pipes.js";
 import { aimSpell, pickSpell } from "./spells.js";
 
 export const KINDS = ["crab", "cat", "dragon", "whale"];
@@ -70,6 +70,7 @@ const BLOCK_CHANCE = 0.4;                     // a free one, not a shelf, is the
 const BLOCK_BACK = [7_000, 13_000];           // a used block before it holds another mushroom
 const PIPE_BACK = [6_000, 12_000];            // a pipe before its next mushroom
 const WARP_AGAIN = 6500;
+export const CROSS_WARP_AGAIN = 14_000;
 const ITEMS = [                              // flowers a landing knocks off, `f` across the width
   { kind: "flower", f: 0.25, shelf: 1 },
   { kind: "flower", f: 0.80, shelf: 3 },
@@ -95,13 +96,23 @@ const height = (s, m) => (ART.h - 2 - box(m).y) * mascotScale(s, m);
 const HEIGHTS = KINDS.map((kind) => ART.h - 2 - ART.species[kind].box.y);
 export const STAGE_H = ART.h + HEIGHTS.reduce((a, b) => a + b, 0) - Math.min(...HEIGHTS);
 
-// A stage `width` x `h` points (0 until its size is known): all four, spread out.
-export function stage(width, now, rand = Math.random, h = 0) {
-  const list = KINDS.map((kind) => ({
+function makeMascot(kind, now, rand) {
+  return {
     kind, x: 0, lift: 0, on: null, face: rand() < 0.5 ? "l" : "r", clip: "idle", serial: 0, until: 0,
     pokes: 0, lastPoke: 0, asleep: false, napAt: now + between(AWAKE, rand()), wakeAt: 0,
     walk: null, slide: false, fall: false, held: false, hop: null, hopAt: 0, scale: 1,
-  }));
+  };
+}
+
+// A stage `width` x `h` points (0 until its size is known): all four (or `kinds`), spread out.
+export function stage(width, now, rand = Math.random, h = 0, kinds = KINDS) {
+  const seen = new Set();
+  const list = [];
+  for (const kind of kinds) {
+    if (!KINDS.includes(kind) || seen.has(kind)) continue;
+    seen.add(kind);
+    list.push(makeMascot(kind, now, rand));
+  }
   const s = {
     list, width, h, wanderAt: now + between(WANDER, rand()),
     items: ITEMS.map((it) => ({ ...it, knocked: 0, eaten: 0, back: 0 })),
@@ -109,6 +120,8 @@ export function stage(width, now, rand = Math.random, h = 0) {
     blocks: BLOCKS.map((b) => ({ ...b, open: 0, back: 0 })),
     pipe: { back: now + between(PIPE_BACK, rand()) },
     warpAt: now + WARP_AGAIN,
+    crossWarpAt: now + CROSS_WARP_AGAIN,
+    departures: [],
     ground: [],
   };
   spread(s);
@@ -118,9 +131,20 @@ export function stage(width, now, rand = Math.random, h = 0) {
 // A stage saved as JSON, back as it was but with nobody in hand, a stroller put
 // where it had got to, and a clip that hasn't run out still playing, so a window
 // put back in place doesn't reset them. Null if it isn't a stage.
-export function revive(saved, now, rand = Math.random) {
+export function revive(saved, now, rand = Math.random, opts = {}) {
   const list = saved?.list;
-  if (!Array.isArray(list) || list.length !== KINDS.length || !KINDS.every((k) => list.some((m) => m?.kind === k))) return null;
+  if (!Array.isArray(list)) return null;
+  const partial = Boolean(opts?.partial || saved?.unified);
+  if (partial) {
+    if (list.length > KINDS.length) return null;
+    const seen = new Set();
+    for (const m of list) {
+      if (!m?.kind || !KINDS.includes(m.kind) || seen.has(m.kind)) return null;
+      seen.add(m.kind);
+    }
+  } else if (list.length !== KINDS.length || !KINDS.every((k) => list.some((m) => m?.kind === k))) {
+    return null;
+  }
   const s = { ...saved, list: list.map((m) => ({ ...m, slide: false, fall: false })) };
   // A stage saved before the shelves existed has no flowers, mushrooms or little
   // agents yet; the first version's loose items are not these either.
@@ -131,9 +155,14 @@ export function revive(saved, now, rand = Math.random) {
   if (!Array.isArray(s.ground)) s.ground = [];
   if (!s.pipe || !Number.isFinite(s.pipe.back)) s.pipe = { back: now + between(PIPE_BACK, rand()) };
   if (!Number.isFinite(s.warpAt)) s.warpAt = now + WARP_AGAIN;
+  if (!Number.isFinite(s.crossWarpAt)) s.crossWarpAt = now + CROSS_WARP_AGAIN;
+  s.departures = [];
   const blocks = Array.isArray(s.blocks) && s.blocks.length === BLOCKS.length
     && s.blocks.every((b) => Number.isFinite(b.f) && Number.isFinite(b.h) && Number.isFinite(b.back));
   if (!blocks) s.blocks = BLOCKS.map((b) => ({ ...b, open: 0, back: 0 }));
+  if (s.encounter && (!s.list.some((m) => m.kind === s.encounter.chaser) || !s.list.some((m) => m.kind === s.encounter.runner))) {
+    s.encounter = null;
+  }
   for (const m of s.list) if (m.on && !holderOf(s, m)) m.on = null;
   for (const m of s.list) {
     const wasHeld = m.held;
@@ -194,7 +223,9 @@ export function place(s) {
 // clear of where the prompt's text starts.
 const SLOT = 60;
 function spread(s) {
-  const ground = grounded(s), n = ground.length, slot = Math.min(s.width / n, SLOT), start = Math.max(0, s.width - slot * n - 12);
+  const ground = grounded(s), n = ground.length;
+  if (!n) return;
+  const slot = Math.min(s.width / n, SLOT), start = Math.max(0, s.width - slot * n - 12);
   ground.forEach((m, i) => { m.x = start + slot * (i + 0.5) - box(m).x - box(m).w / 2; });
   place(s);
 }
@@ -329,6 +360,7 @@ export function drop(s, m, now, rand = Math.random) {
 export function separate(s, fixed) {
   const items = grounded(s).map((m) => ({ m, l: m.x + box(m).x, w: box(m).w }))
     .sort((a, b) => a.l - b.l || (a.m === fixed ? -1 : b.m === fixed ? 1 : 0));
+  if (!items.length) return [];
   const from = items.map((it) => it.l);
   const k = Math.max(0, items.findIndex((it) => it.m === fixed));
   for (let i = k + 1; i < items.length; i++) items[i].l = Math.max(items[i].l, items[i - 1].l + items[i - 1].w + GAP);
@@ -417,6 +449,96 @@ export function sendThroughPipe(s, target, now, rand = Math.random) {
   return true;
 }
 
+/** @param {*} s @param {string} toSpot @param {number} toPort @param {number} now */
+export function sendToSpot(s, toSpot, toPort, now, rand = Math.random) {
+  const sidebarOk = Boolean(s.warpPipes && s.width >= PIPE_MIN_W && s.h >= FIELD_H - 1);
+  const paneOk = Boolean(s.panePipe && s.width >= PIPE_MIN_W);
+  if (!sidebarOk && !paneOk) return false;
+  if (!toSpot || s.list.some((/** @type {*} */ m) => m.warp)) return false;
+  const ports = stagePorts(s);
+  const entrancePort = s.warpPipes ? SIDEBAR_PORTAL_PORT : PANE_PORTAL_PORT;
+  const port = ports[entrancePort];
+  if (!port) return false;
+  /** @type {*[]} */
+  const candidates = s.list.filter((/** @type {*} */ m) =>
+    !m.held && !m.asleep && !m.fall && !m.lift && !m.warp && alone(s, m) && !encounterRole(s, m) && (!m.hop || m.hop === "to"));
+  const pick = candidates.map((/** @type {*} */ m) => {
+    const x = port.x - (mid(m) - m.x);
+    return { m, x, distance: Math.abs(xAt(m, now) - x) };
+  }).sort((a, b) => a.distance - b.distance)[0];
+  if (!pick) return false;
+  const { m, x, distance } = pick;
+  stop(s, m, now);
+  const ms = Math.max(180, Math.round(distance / APPROACH * 1000));
+  m.warp = { phase: "approach", port: entrancePort, home: entrancePort, to: entrancePort, toSpot, toPort, at: now + ms };
+  m.walk = { from: m.x, t0: now, ms };
+  m.face = x < m.x ? "l" : "r";
+  m.x = x;
+  play(m, "walk", now);
+  return true;
+}
+
+/** @param {*} s @param {*} transfer @param {number} now */
+export function receiveFromPipe(s, transfer, now, rand = Math.random) {
+  if (!transfer || !KINDS.includes(transfer.kind)) return false;
+  if (s.list.some((/** @type {*} */ m) => m.kind === transfer.kind)) return false;
+  const m = makeMascot(transfer.kind, now, rand);
+  m.scale = Number.isFinite(transfer.scale) ? transfer.scale : 1;
+  m.bossMove = transfer.bossMove ?? null;
+  if (transfer.face === "l" || transfer.face === "r") m.face = transfer.face;
+  m.pokes = Number.isFinite(transfer.pokes) ? transfer.pokes : 0;
+  m.lastPoke = Number.isFinite(transfer.lastPoke) ? transfer.lastPoke : 0;
+  m.serial = Number.isFinite(transfer.serial) ? transfer.serial : 0;
+  const ports = stagePorts(s);
+  if (ports.length > 0 && s.width >= PIPE_MIN_W) {
+    const fallbackPort = s.warpPipes ? SIDEBAR_PORTAL_PORT : PANE_PORTAL_PORT;
+    const portIndex = Number.isInteger(transfer.toPort) && ports[transfer.toPort]
+      ? transfer.toPort
+      : (ports[fallbackPort] ? fallbackPort : 0);
+    const port = ports[portIndex];
+    m.x = port.x - box(m).x - box(m).w / 2;
+    m.lift = port.h - (port.hanging ? ART.h * mascotScale(s, m) : 0);
+    m.warp = { phase: "arrive", port: portIndex, home: portIndex, to: portIndex, at: now + WARP_MS.arrive };
+    s.list.push(m);
+  } else {
+    m.x = Math.max(0, s.width / 2 - box(m).x - box(m).w / 2);
+    m.lift = 0;
+    m.warp = null;
+    s.list.push(m);
+    separate(s, m);
+  }
+  return true;
+}
+
+/** @param {*} s */
+export function drainDepartures(s) {
+  return (s.departures ?? []).splice(0);
+}
+
+/** @param {*} s @param {string[]} kinds @param {number} now */
+export function reclaimMascots(s, kinds, now, rand = Math.random) {
+  if (!Array.isArray(kinds) || !kinds.length) return false;
+  const ports = stagePorts(s);
+  const canPipe = ports.length > 0 && s.width >= PIPE_MIN_W;
+  const toPort = s.warpPipes ? SIDEBAR_PORTAL_PORT : PANE_PORTAL_PORT;
+  let added = false;
+  for (const kind of kinds) {
+    if (!KINDS.includes(kind) || s.list.some((/** @type {*} */ m) => m.kind === kind)) continue;
+    if (canPipe && !s.list.some((/** @type {*} */ m) => m.warp)) {
+      if (receiveFromPipe(s, { kind, toPort }, now, rand)) added = true;
+    } else {
+      const m = makeMascot(kind, now, rand);
+      m.x = Math.max(0, s.width / 2 - box(m).x - box(m).w / 2);
+      m.lift = 0;
+      m.warp = null;
+      s.list.push(m);
+      separate(s, m);
+      added = true;
+    }
+  }
+  return added;
+}
+
 /** @param {*} m @param {keyof typeof WARP_MS} phase @param {number} now */
 function warpPhase(m, phase, now) {
   m.warp.phase = phase;
@@ -426,17 +548,41 @@ function warpPhase(m, phase, now) {
 
 /** @param {*} s @param {*} m @param {number} now */
 function advanceWarp(s, m, now) {
-  const w = m.warp, width = s.width;
+  const w = m.warp;
   if (now < w.at) return false;
+  const ports = stagePorts(s);
   switch (w.phase) {
     case "approach":
-      m.lift = portsAt(width)[w.port].h;
+      if (!ports[w.port]) { m.warp = null; m.lift = 0; return true; }
+      m.lift = ports[w.port].h;
       return warpPhase(m, "jump", now);
     case "jump": return warpPhase(m, "mouth", now);
     case "mouth": return warpPhase(m, "sink", now);
     case "sink": {
+      if (w.toSpot) {
+        const idx = s.list.indexOf(m);
+        if (idx >= 0) s.list.splice(idx, 1);
+        if (!Array.isArray(s.departures)) s.departures = [];
+        s.departures.push({
+          id: `${m.kind}-${now}-${m.serial}`,
+          kind: m.kind,
+          fromSpot: s.spot ?? (s.warpPipes ? "agents" : "pane"),
+          toSpot: w.toSpot,
+          toPort: w.toPort ?? (w.toSpot === "pane" ? PANE_PORTAL_PORT : SIDEBAR_PORTAL_PORT),
+          at: now,
+          scale: m.scale ?? 1,
+          bossMove: m.bossMove ?? null,
+          face: m.face,
+          pokes: m.pokes ?? 0,
+          lastPoke: m.lastPoke ?? 0,
+          serial: (m.serial ?? 0) + 1,
+        });
+        m.warp = null;
+        return true;
+      }
       w.port = w.to;
-      const port = portsAt(width)[w.port];
+      const port = ports[w.port];
+      if (!port) { m.warp = null; m.lift = 0; return true; }
       m.x = port.x - box(m).x - box(m).w / 2;
       // A hanging pipe releases a mascot feet-first below its lip.
       m.lift = port.h - (port.hanging ? ART.h * mascotScale(s, m) : 0);
@@ -444,7 +590,7 @@ function advanceWarp(s, m, now) {
     }
     case "arrive": return warpPhase(m, "emerge", now);
     case "emerge":
-      if (!GROUND_PORTS.includes(w.port) && !portsAt(width)[w.port].hanging) return warpPhase(m, "stand", now);
+      if (!s.panePipe && !GROUND_PORTS.includes(w.port) && !ports[w.port]?.hanging) return warpPhase(m, "stand", now);
       m.lift = 0;
       return warpPhase(m, "land", now);
     case "stand":
@@ -480,7 +626,7 @@ export function usedBossMove(s, m) {
 function giftBossMove(s, now, rand, visible) {
   if (!visible || !(now >= s.bossAt)) return false;
   s.bossAt = now + between(BOSS_PAUSE, rand());
-  const eligible = s.list.filter((/** @type {*} */ m) => !m.bossMove && !m.held && !m.asleep && !encounterRole(s, m));
+  const eligible = s.list.filter((/** @type {*} */ m) => !m.bossMove && !m.held && !m.asleep && !m.warp && !encounterRole(s, m));
   if (!eligible.length) return false;
   const lucky = eligible[Math.floor(rand() * eligible.length)];
   lucky.bossMove = BOSS_MOVES[Math.floor(rand() * BOSS_MOVES.length)];
@@ -513,7 +659,7 @@ function finishEncounter(s, now, rand = Math.random) {
 /** @param {*} s @param {number} now @param {() => number} rand */
 function startEncounter(s, now, rand) {
   const candidates = s.list.filter((/** @type {*} */ m) =>
-    !m.held && !m.asleep && !m.lift && !m.fall && !m.slide && alone(s, m) && (m.clip === "idle" || m.clip === "walk"));
+    !m.held && !m.asleep && !m.lift && !m.fall && !m.slide && !m.warp && alone(s, m) && (m.clip === "idle" || m.clip === "walk"));
   const ready = candidates.map((/** @type {*} */ m) => ({ m, c: xAt(m, now) + mid(m) - m.x }))
     .sort((/** @type {{c: number}} */ a, /** @type {{c: number}} */ b) => a.c - b.c);
   /** @type {*[]} */
@@ -581,7 +727,7 @@ function startVolley(s, chaser, runner, now) {
 /** @param {*} s @param {number} now */
 export function forceVolley(s, now) {
   if (!s.patrol || s.encounter) return false;
-  const ready = s.list.filter((/** @type {*} */ m) => !m.held && !m.asleep && !m.lift && !m.fall && !m.slide && alone(s, m));
+  const ready = s.list.filter((/** @type {*} */ m) => !m.held && !m.asleep && !m.lift && !m.fall && !m.slide && !m.warp && alone(s, m));
   if (ready.length < 2) return false;
   let a = ready[0], b = ready[1];
   for (const x of ready) for (const y of ready) {
@@ -598,6 +744,7 @@ function advanceVolley(s, now, rand) {
   const e = s.encounter, a = e.air;
   const from = s.list.find((/** @type {*} */ m) => m.kind === a.turn);
   const to = s.list.find((/** @type {*} */ m) => m.kind === (a.turn === e.chaser ? e.runner : e.chaser));
+  if (!from || !to) return finishEncounter(s, now, rand);
   if (a.step === "land") return finishEncounter(s, now, rand);
   if (a.step === "charge") {
     a.go = true;
@@ -650,6 +797,7 @@ function advanceEncounter(s, now, rand, visible) {
   if (e.phase === "chase" && visible) {
     const chaser = s.list.find((/** @type {*} */ m) => m.kind === e.chaser);
     const runner = s.list.find((/** @type {*} */ m) => m.kind === e.runner);
+    if (!chaser || !runner) { finishEncounter(s, now, rand); return true; }
     runner.face = e.dir > 0 ? "l" : "r";
     if (chaser.bossMove === "volley" || runner.bossMove === "volley") {
       startVolley(s, chaser, runner, now);
@@ -675,13 +823,13 @@ function advanceEncounter(s, now, rand, visible) {
 // The terminal strip has no scenery: walk toward an edge, hop forward,
 // and turn around when there is little room left in that direction.
 /** @param {*} s @param {*} m */
-const patrolReady = (s, m) => !m.held && !m.asleep && !m.walk && m.clip === "idle" && alone(s, m);
+const patrolReady = (s, m) => !m.held && !m.asleep && !m.walk && !m.warp && m.clip === "idle" && alone(s, m);
 
 /** @param {*} s @param {number} now @param {() => number} rand @param {boolean} visible */
 function patrol(s, now, rand, visible) {
   let changed = false;
   for (const m of s.list) {
-    if (m.held || encounterRole(s, m) || now < m.hopAt) continue;
+    if (m.held || m.warp || encounterRole(s, m) || now < m.hopAt) continue;
     if (m.hop === "fall") {
       m.hop = null;
       m.hopAt = now + between(HOP_REST, rand());
@@ -728,6 +876,14 @@ export function tick(s, now, rand = Math.random, visible = true) {
     }
   }
   if (s.patrol) {
+    for (const m of [...s.list]) {
+      if (m.warp && advanceWarp(s, m, now)) changed = true;
+    }
+    if (visible && s.panePipe && s.peerSpot && now >= s.crossWarpAt) {
+      s.crossWarpAt = now + CROSS_WARP_AGAIN;
+      if ((s.list.length >= 2 || (s.list.length === 1 && rand() < 0.35))
+        && sendToSpot(s, s.peerSpot, SIDEBAR_PORTAL_PORT, now, rand)) changed = true;
+    }
     const gifted = giftBossMove(s, now, rand, visible);
     const played = advanceEncounter(s, now, rand, visible);
     return patrol(s, now, rand, visible) || gifted || played || changed;
@@ -763,7 +919,7 @@ export function tick(s, now, rand = Math.random, visible = true) {
       s.pipe.back = Number.MAX_SAFE_INTEGER;
       changed = true;
     }
-    for (const m of s.list) {
+    for (const m of [...s.list]) {
       if (m.asleep && !m.held) { awake(m, now, rand); play(m, "land", now); changed = true; }
       // A press or a drop owns `lift`: the bounce is over.
       if (m.hop && (m.held || m.fall)) m.hop = null;
@@ -816,6 +972,11 @@ export function tick(s, now, rand = Math.random, visible = true) {
       }
     }
     if (visible) {
+      if (s.warpPipes && s.peerSpot && now >= s.crossWarpAt) {
+        s.crossWarpAt = now + CROSS_WARP_AGAIN;
+        if ((s.list.length >= 2 || (s.list.length === 1 && rand() < 0.35))
+          && sendToSpot(s, s.peerSpot, PANE_PORTAL_PORT, now, rand)) changed = true;
+      }
       if (s.warpPipes && now >= s.warpAt) {
         s.warpAt = now + WARP_AGAIN;
         if (sendThroughPipe(s, null, now, rand)) changed = true;
@@ -858,13 +1019,17 @@ export function tick(s, now, rand = Math.random, visible = true) {
 // When tick has something to do next.
 export function nextAt(s) {
   let at = s.patrol ? Math.min(s.encounterAt ?? Infinity, s.bossAt ?? Infinity) : s.bounce ? Infinity : s.wanderAt;
+  if (s.peerSpot && (s.warpPipes || s.panePipe) && s.list.length > 0 && Number.isFinite(s.crossWarpAt)) {
+    at = Math.min(at, s.crossWarpAt);
+  }
   for (const m of s.list) {
     if (m.held) continue;
     if (m.walk) at = Math.min(at, m.walk.t0 + m.walk.ms);
     if (m.until) at = Math.min(at, m.until);
     else if (m.asleep && m.clip === "sleep") at = Math.min(at, m.wakeAt);
     else if (!s.bounce && !s.patrol && !m.asleep && !m.walk && m.clip === "idle" && alone(s, m)) at = Math.min(at, m.napAt);
-    if (s.patrol && !encounterRole(s, m) && (m.hop || patrolReady(s, m))) at = Math.min(at, m.hopAt);
+    if (s.panePipe && m.warp) at = Math.min(at, m.warp.at);
+    if (s.patrol && !m.warp && !encounterRole(s, m) && (m.hop || patrolReady(s, m))) at = Math.min(at, m.hopAt);
   }
   // A bounce in progress or a rest between two: `hopAt` is the next one. A
   // knocked item needs a look when it hits the floor, and another when it is back.
@@ -898,6 +1063,7 @@ export function wakeAll(s, now, rand = Math.random) {
 
 // All four in one tower where the first stands (the mod's tower command).
 export function towerAll(s, now, rand = Math.random) {
+  if (!s.list.length) return;
   const [base, ...up] = s.list;
   for (const m of s.list) { stop(s, m, now); m.on = null; m.held = false; awake(m, now, rand); }
   up.forEach((m, i) => { m.on = (i ? up[i - 1] : base).kind; });

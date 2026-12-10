@@ -5,6 +5,8 @@ export const GROUND_DEPTH = 16;
 export const PIPE_W = 34;
 export const PIPE_MIN_W = 120;
 export const GROUND_PORTS = [0, 1];
+export const SIDEBAR_PORTAL_PORT = 1;
+export const PANE_PORTAL_PORT = 0;
 const MARGIN = 23;
 const PORTS = [
   { f: 0, h: 34, base: 0 },
@@ -18,6 +20,16 @@ const PORTS = [
 export function portsAt(width) {
   const edge = Math.min(MARGIN, width / 2);
   return PORTS.map(({ f, ...port }) => ({ ...port, x: Math.round(edge + (width - edge * 2) * f) }));
+}
+
+/** @param {number} width */
+export function panePortsAt(width) {
+  return [{ h: 34, base: 0, x: Math.round(Math.min(MARGIN, width / 2)) }];
+}
+
+/** @param {{ warpPipes?: boolean, panePipe?: boolean, width: number }} s */
+export function stagePorts(s) {
+  return s?.warpPipes ? portsAt(s.width) : s?.panePipe ? panePortsAt(s.width) : [];
 }
 
 export const WARP_MS = { jump: 290, mouth: 80, sink: 260, arrive: 80, emerge: 260, stand: 2200, land: 390 };
