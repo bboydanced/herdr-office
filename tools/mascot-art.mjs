@@ -1,19 +1,21 @@
-// The four mascots under the Office's desk window terminal (mods/office-mascots): a crab, a cat, a
-// dragon and a whale, drawn here cell by cell; tools/build-mascots.mjs plays
-// each clip into an animated WebP. After obsidian-prism's "All Four"
-// companions (github.com/RMvdesi/obsidian-prism, GPL-3.0): the idea and the
-// reactions only, none of its code or art is copied.
+// The mascots under the Office's desk window terminal (mods/office-mascots):
+// a crab (Claude), a cat (Gemini), a dragon (Codex), a whale (DeepSeek), a
+// llama (Meta) and a penguin (Grok), drawn here cell by cell; each keeps its
+// model's colours, so it reads at a glance. tools/build-mascots.mjs plays each
+// clip into an animated WebP. After obsidian-prism's "All Four" companions
+// (github.com/RMvdesi/obsidian-prism, GPL-3.0): the idea and the reactions
+// only, none of its code or art is copied.
 //
 // A frame is W x H cells; a body is 14 cells wide, drawn facing right and
-// mirrored for left, standing on GROUND with its shadow on the row below.
-// Symbols (hearts, notes, "?", "!") go beside the head and are never mirrored.
+// mirrored for left, standing on GROUND. Symbols (hearts, notes, "?", "!") go
+// beside the head and are never mirrored.
 
 export const W = 20, H = 14, GROUND = 12, TICK = 120;
 const X0 = 3;
 
-// Colours every mascot shares: eyes, mouth, shadow, symbols, flame, water.
+// Colours every mascot shares: eyes, mouth, symbols, flame, water.
 const SHARED = {
-  o: "#1a1526", m: "#d94f6f", H: "rgba(0,0,0,0.30)",
+  o: "#1a1526", m: "#d94f6f",
   Y: "#ffd75e", W: "#ffffff", P: "#ff6f91", N: "#8fd0ff", Q: "#ffd25e", R: "#ff5c5c", Z: "#cfd8ff",
   F: "#ff8a3c", f: "#ffd25e", G: "#8d93a8", a: "#7fc8ff", A: "#e3f6ff",
 };
@@ -32,7 +34,8 @@ const SYMBOLS = {
 export const SPECIES = {
   crab: {
     label: "Crab",
-    pal: { "#": "#ec7a50", s: "#b9532f", h: "#ffa47c", c: "#f2875d", p: "#ffc0a6" },
+    // Claude (Clawd): Anthropic's clay orange.
+    pal: { "#": "#d97757", s: "#b85c38", h: "#f2a88c", c: "#e08a6a", p: "#f7c9b4" },
     body: [
       "c.c........c.c",
       "ccc........ccc",
@@ -56,12 +59,13 @@ export const SPECIES = {
       b: [".s.s......s.s.", ".s...s..s...s."],
       dangle: ["..s.s....s.s..", "..s.s....s.s..", ".s..s....s..s."],
     },
-    eyes: { x: [4, 9], y: 4 }, squash: 5, shadow: [2, 11],
+    eyes: { x: [4, 9], y: 4 }, squash: 5,
     idle: { len: 44, blink: [30, 31], flourish: [12, 13, 16, 17] },
   },
   cat: {
     label: "Cat",
-    pal: { "#": "#9b84e0", s: "#7058bd", h: "#bba9f2", i: "#f4a6c9", p: "#f39bc4", w: "#ddd3fb", t: "#9b84e0", T: "#c9bbf7" },
+    // Gemini: the blue-violet spark, with its pink cheek.
+    pal: { "#": "#7c86f2", s: "#5457c9", h: "#c3c8ff", i: "#f2a6c8", p: "#e9a6c9", w: "#eef0ff", t: "#8b6cf0", T: "#b9a6ff" },
     body: [
       ".#........#...",
       ".##......##..T",
@@ -94,12 +98,13 @@ export const SPECIES = {
       b: ["...ss..ss....."],
       dangle: ["..s.s..s.s....", "..s.s..s.s...."],
     },
-    eyes: { x: [3, 8], y: 4 }, squash: 3, shadow: [1, 11],
+    eyes: { x: [3, 8], y: 4 }, squash: 3,
     idle: { len: 52, blink: [40, 41], flourish: [16, 17, 18, 19, 24, 25] },
   },
   dragon: {
     label: "Dragon",
-    pal: { "#": "#e6e9f7", s: "#a6aecd", h: "#ffffff", g: "#f3c35c", b: "#c9d6f5", v: "#8fa9ec", k: "#7f9be6", p: "#f6a6bd" },
+    // Codex: OpenAI's white-and-grey, no colour to compete with the knot.
+    pal: { "#": "#f2f2f2", s: "#c9c9c9", h: "#ffffff", g: "#b9b9be", b: "#e2e2e2", v: "#c2c6cf", k: "#9aa0aa", p: "#e2c9cf" },
     body: [
       "...g..kk..g...",
       "...g#hhhh#g...",
@@ -128,12 +133,13 @@ export const SPECIES = {
       b: ["..ss.......s.."],
       dangle: ["..s........s..", "..s........s.."],
     },
-    eyes: { x: [4, 9], y: 4 }, squash: 2, shadow: [2, 12],
+    eyes: { x: [4, 9], y: 4 }, squash: 2,
     idle: { len: 48, blink: [20, 21], flourish: [34, 35, 38, 39] },
   },
   whale: {
     label: "Whale",
-    pal: { "#": "#4f7cf2", s: "#3557c6", h: "#93b0ff", w: "#dfe8ff", p: "#ff9fc2", f: "#4069dd" },
+    // DeepSeek: its blue whale, white belly.
+    pal: { "#": "#4d6bfe", s: "#2f49c9", h: "#93a4ff", w: "#eef1ff", p: "#ff9fc2", f: "#3d57e6" },
     body: [
       "f.f..######...",
       ".f..##hhh###..",
@@ -154,8 +160,70 @@ export const SPECIES = {
       ],
     },
     legs: { stand: [], a: [], b: [], dangle: [] },
-    eyes: { x: [5, 10], y: 3 }, squash: 2, shadow: [4, 11],
+    eyes: { x: [5, 10], y: 3 }, squash: 2,
     idle: { len: 56, blink: [12, 13], flourish: [44, 45, 46, 47] },
+  },
+  llama: {
+    label: "Llama",
+    // Meta: a cream llama under its blue blanket.
+    pal: { "#": "#f4f0e6", s: "#0064e0", h: "#ffffff", e: "#d8cfbd", p: "#f6c6cf", m: "#8a6f57", b: "#0081fb" },
+    body: [
+      "...#..#.......",
+      "...#e.#e......",
+      "..######......",
+      "..######......",
+      "..#m##m#......",
+      "...####.......",
+      "...####.......",
+      "..##bbbbb##...",
+      ".###########..",
+    ],
+    variants: {
+      // Ears prick up.
+      flourish: [
+        "...#..#.......",
+        "..#e#.#e#.....",
+      ],
+    },
+    legs: {
+      stand: ["..s....s......", "..s....s......"],
+      a: ["..s....s......", ".s.....s......"],
+      b: [".s.....s......", "..s....s......"],
+      dangle: ["..s....s......", "..s....s......"],
+    },
+    eyes: { x: [3, 6], y: 3 }, squash: 5,
+    idle: { len: 48, blink: [20, 21], flourish: [32, 33, 36, 37] },
+  },
+  grok: {
+    label: "Penguin",
+    // Grok: xAI's black and white, a penguin in its tuxedo.
+    pal: { "#": "#4a4a58", s: "#26262f", h: "#f2f2f5", k: "#a6a6b2", g: "#62627a", p: "#d8d8e0" },
+    body: [
+      "....#####.....",
+      "...#######....",
+      "..##hhhhh##...",
+      "..#hhhhhhh#...",
+      "..#hhhhhhhkk..",
+      "..#########...",
+      "..###hhhh##...",
+      ".####hhhh###..",
+      ".###########..",
+    ],
+    variants: {
+      // The flippers spread, the head wider.
+      flourish: [
+        "....#####.....",
+        ".###########..",
+      ],
+    },
+    legs: {
+      stand: ["..ss...ss.....", "..ss...ss....."],
+      a: ["..ss...ss.....", ".ss.....ss...."],
+      b: [".ss.....ss....", "..ss...ss....."],
+      dangle: ["..ss...ss.....", "..ss...ss....."],
+    },
+    eyes: { x: [4, 7], y: 3 }, squash: 5,
+    idle: { len: 48, blink: [20, 21], flourish: [32, 33, 36, 37] },
   },
 };
 
@@ -206,8 +274,6 @@ export function pose(sp, o = {}) {
   const rows = [...body, ...legs];
   const g = blank();
   const dy = o.dy ?? 0, x = X0 + (o.dx ?? 0), top = GROUND - rows.length + 1 - dy;
-  const [s0, s1] = sp.shadow;
-  for (let i = s0 + Math.min(dy, 2); i <= s1 - Math.min(dy, 2); i++) put(g, X0 + i, GROUND + 1, "H");
   rows.forEach((r, j) => r.forEach((c, i) => put(g, x + i, top + j, c)));
   o.fx?.(g, x, top);
   if (o.face === "l") g.forEach((r) => r.reverse());
@@ -235,6 +301,16 @@ const SPECIAL = {
   whale: () => range(14).map((t) => ({
     squash: t < 2, eyes: t < 2 ? "closed" : "happy", mouth: t >= 2 ? "smile" : undefined,
     fx: t >= 2 ? (g, x, top) => spout(g, x + 7, top - 1, t) : undefined,
+  })),
+  llama: () => range(12).map((t) => ({
+    variant: t % 6 >= 3 ? "flourish" : undefined, squash: t % 6 === 1,
+    eyes: t < 2 ? "closed" : "happy", mouth: t >= 2 ? "smile" : undefined,
+    sym: t >= 2 ? { k: "note", y: t % 4 < 2 ? 1 : 0 } : undefined,
+  })),
+  grok: () => range(12).map((t) => ({
+    variant: t % 6 >= 3 ? "flourish" : undefined, squash: t % 6 === 1,
+    eyes: t < 2 ? "closed" : "happy", mouth: t >= 2 ? "smile" : undefined,
+    sym: t >= 2 ? twinkle(t) : undefined,
   })),
 };
 
@@ -303,7 +379,7 @@ export const clipFrames = (name, clip, face) => CLIPS[clip].frames(SPECIES[name]
 export function bodyBox(name) {
   const g = pose(SPECIES[name]);
   let x0 = W, x1 = -1, y0 = H;
-  g.forEach((r, y) => r.forEach((c, x) => { if (c !== "." && c !== "H") { x0 = Math.min(x0, x); x1 = Math.max(x1, x); y0 = Math.min(y0, y); } }));
+  g.forEach((r, y) => r.forEach((c, x) => { if (c !== ".") { x0 = Math.min(x0, x); x1 = Math.max(x1, x); y0 = Math.min(y0, y); } }));
   return { x: x0, w: x1 - x0 + 1, y: y0, h: GROUND - y0 + 1 };
 }
 

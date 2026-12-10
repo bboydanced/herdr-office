@@ -771,18 +771,19 @@ export class Panel {
     if (changed !== this.seenChange) { this.seenChange = changed; if (!this.busy) this.refresh(cx); }
     this.takePick(cx);
     const t = palette();
+    const backing = props()?.aurora === true ? "#00000000" : t.background;
     if (this.tab === "files" && this.files)
-      return v_flex().id("ofc-files").size_full().min_h(0).overflow_hidden().bg(t.background)
+      return v_flex().id("ofc-files").size_full().min_h(0).overflow_hidden().bg(backing)
         .text_color(t.foreground).text_size(13).child(this.tabs(t)).child(v_flex().flex_1().min_h(0).child(this.files.render(cx)));
     if (this.tab === "search" && this.files?.search)
-      return v_flex().id("ofc-search").size_full().min_h(0).overflow_hidden().bg(t.background)
+      return v_flex().id("ofc-search").size_full().min_h(0).overflow_hidden().bg(backing)
         .text_color(t.foreground).text_size(13).child(this.tabs(t)).child(v_flex().flex_1().min_h(0).child(this.files.search.render(cx)));
     const history = this.tab === "history" && Boolean(this.root);
     const list = !history && this.root ? this.changesList(t).out : [];
     const graph = history && (this.history.commits.length
       ? this.historyView(t)
       : div().flex_1().p(12).text_color(t.dim).child(this.hasHead ? "Loading history…" : "No commits yet"));
-    return v_flex().id("ofc").size_full().min_h(0).overflow_hidden().bg(t.background).border_1().border_color(t.border).text_color(t.foreground).text_size(13).track_focus(this.handle)
+    return v_flex().id("ofc").size_full().min_h(0).overflow_hidden().bg(backing).border_1().border_color(t.border).text_color(t.foreground).text_size(13).track_focus(this.handle)
       .on_size_change((size, cx) => {
         const width = Math.round(size.width / (settings().zoom ?? 1));
         if (width !== this.panelWidth) { this.panelWidth = width; cx.notify(); }

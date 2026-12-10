@@ -8,10 +8,10 @@
 // or, `on` another (by kind), on that one's head: a tower. `lift` is how far
 // its frame's foot is above the ground, in points. Times are ms.
 import { ART } from "./art/assets.js";
-import { FIELD_H, GROUND_DEPTH, GROUND_PORTS, PANE_PORTAL_PORT, PIPE_MIN_W, SIDEBAR_PORTAL_PORT, WARP_MS, portsAt, stagePorts } from "./pipes.js";
+import { FIELD_H, GROUND_DEPTH, GROUND_PORTS, PANE_PORTAL_PORT, PIPE_MIN_W, SIDEBAR_PORTAL_PORT, WARP_MS, portalPort, portsAt, stagePorts } from "./pipes.js";
 import { aimSpell, pickSpell } from "./spells.js";
 
-export const KINDS = ["crab", "cat", "dragon", "whale"];
+export const KINDS = ["crab", "cat", "dragon", "whale", "llama", "grok"];
 export const GAP = 6;                         // points between two towers
 export const HOLD = 380;                      // a press held this long, still, is a pet
 export const DRAG = 4;                        // a press moved this far is a drag
@@ -98,6 +98,9 @@ const height = (s, m) => (ART.h - 2 - box(m).y) * mascotScale(s, m);
 // The stage needs this much height for all four in one tower.
 const HEIGHTS = KINDS.map((kind) => ART.h - 2 - ART.species[kind].box.y);
 export const STAGE_H = ART.h + HEIGHTS.reduce((a, b) => a + b, 0) - Math.min(...HEIGHTS);
+// The terminal and panel strips keep room for four in a tower (the original
+// roster) so two more mascots don't make them cover more of what is behind.
+export const STRIP_H = ART.h + HEIGHTS.slice(0, 4).reduce((a, b) => a + b, 0) - Math.min(...HEIGHTS.slice(0, 4));
 
 function makeMascot(kind, now, rand) {
   return {
@@ -470,7 +473,7 @@ export function sendThroughPipe(s, target, now, rand = Math.random, opts = {}) {
   return true;
 }
 
-/** @param {*} s @param {string} toSpot @param {number} toPort @param {number} now @param {() => number} [rand] @param {{ force?: boolean }} [opts] */
+/** @param {*} s @param {string} toSpot @param {number} toPort @param {number} now @param {() => number} [rand] @param {{ force?: boolean, fromPort?: number }} [opts] */
 export function sendToSpot(s, toSpot, toPort, now, rand = Math.random, opts = {}) {
   const sidebarOk = Boolean(s.warpPipes && s.width >= PIPE_MIN_W && s.h >= FIELD_H - 1);
   const paneOk = Boolean(s.panePipe && s.width >= PIPE_MIN_W);
@@ -486,7 +489,7 @@ export function sendToSpot(s, toSpot, toPort, now, rand = Math.random, opts = {}
     return false;
   }
   const ports = stagePorts(s);
-  const entrancePort = s.warpPipes ? SIDEBAR_PORTAL_PORT : PANE_PORTAL_PORT;
+  const entrancePort = opts.fromPort ?? (s.spot ? portalPort(s.spot, toSpot) : s.warpPipes ? SIDEBAR_PORTAL_PORT : PANE_PORTAL_PORT);
   const port = ports[entrancePort];
   if (!port) return false;
   const force = Boolean(opts?.force);
@@ -543,6 +546,14 @@ export function receiveFromPipe(s, transfer, now, rand = Math.random) {
     separate(s, m);
   }
   return true;
+}
+
+// One of the spots this stage can pipe to (the pane reaches both neighbours).
+/** @param {*} s @param {() => number} rand */
+function pickPeer(s, rand) {
+  const peers = s.peerSpots?.length ? s.peerSpots : (s.peerSpot ? [s.peerSpot] : []);
+  if (!peers.length) return null;
+  return peers.length === 1 ? peers[0] : peers[Math.floor(rand() * peers.length)];
 }
 
 /** @param {*} s */
@@ -610,7 +621,7 @@ function advanceWarp(s, m, now) {
           kind: m.kind,
           fromSpot: s.spot ?? (s.warpPipes ? "agents" : "pane"),
           toSpot: w.toSpot,
-          toPort: w.toPort ?? (w.toSpot === "pane" ? PANE_PORTAL_PORT : SIDEBAR_PORTAL_PORT),
+          toPort: w.toPort ?? portalPort(w.toSpot, s.spot ?? (s.warpPipes ? "agents" : "pane")),
           at: now,
           scale: m.scale ?? 1,
           bigUntil: m.bigUntil ?? 0,
@@ -981,8 +992,9 @@ export function tick(s, now, rand = Math.random, visible = true) {
     }
     if (visible && s.panePipe && s.peerSpot && now >= s.crossWarpAt) {
       s.crossWarpAt = now + CROSS_WARP_AGAIN;
-      if ((s.list.length >= 2 || (s.list.length === 1 && rand() < 0.35))
-        && sendToSpot(s, s.peerSpot, SIDEBAR_PORTAL_PORT, now, rand)) changed = true;
+      const toSpot = pickPeer(s, rand);
+      if (toSpot && (s.list.length >= 2 || (s.list.length === 1 && rand() < 0.35))
+        && sendToSpot(s, toSpot, portalPort(toSpot, s.spot ?? "pane"), now, rand)) changed = true;
     }
     const gifted = giftBossMove(s, now, rand, visible);
     const played = advanceEncounter(s, now, rand, visible);
@@ -1091,8 +1103,9 @@ export function tick(s, now, rand = Math.random, visible = true) {
     if (visible) {
       if (s.warpPipes && s.peerSpot && now >= s.crossWarpAt) {
         s.crossWarpAt = now + CROSS_WARP_AGAIN;
-        if ((s.list.length >= 2 || (s.list.length === 1 && rand() < 0.35))
-          && sendToSpot(s, s.peerSpot, PANE_PORTAL_PORT, now, rand)) changed = true;
+        const toSpot = pickPeer(s, rand);
+        if (toSpot && (s.list.length >= 2 || (s.list.length === 1 && rand() < 0.35))
+          && sendToSpot(s, toSpot, portalPort(toSpot, s.spot ?? "agents"), now, rand)) changed = true;
       }
       if (s.warpPipes && now >= s.warpAt) {
         s.warpAt = now + WARP_AGAIN;

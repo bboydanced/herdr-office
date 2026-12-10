@@ -418,6 +418,7 @@ export default class SwarmPanel extends View {
     this.newMemberWorkspace = "worktree";
     this.newMemberCount = 1;
     this.cleanupWorktreeOnKill = true;
+    this.confirmClear = false;
 
     this.inputFocused = false;
     this.boardScroll = ScrollHandle.new();
@@ -1360,6 +1361,49 @@ export default class SwarmPanel extends View {
     });
   }
 
+  clearSwarm(cx) {
+    const swarmId = this.detail?.swarm?.swarm_id;
+    if (!swarmId || this.busy) return;
+    if (!this.confirmClear) {
+      this.confirmClear = true;
+      cx.notify();
+      cx.timer.after(4000, cx => {
+        if (!this.confirmClear) return;
+        this.confirmClear = false;
+        cx.notify();
+      });
+      return;
+    }
+    this.confirmClear = false;
+    this.busy = true;
+    this.error = "";
+    cx.spawn(async cx => {
+      let keptDirty = false;
+      const args = ["close", "--swarm", swarmId, "--archive", "--kill-workers", "--cleanup-worktrees"];
+      try {
+        try {
+          await this.command(args);
+        } catch (err) {
+          // Dirty worktrees are kept, the swarm still closes
+          if (err?.code !== "worktree_dirty") throw err;
+          await this.command(["close", "--swarm", swarmId, "--archive", "--kill-workers"]);
+          keptDirty = true;
+        }
+        this.selectedSwarmId = "";
+        this.detail = null;
+        this.notice = keptDirty
+          ? "Swarm cleared (dirty worktrees kept)"
+          : "Swarm cleared";
+      } catch (err) {
+        this.error = String(err?.message ?? err);
+      } finally {
+        this.busy = false;
+        this.refresh(cx, false);
+        cx.notify();
+      }
+    });
+  }
+
   handleKey(e, cx) {
     if (this.inputFocused) {
       if (e.key === "escape") {
@@ -1595,6 +1639,22 @@ export default class SwarmPanel extends View {
                 "Create a new heterogeneous Swarm",
                 (_e, cx) => this.openNewSwarmDrawer(cx),
                 this.drawer === "new-swarm"
+              )
+            )
+          )
+          .when(Boolean(sw), el =>
+            el.child(
+              this.ghostBtn(
+                c,
+                "hdr-clear-swarm",
+                div()
+                  .text_color(this.confirmClear ? c.danger : c.dim)
+                  .child(this.confirmClear ? "Clear?" : "Clear"),
+                this.confirmClear
+                  ? "Click again: retire workers, remove clean worktrees, archive this swarm"
+                  : "Clear swarm after it is done: retire workers, remove clean worktrees, hide it from the panel",
+                (_e, cx) => this.clearSwarm(cx),
+                this.confirmClear
               )
             )
           )
@@ -4391,6 +4451,7 @@ export default class SwarmPanel extends View {
     const hasSwarm = Boolean(this.detail?.swarm);
     const blockedBanner = hasSwarm ? this.renderBlockedBanner(c, members) : null;
     const fullDrawer = ["new-swarm", "add-member", "diff", "docs"].includes(this.drawer);
+    const aurora = props()?.aurora === true;
 
     return v_flex()
       .id("swarm-root")
@@ -4406,10 +4467,10 @@ export default class SwarmPanel extends View {
       .min_h(0)
       .relative()
       .overflow_hidden()
-      .bg(CARPET)
+      .bg(aurora ? "#00000000" : CARPET)
       .text_color(c.body)
       .text_size(13)
-      .child(div().absolute().top(0).left(0).child(image(FLOOR).w(912).h(800)))
+      .child(div().absolute().top(0).left(0).opacity(aurora ? 0.27 : 1).child(image(FLOOR).w(912).h(800)))
       .child(this.renderHeader(c, members))
       .when(hasSwarm, el => el.child(this.renderTabStrip(c, members)))
       .when(Boolean(this.error), el =>

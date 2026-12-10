@@ -77,8 +77,8 @@ const BOSS_CAST = "office.bossCast";
 const DESK_WINDOW = "office-desk";
 const DESK_HEAD_H = 76;
 // The mascots' strip under the desk window's terminal, high enough for all
-// four in a tower (office-mascots' STAGE_H; the window grows by it).
-const DESK_MASCOTS_H = 88;
+// six in a tower (office-mascots' STAGE_H; the window grows by it).
+const DESK_MASCOTS_H = 132;
 // herdr-core keeps every app's shared documents here, Herdr's layout among them.
 const CORE_DOCS = ".local/state/herdr-core/default/docs.json";
 // The panel's floor: quiet carpet tiles, 912x800 points; past its bottom, its
@@ -382,12 +382,19 @@ export default class Office extends View {
       // Bugs on the floor (fx.js): a press on one, either button, and the
       // boss squashes it; the band keeps the count.
       this.squashed = Number(localStorage.getItem("office.bugs")) || 0;
-      this.hunt = new BugHunt(() => !this.fx.quiet() && this.shown(), (cx) => {
+      const hunt = this.hunt = new BugHunt(() => !this.fx.quiet() && this.shown(), (cx) => {
         this.squashed++;
         localStorage.setItem("office.bugs", String(this.squashed));
         this.flash(`Bug squashed · ${this.squashed} so far`, "done", cx, "bossNote");
+      }, Math.random, (cx, bossChanged) => {
+        cx.notify(this.bugSprites);
+        if (bossChanged) cx.notify();
       });
-      this.hunt.start(cx);
+      // Moving, fading and cleaning up sprites don't need a fresh Office plan.
+      this.bugSprites = cx.new(class BugSprites extends View {
+        render() { return div().absolute().left(0).top(0).size_full().children(hunt.sprites()); }
+      });
+      hunt.start(cx);
     }
     // `office-agents.season-off` / `season-on` (the palette, or herdr-app do):
     // hide or show holiday hats (SEASON_OFF); `fx-off` / `fx-on`: no
@@ -853,7 +860,7 @@ export default class Office extends View {
         .when(n.blocked > 0, (el) => el.child(div().flex_none().text_color(t.blocked).child(`${n.blocked} need${n.blocked === 1 ? "s" : ""} you ·`)))
         .child(div().flex_none().text_size(10.5).child(`${n.working}/${all.length} at work · ${this.time}`)))
       .child(this.wall())
-      .child(v_flex().id("office-agent-rows").flex_1().min_h(0).px(8).pt(4).pb(14).gap(1).bg(withAlpha(t.canvas, "d9")).overflow_y_scrollbar()
+      .child(v_flex().id("office-agent-rows").flex_1().min_h(0).px(8).pt(4).pb(14).gap(1).bg(withAlpha(t.canvas, props()?.aurora === true ? "62" : "d9")).overflow_y_scrollbar()
         .children(deck.flatMap((part) => (part.band ? [band(part)] : part.rows.flatMap((r) => r.staff.map((d) => row(r, d))))))
         .when(!deck.length, (el) => el.child(div().p(8).text_size(11.5).text_color(t.dim).child("Nobody in yet. Open a space to start."))))
       .children(this.lucky.at());
@@ -1970,13 +1977,15 @@ export default class Office extends View {
       : this.moveNote ? { text: this.moveNote.text, tone: t[this.moveNote.tone] ?? t.muted } : null;
     const empty = plan.length === 0 ? "Nobody in yet. Open a space to start."
       : { working: "Nobody at work right now.", blocked: "Nobody needs you.", done: "Nothing finished yet." }[filter];
+    const aurora = props()?.aurora === true;
+    const floorOpacity = (this.night ? 0.4 : 1) * (aurora ? 0.3 : 1);
     return v_flex()
       .id("office")
       .size_full()
       .min_h(0)
       .relative()
       .overflow_hidden()
-      .bg(CARPET)
+      .bg(aurora ? "#00000000" : CARPET)
       .text_color(t.foreground)
       // Letting go anywhere but a lit Add desk (which stops this) drops a drag.
       // A click anywhere may bring a surprise (fx.js), but not the press that squashed a bug.
@@ -1985,7 +1994,7 @@ export default class Office extends View {
         if (!this.hunt?.swallow()) this.lucky.press(cx, e, zoom());
       })
       .when(this.wide, (el) => el.on_size_change((size) => { this.hunt.box = { width: size.width / zoom(), height: size.height / zoom() }; }))
-      .child(div().absolute().top(0).left(0).when(this.night, (el) => el.opacity(0.4)).child(image(FLOOR).w(912).h(800)))
+      .child(div().absolute().top(0).left(0).opacity(floorOpacity).child(image(FLOOR).w(912).h(800)))
       .when(this.fxLoad === true, (el) => el.children(this.fx.preload(this.wide ? [] : BOSS_FX)))
       .when(this.wide, (el) => {
         const ask = this.needsYou(list, roles, sp, t, mono);
@@ -2001,7 +2010,7 @@ export default class Office extends View {
         .when(this.wide, (el) => el.child(h_flex().flex_none().child(this.button("office-new-space", "+ New space", "A new space where you are now, or in a folder you pick", t, () => openOverlay({ mod: "office-space-new", kind: "dialog", width: 480, height: 480, props: { machine: spaces().find((s) => s.active)?.machine ?? null } }))))))
       .when(this.wide, (el) => el.child(this.inspector(roles, t)).children(this.hunt.draw(
         this.bandFolded ? { x: 22, y: OFFICE_HEADER_H + BAND_FOLDED_H / 2 }
-          : { x: BOSS_HAND.x, y: OFFICE_HEADER_H + BOSS_HAND.top }, zoom())))
+          : { x: BOSS_HAND.x, y: OFFICE_HEADER_H + BOSS_HAND.top }, zoom(), this.bugSprites)))
       .children(this.lucky.at());
   }
 }

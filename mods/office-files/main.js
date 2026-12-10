@@ -644,7 +644,7 @@ export default class OfficeFiles extends View {
           .child(div().flex_1().min_w(0).truncate().text_size(11.5).text_color(c.text).child(h.text.trim())));
       }
     } else body.push(div().p(10).text_size(11.5).text_color(c.dim).child("Search runs ripgrep over the whole repo. Replace only touches files git calls clean, and asks first."));
-    return v_flex().id("office-search").size_full().min_h(0).overflow_hidden().bg(c.sheet).text_color(c.text)
+    return v_flex().id("office-search").size_full().min_h(0).overflow_hidden().bg(props()?.aurora === true ? "#00000000" : c.sheet).text_color(c.text)
       .child(h_flex().h(32).flex_none().px(8).gap(6).items_center().border_b(1).border_color(c.edge)
         .child(svg(ICON("search")).size(12).flex_none().text_color(c.dim))
         .child(div().flex_1().min_w(0).child(Input.new(this.sInput).w_full().text_size(12).text_color(t.foreground)))
@@ -683,7 +683,7 @@ export default class OfficeFiles extends View {
           .child(this.heading("ALL FILES", c)),
         ...this.treeRows("", 0, [], c)];
     // Under the panel's own tabs: the repo's name and the pin, no second title.
-    return v_flex().id("office-files").size_full().min_h(0).overflow_hidden().bg(c.sheet).text_color(c.text)
+    return v_flex().id("office-files").size_full().min_h(0).overflow_hidden().bg(props()?.aurora === true ? "#00000000" : c.sheet).text_color(c.text)
       .child(h_flex().h(32).flex_none().px(10).gap(8).items_center().border_b(1).border_color(c.edge)
         .child(svg(ICON("folder")).size(13).flex_none().text_color(LAMP))
         .child(div().flex_1().min_w(0).truncate().text_size(12).text_color(c.text).tooltip(ctx?.root ?? "").child(name))

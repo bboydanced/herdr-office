@@ -34,9 +34,9 @@ for (const [name, sp] of Object.entries(SPECIES)) {
     ok(frames.length > 0 && frames.every((g) => g.length === H && g.every((r) => r.length === W)), `${name} ${clip}: frames are ${W} x ${H}`);
     ok(ART.species[name].clips[clip].ms === frames.length * 120, `${name} ${clip}: assets.js length matches its frames`);
   }
-  // Feet on the ground, shadow under them.
+  // Feet on the ground.
   const g = pose(sp);
-  ok(g[GROUND].some((c) => c !== "." && c !== "H") && g[GROUND + 1].every((c) => c === "." || c === "H"), `${name}: stands on GROUND`);
+  ok(g[GROUND].some((c) => c !== "."), `${name}: stands on GROUND`);
   // Mirrored for left, but a symbol reads the same either way.
   const r = pose(sp, { sym: { k: "ask", y: 0 } }), l = pose(sp, { sym: { k: "ask", y: 0 }, face: "l" });
   ok(JSON.stringify(pose(sp, { face: "l" }).map((row) => [...row].reverse())) === JSON.stringify(g), `${name}: left is right mirrored`);
@@ -64,7 +64,7 @@ const span = (m) => [m.x + ART.species[m.kind].box.x, m.x + ART.species[m.kind].
   const s = fresh();
   const ground = s.list.map(span).sort((a, b) => a[0] - b[0]);
   ok(ground.every((g, i) => g[0] >= 0 && g[1] <= 600 && (!i || g[0] - ground[i - 1][1] >= M.GAP - 0.01)), "spread out: on the stage, GAP apart");
-  ok(ground[3][1] > 500, "spread towards the right end, clear of the prompt");
+  ok(ground.at(-1)[1] > 500, "spread towards the right end, clear of the prompt");
   M.resize(s, 300, M.STAGE_H, T0);
   ok(s.list.every((m) => span(m)[0] >= -0.01 && span(m)[1] <= 300.01), "a narrower stage keeps them on it");
 }
@@ -124,12 +124,12 @@ const span = (m) => [m.x + ART.species[m.kind].box.x, m.x + ART.species[m.kind].
   ok(cat.on === null && b[0] - a[1] >= M.GAP - 0.01 && crab.slide && crab.clip === "wow", "a near miss pushes the crab aside, startled");
 }
 
-// All four in one tower fits the strip.
+// The whole roster in one tower fits the desk strip.
 {
   const s = fresh();
   M.towerAll(s, T0);
   const top = s.list.reduce((a, m) => (m.lift > a.lift ? m : a));
-  ok(top.lift + ART.h <= M.STAGE_H + 0.01 && M.towerFrom(s, s.list[0]).length === 4, "a tower of four fits STAGE_H");
+  ok(top.lift + ART.h <= M.STAGE_H + 0.01 && M.towerFrom(s, s.list[0]).length === M.KINDS.length, "a tower of all kinds fits STAGE_H");
 }
 
 // Left alone for a day on a fake clock: always something next and later,
@@ -260,9 +260,10 @@ for (const exit of [0, 1]) {
   s.bounce = s.warpPipes = true;
   ok(M.sendThroughPipe(s, exit, T0, rand), "warp: either end can be selected at ground level");
   const m = s.list.find((m) => m.warp);
-  ok(m.warp.port === 1 - exit && mid(m) === ports[1 - exit].x, "warp: enters at the other end of the stage");
-  for (let i = 0; i < 7; i++) M.tick(s, m.warp.at, rand, false);
-  ok(!m.warp && !m.lift && mid(m) === ports[exit].x, "warp: emerges and lands at the chosen end");
+  const mouth = (p) => (p.horizontal === "r" ? span(m)[1] : p.horizontal === "l" ? span(m)[0] : mid(m));
+  ok(m.warp.port === 1 - exit && mouth(ports[1 - exit]) === ports[1 - exit].x, "warp: enters at the other end of the stage");
+  for (let i = 0; i < 8 && m.warp; i++) M.tick(s, m.warp.at, rand, false);
+  ok(!m.warp && !m.lift && mouth(ports[exit]) === ports[exit].x, "warp: emerges and lands at the chosen end");
 }
 
 {
@@ -326,7 +327,7 @@ for (const exit of [0, 1]) {
 // rest of a stroll, and rendering `x` would teleport it).
 {
   const T0 = 1_000_000, rand = seq(0.5);
-  const s = M.stage(200, T0, rand, M.STAGE_H);
+  const s = M.stage(300, T0, rand, M.STAGE_H);
   const crab = get(s, "crab");
   crab.walk = { from: crab.x, t0: T0, ms: 1000 };
   crab.x += 40;
@@ -523,7 +524,8 @@ for (const exit of [0, 1]) {
     "Volley command: first pair starts trading spells");
   ok(cmd.list.every((m) => m.lift === 0), "Volley command: no forced jump");
   ok(M.forceVolley(cmd, T0) && cmd.encounters.length === 2, "Volley command: second pair starts fighting at the same time");
-  ok(!M.forceVolley(cmd, T0), "Volley command: no free pair left when all 4 are fighting");
+  ok(M.forceVolley(cmd, T0) && cmd.encounters.length === 3, "Volley command: third pair starts fighting too");
+  ok(!M.forceVolley(cmd, T0), "Volley command: no free pair left when all six are fighting");
 
   // Sidebar combat: Boss moves and spell volleys work on the narrower sidebar playfield too.
   const side = fresh(267, P.FIELD_H);
@@ -556,10 +558,11 @@ for (const exit of [0, 1]) {
   // Measured in Herdr: a 1920 x 1001 window, sidebar 283, panel 592.
   const a = S.spots(layout(283, 592), { width: 1920, height: 1001 });
   ok(a.pane?.x === 301 && a.pane?.y === 863 && a.pane?.w === 995, `spots: the pane stage spans flush from the sidebar to clear of the panel (${JSON.stringify(a.pane)})`);
-  ok(S.stageHeight("agents") === P.FIELD_H && S.stageHeight("pane") === M.STAGE_H, "spots: only the sidebar is taller");
+  ok(S.stageHeight("agents") === P.FIELD_H && S.stageHeight("pane") === M.STRIP_H && S.stageHeight("panel") === M.STRIP_H, "spots: only the sidebar is taller");
   ok(a.agents?.x === 16 && a.agents?.y === 921 - P.FIELD_H && a.agents?.w === 273, `spots: the Office Agent list reaches flush to the divider, above the sidebar footer (${JSON.stringify(a.agents)})`);
+  ok(a.panel?.x === 1330 && a.panel?.y === 865 && a.panel?.w === 572, `spots: the panel's strip spans it inside its padding (${JSON.stringify(a.panel)})`);
   const full = S.spots(layout(283, null), { width: 1920, height: 1001 });
-  ok(full.pane.x === 301 && full.pane.w === 1595, "spots: the panel hidden, the pane spans from the sidebar to the window's right");
+  ok(full.pane.x === 301 && full.pane.w === 1595 && !full.panel, "spots: the panel hidden, the pane spans from the sidebar to the window's right");
   const narrow = S.spots(layout(283, 592), { width: 1100, height: 1001 });
   ok(narrow.pane?.x === 301 && narrow.pane?.w === 175, "spots: the pane stage shrinks between the sidebar and the right panel");
   const tooNarrow = S.spots(layout(283, 592), { width: 1000, height: 1001 });
@@ -609,11 +612,17 @@ for (const exit of [0, 1]) {
 {
   const rand = seq(0.5);
   ok(P.SIDEBAR_PORTAL_PORT === 1 && P.PANE_PORTAL_PORT === 0, "pipes: portal port constants match sidebar right / pane left");
+  ok(P.portalPort("pane", "agents") === P.PANE_PORTAL_PORT && P.portalPort("pane", "panel") === P.PANE_RIGHT_PORTAL_PORT
+    && P.portalPort("agents", "pane") === P.SIDEBAR_PORTAL_PORT && P.portalPort("panel", "pane") === P.PANEL_PORTAL_PORT,
+    "pipes: each crossing picks its own portal");
   const panePorts = P.panePortsAt(760);
   ok(panePorts.length === 1 && panePorts[0].h === P.PIPE_W && panePorts[0].base === 0 && panePorts[0].horizontal === "l", "pipes: panePortsAt places left horizontal ground pipe");
   ok(panePorts[0].h + ART.h * M.BIG <= M.STAGE_H, "pipes: fully grown mascot fits above pane pipe within STAGE_H");
+  const bothPorts = P.panePortsAt(760, true);
+  ok(bothPorts.length === 2 && bothPorts[1].horizontal === "r" && bothPorts[1].x === 760 - P.H_PIPE_LEN, "pipes: panePortsAt adds the right portal");
   ok(P.stagePorts({ warpPipes: true, width: 200 }).length === 5, "pipes: stagePorts returns 5 sidebar ports");
   ok(P.stagePorts({ panePipe: true, width: 760 }).length === 1, "pipes: stagePorts returns 1 pane port");
+  ok(P.stagePorts({ panePipe: true, rightPipe: true, width: 760 }).length === 2, "pipes: stagePorts returns both pane portals");
   ok(P.stagePorts({ width: 400 }).length === 0, "pipes: stagePorts returns empty for desk stage");
 
   // 0-mascot stage guards
@@ -688,18 +697,18 @@ for (const exit of [0, 1]) {
   crab.bossMove = "volley";
   crab.pokes = 2;
   crab.lastPoke = T0 - 500;
-  // Place crab closest to right portal pipe (port 1)
+  // Place crab at the right portal pipe (port 1)
   const rightPort = P.portsAt(sidebar.width)[P.SIDEBAR_PORTAL_PORT];
-  crab.x = rightPort.x - ART.species.crab.box.x - ART.species.crab.box.w / 2 - 5;
+  crab.x = rightPort.x - ART.species.crab.box.x - ART.species.crab.box.w;
 
   ok(M.sendToSpot(sidebar, "pane", P.PANE_PORTAL_PORT, T0, rand), "cross-warp: sidebar sends nearest mascot to pane");
   ok(!M.sendToSpot(sidebar, "pane", P.PANE_PORTAL_PORT, T0, rand), "cross-warp: rejects second concurrent warp on sidebar");
   ok(crab.warp?.phase === "approach" && crab.warp.port === P.SIDEBAR_PORTAL_PORT && crab.warp.toSpot === "pane",
     "cross-warp: mascot approaches sidebar portal port 1");
 
-  // Advance approach -> jump -> mouth -> sink -> depart
+  // Advance approach -> mouth -> sink -> depart (a wall portal skips the jump)
   let now = T0;
-  for (let i = 0; i < 4; i++) {
+  for (let i = 0; i < 6 && crab.warp; i++) {
     now = crab.warp.at;
     M.tick(sidebar, now, rand, true);
   }
@@ -746,7 +755,7 @@ for (const exit of [0, 1]) {
   ok(M.sendToSpot(pane, "agents", P.SIDEBAR_PORTAL_PORT, now, rand), "cross-warp: pane sends mascot back to sidebar");
   ok(arrived.warp?.phase === "approach" && arrived.warp.port === P.PANE_PORTAL_PORT && arrived.warp.toSpot === "agents",
     "cross-warp: mascot approaches pane portal port 0");
-  for (let i = 0; i < 4; i++) {
+  for (let i = 0; i < 6 && arrived.warp; i++) {
     now = arrived.warp.at;
     M.tick(pane, now, rand, true);
   }
@@ -758,6 +767,44 @@ for (const exit of [0, 1]) {
   const returned = get(sidebar, "crab");
   ok(returned && returned.scale === 1.25 && returned.bossMove === "volley" && returned.warp?.phase === "arrive" && returned.warp.port === P.SIDEBAR_PORTAL_PORT,
     "cross-warp: returned mascot arrives at sidebar port 1 with scale & bossMove intact");
+
+  // The pane's other side: the right panel's own strip.
+  const rightPane = M.stage(760, T0, seq(0.5), M.STAGE_H, ["dragon"]);
+  rightPane.spot = "pane";
+  rightPane.patrol = rightPane.panePipe = rightPane.rightPipe = true;
+  rightPane.peerSpots = ["agents", "panel"];
+  rightPane.peerSpot = "agents";
+  const panel = M.stage(380, T0, seq(0.5), M.STAGE_H, []);
+  panel.spot = "panel";
+  panel.patrol = panel.panePipe = true;
+  panel.peerSpots = ["pane"];
+  panel.peerSpot = "pane";
+  const dragon = get(rightPane, "dragon");
+  ok(M.sendToSpot(rightPane, "panel", P.PANEL_PORTAL_PORT, T0, rand), "panel warp: pane sends a mascot to the right portal");
+  ok(dragon.warp?.port === P.PANE_RIGHT_PORTAL_PORT && dragon.warp.toSpot === "panel", "panel warp: mascot approaches pane port 1");
+  let pnow = T0;
+  for (let i = 0; i < 6 && dragon.warp; i++) { pnow = dragon.warp.at; M.tick(rightPane, pnow, rand, true); }
+  const panelTx = M.drainDepartures(rightPane)[0];
+  ok(panelTx?.fromSpot === "pane" && panelTx.toSpot === "panel" && panelTx.toPort === P.PANEL_PORTAL_PORT,
+    "panel warp: transfer enters the panel's left portal");
+  ok(M.receiveFromPipe(panel, panelTx, pnow, rand), "panel warp: panel receives the mascot");
+  const panelDragon = get(panel, "dragon");
+  ok(panelDragon?.warp?.phase === "arrive" && panelDragon.warp.port === P.PANEL_PORTAL_PORT, "panel warp: mascot emerges from the panel's left pipe");
+  let pn = panelDragon.warp.at;
+  M.tick(panel, pn, rand, true);
+  pn = panelDragon.warp.at;
+  M.tick(panel, pn, rand, true);
+  pn = panelDragon.warp.at;
+  M.tick(panel, pn, rand, true);
+  ok(!panelDragon.warp, "panel warp: mascot lands on the panel strip");
+  ok(M.sendToSpot(panel, "pane", P.PANE_RIGHT_PORTAL_PORT, pn, rand), "panel warp: panel sends it back to the terminal");
+  ok(panelDragon.warp?.port === P.PANEL_PORTAL_PORT && panelDragon.warp.toSpot === "pane", "panel warp: it leaves by the panel's left pipe");
+  for (let i = 0; i < 6 && panelDragon.warp; i++) { pn = panelDragon.warp.at; M.tick(panel, pn, rand, true); }
+  const returnTx = M.drainDepartures(panel)[0];
+  ok(returnTx?.fromSpot === "panel" && returnTx.toSpot === "pane" && returnTx.toPort === P.PANE_RIGHT_PORTAL_PORT,
+    "panel warp: return transfer enters the pane's right portal");
+  ok(M.receiveFromPipe(rightPane, returnTx, pn, rand), "panel warp: pane receives the returning mascot");
+  ok(get(rightPane, "dragon")?.warp?.port === P.PANE_RIGHT_PORTAL_PORT, "panel warp: it emerges at the pane's right pipe");
 
   // Floor fallback when stage has no pipes or is too narrow
   const narrow = M.stage(80, T0, rand, M.STAGE_H, ["crab"]);

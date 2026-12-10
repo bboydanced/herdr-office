@@ -26,11 +26,13 @@ const FADE = /** @type {const} */ ({ delay: 100, duration: 560, easing: "ease-ou
 /** @typedef {{ id: number, kind: keyof FX, x: Leg, y: Leg, strike: Strike | null }} Bug */
 
 export class BugHunt {
-  /** @param {() => boolean} free @param {(cx: Context) => void} onSquash */
-  constructor(free, onSquash = () => {}, rand = Math.random) {
+  /** @param {() => boolean} free @param {(cx: Context) => void} onSquash @param {() => number} rand
+   * @param {(cx: Context, bossChanged: boolean) => void} redraw */
+  constructor(free, onSquash = () => {}, rand = Math.random, redraw = (cx) => cx.notify()) {
     this.free = free;
     this.onSquash = onSquash;
     this.rand = rand;
+    this.redraw = redraw;
     /** @type {Bug[]} */
     this.bugs = [];
     this.n = 0;
@@ -70,14 +72,17 @@ export class BugHunt {
     const bug = { id: ++this.n, kind: this.pick(BUGS), x: leg(x0, x1), y: leg(y0, y1), strike: null };
     this.bugs.push(bug);
     cx.timer.after(BUG_STAY, (cx) => { if (!bug.strike) this.remove(cx, bug); });
-    cx.notify();
+    this.redraw(cx, false);
     return true;
   }
 
   /** @param {Context} cx @param {Bug} bug */
   remove(cx, bug) {
-    this.bugs = this.bugs.filter((b) => b !== bug);
-    cx.notify();
+    const index = this.bugs.indexOf(bug);
+    if (index < 0) return;
+    const wasFiring = this.firing();
+    this.bugs.splice(index, 1);
+    this.redraw(cx, wasFiring !== this.firing());
   }
 
   swallow() {
@@ -110,19 +115,21 @@ export class BugHunt {
     const aim = aimCast(skill, from, to);
     /** @type {Strike} */
     const strike = { x: x + fx.ox, y: y + fx.oy, aim, go: false, playing: true, death: null, deathDone: false };
+    const wasFiring = this.firing();
     bug.strike = strike; // pin the selected bug in place, still fully visible
     const active = () => this.bugs.includes(bug);
     /** @param {Context} cx */
     const finish = (cx) => {
       if (!active()) return;
       if (!strike.playing && strike.deathDone) this.remove(cx, bug);
-      else cx.notify();
+      else this.redraw(cx, false);
     };
-    cx.notify();
+    this.redraw(cx, !wasFiring);
     cx.timer.after(CAST_READY, (cx) => {
+      if (!active()) return;
       if (!this.free()) return this.remove(cx, bug);
       strike.go = true;
-      cx.notify();
+      this.redraw(cx, false);
     });
     cx.timer.after(aim.hit + HIT_SETTLE, (cx) => {
       if (!active()) return;
@@ -133,7 +140,7 @@ export class BugHunt {
         strike.deathDone = true;
         finish(cx);
       });
-      cx.notify();
+      this.redraw(cx, true); // the Boss changes pose and shows the squash note
     });
     // Each WebP owns its full wind-up/flight/aftermath. Stop before its loop;
     // that can be before or after the bug's separate death animation ends.
@@ -143,14 +150,22 @@ export class BugHunt {
     });
   }
 
-  /** @param {Point} from */
-  draw(from, zoom = 1) {
-    if (!this.bugs.length) return [];
+  /** @param {Point} from @param {number} zoom @param {import("gpui-kit").Entity} [sprites] */
+  draw(from, zoom = 1, sprites) {
+    if (!sprites && !this.bugs.length) return [];
+    // Leave the stage's press handlers on the Office view: sprite presses
+    // bubble here, where the aim uses the Office's current hand position.
     return [div().id("bug-stage").absolute().left(0).top(0).size_full()
       .on_mouse_down("left", (e, cx) => this.press(e, cx, from, zoom, true))
       .on_mouse_down("right", (e, cx) => this.press(e, cx, from, zoom, false))
-      .children(this.bugs.filter((b) => !b.strike?.deathDone).map((b) => this.sprite(b)))
-      .children(this.bugs.flatMap((b) => b.strike?.playing ? [drawCast(b.id, b.strike)] : []))];
+      .children(sprites ? [sprites] : this.sprites())];
+  }
+
+  sprites() {
+    return [
+      ...this.bugs.filter((b) => !b.strike?.deathDone).map((b) => this.sprite(b)),
+      ...this.bugs.flatMap((b) => b.strike?.playing ? [drawCast(b.id, b.strike)] : []),
+    ];
   }
 
   /** @param {Bug} b */

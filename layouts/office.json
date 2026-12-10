@@ -9,59 +9,73 @@
   "children": [
     {
       "id": "sidebar",
-      "type": "column",
+      "type": "stack",
+      "header": {
+        "height": 0,
+        "content": {
+          "mod": "office-aurora",
+          "props": { "area": "left" }
+        }
+      },
       "children": [
         {
-          "id": "brand",
-          "type": "block",
-          "content": {
-            "mod": "office-chrome"
-          },
-          "size": {
-            "px": 54
-          },
-          "window_drag": true
-        },
-        {
-          "id": "sidebar-lists",
+          "id": "sidebar-content",
           "type": "column",
           "children": [
             {
-              "id": "spaces",
+              "id": "brand",
               "type": "block",
               "content": {
-                "mod": "office-spaces"
+                "mod": "office-chrome"
               },
               "size": {
-                "weight": 0.62
+                "px": 54
               },
-              "min": 75
+              "window_drag": true
             },
             {
-              "id": "agents",
+              "id": "sidebar-lists",
+              "type": "column",
+              "children": [
+                {
+                  "id": "spaces",
+                  "type": "block",
+                  "content": {
+                    "mod": "office-spaces"
+                  },
+                  "size": {
+                    "weight": 0.62
+                  },
+                  "min": 75
+                },
+                {
+                  "id": "agents",
+                  "type": "block",
+                  "content": {
+                    "mod": "office-agents",
+                    "props": { "aurora": true }
+                  },
+                  "size": {
+                    "weight": 1.38
+                  },
+                  "min": 160
+                }
+              ]
+            },
+            {
+              "id": "sidebar-footer",
               "type": "block",
               "content": {
-                "mod": "office-agents"
+                "mod": "office-chrome",
+                "props": {
+                  "footer": true
+                }
               },
               "size": {
-                "weight": 1.38
-              },
-              "min": 160
+                "px": 69
+              }
             }
           ]
-        },
-        {
-          "id": "sidebar-footer",
-          "type": "block",
-          "content": {
-            "mod": "office-chrome",
-            "props": {
-              "footer": true
-            }
-          },
-          "size": {
-            "px": 69
-          }
         }
       ],
       "size": {
@@ -103,36 +117,46 @@
           "type": "row",
           "children": [
             {
-              "id": "main",
-              "type": "block",
-              "content": {
-                "tab": "active",
-                "pane": {
-                  "header": {
-                    "content": {
-                      "mod": "pane"
-                    },
-                    "reveal": "always",
-                    "height": 30,
-                    "position": "top"
-                  },
-                  "background": {
-                    "image": "mods/office-chrome/wallpaper.png",
-                    "fit": "cover"
-                  },
-                  "border": {
-                    "width": 1,
-                    "color": "border"
-                  },
-                  "focus": {
-                    "width": 1,
-                    "color": "accent"
-                  },
-                  "radius": 10,
-                  "gap": 8,
-                  "lone": true
+              "id": "terminal-stage",
+              "type": "stack",
+              "background": "canvas",
+              "radius": 10,
+              "header": {
+                "height": 0,
+                "content": {
+                  "mod": "office-aurora"
                 }
-              }
+              },
+              "children": [
+                {
+                  "id": "main",
+                  "type": "block",
+                  "content": {
+                    "tab": "active",
+                    "pane": {
+                      "header": {
+                        "content": {
+                          "mod": "pane"
+                        },
+                        "reveal": "always",
+                        "height": 30,
+                        "position": "top"
+                      },
+                      "border": {
+                        "width": 1,
+                        "color": "border"
+                      },
+                      "focus": {
+                        "width": 1,
+                        "color": "accent"
+                      },
+                      "radius": 10,
+                      "gap": 8,
+                      "lone": true
+                    }
+                  }
+                }
+              ]
             },
             {
               "id": "panel",
@@ -141,12 +165,20 @@
                 {
                   "id": "panel-body",
                   "type": "stack",
+                  "header": {
+                    "height": 0,
+                    "content": {
+                      "mod": "office-aurora",
+                      "props": { "area": "right" }
+                    }
+                  },
                   "children": [
                     {
                       "id": "files",
                       "type": "block",
                       "content": {
-                        "mod": "office-files"
+                        "mod": "office-files",
+                        "props": { "aurora": true }
                       }
                     },
                     {
@@ -155,7 +187,8 @@
                       "content": {
                         "mod": "office-agents",
                         "props": {
-                          "wide": true
+                          "wide": true,
+                          "aurora": true
                         }
                       }
                     },
@@ -163,7 +196,8 @@
                       "id": "office-swarm",
                       "type": "block",
                       "content": {
-                        "mod": "office-swarm"
+                        "mod": "office-swarm",
+                        "props": { "aurora": true }
                       }
                     }
                   ],
@@ -229,7 +263,7 @@
     16
   ],
   "theme": "office-night",
-  "terminal_opacity": 0.86,
+  "terminal_opacity": 0.56,
   "padding": 8,
   "gap": 8
 }

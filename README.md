@@ -31,10 +31,11 @@ Changes is the first tab of the Files panel: a fork of
   alike. The office's own backings (name plates, the boss band, the desk
   window) come from the theme's `canvas`, `chrome` and `surface`
   (`backings()` in `mods/office-agents/lib.js`).
-- **Cards on a dark frame:** the sidebar, the tab bar, the side panel and every
-  pane are `chrome` cards on the `canvas`, over
-  `mods/office-chrome/wallpaper.png`, which the terminals let through
-  (`terminal_opacity` in `layouts/office.json`).
+- **Cards on a dark frame:** a soft, animated **Aurora** rises from the bottom
+  of the center terminal, with lighter color around its other edges and in
+  both sidebars. `mods/office-aurora/` uses stock Herdr image animation, with
+  no text, pointer tracking, or setting. Regenerate its art with
+  `python3 tools/build-aurora.py`.
 - **Sidebar:** on top the **Office Agent** logo (`mods/office-chrome/logo.js`,
   a chibi at a laptop in a night office, drawn in blocks), then two parts:
   - **Spaces, the room directory:** a row per space. Its door in the
@@ -326,17 +327,20 @@ strings): a click sends one and presses Enter (`hc send`); an agent waiting
 for an answer refuses them. Drag the window by its header. It closes by itself
 when the terminal ends, and on a layout switch.
 
-Under the terminal, by the prompt, live **four mascots** (`mods/office-mascots`):
-a crab, a cat, a dragon and a whale in pixel art. Click one and keep clicking:
+Under the terminal, by the prompt, live **six mascots** (`mods/office-mascots`),
+each in its model's colours: a crab (Claude), a cat (Gemini), a dragon (Codex),
+a whale (DeepSeek), a llama (Meta) and a penguin (Grok), in pixel art. Click one
+and keep clicking:
 delight (or its own trick: the crab snaps, the cat grooms, the dragon breathes
-fire, the whale blows a spout), a jiggle, a puzzled `?`, a startled `!`, then a
+fire, the whale blows a spout, the llama hums, the penguin sparkles), a jiggle, a
+puzzled `?`, a startled `!`, then a
 sulk. Hold one still to pet it (hearts). Drag one anywhere on the strip and drop
-it on another's head to build a tower, up to all four; pick one out of a tower
+it on another's head to build a tower, up to all six; pick one out of a tower
 and those on it come along, drop it beside another and that one jumps aside.
 Left alone they stroll, show off and nap now and then (a tower stays awake),
 and a poke wakes a sleeper grumpy. Their clips are animated WebP that Herdr
 plays itself (`tools/build-mascots.mjs` draws them from `tools/mascot-art.mjs`),
-so the mod redraws only when something happens. Four more stand over the
+so the mod redraws only when something happens. Six more stand over the
 bottom right of the tab's terminals, walking and hopping back and forth on
 an empty strip. Icons above their heads show what they're doing; hover over
 one to see its name and status. Now and then two chase each other and spar
@@ -348,17 +352,22 @@ including Stun. With Air Volley both take off and trade four of the Boss's
 own aimed spells — arcane missiles, chain lightning, ice lance — back and
 forth (a shield can block one), then land. Each move is single-use and only
 affects the mascot animation.
-Four more live at the foot of the sidebar's Office Agent list.
+Six more live at the foot of the sidebar's Office Agent list.
 There they jump onto shelves, butt blocks open, eat mushrooms to grow bigger
 like Mario, knock flowers off and eat the little agents living there. The sidebar
 stage has tall green pipes at both ends, two more on brick platforms, and an
 inverted pipe in the sky that drops its travelers feet-first. Mascots use the
-pipes on their own, or you can click one to choose their exit. Each mascot stage sits in a frameless window
+pipes on their own, or you can click one to choose their exit. Between the
+sidebar, the terminal and the right panel they cross on their own, hopping over
+the strip's edge, so nothing stands on the terminal or the panel to cover its
+content. The right panel is an 88-point strip at its foot, over whichever of
+Files, Office or Swarm is open. Each mascot stage sits in a frameless window
 that takes no room from the
 layout; a hidden float in `layouts/office.json` (`mascots`) keeps them there as
 the panel, the sidebar or the window change size. Those windows catch the
 pointer over the bottom-right strip of a pane (up to 760 × 88, shrinking on
-narrow panes) and over the sidebar's width × 236 above its footer.
+narrow panes), over the sidebar's width × 236 above its footer, and over the
+open panel's width × 88 inside its padding.
 
 Only the sidebar's office sets the `agent.next` / `agent.prev` order.
 
