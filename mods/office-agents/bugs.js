@@ -2,6 +2,7 @@
 // JS redraws only when a bug changes phase.
 import { div, image } from "gpui-kit";
 import { FX } from "./fx/assets.js";
+import { AIM_DIRECTIONS, BOSS_AIM } from "./fx/aim/assets.js";
 import { FX_END, pickBossSkill, place } from "./fx.js";
 
 /** @type {(keyof FX)[]} */
@@ -12,8 +13,8 @@ export const BUG_EVERY = [20000, 45000];
 export const BUG_MAX = 3;
 export const BUG_STAY = 60000;
 export const BUG_EDGE = 28, BUG_TOP = 70;
-const BOLT_READY = 48; // paint the starting position before changing the native target
-const BOLT_SETTLE = 34; // let the last frame of the flight reach its target
+const CAST_READY = 48; // paint the starting position before changing the native target
+const HIT_SETTLE = 34; // allow the host to paint the WebP's impact frame
 const FADE = /** @type {const} */ ({ delay: 100, duration: 560, easing: "ease-out" });
 
 /** @typedef {import("gpui-kit").Context} Context */
@@ -21,25 +22,7 @@ const FADE = /** @type {const} */ ({ delay: 100, duration: 560, easing: "ease-ou
 /** @typedef {import("gpui-kit").Point} Point */
 /** @typedef {{ from: number, to: number, period: number }} Leg */
 /** @typedef {ReturnType<typeof pickBossSkill>} BossSkill */
-/** @typedef {{ x: number, y: number, from: Point, to: Point, ux: number, uy: number, ms: number, skill: BossSkill, go: boolean, death: keyof FX | null }} Strike */
-/** @typedef {[along: number, across: number, size: number, color: string, opacity: number]} Pixel */
-/** @type {Record<BossSkill, { pace: number, spread: number[], pixels: Pixel[] }>} */
-const SHOTS = {
-  "arcane-missiles": {
-    pace: 1.35, spread: [0, -12, 12],
-    pixels: [[-10, 0, 3, "#a66bff", 0.45], [-5, 0, 5, "#cb89ff", 0.8], [0, 0, 8, "#bd79ff", 0.75], [0, 0, 4, "#fff2ff", 1]],
-  },
-  "chain-lightning": {
-    pace: 0.95, spread: [0],
-    pixels: [[-24, -4, 4, "#4fbcff", 0.5], [-20, -4, 5, "#74ddff", 0.7], [-16, -1, 5, "#70e7ff", 0.9],
-      [-12, 2, 5, "#91f6ff", 0.95], [-8, 4, 5, "#b9ffff", 1], [-4, 2, 5, "#d2ffff", 1], [0, 0, 5, "#f7ffff", 1]],
-  },
-  "ice-lance-throw": {
-    pace: 1.65, spread: [0],
-    pixels: [[-24, -4, 3, "#52a3ed", 0.55], [-20, 5, 4, "#7db9ff", 0.75], [-15, 0, 7, "#4898f0", 0.85],
-      [-10, 0, 10, "#70baff", 0.95], [-5, 0, 8, "#aedcff", 1], [-2, 0, 6, "#d7f1ff", 1], [0, 0, 3, "#ffffff", 1]],
-  },
-};
+/** @typedef {{ x: number, y: number, aim: ReturnType<typeof aimCast>, go: boolean, playing: boolean, death: keyof FX | null, deathDone: boolean }} Strike */
 /** @typedef {{ id: number, kind: keyof FX, x: Leg, y: Leg, strike: Strike | null }} Bug */
 
 export class BugHunt {
@@ -122,29 +105,41 @@ export class BugHunt {
     const fx = FX[bug.kind];
     const x = (at.x - local.x) / zoom, y = (at.y - local.y) / zoom;
     const to = { x: x + fx.w / 2, y: y + fx.h / 2 };
-    const dx = to.x - from.x, dy = to.y - from.y;
-    const distance = Math.hypot(dx, dy);
     const skill = pickBossSkill(this.lastSkill, this.rand());
     this.lastSkill = skill;
-    const ms = Math.round(Math.max(220, Math.min(850, distance * SHOTS[skill].pace)));
+    const aim = aimCast(skill, from, to);
     /** @type {Strike} */
-    const strike = { x: x + fx.ox, y: y + fx.oy, from, to, ux: distance ? dx / distance : 1, uy: distance ? dy / distance : 0,
-      ms, skill, go: false, death: null };
+    const strike = { x: x + fx.ox, y: y + fx.oy, aim, go: false, playing: true, death: null, deathDone: false };
     bug.strike = strike; // pin the selected bug in place, still fully visible
+    const active = () => this.bugs.includes(bug);
+    /** @param {Context} cx */
+    const finish = (cx) => {
+      if (!active()) return;
+      if (!strike.playing && strike.deathDone) this.remove(cx, bug);
+      else cx.notify();
+    };
     cx.notify();
-    cx.timer.after(BOLT_READY, (cx) => {
+    cx.timer.after(CAST_READY, (cx) => {
       if (!this.free()) return this.remove(cx, bug);
       strike.go = true;
       cx.notify();
-      cx.timer.after(ms + BOLT_SETTLE, (cx) => {
-        if (!this.free()) return this.remove(cx, bug);
-        strike.death = this.pick(BUG_DEATH);
-        this.onSquash(cx);
-        // Bug effects have their own cap (BUG_MAX), so a busy desk effect
-        // cannot make a bug disappear instead of playing its hit animation.
-        cx.timer.after(FX[strike.death].ms - FX_END, (cx) => this.remove(cx, bug));
-        cx.notify();
+    });
+    cx.timer.after(aim.hit + HIT_SETTLE, (cx) => {
+      if (!active()) return;
+      if (!this.free()) return this.remove(cx, bug);
+      strike.death = this.pick(BUG_DEATH);
+      this.onSquash(cx);
+      cx.timer.after(FX[strike.death].ms - FX_END, (cx) => {
+        strike.deathDone = true;
+        finish(cx);
       });
+      cx.notify();
+    });
+    // Each WebP owns its full wind-up/flight/aftermath. Stop before its loop;
+    // that can be before or after the bug's separate death animation ends.
+    cx.timer.after(aim.ms - FX_END, (cx) => {
+      strike.playing = false;
+      finish(cx);
     });
   }
 
@@ -154,8 +149,8 @@ export class BugHunt {
     return [div().id("bug-stage").absolute().left(0).top(0).size_full()
       .on_mouse_down("left", (e, cx) => this.press(e, cx, from, zoom, true))
       .on_mouse_down("right", (e, cx) => this.press(e, cx, from, zoom, false))
-      .children(this.bugs.map((b) => this.sprite(b)))
-      .children(this.bugs.filter((b) => b.strike && !b.strike.death).map((b) => bolt(b.id, b.strike)))];
+      .children(this.bugs.filter((b) => !b.strike?.deathDone).map((b) => this.sprite(b)))
+      .children(this.bugs.flatMap((b) => b.strike?.playing ? [drawCast(b.id, b.strike)] : []))];
   }
 
   /** @param {Bug} b */
@@ -179,20 +174,28 @@ export class BugHunt {
   }
 }
 
+// Scale the original frames uniformly, then make a small native translation
+// during the flight: exact hand on launch and exact bug center on impact,
+// even if the nearest baked direction differs from the true bearing.
+/** @param {BossSkill} skill @param {Point} from @param {Point} to */
+function aimCast(skill, from, to) {
+  const { aim, hit, ms, range } = BOSS_AIM[skill];
+  const dx = to.x - from.x, dy = to.y - from.y;
+  const angle = Math.round(Math.atan2(dy, dx) * AIM_DIRECTIONS / (2 * Math.PI));
+  const index = (angle + AIM_DIRECTIONS) % AIM_DIRECTIONS;
+  const frame = aim[index];
+  const scale = Math.max(0.3, Math.hypot(dx, dy) / range);
+  return { skill, frame, scale, hit, ms, index,
+    start: { x: from.x - frame.ox * scale, y: from.y - frame.oy * scale },
+    end: { x: to.x - (frame.ox + frame.dx) * scale, y: to.y - (frame.oy + frame.dy) * scale } };
+}
+
 /** @param {number} id @param {Strike} strike */
-function bolt(id, { go, from, to, ux, uy, ms, skill }) {
-  const { spread, pixels } = SHOTS[skill];
-  return div().id(`bug-bolt-${id}-${skill}`).absolute().left(0).top(0).w(0).h(0)
-    .children(spread.map((offset, i) => {
-      const x = go ? to.x : from.x - uy * offset, y = go ? to.y : from.y + ux * offset;
-      // The extra missiles fan out from the hand and launch a beat later,
-      // but all three arrive together on the same impact frame.
-      const delay = i * 45;
-      const glide = /** @type {const} */ ({ duration: ms - delay, delay, easing: "linear" });
-      return div().id(`bug-missile-${id}-${i}`).absolute().left(x).top(y).w(0).h(0)
-        .transition("left", glide).transition("top", glide)
-        .children(pixels.map(([along, across, size, color, opacity]) => div().absolute()
-          .left(ux * along - uy * across - size / 2).top(uy * along + ux * across - size / 2)
-          .size(size).bg(color).opacity(opacity)));
-    }));
+function drawCast(id, { go, aim }) {
+  const at = go ? aim.end : aim.start;
+  const glide = /** @type {const} */ ({ duration: aim.hit - CAST_READY, easing: "linear" });
+  return div().id(`bug-cast-${id}`).absolute().left(at.x).top(at.y).w(0).h(0)
+    .transition("left", glide).transition("top", glide)
+    .child(image(`mods/office-agents/fx/aim/${aim.skill}-${aim.index}.webp`).id(`bug-cast-art-${id}`).absolute()
+      .left(0).top(0).w(aim.frame.w * aim.scale).h(aim.frame.h * aim.scale));
 }

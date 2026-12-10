@@ -237,21 +237,10 @@ bottom:
    the space has no boss, the `ORCHESTRATOR` picker (the same board and card
    in pink neon, as tall as the request box) and the request box. `▴` folds it
    to one line (its face, its latest line, its team), `▾` brings it back.
-   **Seasons** (`mods/office-agents/season.js`): over the holidays (1 December
-   to 6 January, `holidays`) snow falls past every window, the sidebar's and
-   the boss's, at three depths in a breeze, the nearest flakes glinting, and
-   lies on the sill; the staff at their desks and the boss wear Santa hats
-   (`tools/preview-figure.mjs --hat` draws them). At night (the office's
-   hours, after hours on or not) a shooting star crosses a window now and
-   then, about once a minute in each, the big ones flaring as they burn out.
-   Herdr's loops go there and back, so the snow falls in waves (`Sky`): each
-   drawn at rest, set going as the next is drawn, one render every 6 s, taken
-   down once past the sill. Stars alone render only when one comes (two
-   renders a star); nothing runs while the view is hidden or Herdr is behind
-   another app.
-   The palette has "Seasonal effects: off" / "on" (`SEASON_OFF`). The snow and
-   the stars are after pixelfx's Snow and Shooting stars, the idea after
-   obsidian-prism's holiday snow and winter hat (see NOTICE).
+   **Seasonal hats** (`mods/office-agents/season.js`): from 1 December to
+   6 January, the staff at their desks and the boss wear Santa hats
+   (`tools/preview-figure.mjs --hat` draws them). The palette's "Seasonal
+   effects: off" / "on" commands hide or show the hats.
    **Pixel effects** (`mods/office-agents/fx.js`) answer what you do, in the
    panel's office and on the sidebar's agent rows: a space opened, a portal
    on its rug; a terminal (or a tab) opened, a beam on its desk; a terminal
@@ -278,11 +267,13 @@ bottom:
    **Bugs** (`BugHunt` in `bugs.js`): now and then (20 to 45 seconds apart,
    at most three at once) a bug crawls onto the panel's floor (a slime, a bat,
    a ghost or an eyeball); left alone it leaves after a minute. Click it,
-   left or right, and the boss aims a random skill at it, without repeating
-   the last one. The bug stays visible until the shot lands, then fades in a
-   poof or as its soul rises. The boss's line counts hits. The click stops at
-   the bug, so the desk under it stays as it was. Wandering, flight and fade
-   animate natively without script renders between frames.
+   left or right, and the boss aims one of the same three right-click skills
+   at it, without repeating the last one. The aimed WebPs are rotated from the
+   original frames by `tools/build-boss-aim.py`; no image generation runs in
+   Herdr. The bug stays visible until the shot lands, then fades in a poof or
+   as its soul rises. The boss's line counts hits. The click stops at the bug,
+   so the desk under it stays as it was. Wandering, flight and fade animate
+   natively without script renders between frames.
 
    **Surprises** (`Lucky` in `fx.js`): one click in four, never two within 12
    seconds, brings a little pixelfx surprise where you clicked: confetti, an

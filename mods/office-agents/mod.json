@@ -1,8 +1,8 @@
 {
   "place": "none",
   "palette": [
-    { "title": "Seasonal effects: off", "command": "office-agents.season-off", "group": "Office", "words": "season snow christmas holiday hat shooting stars stop" },
-    { "title": "Seasonal effects: on", "command": "office-agents.season-on", "group": "Office", "words": "season snow christmas holiday hat shooting stars start" },
+    { "title": "Seasonal effects: off", "command": "office-agents.season-off", "group": "Office", "words": "season christmas holiday hat stop" },
+    { "title": "Seasonal effects: on", "command": "office-agents.season-on", "group": "Office", "words": "season christmas holiday hat start" },
     { "title": "Pixel effects: off", "command": "office-agents.fx-off", "group": "Office", "words": "pixel effects animation pixelfx stop" },
     { "title": "Pixel effects: on", "command": "office-agents.fx-on", "group": "Office", "words": "pixel effects animation pixelfx start" },
     { "title": "Boss: cast a skill", "command": "office-agents.boss-cast", "group": "Office", "words": "boss skill cast spell magic pixel effects pixelfx" }

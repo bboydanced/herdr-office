@@ -45,8 +45,8 @@ import { WORKTREE_PROBE, acceptMessage, ago, backings, bossBrief, bossStage, bos
 import { briefFiles } from "./hiring.js";
 import { Desk } from "./desk.js";
 import { LOOKS, bossFigure, deskFigure } from "./figure.js";
-import { BOSS_GLASS, SIDE_GLASS, bossOffice, sidebarWall } from "./room.js";
-import { Sky, holidays } from "./season.js";
+import { bossOffice, sidebarWall } from "./room.js";
+import { holidays } from "./season.js";
 import { BOSS_CHARGE, BOSS_FX, BossSkills, Effects, Lucky, officeChanges, officeSnapshot, place } from "./fx.js";
 import { BugHunt } from "./bugs.js";
 import { BOARD, NEON, neonColor, neonFrame, neonSign } from "./neon.js";
@@ -61,17 +61,12 @@ const JOBS_FILE = `${appHome()}/mods/office-agents/jobs.json`;
 // waiting for you and the boss's screen (and the sidebar seats hires).
 const INSPECT_H = 56;
 const READ_EVERY = 2000;
-// The boss's office's windows over the city (room.js), in the band's points:
-// the one behind the boss and, once the band is `from` wide, the one over the sideboard.
-const BAND_GLASS = [BOSS_GLASS[0], { ...BOSS_GLASS[1], from: 880 }];
 // Nobody looking: the window hidden, or another app in front.
 const away = () => appWindow()?.visible === false || appWindow()?.active === false;
 // Event positions and on_size_change sizes are window px; styles are points.
 const zoom = () => Number(settings()?.zoom) || 1;
-// The seasons (season.js): over the holidays snow in every window and Santa
-// hats, at night (the office's hours, after hours on or not) a shooting star
-// now and then. SEASON_OFF, shared so every view sees it: none of it (the
-// palette's "Seasonal effects: off" / "on").
+// Holiday Santa hats: SEASON_OFF hides them in every view (the palette's
+// "Seasonal effects: off" / "on").
 const SEASON_OFF = "office.seasonOff";
 const seasonOn = () => shared(SEASON_OFF) !== true;
 const holidaysNow = () => seasonOn() && holidays(new Date());
@@ -80,7 +75,6 @@ const holidaysNow = () => seasonOn() && holidays(new Date());
 const FX_OFF = "office.fxOff", FX_WARM = 8000;
 // The palette's "Boss: cast a skill" (any copy may get it), for the panel's: when.
 const BOSS_CAST = "office.bossCast";
-const skyNow = () => ({ snow: holidaysNow(), stars: seasonOn() && isNight(new Date(), parseHours(localStorage.getItem("office.hours"))) });
 // The desk window: one, replaced in place when another desk is picked; its
 // header (this mod with props { desk }) over the terminal itself.
 const DESK_WINDOW = "office-desk";
@@ -358,8 +352,6 @@ export default class Office extends View {
       this.probing = false;
       this.accepting = null; // the hire whose Accept asks "Merge?"
       cx.timer.every(READ_EVERY, (cx) => this.poll(cx));
-      this.sky = new Sky(skyNow, () => away() || !this.shown() || this.bandFolded);
-      this.sky.start(cx);
     } else {
       // The sidebar's office runs the hires' seating and keeps the night's
       // log: it is always there.
@@ -373,8 +365,6 @@ export default class Office extends View {
         if (ask !== this.usageAsked) { this.usageAsked = ask; this.collectUsage(cx, true); }
       });
       this.collectUsage(cx);
-      this.sky = new Sky(skyNow, () => away() || this.sideW < 160);
-      this.sky.start(cx);
     }
     // Pixel effects on what you do (fx.js): none while off or nobody looks.
     // For its first FX_WARM ms nothing plays (the office is still being read
@@ -405,7 +395,7 @@ export default class Office extends View {
       this.hunt.start(cx);
     }
     // `office-agents.season-off` / `season-on` (the palette, or herdr-app do):
-    // no seasons anywhere (SEASON_OFF), or again; `fx-off` / `fx-on`: no
+    // hide or show holiday hats (SEASON_OFF); `fx-off` / `fx-on`: no
     // pixel effects (FX_OFF), or again; `boss-cast`: the boss lets a skill go
     // (BOSS_CAST: the copy that gets it may be the sidebar's).
     cx.spawn(async (cx) => {
@@ -1216,20 +1206,9 @@ export default class Office extends View {
   }
 
   // The sidebar's back wall, over the list: what the sidebar's width shows of it.
-  // And the seasons in its windows.
   wall() {
     const shown = this.sideW ?? 300;
-    return div().h(44).flex_none().relative().overflow_hidden().child(sidebarWall("wall", 300, 44, shown))
-      .children(this.seasons(SIDE_GLASS, shown, "sky-s"));
-  }
-
-  // The seasons (Sky) in each glass of `panes` (room.js) that `shown` points
-  // show, kept to it.
-  seasons(panes, shown, id) {
-    return panes.flatMap((g, i) => {
-      const layer = g.x < shown ? this.sky.layer(`${id}${i}`, g.width, g.height, i) : null;
-      return layer ? [div().absolute().left(g.x).top(g.y).w(g.width).h(g.height).overflow_hidden().child(layer)] : [];
-    });
+    return div().h(44).flex_none().relative().overflow_hidden().child(sidebarWall("wall", 300, 44, shown));
   }
 
   // The wide header: the filters with their counts, the time.
@@ -1756,8 +1735,6 @@ export default class Office extends View {
       .child(place(BOSS_CHARGE, "boss-charge-fx", { x: 16, top: 16 })) : null;
     return div().id("boss-band").relative().min_h(BAND_H).flex_none().overflow_hidden().bg(BOSS_FLOOR).border_b(1).border_color(this.bk.edge)
       .child(div().absolute().top(0).left(0).w(900).h(BAND_H).child(bossOffice("boss-room", 900, BAND_H, WALL_H, width)))
-      // The seasons in its windows.
-      .children(this.seasons(BAND_GLASS.filter((g) => width >= (g.from ?? 0)), width, "sky-b"))
       .child(div().absolute().top(12).right(10).child(fold))
       .child(div().id("boss").absolute().left(BOSS_X).top(BOSS_Y).w(64).h(88).cursor_pointer().tooltip(tip).on_click(onBoss)
         .on_mouse_down("right", (_e, cx) => { this.skills.cast(cx, null, true); })
