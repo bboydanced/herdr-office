@@ -87,6 +87,9 @@ export default class Mascots extends View {
   init(_props, cx) {
     const p = props() ?? {};
     if (p.launcher) return this.launch(cx);
+    // The panel's strip sits over the bottom of whatever mod shows there; office-files
+    // pads its commit footer by it, so the footer's clicks aren't taken by the strip.
+    setShared("office-mascots.strip", M.STRIP_H);
     this.spot = p.spot ?? null;
     const now = Date.now();
     const saved = this.spot ? M.revive(readStage(this.spot), now, Math.random, { partial: true }) : null;
