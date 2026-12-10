@@ -12,6 +12,7 @@ const transformed =
 
 let elements = [];
 let paintedPaths = [];
+let officeFaces = null;
 
 function element(tag = "div") {
   const state = { tag, children: [], id: null };
@@ -98,7 +99,7 @@ const sandbox = {
   View: class {},
   div: () => element("div"),
   svg: () => element("svg"),
-  image: () => element("image"),
+  image: path => { const el = element("image"); el.path = path; return el; },
   PathBuilder: {
     fill: () => makePathBuilder("fill"),
     stroke: w => makePathBuilder("stroke", w),
@@ -116,6 +117,12 @@ const sandbox = {
   SliderTrack: { new: () => element("SliderTrack") },
   SliderIndicator: { new: () => element("SliderIndicator") },
   SliderThumb: { new: () => element("SliderThumb") },
+  // neon.js (a verbatim copy of office-agents') and the Office's shared faces
+  BOARD: "#17122b",
+  neonColor: color => color,
+  neonFrame: () => [],
+  neonSign: () => element("neon"),
+  shared: key => (key === "office.faces" ? officeFaces : null),
   checking: () => inCheck,
   spaces: () => [{ id: "sp-1", active: true, folder: "/repo", tabs: [{ id: "tb-1", active: true }] }],
   liveAgents: () => [{ address: "t10", space: "sp-1", app: "claude-code", status: "idle", focused: true, program: { name: "Claude Code", icon: "icons/claude.svg" } }],
@@ -242,6 +249,23 @@ assert(elements.some(e => e.id === "hive-canvas"), "Hive canvas rendered");
 assert(elements.some(e => e.id === "hive-hex-coordinator"), "Coordinator Queen Bee hex rendered");
 assert(elements.some(e => e.id === "hive-hex-e2e-slice"), "Thread hex rendered");
 assert(paintedPaths.length >= 6, `Hive vector hexagons painted via PathBuilder (got ${paintedPaths.length})`);
+
+// Office faces: a seated member's bee wears its Office face; the bee stays
+const painted = () => elements.filter(e => e.tag === "image").map(e => e.path);
+const officeArt = () => painted().filter(p => p.startsWith("mods/office-agents/art/"));
+assert.deepEqual(officeArt(), [], "no Office faces before the Office shares them");
+officeFaces = { t10: "manager", t11: "developer" };
+elements = [];
+assert.doesNotThrow(() => view.render());
+assert(officeArt().includes("mods/office-agents/art/manager.png") && painted().includes("mods/office-swarm/bee-queen.svg"), "the queen bee wears the coordinator's face");
+assert(officeArt().includes("mods/office-agents/art/developer.png") && painted().some(p => /bee-worker-\w+\.svg$/.test(p)), "a worker bee wears its face");
+view.tab = "members";
+elements = [];
+assert.doesNotThrow(() => view.render());
+assert(officeArt().includes("mods/office-agents/art/developer.png") && painted().some(p => /avatar-worker-\w+\.svg$/.test(p)), "member avatars keep the bee under the face");
+assert(officeArt().every(p => /\/(manager|developer)\.png$/.test(p)), "a member the Office does not seat is a plain bee");
+officeFaces = null;
+view.tab = "graph";
 
 // Graph tab: Mentions mode + Replay scrubbing (#1 hides future edge #2)
 view.graphMode = "mentions";

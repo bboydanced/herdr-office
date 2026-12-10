@@ -278,9 +278,9 @@ bottom:
    **Surprises** (`Lucky` in `fx.js`): one click in four, never two within 12
    seconds, brings a little pixelfx surprise where you clicked: confetti, an
    achievement toast, a flower, feathers, coins or a burst. In the Office
-   panel and the sidebar's agents, and in Spaces, the tab bar, the chrome,
-   Files and Workflows (each carries a copy of `fx.js`, which draws
-   office-agents' WebPs). Only one that fits the view, at half size in a
+   panel and the sidebar's agents, and in Spaces, the tab bar, the chrome
+   and Files (each carries a copy of `fx.js`, which draws office-agents'
+   WebPs). Only one that fits the view, at half size in a
    strip; none in the status bar.
 3. **The morning memo** after a night with news (see After hours), then
    **Needs you**, while an agent waits for you (see below).
@@ -337,16 +337,28 @@ Left alone they stroll, show off and nap now and then (a tower stays awake),
 and a poke wakes a sleeper grumpy. Their clips are animated WebP that Herdr
 plays itself (`tools/build-mascots.mjs` draws them from `tools/mascot-art.mjs`),
 so the mod redraws only when something happens. Four more stand over the
-bottom right of the tab's terminals, and four over the foot of the sidebar's
-Office Agent list (those walk left, middle and right to a shelf or a stone
-block, spring up, butt a block open for the mushroom it drops, eat mushrooms
-from the blocks and the pipe to grow bigger like Mario, knock flowers off and
-eat the little agents living there, instead of wandering), each set in a
-frameless window that takes no room from the
+bottom right of the tab's terminals, walking and hopping back and forth on
+an empty strip. Icons above their heads show what they're doing; hover over
+one to see its name and status. Now and then two chase each other and spar
+briefly, then go back to roaming. The Boss sometimes gives an unarmed mascot
+one move; click its icon to cycle **Dash → Shield → Stun → Air Volley**
+yourself. A chaser spends Dash to close the gap faster or Stun to daze its
+opponent at the end of the chase. A runner spends Shield to block the hit,
+including Stun. With Air Volley both take off and trade four of the Boss's
+own aimed spells — arcane missiles, chain lightning, ice lance — back and
+forth (a shield can block one), then land. Each move is single-use and only
+affects the mascot animation.
+Four more live at the foot of the sidebar's Office Agent list.
+There they jump onto shelves, butt blocks open, eat mushrooms to grow bigger
+like Mario, knock flowers off and eat the little agents living there. The sidebar
+stage has tall green pipes at both ends, two more on brick platforms, and an
+inverted pipe in the sky that drops its travelers feet-first. Mascots use the
+pipes on their own, or you can click one to choose their exit. Each mascot stage sits in a frameless window
+that takes no room from the
 layout; a hidden float in `layouts/office.json` (`mascots`) keeps them there as
 the panel, the sidebar or the window change size. Those windows catch the
-pointer over the bottom right 200 x 88 of a pane, and over the sidebar's width
-x 88 above its footer.
+pointer over the bottom-right strip of a pane (up to 760 × 88, shrinking on
+narrow panes) and over the sidebar's width × 236 above its footer.
 
 Only the sidebar's office sets the `agent.next` / `agent.prev` order.
 
@@ -388,75 +400,37 @@ keyboard-chosen line highlighted with a lamp-amber edge, keys on little tags,
 (`office-menu`), the tab bar's `+` (`office-new-menu`), `+ Tab` / `Add desk`
 (`office-add`), the boss's pickers and the group dialog's list.
 
-**The Workflows panel** (`office-workflows`, the top bar's `Workflows`) holds the
-boss's ready-made processes — bugfix, feature, clean code, optimize
-code, security check, refactor, prompt engineering, retro & lessons,
-investigation.
-A request that arrives vague first runs the prompt workflow: grill the
-person for what is missing, gather the context from the project, write a
-short prompt, then pick the workflow that runs it.
-When a request arrives as an issue, the boss picks one workflow (a label first,
-then the longest keyword in the title or body, matched as whole words —
-`add` is not in `address` — else investigation, which changes nothing) and
-runs its steps as written instead of inventing a process: each step hires
-its role, waits at its gate, and shows in the panel as that agent at work,
-with where it stands (waiting, ready, working, in review, needs you, done,
-skipped) and how often it was sent back (`↺2`).
-The panel wears the Office panel's look — its carpet and floor, its chrome
-header, dark boards edged in neon. In the header you pick a workflow (a
-violet neon picker; Auto picks by the request's keywords, and the card says
-which as you type), and only that one shows, on a board: its sign, its
-flow — `scope → build ∥ ui (optional) → tests → review`, `∥` for steps that
-work side by side — its steps (hover one for its gate, what it waits on and
-its check), the box for the request, and the agent that leads the run (a cyan
-picker of the agents installed on the space's machine — Claude Code, pi,
-Antigravity… — kept across restarts). **Hire** (or Ctrl+Enter) runs it on
-its own, apart from the Office panel: a new tab named after the workflow
-in the space you are in, the agent you picked as a workflow boss, its
-brief (the same playbook and hire helpers as the space's boss,
-`hiring.js`) and the request tagged `[Workflow bugfix] …`, which it runs and
-no other. The panel then labels that terminal (`office.workflow`,
-`office.space`, `office.request`), so its run shows below at once; each Hire
-is a new boss, so runs go side by side. The Office panel only finds these
-bosses by their `office.workflow` label: their hires get desks in the
-workflow's tab and panes beside their boss, while its band, Tell box and
-whiteboard stay with the space's own boss.
-Below, under a RUNS sign, every run on a board edged in where it stands:
-its workflow, `RUNNING`, `NEEDS YOU` or `DONE`, how many steps are done and
-a thin progress bar, its request, and its boss — a click on the boss, or on a
-step with a hire, opens their desk window, the same one the whiteboard
-opens. A boss on a workflow also shows it on its whiteboard, a violet tag
-by the PLAN sign.
+**How the boss plans.** A request is sorted first — a fix, a how-to
+question, or something that needs a question or two (at most five, in one
+round) — and gets the shortest plan that fits: a how-to question is
+answered or investigated, never turned into build work. The boss splits
+the rest into pieces of its own, each with a role, a tier, an area and the
+check that proves it; a code change usually goes understand, build, test,
+review, minus what the request does not need.
 Everything goes through hc, the way the office already talks: the boss
-keeps its run in its own labels — `office.workflow=<id>` and its whiteboard
-`office.plan`, marked `:ok`, `:merged`, `:skipped` or `:stuck` — and its
-hires carry `office.piece`; the panel reads those labels every two seconds
-(`readRuns` in `mods/office-workflows/lib.js`). Each boss carries its own
-labels, so several bosses run side by side and the panel shows every live
-run. Before hiring, a boss looks at the other runs in its folder (`hc ls`,
-`hc get --json`): if one is editing the area its own run needs, it works in
-its own worktree, asks that boss (`hc send`), or asks the person which run
-goes first.
+keeps its run in its own whiteboard label, `office.plan`, marked `:ok`,
+`:merged`, `:skipped` or `:stuck`, and its hires carry `office.piece`.
+Each boss carries its own labels, so the bosses of several spaces on one
+folder run side by side. Before hiring, a boss looks at the other runs in
+its folder (`hc ls`, `hc get --json`): if one is editing the area its own
+run needs, it works in its own worktree, asks that boss (`hc send`), or
+asks the person which run goes first.
 A failed check sends a piece back with structured feedback (FAILED /
 EXPECTED / SAW / FENCE / DEAD ENDS), and the boss records it on the hire
 (`office.sendbacks`, `office.saw`); the same SAW twice, or three send-backs,
 marks the piece `:stuck` and escalates to the person instead of burning more
-attempts. Steps declare only real dependencies, and no two steps of one role
-can work at once (one working hire per role; `validateWorkflows` checks
-it); a step that does not apply (a feature with no UI) is marked skipped,
-not left hanging. Retro lessons land on the layer that owns them
-(harness, loop, graph or memory) as constraints, not advice.
-Each step also names a tier — `fast` for quick, cheap work, `mid` for the
-building, `strong` for tests and review — and the boss hires the agent
-that fits it, falls back to the tier's next agent when a hire cannot start
-or dies, and keeps a finished hire for the next piece of its role in the
-same run, so the context it gathered is not gathered twice.
-Four of them are maintenance workflows — clean code, optimize code,
-security check, and retro & lessons — and they run only when the person
-asks for one, never on a schedule. The retro workflow is the only writer
-of the project's `LESSONS.md` — the record of past mistakes that the boss and every hire
-read before starting work, through the rules in their first message and
-a line in every task.
+attempts. Retro lessons land on the layer that owns them (harness, loop,
+graph or memory) as constraints, not advice.
+A piece's tier — `fast` for quick, cheap work, `mid` for the building,
+`strong` for tests and review — picks the agent the boss hires; it falls
+back to the tier's next agent when a hire cannot start or dies, and keeps a
+finished hire for the next piece of its role in the same request, so the
+context it gathered is not gathered twice.
+Clean code, optimize code, security check, and retro & lessons run only
+when the person asks for one, never on a schedule. A retro is the only
+writer of the project's `LESSONS.md` — the record of past mistakes that the
+boss and every hire read before starting work, through the rules in their
+first message and a line in every task.
 
 **The Files panel** (`office-files`, the top bar's `Files`) has three tabs:
 `Changes`, `Files` and `History`.

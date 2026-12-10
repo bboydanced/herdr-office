@@ -6,24 +6,35 @@
 // each of those is a copy with props { spot }. Click one and keep clicking (it gets
 // more and more put out), hold it still to pet it, drag it about and drop it
 // on another's head to build a tower (pick one out of a tower and those on it
-// come along); now and then one strolls, shows off or naps. In the sidebar's
-// narrow strip they skip the naps and bounce onto a shelf, knocking its things off.
+// come along). In the desk they stroll, show off or nap; in the pane they
+// walk and hop back and forth; in the sidebar they bounce onto shelves.
 // After obsidian-prism's "All Four" companions (github.com/RMvdesi/obsidian-prism,
 // GPL-3.0; the idea only, see lib.js). Their art is animated WebP
 // (tools/build-mascots.mjs), which Herdr plays natively; this mod draws only
 // when something changes (a click, a clip ending, a stroll) and lets native
 // transitions carry a stroll, a slide and a fall.
-import { View, div, image } from "gpui-kit";
-import { closeOverlay, layout, nextCommand, openOverlay, props, setShared, settings, shared, theme, window as appWindow } from "herdr";
+import { View, div, image, svg } from "gpui-kit";
+import { closeOverlay, layout, nextCommand, openOverlay, props, setShared, settings, shared, window as appWindow } from "herdr";
 import { ART } from "./art/assets.js";
 import * as M from "./lib.js";
+import * as P from "./pipes.js";
+import { SPELL_NAMES } from "./spells.js";
 import * as S from "./spots.js";
 
 const DIR = "mods/office-mascots/art";
+/** @type {Record<string, {name: string, color: `#${string}`}>} */
+const MOVE_BADGES = {
+  dash: { name: "Dash", color: "#ffd477" },
+  shield: { name: "Shield", color: "#83e4ed" },
+  stun: { name: "Stun", color: "#dbadff" },
+  volley: { name: "Air Volley", color: "#85f7db" },
+};
 const src = (kind, clip, face) => `${DIR}/${kind}-${clip}-${face}.webp`;
 // Every clip loads unseen for this long first: an image's first load takes a moment.
 const WARM = 5000;
 const zoom = () => Number(settings()?.zoom) || 1;
+/** @typedef {{duration: number, easing: "linear" | "ease-in" | "ease-out"}} Movement */
+/** @type {Movement} */
 const INSTANT = { duration: 16, easing: "linear" };
 // How often the launcher checks the layout and the window's size (no redraw),
 // and how often while a spot is moving: a divider being dragged moves a spot
@@ -45,8 +56,16 @@ export default class Mascots extends View {
     this.spot = p.spot ?? null;
     const now = Date.now();
     this.s = (this.spot && M.revive(readStage(this.spot), now)) || M.stage(0, now);
-    // The sidebar's narrow strip is for bouncing; the desk and the panes roam.
+    this.s.patrol = this.spot === "pane";
     this.s.bounce = this.spot === "agents";
+    this.s.warpPipes = this.s.bounce;
+    // A newly opened pane can't resume a transition from the previous window.
+    // This also discards any shelf hop or growth saved by the old pane mode.
+    if (this.s.patrol) {
+      for (const m of this.s.list) { m.hop = null; m.hopAt = 0; m.scale = 1; m.lift = 0; }
+      M.resetEncounter(this.s, now);
+      M.enableBossMoves(this.s, now);
+    }
     this.saved = null;
     this.press = null;
     this.task = null;
@@ -55,17 +74,19 @@ export default class Mascots extends View {
     this.warm = !p.quick;
     if (this.warm) cx.timer.after(WARM, (cx) => { this.warm = false; cx.notify(); });
     this.schedule(cx);
-    // `office-mascots.poke-<kind>`, `pet-<kind>`, `nap`, `wake`, `tower` (herdr-app do).
+    // `office-mascots.poke-<kind>`, `pet-<kind>`, `grant-<kind>`, `nap`, `wake`, `tower`, `volley`.
     cx.spawn(async (cx) => {
       for (;;) {
         const c = String(await nextCommand()).replace(/^.*\./, "");
-        const [, act, kind] = c.match(/^(poke|pet)-(\w+)$/) ?? [];
+        const [, act, kind] = c.match(/^(poke|pet|grant)-(\w+)$/) ?? [];
         const m = this.s.list.find((x) => x.kind === kind);
         const now = Date.now();
-        if (m) (act === "pet" ? M.pet : M.poke)(this.s, m, now);
+        if (act === "grant") { if (!m || !M.cycleBossMove(this.s, m)) continue; }
+        else if (m) (act === "pet" ? M.pet : M.poke)(this.s, m, now);
         else if (c === "nap") M.napAll(this.s, now);
         else if (c === "wake") M.wakeAll(this.s, now);
         else if (c === "tower") M.towerAll(this.s, now);
+        else if (c === "volley") { if (!M.forceVolley(this.s, now)) continue; }
         else continue;
         this.schedule(cx);
         cx.notify();
@@ -78,19 +99,22 @@ export default class Mascots extends View {
   // not shown) starts over: close what may still be open and open afresh.
   launch(cx) {
     this.launcher = true;
+    /** @type {Partial<Record<import("./spots.js").Spot, { key: string, id: string } | null>>} */
     this.open = {};
     this.want = null;
     this.doomed = [];
     this.seen = 0;
     this.moving = 0;
+    /** @param {import("./spots.js").Placement|null} at */
     const keyOf = (at) => (at ? `${at.x},${at.y},${at.w}` : "");
+    /** @param {ReturnType<typeof S.spots>} want @param {*} cx */
     const apply = (want, cx) => {
       let changed = false;
       for (const spot of S.SPOTS) {
         const at = want[spot] ?? null, key = keyOf(at), had = this.open[spot];
         if ((had?.key ?? "") === key) continue;
         if (had) this.doomed.push(had.id);
-        this.open[spot] = at ? { key, id: openOverlay({ mod: "office-mascots", props: { spot, quick: Boolean(had) }, kind: "window", frame: "none", width: at.w ?? S.STAGE_W, height: M.STAGE_H, at }) } : null;
+        this.open[spot] = at ? { key, id: openOverlay({ mod: "office-mascots", props: { spot, quick: Boolean(had) }, kind: "window", frame: "none", width: at.w, height: S.stageHeight(spot), at }) } : null;
         changed = true;
       }
       // Open the replacement first and close the old one a frame later: closing
@@ -141,11 +165,16 @@ export default class Mascots extends View {
     }
     this.task?.cancel();
     this.task = null;
+    // Wait for on_size_change before starting a trip on a fresh stage.
+    if (this.s.width <= 0 || this.s.h <= 0) return;
     const at = M.nextAt(this.s);
     if (!Number.isFinite(at)) return;
-    this.task = cx.timer.after(Math.max(16, Math.round(at - Date.now())), (cx) => {
+    // A due stroll or pipe trip waits for a visible window without a frame-by-frame poll.
+    const delay = Math.max(appWindow()?.visible === false ? LOOK : 16, Math.round(at - Date.now()));
+    this.task = cx.timer.after(delay, (cx) => {
       this.task = null;
-      const changed = M.tick(this.s, Date.now(), Math.random, appWindow()?.visible !== false);
+      const now = Date.now(), visible = appWindow()?.visible !== false;
+      const changed = M.tick(this.s, now, Math.random, visible);
       this.schedule(cx);
       if (changed) cx.notify();
     });
@@ -196,20 +225,84 @@ export default class Mascots extends View {
     cx.notify();
   }
 
+  // A shot is the Boss's own aimed WebP, painted at the hand and carried to the
+  // target; a shield icon marks the hit it blocks.
+  volleyEffect() {
+    const a = this.s.encounter?.air;
+    if (!a?.shot) return [];
+    const { shot } = a;
+    const at = a.go ? shot.end : shot.start;
+    /** @type {Movement} */
+    const glide = { duration: Math.max(16, shot.hit - M.CAST_READY), easing: "linear" };
+    const cast = div().id(`volley-cast-${a.index}`).absolute().left(at.x).top(at.y).w(0).h(0)
+      .transition("left", glide).transition("top", glide)
+      .child(image(`mods/office-agents/fx/aim/${shot.skill}-${shot.index}.webp`).id(`volley-art-${a.index}`)
+        .absolute().left(0).top(0).w(shot.w * shot.scale).h(shot.h * shot.scale));
+    if (!(a.step === "hit" && shot.blocked)) return [cast];
+    return [cast, svg("mods/office-mascots/icons/shield.svg").id(`volley-block-${a.index}`)
+      .absolute().left(shot.target.x - 12).top(shot.target.y - 12).size(24).text_color("#83e4ed")];
+  }
+
+  /** @param {*} m @param {number} x @param {number} y @param {Movement} across @param {Movement} up */
+  badge(m, x, y, across, up) {
+    const role = M.encounterRole(this.s, m);
+    let icon = "rest";
+    if (role) icon = role === "oof" ? "react" : role === "air" ? "volley" : role;
+    else if (m.held) icon = "held";
+    else if (m.asleep) icon = "sleep";
+    else if (m.on || m.clip === "carry") icon = "stack";
+    else if (m.hop === "rise" || m.hop === "fall") icon = "hop";
+    else if (m.walk) icon = "walk";
+    else if (m.clip === "pet") icon = "pet";
+    else if (m.until) icon = "react";
+    const leading = role === "chase" || role === "spar";
+    const used = M.usedBossMove(this.s, m), move = used ?? m.bossMove;
+    const power = MOVE_BADGES[move];
+    const color = power?.color ?? (leading ? "#ffbf77" : role ? "#9adffc" : icon === "pet" ? "#ff9db8" : "#d7e0ed");
+    const detail = power ? `${used ? "Used" : "Boss move"}: ${power.name}` : role === "oof" ? "Startled" : icon;
+    const label = `${m.kind[0].toUpperCase()}${m.kind.slice(1)} · ${detail}`;
+    const size = 20;
+    return div().id(`mascot-badge-${m.kind}`).absolute().size(size)
+      .left(Math.max(0, Math.min(this.s.width - size, x - size / 2))).transition("left", across)
+      .top(Math.max(0, y - (leading ? 31 : 22))).transition("top", up)
+      .flex().justify_center().items_center().rounded(5).bg(used ? "#303853" : "#171e2c")
+      .when(Boolean(power), (el) => el.border(1).border_color(color))
+      .cursor_pointer().accessibility_label(label).tooltip(`${label}\nClick to choose a Boss move,\nused at the end of a chase`)
+      .on_mouse_down("left", (_e, cx) => {
+        cx.stop_propagation();
+        if (M.cycleBossMove(this.s, m)) { this.schedule(cx); cx.notify(); }
+      })
+      .child(svg(`mods/office-mascots/icons/${power ? move : icon}.svg`).size(14).text_color(color));
+  }
+
   mascot(m) {
     const b = ART.species[m.kind].box, base = M.baseOf(this.s, m);
     // A tower moves as one: its foot's stroll, slide or fall carries the riders too.
+    /** @type {Movement} */
     const across = base.held ? INSTANT : base.walk ? { duration: Math.max(16, base.walk.ms), easing: "linear" }
       : base.slide ? { duration: M.SLIDE, easing: "ease-out" } : INSTANT;
-    const up = base.held ? INSTANT
+    const warp = m.warp;
+    /** @type {keyof typeof P.WARP_MS | "approach" | undefined} */
+    const phase = warp?.phase;
+    const clipped = ["mouth", "sink", "arrive", "emerge", "stand", "land"].includes(phase);
+    const submerged = phase === "sink" || phase === "arrive";
+    const floor = M.floorHeight(this.s), edge = floor - m.lift;
+    const port = clipped ? P.portsAt(this.s.width)[warp.port] : null;
+    const inverted = Boolean(port?.hanging);
+    const clipTop = inverted ? floor - port.h : 0;
+    /** @type {Movement} */
+    const up = phase === "sink" || phase === "emerge" || phase === "jump" || phase === "land"
+      ? { duration: P.WARP_MS[phase], easing: "linear" }
+      : base.held ? INSTANT
       : M.towerFrom(this.s, base).some((o) => o.fall) ? { duration: M.FALL, easing: "ease-in" }
       : base.hop === "rise" ? { duration: M.HOP_MS, easing: "ease-out" }
       : base.hop === "fall" ? { duration: M.HOP_MS, easing: "ease-in" }
       : INSTANT;
     // A mushroom eaten makes it bigger: grow around the body's middle, feet where they were.
-    const sc = m.scale ?? 1, w = ART.w * sc, h = ART.h * sc, centre = b.x + b.w / 2;
-    const left = m.x - centre * (sc - 1), top = Math.max(0, this.s.h - h - m.lift);
-    return div().id(`mascot-${m.kind}`).absolute().w(w).h(h)
+    const sc = M.mascotScale(this.s, m), w = ART.w * sc, h = ART.h * sc, centre = b.x + b.w / 2;
+    const left = m.x - centre * (sc - 1);
+    const top = inverted ? (submerged ? -h : edge - h - clipTop) : submerged ? edge : Math.max(0, edge - h);
+    const sprite = div().id(`mascot-${m.kind}${clipped ? `-pipe-${warp.port}` : ""}`).absolute().w(w).h(h)
       .left(Math.round(left * 2) / 2).transition("left", across)
       .top(Math.round(top * 2) / 2).transition("top", up)
       // A new id each clip, so it plays from its first frame.
@@ -217,30 +310,32 @@ export default class Mascots extends View {
       .child(div().id(`mascot-${m.kind}-hit`).absolute().left(b.x * sc).top(b.y * sc).w(b.w * sc).h(b.h * sc)
         .when(m.held, (el) => el.cursor_grabbing()).when(!m.held, (el) => el.cursor_grab())
         .on_mouse_down("left", (e, cx) => this.down(m, e, cx)));
+    if (this.s.patrol) return [sprite, this.badge(m, m.x + centre, top, across, up)];
+    return [clipped ? div().id(`mascot-clip-${m.kind}-${warp.port}`).absolute().left(0).right(0)
+      .top(clipTop).h(inverted ? floor - clipTop : edge)
+      .overflow_hidden().child(sprite) : sprite];
   }
 
-  // The sidebar's Mario set: shelves, a pipe, stone blocks, mushrooms and the
+  // The Mario set: shelves, warp pipes, stone blocks, mushrooms and the
   // little agents living there. Landings knock flowers off, eat little agents,
   // and butting a block drops the mushroom it held; lib.js runs the rest.
   shelf() {
-    const t = theme(), now = Date.now();
+    const now = Date.now();
+    /** @param {number} f */
+    const x = (f) => this.s.width * f;
+    const pipe = M.mushroomPipe(this.s), floor = M.floorHeight(this.s);
     const planks = M.SHELVES.map((sh, i) =>
-      div().id(`mascot-shelf-${i}`).absolute().left(sh.from * this.s.width).top(M.STAGE_H - sh.h)
-        .w((sh.to - sh.from) * this.s.width).h(3).bg(t.border));
-    // A green pipe on the floor, a lip overhanging its mouth.
-    const pipe = div().id("mascot-pipe").absolute()
-      .left(M.PIPE.f * this.s.width - M.PIPE.w / 2).top(M.STAGE_H - M.PIPE.h)
-      .w(M.PIPE.w).h(M.PIPE.h).bg("#3fae57")
-      .child(div().absolute().left(-2).top(0).w(M.PIPE.w + 4).h(5).bg("#2f8a45"));
+      div().id(`mascot-shelf-${i}`).absolute().left(x(sh.from)).top(floor - sh.h)
+        .w(x(sh.to) - x(sh.from)).h(3).bg("#945638").border_t(1).border_color("#d89861"));
     // Stone blocks; one already opened is dark until it holds another mushroom.
     const blocks = (this.s.blocks ?? []).map((blk, i) =>
-      div().id(`mascot-block-${i}`).absolute().left(blk.f * this.s.width - 8).top(M.STAGE_H - blk.h)
+      div().id(`mascot-block-${i}`).absolute().left(x(blk.f) - 8).top(floor - blk.h)
         .w(16).h(14).rounded(1).bg(now < blk.back ? "#4a4a5c" : "#8d93a8").border(1).border_color("#5d6275"));
     // Mushrooms on the pipe and on the floor: a block's falls from it, the pipe's sits on top.
     const ground = (this.s.ground ?? []).map((gm, i) => {
       const falling = gm.knocked > 0 && now < gm.knocked + M.ITEM_FALL;
-      const top = (falling || gm.pipe) ? M.STAGE_H - gm.h - M.PROP : M.STAGE_H - M.PROP;
-      return div().id(`mascot-ground-${i}`).absolute().left(gm.f * this.s.width - M.PROP / 2)
+      const top = floor - M.PROP - (gm.pipe ? pipe.h : falling ? gm.h : 0);
+      return div().id(`mascot-ground-${i}`).absolute().left((gm.pipe ? pipe.x : x(gm.f)) - M.PROP / 2)
         .top(top).w(M.PROP).h(M.PROP)
         .transition("top", gm.knocked && !gm.pipe ? { duration: M.ITEM_FALL, easing: "ease-in" } : INSTANT)
         .child(image(`${DIR}/item-mushroom.png`).w(M.PROP).h(M.PROP));
@@ -248,19 +343,63 @@ export default class Mascots extends View {
     const items = (this.s.items ?? []).flatMap((it) => {
       const falling = it.knocked > 0 && now < it.knocked + M.ITEM_FALL;
       if (!falling && it.back > now) return [];
-      const on = M.STAGE_H - M.SHELVES[it.shelf].h - M.PROP;
-      return [div().id(`mascot-item-${it.kind}-${it.f}`).absolute().left(it.f * this.s.width - M.PROP / 2)
-        .top(falling ? M.STAGE_H - M.PROP : on).w(M.PROP).h(M.PROP)
+      const on = floor - M.SHELVES[it.shelf].h - M.PROP;
+      return [div().id(`mascot-item-${it.kind}-${it.f}`).absolute().left(x(it.f) - M.PROP / 2)
+        .top(falling ? floor - M.PROP : on).w(M.PROP).h(M.PROP)
         .transition("top", falling ? { duration: M.ITEM_FALL, easing: "ease-in" } : INSTANT)
         .child(image(`${DIR}/item-${it.kind}.png`).w(M.PROP).h(M.PROP))];
     });
     const minis = (this.s.minis ?? []).flatMap((mn) => {
       if (mn.back > now) return [];
-      return [div().id(`mascot-mini-${mn.kind}`).absolute().left(mn.f * this.s.width - M.MINI / 2)
-        .top(M.STAGE_H - M.SHELVES[mn.shelf].h - M.MINI).w(M.MINI).h(M.MINI)
+      return [div().id(`mascot-mini-${mn.kind}`).absolute().left(x(mn.f) - M.MINI / 2)
+        .top(floor - M.SHELVES[mn.shelf].h - M.MINI).w(M.MINI).h(M.MINI)
         .child(image(`mods/office-agents/fx/${mn.kind}.webp`).w(M.MINI).h(M.MINI))];
     });
-    return [pipe, ...planks, ...blocks, ...ground, ...items, ...minis];
+    const pipes = this.s.warpPipes ? this.warpPipes() : div().id("mascot-pipe").absolute()
+      .left(pipe.x - M.PIPE.w / 2).top(floor - pipe.h).w(M.PIPE.w).h(pipe.h).bg("#3fae57")
+      .child(div().absolute().left(-2).top(0).w(M.PIPE.w + 4).h(5).bg("#2f8a45"));
+    return [...planks, ...blocks, ...items, ...minis, pipes, ...ground];
+  }
+
+  turf() {
+    const floor = M.floorHeight(this.s), width = this.s.width;
+    // Draw only the floor strip, leaving the Office sidebar visible above it.
+    return div().id("mascot-turf").absolute().left(0).right(0).top(floor).h(P.GROUND_DEPTH).bg("#a75e36")
+      .child(div().absolute().left(0).right(0).top(0).h(6).bg("#4a9e38").border_t(2).border_color("#98d54f"))
+      .children(Array.from({ length: Math.ceil(width / 16) }, (_, i) =>
+        div().absolute().left(i * 16 + 3).top(9 + i % 2 * 3).w(7).h(2).bg("#d18950")));
+  }
+
+  warpPipes() {
+    const floor = M.floorHeight(this.s), w = P.PIPE_W, width = this.s.width;
+    if (width < P.PIPE_MIN_W || this.s.h < P.FIELD_H - 1) return div();
+    const ports = P.portsAt(width);
+    return div().id("mascot-warp-pipes").absolute().left(0).top(0).w(width).h(floor)
+      .children(ports.filter((port) => port.base && !port.hanging).map(({ x, base }) => {
+        const left = Math.max(0, Math.min(width - 64, x - 32));
+        return div().absolute().left(left).top(floor - base).w(64).h(16).bg("#773d29")
+          .children(Array.from({ length: 4 }, (_, i) => div().absolute().left(i * 16).top(0).w(15).h(15)
+            .bg("#a75a35").border(1).border_color("#df9a60")
+            .child(div().absolute().left(3).top(3).right(2).bottom(2).bg("#bb693c"))));
+      }))
+      .children(ports.map(({ x, h: lift, base, hanging }, i) => {
+        const height = Math.abs(lift - base);
+        const body = div().absolute().left(4).right(4).top(hanging ? 0 : 8).h(height - 8)
+          .bg("#178436").border(1).border_color("#123d28")
+          .child(div().absolute().left(4).top(0).bottom(0).w(5).bg("#83e651"))
+          .child(div().absolute().left(10).top(0).bottom(0).w(7).bg("#3cbd48"))
+          .child(div().absolute().right(1).top(0).bottom(0).w(5).bg("#146331"));
+        const lip = div().absolute().left(0).right(0).top(hanging ? height - 11 : 0).h(11)
+          .bg("#34ad42").border(1).border_color("#103c28")
+          .child(div().absolute().left(6).top(2).bottom(2).w(6).bg("#8beb58"))
+          .child(div().absolute().left(2).right(2).top(hanging ? 7 : 0).h(2).bg("#183b25"));
+        return div().id(`mascot-warp-pipe-${i}`).absolute().left(x - w / 2)
+          .top(floor - Math.max(lift, base)).w(w).h(height).cursor_pointer()
+          .on_mouse_down("left", (_e, cx) => {
+            cx.stop_propagation();
+            if (!this.press && M.sendThroughPipe(this.s, i, Date.now())) { this.schedule(cx); cx.notify(); }
+          }).child(body).child(lip);
+      }));
   }
 
   render() {
@@ -269,6 +408,8 @@ export default class Mascots extends View {
       ? div().absolute().left(0).top(0).w(1).h(1).overflow_hidden().opacity(0).children([
         ...M.KINDS.flatMap((kind) => Object.keys(ART.species[kind].clips).flatMap((clip) =>
           ["r", "l"].map((face) => image(src(kind, clip, face)).w(1).h(1)))),
+        ...(this.s.patrol ? SPELL_NAMES.flatMap((name) => [0, 12].map((i) =>
+          image(`mods/office-agents/fx/aim/${name}-${i}.webp`).w(1).h(1))) : []),
         ...(this.s.bounce ? ["flower", "mushroom"].map((kind) => image(`${DIR}/item-${kind}.png`).w(1).h(1)) : []),
         ...(this.s.bounce ? (this.s.minis ?? []).map((mn) => image(`mods/office-agents/fx/${mn.kind}.webp`).w(1).h(1)) : []),
       ])
@@ -284,8 +425,10 @@ export default class Mascots extends View {
       .on_window_mouse_up("left", (_e, cx) => this.release(cx))
       // In its own window, a press beside them doesn't drag the window off its spot.
       .when(Boolean(this.spot), (el) => el.on_mouse_down("left", (_e, cx) => cx.stop_propagation()))
+      .when(this.s.warpPipes, (el) => el.child(this.turf()))
       .when(this.s.bounce, (el) => el.children(this.shelf()))
       .when(Boolean(preload), (el) => el.child(preload))
-      .children(order.map((m) => this.mascot(m)));
+      .children(order.flatMap((m) => this.mascot(m)))
+      .when(this.s.patrol, (el) => el.children(this.volleyEffect()));
   }
 }

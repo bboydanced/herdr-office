@@ -21,7 +21,7 @@ import:
 - Commands -> `/office-swarm`: Claude adapter file
   `adapters/claude/commands/office-swarm.md`; Pi extension
   `extensions/office-swarm.ts` registering `office-swarm` and
-  `office-swarm-board` (function `officeSwarmExtension`).
+  `office-swarm-board` (its default-export function renamed to match).
 - Data home `~/.config/herdr-swarm/` -> `~/.config/office-swarm/`
   (swarm.py `data_home()`, main.js events watch folder, install.py
   backup root).
@@ -43,10 +43,11 @@ by hand (the upstream installer's --integrate-herdr-ui patches the
 author's personal main-timers layout / tabs-timers mod, which do not
 exist here, so it is not used):
 - layouts/office.json: an `office-swarm` block added to the panel-body
-  stack, after the workflows block.
+  stack, after the office block (the workflows block was removed later,
+  with the office-workflows mod).
 - mods/office-tabs/main.js: a "Swarm" panel button (icon
   mods/office-swarm/swarm.svg, neon sign colour #f9e2af), following the
-  existing Files/Office/Workflows panelButton pattern, and
+  existing Files/Office panelButton pattern, and
   `office-swarm` added to the per-space remembered panels list.
 
 Stage 5 (2026-12-09) — installer folded into this repo's install.sh
@@ -57,19 +58,28 @@ below):
 - The four companion files outside the Herdr home — the skill under
   ~/.agents/skills/office-swarm/ and ~/.gemini/config/skills/office-swarm/,
   the Pi extension under ~/.pi/agent/extensions/, and the Claude command
-  under ~/.claude/commands/ — are installed by a dedicated swarm_file
-  step that keeps the upstream installer's stricter rules: symbolic
-  links on the destination path are refused, a differing destination is
-  refused unless --replace (which backs the old copy up at mode 0600
-  into the run's backup folder first), identical files are left alone,
-  and --dry-run only prints. --uninstall removes the four files.
+  under ~/.claude/commands/ (listed in `SWARM_FILES`) — keep the upstream
+  installer's stricter rules: symbolic links on the destination path are
+  refused, a differing destination is refused unless --replace (which
+  backs the old copy up at mode 0600 into the run's backup folder first),
+  identical files are left alone, and --dry-run only prints. They are
+  checked before anything is installed, so a refusal changes nothing.
+  --uninstall removes the four files.
+- The two shortcuts in this repo's keys.json (Cmd+Alt+S toggles the
+  Swarm panel, Cmd+Shift+S opens the board window) are merged into
+  Herdr's own keys.json as the upstream installer did: only into a
+  keys.json that already exists, only keys not bound yet, the old file
+  backed up first; --uninstall takes back only those still bound as ours.
 - scripts/install.py remains in the tree as the upstream-faithful
   standalone installer; it and install.sh now overlap on the same
   targets, so one of them should be retired at stage 6 to avoid drift.
 
 Deviations from a literal tree copy, to avoid clobbering this repo:
-- upstream README.md / RECIPE.md are kept as README.upstream.md /
-  RECIPE.upstream.md in this folder (this repo has its own README/RECIPE);
+- upstream README.md / RECIPE.md are not copied (this repo has its own
+  README/RECIPE, and theirs name paths that only exist upstream); read
+  them at the pinned commit:
+  https://github.com/shentry/herdr-swarm/blob/743b4d004275737c536389d9c80d315cb6d23206/README.md
+  https://github.com/shentry/herdr-swarm/blob/743b4d004275737c536389d9c80d315cb6d23206/RECIPE.md
 - upstream package.json is kept as package.upstream.json in this folder
   (this repo already has a root package.json);
 - upstream .gitignore was not imported (this repo has its own).

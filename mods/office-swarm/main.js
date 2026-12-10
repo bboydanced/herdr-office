@@ -35,7 +35,25 @@ import {
   nextCommand,
   watchFolder,
   settings,
+  shared,
 } from "herdr";
+import { BOARD, neonColor, neonFrame, neonSign } from "./neon.js";
+
+// The Office panel's look (office-agents/main.js): its carpet and floor, its
+// chrome header, dark boards edged in neon, its night text.
+const CARPET = "#242738";
+const FLOOR = "mods/office-agents/room/floor-tiles.png";
+const R = { tag: 3, control: 5, card: 6, room: 8 };
+const GROUP_NEON = "#7fe3f0";
+const SWARM_NEON = "#f9e2af"; // the Swarm button's sign in the tab bar (office-tabs)
+const DONE_NEON = "#a6da95";
+const STOP_NEON = "#ff6b5a";
+const NIGHT_TEXT = "#c3cbe6";
+const NIGHT_OFF = "#6f7898";
+const NIGHT_HOVER = "#241c42";
+const dropShadow = (r) => div().absolute().left(r).right(r).bottom(-2).h(2).bg("#00000066");
+// A board's edge: its shadow and a still neon tube round it (the parent is relative).
+const boardEdge = (id, color, r = R.room) => [dropShadow(r), ...neonFrame(id, color, r, { breathe: false, alpha: "80" })];
 
 function findNode(node, id) {
   if (node?.id === id) return node;
@@ -82,6 +100,37 @@ function workerTone(member) {
   return WORKER_TONES[hashString(member.name) % WORKER_TONES.length];
 }
 
+// The face the Office gave this member's terminal (office-agents shares them as
+// office.faces, { address: role }); the bee wears it as its head, so one person
+// looks the same at its desk and here. A member the Office does not seat is a plain bee.
+const OFFICE_FACES = new Set(["analyst", "designer", "developer", "intern", "manager", "support", "tester", "writer"]);
+function officeFace(member) {
+  const faces = shared("office.faces");
+  const job = member?.terminal_address && faces && typeof faces === "object" ? faces[member.terminal_address] : null;
+  return OFFICE_FACES.has(job) ? `mods/office-agents/art/${job}.png` : null;
+}
+
+// The bee's head in bee-*.svg (64 units); avatar-*.svg has the same bee at 3/4, 8 in.
+const BEE_HEAD = { x: 0, y: 20, w: 34 };
+// A portrait's head (88 px): hair to chin, without the shoulders.
+const PORTRAIT = { size: 88, x: 8, y: 2, w: 72, h: 62 };
+
+// `path` (a bee, or an avatar when `avatar`) `size` points square, with the
+// member's Office face over the bee's head while it is alive.
+function beeFace(member, path, size, { muted = false, round = 0, avatar = false } = {}) {
+  const bee = image(path).w(size).h(size).flex_none().rounded(round);
+  const face = muted || member?.lifecycle === "killed" ? null : officeFace(member);
+  if (!face) return bee;
+  const scale = avatar ? 0.75 : 1, shift = avatar ? 8 : 0;
+  const at = (v) => Math.round(((v * scale + shift) * size) / 64);
+  const w = Math.max(1, Math.round((BEE_HEAD.w * scale * size) / 64));
+  const k = w / PORTRAIT.w;
+  return div().relative().w(size).h(size).flex_none()
+    .child(bee)
+    .child(div().absolute().left(at(BEE_HEAD.x)).top(at(BEE_HEAD.y)).w(w).h(Math.round(PORTRAIT.h * k)).overflow_hidden()
+      .child(image(face).absolute().left(-Math.round(PORTRAIT.x * k)).top(-Math.round(PORTRAIT.y * k)).size(Math.round(PORTRAIT.size * k))));
+}
+
 function memberAvatarPath(member, muted = false) {
   if (member?.role === "coordinator" || member?.name === "coordinator") {
     return "mods/office-swarm/avatar-queen.svg";
@@ -109,86 +158,44 @@ function agentIcon(meta, size, color) {
     : image(meta.icon).w(size).h(size).flex_none();
 }
 
-function isDarkHex(hex) {
-  if (typeof hex !== "string" || !hex.startsWith("#") || hex.length < 7) return true;
-  const r = parseInt(hex.slice(1, 3), 16);
-  const g = parseInt(hex.slice(3, 5), 16);
-  const b = parseInt(hex.slice(5, 7), 16);
-  if (Number.isNaN(r) || Number.isNaN(g) || Number.isNaN(b)) return true;
-  return 0.299 * r + 0.587 * g + 0.114 * b < 132;
-}
-
+// The Office's night palette, whatever Herdr's theme: the panel sits on the
+// office's carpet like the Office panel does. `bg` is see-through so the floor
+// shows; every other colour is #rrggbb, since some take an alpha suffix.
 function buildPalette(t) {
-  const dark = isDarkHex(t.background || t.surface);
-  if (dark) {
-    return {
-      dark: true,
-      bg: "#0b0c0e",
-      card: "#121417",
-      cardRaised: "#181b20",
-      cardHover: "#1a1e24",
-      inputBg: "#14161b",
-      border: "#23262e",
-      borderSubtle: "#1b1e25",
-      fg: "#f3f4f6",
-      body: "#d4d8e1",
-      muted: "#8f96a3",
-      dim: "#68707d",
-      green: "#77be6b",
-      greenSoft: "#1c2d1f",
-      greenHexFill: "#161b17",
-      blue: "#5b8ef0",
-      blueSoft: "#182236",
-      blueHexFill: "#161a23",
-      amber: "#eab308",
-      amberSoft: "#2b2312",
-      amberHexFill: "#201c14",
-      danger: t.blocked || "#f87171",
-      hexFillIdle: "#15171a",
-      hexBorderIdle: "#303540",
-      pillBg: "#1e222b",
-      pillText: "#e5e7eb",
-      trackBg: "#2a2e38",
-      trackFill: "#e5e7eb",
-      solid: "#f3f4f6",
-      solidFg: "#0b0c0e",
-      accent: t.accent || "#5b8ef0",
-      working: t.working || "#5b8ef0",
-    };
-  }
   return {
-    dark: false,
-    bg: t.background || "#f8fafc",
-    card: t.surface || "#ffffff",
-    cardRaised: t.raised || "#f1f5f9",
-    cardHover: t.hover || "#e2e8f0",
-    inputBg: t.background || "#ffffff",
-    border: t.border || "#cbd5e1",
-    borderSubtle: t.border || "#e2e8f0",
-    fg: t.foreground || "#0f172a",
-    body: t.foreground || "#1e293b",
-    muted: t.muted || "#64748b",
-    dim: t.dim || "#94a3b8",
-    green: "#16a34a",
-    greenSoft: "#dcfce7",
-    greenHexFill: "#f0fdf4",
-    blue: "#2563eb",
-    blueSoft: "#dbeafe",
-    blueHexFill: "#eff6ff",
-    amber: "#d97706",
-    amberSoft: "#fef3c7",
-    amberHexFill: "#fffbeb",
-    danger: t.blocked || "#dc2626",
-    hexFillIdle: "#f1f5f9",
-    hexBorderIdle: "#cbd5e1",
-    pillBg: "#e2e8f0",
-    pillText: "#0f172a",
-    trackBg: "#cbd5e1",
-    trackFill: "#0f172a",
-    solid: t.solid || "#0f172a",
-    solidFg: t.solid_foreground || "#ffffff",
-    accent: t.accent || "#2563eb",
-    working: t.working || "#2563eb",
+    dark: true,
+    bg: "#00000000",
+    chrome: t.chrome || "#1b1830",
+    card: BOARD,
+    cardRaised: "#211a3b",
+    cardHover: NIGHT_HOVER,
+    inputBg: "#120e22",
+    border: "#3a3360",
+    borderSubtle: "#2a2448",
+    fg: "#eef1ff",
+    body: NIGHT_TEXT,
+    muted: "#9aa3c4",
+    dim: NIGHT_OFF,
+    green: DONE_NEON,
+    greenSoft: "#1f2e2a",
+    greenHexFill: "#18211f",
+    blue: GROUP_NEON,
+    blueSoft: "#16283a",
+    blueHexFill: "#141f2b",
+    amber: "#f5c26b",
+    amberSoft: "#2e2516",
+    amberHexFill: "#221c14",
+    danger: t.blocked || STOP_NEON,
+    hexFillIdle: "#1a1531",
+    hexBorderIdle: "#3b3366",
+    pillBg: "#2a2248",
+    pillText: NIGHT_TEXT,
+    trackBg: "#2e2850",
+    trackFill: GROUP_NEON,
+    solid: SWARM_NEON,
+    solidFg: BOARD,
+    accent: t.accent || GROUP_NEON,
+    working: t.working || GROUP_NEON,
   };
 }
 
@@ -1448,7 +1455,7 @@ export default class SwarmPanel extends View {
         .gap(5)
         .items_center()
         .flex_none()
-        .child(svg("mods/workspace-chrome/spinner.svg").size(11).flex_none().text_color(c.blue).spin(900))
+        .child(svg("mods/office-chrome/spinner.svg").size(11).flex_none().text_color(c.blue).spin(900))
         .when(!compact, el => el.child(div().text_size(11).text_color(c.blue).child("Active")));
     }
     if (state === "blocked") {
@@ -1529,7 +1536,7 @@ export default class SwarmPanel extends View {
 
     return v_flex()
       .flex_none()
-      .bg(c.bg)
+      .bg(c.chrome)
       // Row 1: Title + Live Indicator + Compact Utility Actions
       .child(
         h_flex()
@@ -1537,6 +1544,7 @@ export default class SwarmPanel extends View {
           .px(16)
           .gap(compactHdr ? 5 : 8)
           .items_center()
+          .child(neonSign("swarm-sign", "SWARM", SWARM_NEON, 2))
           .child(
             div()
               .flex_1()
@@ -1715,7 +1723,7 @@ export default class SwarmPanel extends View {
               div()
                 .text_size(13.5)
                 .font_medium()
-                .text_color(active ? c.fg : c.muted)
+                .text_color(active ? neonColor(SWARM_NEON) : c.muted)
                 .hover(s => s.text_color(c.fg))
                 .child(label)
             )
@@ -1723,7 +1731,8 @@ export default class SwarmPanel extends View {
               el.child(div().text_size(12.5).text_color(c.dim).child(String(count)))
             )
         )
-        .child(div().h(2).w_full().rounded(1).bg(active ? c.fg : c.bg));
+        // The open tab is lit: a neon tube under it, in the Swarm sign's colour.
+        .child(div().h(2).w_full().rounded(1).bg(active ? neonColor(SWARM_NEON) : c.bg));
     };
 
     return h_flex()
@@ -1731,7 +1740,7 @@ export default class SwarmPanel extends View {
       .gap(20)
       .flex_none()
       .items_end()
-      .bg(c.bg)
+      .bg(c.chrome)
       .border_b(1)
       .border_color(c.borderSubtle)
       .child(tabItem("overview", "Overview", null))
@@ -1822,17 +1831,17 @@ export default class SwarmPanel extends View {
       .child(
         v_flex()
           .id("overview-goal-card")
+          .relative()
           .p(16)
           .gap(7)
-          .rounded(11)
-          .border(1)
-          .border_color(c.border)
+          .rounded(R.room)
           .bg(c.card)
+          .children(boardEdge("overview-goal-neon", GROUP_NEON))
           .child(
             h_flex()
               .items_center()
               .justify_between()
-              .child(div().text_size(11).font_medium().text_color(c.dim).child("GOAL"))
+              .child(neonSign("overview-goal-sign", "GOAL", GROUP_NEON, 2))
               .child(
                 div()
                   .id("overview-open-docs")
@@ -1860,11 +1869,11 @@ export default class SwarmPanel extends View {
       // 2. Tasks Done Accordion Card
       .child(
         v_flex()
-          .rounded(11)
-          .border(1)
-          .border_color(c.border)
+          .relative()
+          .rounded(R.room)
           .bg(c.card)
           .overflow_hidden()
+          .children(boardEdge("overview-tasks-neon", DONE_NEON))
           .child(
             h_flex()
               .id("overview-tasks-toggle")
@@ -1972,11 +1981,11 @@ export default class SwarmPanel extends View {
 
                   return v_flex()
                     .id(`overview-thread-${th.id}`)
-                    .rounded(11)
-                    .border(1)
-                    .border_color(c.border)
+                    .relative()
+                    .rounded(R.room)
                     .bg(c.card)
                     .overflow_hidden()
+                    .children(boardEdge(`overview-thread-neon-${th.id}`, GROUP_NEON))
                     .child(
                       v_flex()
                         .px(15)
@@ -2031,13 +2040,13 @@ export default class SwarmPanel extends View {
                           .gap(8)
                           .border_t(1)
                           .border_color(c.borderSubtle)
-                          .bg(c.bg + "66")
+                          .bg(BOARD + "66")
                           .children(
                             thMembers.map(m =>
                               h_flex()
                                 .gap(8)
                                 .items_center()
-                                .child(image(memberAvatarPath(m, false)).w(22).h(22).rounded(5).flex_none())
+                                .child(beeFace(m, memberAvatarPath(m, false), 22, { round: 5, avatar: true }))
                                 .child(div().text_size(12).font_medium().text_color(c.fg).child(`@${m.name}`))
                                 .child(div().text_size(11).text_color(c.dim).child(m.agent_label))
                                 .when(Boolean(m.branch), b =>
@@ -2111,12 +2120,12 @@ export default class SwarmPanel extends View {
               const subtitle = m.last_summary || m.liveTitle || (isCoord ? sw?.goal || sw?.title : m.brief) || "";
               return h_flex()
                 .id(`team-card-${m.name}`)
+                .relative()
                 .p(12)
                 .gap(14)
-                .rounded(11)
-                .border(1)
-                .border_color(m.state === "blocked" ? c.amber + "88" : c.border)
+                .rounded(R.room)
                 .bg(c.card)
+                .children(boardEdge(`team-card-neon-${m.name}`, m.state === "blocked" ? c.amber : GROUP_NEON))
                 .items_center()
                 .cursor_pointer()
                 .hover(s => s.bg(c.cardHover))
@@ -2128,7 +2137,7 @@ export default class SwarmPanel extends View {
                     cx.notify();
                   }
                 })
-                .child(image(memberAvatarPath(m, false)).w(52).h(52).rounded(10).flex_none())
+                .child(beeFace(m, memberAvatarPath(m, false), 52, { round: 10, avatar: true }))
                 .child(
                   v_flex()
                     .flex_1()
@@ -2178,7 +2187,7 @@ export default class SwarmPanel extends View {
       const senderMeta = memberByName.get(p.sender);
       const recips = (p.recipients ?? []).length ? p.recipients.map(r => `@${r}`).join(" ") : "";
       const ts = formatBoardTimestamp(p.created_at);
-      const avatarSrc = memberAvatarPath(senderMeta || { name: p.sender, role: p.sender === "coordinator" ? "coordinator" : "worker" }, false);
+      const sender = senderMeta || { name: p.sender, role: p.sender === "coordinator" ? "coordinator" : "worker" };
 
       return h_flex()
         .id(`post-${p.seq}`)
@@ -2202,7 +2211,7 @@ export default class SwarmPanel extends View {
             .pt(1)
             .flex_none()
             .tooltip(senderMeta ? `@${senderMeta.name} (${senderMeta.agent_label})` : `@${p.sender}`)
-            .child(image(avatarSrc).w(28).h(28).rounded(7).flex_none())
+            .child(beeFace(sender, memberAvatarPath(sender, false), 28, { round: 7, avatar: true }))
         )
         // Right Message Header + Rich Markdown Content
         .child(
@@ -2556,13 +2565,13 @@ export default class SwarmPanel extends View {
 
     return v_flex()
       .id(`mem-card-${m.name}`)
+      .relative()
       .p(12)
       .gap(7)
-      .rounded(11)
+      .rounded(R.room)
       .flex_none()
-      .border(1)
-      .border_color(m.state === "blocked" ? c.amber + "88" : c.border)
       .bg(c.card)
+      .children(boardEdge(`mem-card-neon-${m.name}`, m.state === "blocked" ? c.amber : GROUP_NEON))
       .when(isKilled, el => el.opacity(0.62))
       .hover(s => s.bg(c.cardHover))
       .on_hover((on, cx) => {
@@ -2584,7 +2593,7 @@ export default class SwarmPanel extends View {
         h_flex()
           .gap(10)
           .items_center()
-          .child(image(memberAvatarPath(m, isKilled)).w(34).h(34).rounded(8).flex_none())
+          .child(beeFace(m, memberAvatarPath(m, isKilled), 34, { muted: isKilled, round: 8, avatar: true }))
           .child(
             v_flex()
               .flex_1()
@@ -3272,7 +3281,7 @@ export default class SwarmPanel extends View {
             this.selectedHexId = this.selectedHexId === "coordinator" ? "" : "coordinator";
             cx.notify();
           })
-          .child(image("mods/office-swarm/bee-queen.svg").w(queenSize).h(queenSize).flex_none())
+          .child(beeFace(memberMap.get("coordinator") ?? members.find(m => m.role === "coordinator"), "mods/office-swarm/bee-queen.svg", queenSize))
           .child(
             div()
               .text_size(compactHex ? 11.5 : 13.5)
@@ -3303,7 +3312,7 @@ export default class SwarmPanel extends View {
           .items_center()
           .gap(2)
           .w(shown.length === 1 ? boxW - 14 : Math.floor((boxW - 14) / Math.min(3, Math.max(1, row1.length))))
-          .child(image(memberBeePath(m, isMutedBee)).w(beeSz).h(beeSz).flex_none())
+          .child(beeFace(m, memberBeePath(m, isMutedBee), beeSz, { muted: isMutedBee }))
           .child(
             div()
               .w_full()
@@ -3487,12 +3496,12 @@ export default class SwarmPanel extends View {
           this.tab = "board";
           cx.notify();
         })
-        .child(image(memberAvatarPath(m, m.lifecycle === "killed")).w(isCoord ? 34 : 28).h(isCoord ? 34 : 28).rounded(8).flex_none())
+        .child(beeFace(m, memberAvatarPath(m, m.lifecycle === "killed"), isCoord ? 34 : 28, { round: 8, avatar: true }))
         .child(
           div()
             .px(5)
             .rounded(4)
-            .bg(c.bg + "dd")
+            .bg(BOARD + "dd")
             .text_size(10.5)
             .font_medium()
             .text_color(c.fg)
@@ -3545,10 +3554,10 @@ export default class SwarmPanel extends View {
                   this.tab = "board";
                   cx.notify();
                 })
-                .child(image(memberAvatarPath(fromMeta, false)).w(18).h(18).rounded(4).flex_none())
+                .child(beeFace(fromMeta, memberAvatarPath(fromMeta, false), 18, { round: 4, avatar: true }))
                 .child(div().text_size(12).font_medium().text_color(c.fg).child(`@${edge.from}`))
                 .child(div().text_size(11).text_color(fresh ? c.blue : c.dim).child("→"))
-                .child(image(memberAvatarPath(toMeta, false)).w(18).h(18).rounded(4).flex_none())
+                .child(beeFace(toMeta, memberAvatarPath(toMeta, false), 18, { round: 4, avatar: true }))
                 .child(div().text_size(12).font_medium().text_color(c.fg).child(`@${edge.to}`))
                 .child(div().flex_1())
                 .child(div().text_size(11.5).text_color(fresh ? c.blue : c.muted).child(`${edge.count}× · #${edge.lastSeq}`));
@@ -4388,12 +4397,12 @@ export default class SwarmPanel extends View {
       })
       .size_full()
       .min_h(0)
-      .rounded(10)
+      .relative()
       .overflow_hidden()
-      .border(1)
-      .border_color(c.borderSubtle)
-      .bg(c.bg)
+      .bg(CARPET)
+      .text_color(c.body)
       .text_size(13)
+      .child(div().absolute().top(0).left(0).child(image(FLOOR).w(912).h(800)))
       .child(this.renderHeader(c, members))
       .when(hasSwarm, el => el.child(this.renderTabStrip(c, members)))
       .when(Boolean(this.error), el =>

@@ -2,12 +2,12 @@
 // tests. Who sits where, roles, labels and picture paths; drawing lives in
 // main.js. tabDesks, deskJobs and the role helpers are copied verbatim into
 // mods/office-tabs/lib.js, so the faces on a tab match the desks here.
-// Labels, the plan and the staff come from plan.js (shared with the
-// Workflows panel), hiring from hiring.js (the same); both re-exported here.
+// Labels, the plan and the staff come from plan.js, hiring from hiring.js;
+// both re-exported here.
 import { firstLine, labelOf, parsePlan, pieceKey, planNotes, screenLines, staffOf } from "./plan.js";
-import { HIRE_FLAGS, HIRE_RULES, bossBrief, hireCommand, hireTemplate, underHc, word } from "./hiring.js";
+import { HIRE_FLAGS, HIRE_RULES, ROLES, bossBrief, hireCommand, hireTemplate, underHc, word } from "./hiring.js";
 export { firstLine, labelOf, parsePlan, pieceKey, planNotes, screenLines, staffOf };
-export { HIRE_FLAGS, HIRE_RULES, bossBrief, hireCommand, hireTemplate, underHc };
+export { HIRE_FLAGS, HIRE_RULES, ROLES, bossBrief, hireCommand, hireTemplate, underHc };
 
 // The eight office roles. Order is the fallback rotation for unlisted tabs.
 export const JOBS = [
@@ -407,11 +407,38 @@ export function uniqueFaces(roles, keep = []) {
   return out;
 }
 
+// A member office-swarm started (labelled herdr.swarm.member).
+export const isSwarmMember = (term) => labelOf(term, "herdr.swarm.member") !== "";
+
 // A boss's child hired as the playbook says (an office.task label, or a name
-// that starts with a role: developer-nav), not a command it runs on the side
-// (job-tests, build), however its name reads.
+// that starts with a role: developer-nav), or a swarm member; not a command it
+// runs on the side (job-tests, build), however its name reads.
 const HIRE_NAME = new RegExp(`^(${ROLE_WORDS.map(([role]) => role).join("|")})-`);
-export const isHire = (term) => labelOf(term, "office.task") !== "" || (typeof term?.name === "string" && HIRE_NAME.test(term.name));
+export const isHire = (term) => labelOf(term, "office.task") !== "" || isSwarmMember(term)
+  || (typeof term?.name === "string" && HIRE_NAME.test(term.name));
+
+// The coordinators of office-swarm runs that are no space's boss (`bosses`, as
+// findBosses gives them; a boss that runs a swarm leads its members as hires
+// already): { address: space id } for every live terminal that is the parent
+// of a live swarm member, in the space whose tab holds it (its pane, else the
+// tab Herdr reports it in). A coordinator in no tab has no room to lead from.
+export function swarmLeads({ spaces, panes, terminals, agents, bosses } = {}) {
+  const office = new Set(Object.values(bosses ?? {}));
+  const spaceOfTab = new Map((spaces ?? []).flatMap((s) => (s.tabs ?? []).map((c) => [c.id, s.id])));
+  const live = new Set((terminals ?? []).filter((t) => t && typeof t.address === "string" && t.state !== "finished").map((t) => t.address));
+  const out = {};
+  for (const t of terminals ?? []) {
+    if (!t || !live.has(t.address) || !isSwarmMember(t) || typeof t.parent !== "string" || !t.parent) continue;
+    // A remote member names its parent without the machine.
+    const cut = t.address.lastIndexOf("/");
+    const lead = cut > 0 && !t.parent.includes("/") ? `${t.address.slice(0, cut)}/${t.parent}` : t.parent;
+    if (office.has(lead) || Object.hasOwn(out, lead) || !live.has(lead)) continue;
+    const tab = (panes ?? []).find((p) => p.terminal === lead)?.tab ?? (agents ?? []).find((a) => a.address === lead)?.tab;
+    const space = spaceOfTab.get(tab);
+    if (space) out[lead] = space;
+  }
+  return out;
+}
 
 // A desk for a hire Herdr gets no status from (an agent it doesn't know, like
 // pi or agy): its terminal stands in for the agent, in its pane, else at the
@@ -433,13 +460,12 @@ export function standIn(term, pane, at) {
 export const isBossTab = (tab) => typeof tab?.name === "string" && tab.name.trim().toLowerCase() === "boss";
 
 // The tab a boss leads from: the one it sits in (`bossTab`), else its last hire's
-// (`hireTabs`), else the space's Boss tab (not for a workflow boss: `bossTabToo`
-// false). A renamed Boss tab takes its hires with it, so its team must not
-// vanish from the office over a tab's name.
-export function bossTabOf(space, bossTab, hireTabs, bossTabToo = true) {
+// (`hireTabs`), else the space's Boss tab. A renamed Boss tab takes its hires
+// with it, so its team must not vanish from the office over a tab's name.
+export function bossTabOf(space, bossTab, hireTabs) {
   const tabs = Array.isArray(space?.tabs) ? space.tabs : [];
   const byId = (...ids) => tabs.find((c) => ids.some((id) => id && c.id === id)) ?? null;
-  return byId(bossTab, ...(hireTabs ?? [])) ?? (bossTabToo ? tabs.find(isBossTab) : null) ?? null;
+  return byId(bossTab, ...(hireTabs ?? [])) ?? tabs.find(isBossTab) ?? null;
 }
 
 // Every space's boss: { space id: terminal address }. First a live agent labelled
@@ -472,25 +498,6 @@ export function findBosses({ spaces, panes, terminals, agents, prev } = {}) {
       boss = (mine.find((p) => p.terminal === was) ?? mine[0])?.terminal;
     }
     if (boss) out[s.id] = boss;
-  }
-  return out;
-}
-
-// The bosses the Workflows panel hired, each running one workflow in a tab of
-// its own beside the space's boss: { address: space id } for every live
-// terminal labelled office.workflow that is no space's boss (`bosses`, as
-// findBosses gives them). Its space: its office.space label, else the space
-// whose tab holds its pane.
-export function workflowBosses({ spaces, panes, terminals, bosses } = {}) {
-  const office = new Set(Object.values(bosses ?? {}));
-  const ids = new Set((spaces ?? []).map((s) => s.id));
-  const spaceOfTab = new Map((spaces ?? []).flatMap((s) => (s.tabs ?? []).map((c) => [c.id, s.id])));
-  const out = {};
-  for (const t of terminals ?? []) {
-    if (!t || typeof t.address !== "string" || t.state === "finished" || office.has(t.address) || !labelOf(t, "office.workflow")) continue;
-    const labelled = labelOf(t, "office.space");
-    const space = ids.has(labelled) ? labelled : spaceOfTab.get((panes ?? []).find((p) => p.terminal === t.address)?.tab);
-    if (space) out[t.address] = space;
   }
   return out;
 }

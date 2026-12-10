@@ -33,15 +33,12 @@
 // office.task the line under its desk. It hires its staff with `hc run`: they are its
 // children, get a desk in its cubicle (and roles from their names), and the
 // sidebar's office seats them in panes beside it while you look at its tab.
-// A boss the Workflows panel hired (labelled office.workflow, in a tab of its
-// own) is only found here: its hires sit and get panes in its tab the same way,
-// while the band and the whiteboard stay with the space's boss.
 // Above the floor, "Needs you": a waiting agent's question read from its screen,
 // its numbered choices (or Enter / Esc) pressed with `hc keys` when you click.
 import { View, div, image, svg } from "gpui-kit";
 import { Input, InputState, Popover, Textarea, TextareaState, h_flex, v_flex } from "gpui-base";
 import { agents, appHome, closeOverlay, commands, exec, focused, hc, home, knownAgents, layout, machines, nextCommand, openOverlay, panes, props, readTextFile, run, setAgentOrder, setShared, settings, shared, spaces, terminals, theme, window as appWindow } from "herdr";
-import { WORKTREE_PROBE, acceptMessage, ago, backings, bossBrief, bossStage, bossTabOf, deskColumns, requestOf, labelOf, deskJobs, deskLabel, deskState, deskTip, filterPlan, findBosses, firstLine, fitAcross, isBossTab, isHire, isNight, localId, mixHex, morningSummary, nightEvents, officePlan, oneLine, parseHours, parseProbe, parsePrompt, planAge, planNotes, portraitPath, screenLines, seatStep, shortPath, spaceColor, speechLine, splitTree, staffOf, standIn, tally, treeWidth, underHc, uniqueFaces, withAlpha, workflowBosses, worktreeOf } from "./lib.js";
+import { WORKTREE_PROBE, acceptMessage, ago, backings, bossBrief, bossStage, bossTabOf, deskColumns, requestOf, labelOf, deskJobs, deskLabel, deskState, deskTip, filterPlan, findBosses, firstLine, fitAcross, isBossTab, isHire, isSwarmMember, isNight, localId, mixHex, morningSummary, nightEvents, officePlan, oneLine, parseHours, parseProbe, parsePrompt, planAge, planNotes, portraitPath, screenLines, seatStep, shortPath, spaceColor, speechLine, splitTree, staffOf, standIn, swarmLeads, tally, treeWidth, underHc, uniqueFaces, withAlpha, worktreeOf } from "./lib.js";
 import { briefFiles } from "./hiring.js";
 import { Desk } from "./desk.js";
 import { LOOKS, bossFigure, deskFigure } from "./figure.js";
@@ -103,8 +100,6 @@ const WIDE = { deskW: 84, deskH: 70, slot: 92, label: 15, text: 11, gap: 6, pad:
 const TAPE = "#c9b48a";
 // The tube round a group of spaces (here and in Spaces).
 const GROUP_NEON = "#7fe3f0";
-// The ready-made workflow a boss runs, on its whiteboard (the Workflows button's violet).
-const FLOW_NEON = "#c6a0f6";
 // Stop, in the boss's office: a red neon tube.
 const STOP_NEON = "#ff6b5a";
 // The boss's neon: a step of its flow done; text on its dark boards, and off.
@@ -1265,28 +1260,24 @@ export default class Office extends View {
     for (const addr of Object.keys(this.boards ?? {})) if (!Object.values(found).includes(addr)) this.markPlan(addr, null);
   }
 
-  // Every boss and the space it leads in: each space's boss, then the bosses
-  // the Workflows panel hired (workflowBosses), found by their labels.
-  leads(sp, ps, terms) {
-    const bosses = this.bosses();
-    return [...Object.entries(bosses).map(([space, boss]) => ({ boss, space, office: true })),
-      ...Object.entries(workflowBosses({ spaces: sp, panes: ps, terminals: terms, bosses })).map(([boss, space]) => ({ boss, space, office: false }))];
-  }
-
   // Each boss's tab and hires, and where every hire sits: in the boss's tab.
+  // The coordinator of an office-swarm run leads its members the same way
+  // (swarmLeads), from the tab it sits in.
   team(sp, ps, list, terms) {
     const staff = new Map(); // hire -> { space, tab, boss }
     const bosses = new Map(); // boss -> { space, tab, staff }
-    for (const { boss, space: spaceId, office } of this.leads(sp, ps, terms)) {
+    const spaceBosses = this.bosses();
+    const swarms = swarmLeads({ spaces: sp, panes: ps, terminals: terms, agents: list, bosses: spaceBosses });
+    for (const [spaceId, boss] of [...Object.entries(spaceBosses), ...Object.entries(swarms).map(([lead, space]) => [space, lead])]) {
       const space = sp.find((s) => s.id === spaceId);
       if (!space) continue;
       const hires = staffOf(terms, boss);
       // A boss sent back without a pane still leads from its space's tab: the one
-      // it has, or its last hire's (a renamed Boss tab keeps its team), or, for
-      // the space's boss, the Boss tab.
+      // it has, or its last hire's (a renamed Boss tab keeps its team), or the
+      // Boss tab.
       const own = ps.find((p) => p.terminal === boss)?.tab ?? list.find((a) => a.address === boss)?.tab;
       const hireTabs = hires.map((h) => (ps.find((p) => p.terminal === h) ?? list.find((a) => a.address === h))?.tab);
-      const tab = bossTabOf(space, own, hireTabs, office);
+      const tab = bossTabOf(space, own, hireTabs);
       if (!tab) continue;
       bosses.set(boss, { space, tab, staff: hires });
       for (const hire of hires) staff.set(hire, { space, tab, boss });
@@ -1298,13 +1289,11 @@ export default class Office extends View {
     const stages = new Map([...bosses.keys()].map((boss) => [boss, labelOf(byAddress.get(boss), "office.stage")]));
     const requests = new Map([...bosses.keys()].map((boss) => [boss, requestOf(byAddress.get(boss))]));
     const tasks = new Map([...staff.keys()].map((hire) => [hire, labelOf(byAddress.get(hire), "office.task")]));
-    // The whiteboard: each boss's plan and ready-made workflow (if it runs
-    // one), and the piece and folder of each hire.
+    // The whiteboard: each boss's plan, and the piece and folder of each hire.
     const plans = new Map([...bosses.keys()].map((boss) => [boss, labelOf(byAddress.get(boss), "office.plan", 400)]));
-    const flows = new Map([...bosses.keys()].map((boss) => [boss, labelOf(byAddress.get(boss), "office.workflow", 40)]));
     const pieces = new Map([...staff.keys()].map((hire) => [hire, labelOf(byAddress.get(hire), "office.piece")]));
     const cwds = new Map([...staff.keys()].map((hire) => [hire, byAddress.get(hire)?.cwd ?? ""]));
-    return { staff, bosses, names, say, stages, requests, tasks, plans, flows, pieces, cwds };
+    return { staff, bosses, names, say, stages, requests, tasks, plans, pieces, cwds };
   }
 
   // Sidebar, every tick: while you look at a boss's tab, its next hire without a
@@ -1314,7 +1303,7 @@ export default class Office extends View {
     if (!f?.tab) return;
     const ps = panes();
     const terms = terminals() ?? [];
-    const boss = this.leads(spaces(), ps, terms).map((l) => l.boss).find((addr) => ps.some((p) => p.terminal === addr && p.tab === f.tab));
+    const boss = Object.values(this.bosses()).find((addr) => ps.some((p) => p.terminal === addr && p.tab === f.tab));
     if (!boss) return;
     const mine = ps.filter((p) => p.tab === f.tab);
     const step = seatStep(mine.length);
@@ -1324,9 +1313,12 @@ export default class Office extends View {
     const moving = shared("office.moving");
     if (moving) seated.add(moving); // the panel is moving it to another tab
     const now = Date.now();
-    // An agent Herdr knows, or a hire it gets no status from (pi, agy).
-    const hire = staffOf(terms, boss).find((addr) => (live.has(addr) || isHire(terms.find((x) => x.address === addr)))
-      && !seated.has(addr) && now - (this.tried.get(addr) ?? 0) > 10000);
+    // An agent Herdr knows, or a hire it gets no status from (pi, agy); never a
+    // swarm member, which the Swarm panel peeks at or opens in a tab of its own.
+    const hire = staffOf(terms, boss).find((addr) => {
+      const term = terms.find((x) => x.address === addr);
+      return (live.has(addr) || isHire(term)) && !isSwarmMember(term) && !seated.has(addr) && now - (this.tried.get(addr) ?? 0) > 10000;
+    });
     const from = step.from === "boss" ? mine.find((p) => p.terminal === boss) : mine[mine.length - 1];
     if (!hire || !from) return;
     this.tried.set(hire, now);
@@ -1584,7 +1576,6 @@ export default class Office extends View {
     // the board, faint, labelled with the request it was for (planAge).
     const age = planAge({ plan, mark: this.boards[bossAddr] });
     const request = team.requests?.get(bossAddr) ?? "";
-    const flow = team.flows?.get(bossAddr) ?? "";
     const passed = notes.filter((n) => n.state === "ok" || n.state === "merged").length;
     const chip = (id, text, color, tip, action) => div().id(id).h(14).px(4).flex().flex_none().items_center().rounded(R.tag)
       .bg(withAlpha(neonColor(color), "26")).border(1).border_color(withAlpha(neonColor(color), "b3"))
@@ -1627,8 +1618,6 @@ export default class Office extends View {
       .children(neonFrame("whiteboard-neon", GROUP_NEON, R.card, { breathe: false, alpha: "66" }))
       .child(h_flex().gap(6).items_center().text_size(9).font_bold().text_color(NIGHT_TEXT)
         .child(neonSign("whiteboard-sign", "PLAN", GROUP_NEON, 2))
-        .when(Boolean(flow), (el) => el.child(div().flex_none().px(4).rounded(R.tag).border(1).border_color(withAlpha(neonColor(FLOW_NEON), "99")).text_color(neonColor(FLOW_NEON))
-          .tooltip(`The boss follows the ${flow} workflow as written: its steps are in the Workflows panel`).child(flow.toUpperCase())))
         .when(age.stale, (el) => el.child(div().flex_none().px(4).rounded(R.tag).border(1).border_color(withAlpha(gold, "99")).text_color(gold)
           .tooltip(`Sent after this plan: the boss has not written its new one yet.\nThat plan was for: ${age.previous || "an earlier request"}`).child("OLD REQUEST")))
         .child(div().flex_1().min_w(0).truncate().text_color(NIGHT_TEXT)

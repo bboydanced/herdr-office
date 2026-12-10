@@ -160,13 +160,6 @@
                       }
                     },
                     {
-                      "id": "workflows",
-                      "type": "block",
-                      "content": {
-                        "mod": "office-workflows"
-                      }
-                    },
-                    {
                       "id": "office-swarm",
                       "type": "block",
                       "content": {

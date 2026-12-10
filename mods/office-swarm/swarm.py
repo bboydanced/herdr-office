@@ -1018,8 +1018,12 @@ def spawn_member_terminal(
     parent_address: str | None,
     open_in_space_tab: bool = False,
     roster: list[dict[str, Any]] | None = None,
+    task: str | None = None,
 ) -> tuple[str | None, list[str], bool]:
-    """Spawn an hc terminal for a member. Returns (terminal_address, argv, prompt_delivered_inline)."""
+    """Spawn an hc terminal for a member. Returns (terminal_address, argv, prompt_delivered_inline).
+
+    `task` (default: the brief) becomes its office.task label, the line under its desk in the Office panel.
+    """
     if profile["key"] == "human":
         return None, [], True
 
@@ -1078,6 +1082,9 @@ def spawn_member_terminal(
         "--label",
         f"herdr.swarm.role={role}",
     ]
+    office_task = summarize_line(brief if task is None else task, 60)
+    if office_task:
+        hc_args.extend(["--label", f"office.task={office_task}"])
     if open_in_space_tab and swarm["space_id"]:
         local_space = swarm["space_id"].split("/", 1)[-1]
         hc_args.extend(["--keep", "--label", f"herdr.space={local_space}"])
@@ -2547,6 +2554,7 @@ def cmd_switch(args: argparse.Namespace) -> dict[str, Any]:
                 brief=switch_brief,
                 parent_address=member["parent_address"],
                 roster=roster,
+                task=member["brief"],
             )
         except SwarmError as exc:
             raise SwarmError(
@@ -2652,6 +2660,7 @@ def cmd_revive(args: argparse.Namespace) -> dict[str, Any]:
             brief=revive_brief,
             parent_address=member["parent_address"],
             roster=[dict(r) for r in roster_rows],
+            task=member["brief"],
         )
         max_seq = int(
             conn.execute("SELECT COALESCE(MAX(seq), 0) FROM posts WHERE swarm_id = ?", (swarm["swarm_id"],)).fetchone()[0]

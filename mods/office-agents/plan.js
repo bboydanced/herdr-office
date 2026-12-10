@@ -1,10 +1,6 @@
 // A boss's plan and its hires, read from their hc labels: what the office's
-// whiteboard (office-agents) and the Workflows panel (office-workflows) both
-// draw. Pure (no Herdr), so node tests load it.
-//
-// A mod can't import outside its folder, so this file is the source and
-// office-workflows/plan.js is a verbatim copy (test/workflows.test.mjs fails when
-// they drift): edit here, then copy. lib.js re-exports all of it.
+// whiteboard draws. Pure (no Herdr), so node tests load it. lib.js re-exports
+// all of it.
 
 // A terminal's screen as `hc read` prints it, made safe to draw: escape
 // sequences, control and bidi characters out, tabs as spaces, trailing blanks

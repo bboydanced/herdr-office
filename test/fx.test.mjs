@@ -416,7 +416,7 @@ const call = (n, k, arg) => n.calls.find((c) => c[0] === k && (arg === undefined
 
 // ---- the other mods' copies ----
 
-const COPIES = ["office-spaces", "office-tabs", "office-chrome", "office-files", "office-workflows"];
+const COPIES = ["office-spaces", "office-tabs", "office-chrome", "office-files"];
 ok(JSON.stringify([...manifest.copies].sort()) === JSON.stringify(COPIES.map((m) => `mods/${m}/fx`).sort()), "tools/fx.json writes the table for each copy");
 for (const m of COPIES) {
   const at = (f) => new URL(`../mods/${m}/${f}`, import.meta.url);

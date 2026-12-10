@@ -18,7 +18,7 @@ const zoom = () => Number(settings()?.zoom) || 1;
 const JOBS_FILE = `${appHome()}/mods/office-agents/jobs.json`;
 // The side panels' buttons are neon signs, each in its own colour (Office's
 // as the office's OA sign): lit while its panel is open.
-const SIGN = { files: "#7fe3f0", changes: "#a6da95", office: NEON, workflows: "#c6a0f6", "office-swarm": "#f9e2af" };
+const SIGN = { files: "#7fe3f0", changes: "#a6da95", office: NEON, "office-swarm": "#f9e2af" };
 // The Office panel opens this wide the first time (the others keep the width
 // the panel had); dragged, each remembers its own, up to the layout's max.
 const OFFICE_PX = 640;
@@ -177,7 +177,7 @@ export default class OfficeTabs extends View {
     const panel = find(root, "panel"), body = find(root, "panel-body");
     // Changes is the first tab of the Files panel (office-files), not a panel of its own.
     const herdrPanels = shared("workspace.panels") ?? ["files", "changes"];
-    const enabled = [...(herdrPanels.includes("files") || herdrPanels.includes("changes") ? ["files"] : []), "office", "workflows", "office-swarm"];
+    const enabled = [...(herdrPanels.includes("files") || herdrPanels.includes("changes") ? ["files"] : []), "office", "office-swarm"];
     this.syncPanel(space, panel, body, enabled);
     this.fitPanel(panel, body);
     const panelButton = (id, label, icon) => {
@@ -199,7 +199,6 @@ export default class OfficeTabs extends View {
       .child(button("tab-new", "+", () => openOverlay({ mod: "office-new-menu", kind: "popup", frame: "none", width: 250, height: 512 })))
       .when(enabled.includes("files"), el => el.child(panelButton("files", "Files", "mods/office-tabs/art/files.png")))
       .child(panelButton("office", "Office", "mods/office-tabs/art/office.png"))
-      .child(panelButton("workflows", "Workflows", "mods/office-tabs/art/workflows.png"))
       .child(panelButton("office-swarm", "Swarm", "mods/office-swarm/swarm.svg"))
       .when(w?.buttons, el => el.child(button("minimize", w.platform === "windows" ? svg("mods/office-tabs/win-min.svg").size(16) : "−", () => run("window.minimize")))
         .child(button("maximize", w.platform === "windows" ? svg(`mods/office-tabs/${w.maximized ? "win-restore" : "win-max"}.svg`).size(16) : "□", () => run("window.maximize")))

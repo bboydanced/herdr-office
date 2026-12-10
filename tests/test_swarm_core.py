@@ -229,6 +229,8 @@ else:
         codex_argv = codex_call[codex_call.index("--") + 1 :]
         self.assertEqual(Path(codex_argv[0]).name, "codex")
         self.assertIn("--no-daemon", codex_argv)
+        # Each member carries its brief as office.task: the line under its desk in the Office panel
+        self.assertIn("office.task=Fix package tests.", codex_call[: codex_call.index("--")])
 
         # 3. @auth posts to @verifier while @verifier is still "working" -> queued, NOT sent yet
         self.mock_terms = json.loads(self.mock_terms_file.read_text(encoding="utf-8"))
@@ -372,6 +374,9 @@ else:
         self.assertTrue(switched["switched"])
         self.assertEqual(switched["agent"], "antigravity")
         self.assertNotEqual(switched["terminal_address"], old_addr)
+        # The new engine's desk keeps the member's own task, not the switch instructions
+        switch_call = [c for c in self._hc_calls() if c and c[0] == "run" and "herdr.swarm.member=backend" in c][-1]
+        self.assertIn("office.task=Implement rate-limit retry handler.", switch_call[: switch_call.index("--")])
 
         # Old terminal was terminated; new terminal runs agy in the exact same worktree with uncommitted file intact
         terms = json.loads(self.mock_terms_file.read_text(encoding="utf-8"))
