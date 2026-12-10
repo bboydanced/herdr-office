@@ -100,14 +100,21 @@ function workerTone(member) {
   return WORKER_TONES[hashString(member.name) % WORKER_TONES.length];
 }
 
-// The face the Office gave this member's terminal (office-agents shares them as
-// office.faces, { address: role }); the bee wears it as its head, so one person
-// looks the same at its desk and here. A member the Office does not seat is a plain bee.
-const OFFICE_FACES = new Set(["analyst", "designer", "developer", "intern", "manager", "support", "tester", "writer"]);
-function officeFace(member) {
+// The face a bee wears as its head: the one the Office gave this member's
+// terminal (office-agents shares them as office.faces, { address: role }), so one
+// person looks the same at its desk and here; without a desk, one from its role,
+// a worker's picked by its name.
+const SPARE_FACES = ["developer", "designer", "tester", "analyst", "writer", "support", "intern"];
+const OFFICE_FACES = new Set(["manager", ...SPARE_FACES]);
+function memberFace(member) {
   const faces = shared("office.faces");
-  const job = member?.terminal_address && faces && typeof faces === "object" ? faces[member.terminal_address] : null;
-  return OFFICE_FACES.has(job) ? `mods/office-agents/art/${job}.png` : null;
+  const seated = member?.terminal_address && faces && typeof faces === "object" ? faces[member.terminal_address] : null;
+  const job = OFFICE_FACES.has(seated) ? seated
+    : member?.role === "coordinator" || member?.name === "coordinator" ? "manager"
+    : member?.role === "verifier" ? "tester"
+    : member?.role === "monitor" ? "support"
+    : member?.name ? SPARE_FACES[hashString(member.name) % SPARE_FACES.length] : null;
+  return job ? `mods/office-agents/art/${job}.png` : null;
 }
 
 // The bee's head in bee-*.svg (64 units); avatar-*.svg has the same bee at 3/4, 8 in.
@@ -116,10 +123,10 @@ const BEE_HEAD = { x: 0, y: 20, w: 34 };
 const PORTRAIT = { size: 88, x: 8, y: 2, w: 72, h: 62 };
 
 // `path` (a bee, or an avatar when `avatar`) `size` points square, with the
-// member's Office face over the bee's head while it is alive.
+// member's face over the bee's head while it is alive.
 function beeFace(member, path, size, { muted = false, round = 0, avatar = false } = {}) {
   const bee = image(path).w(size).h(size).flex_none().rounded(round);
-  const face = muted || member?.lifecycle === "killed" ? null : officeFace(member);
+  const face = muted || member?.lifecycle === "killed" ? null : memberFace(member);
   if (!face) return bee;
   const scale = avatar ? 0.75 : 1, shift = avatar ? 8 : 0;
   const at = (v) => Math.round(((v * scale + shift) * size) / 64);

@@ -1,7 +1,8 @@
-// The Boss's three skills and their aimed frames (office-agents/fx/aim), so the
-// mascots cast the same spells the Boss casts at bugs. Mascots shoot left or
-// right along the strip, so only those two of the 24 baked directions are kept;
-// test/mascots.test.mjs checks them against office-agents' generated assets.
+// The Boss's three skills and their aimed frames, so the mascots cast the same
+// spells the Boss casts at bugs. Mascots shoot left or right along the strip, so
+// only those two of the 24 baked directions are kept, as art/aim/*.webp copied
+// from office-agents/fx/aim (a mod draws from its own folder);
+// test/mascots.test.mjs checks the copies and these numbers against the Boss's.
 export const SPELL_NAMES = /** @type {const} */ (["arcane-missiles", "chain-lightning", "ice-lance-throw"]);
 
 // hit: ms until it lands; ms: the whole WebP; range: how far it reaches at scale 1.

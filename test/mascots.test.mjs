@@ -438,6 +438,11 @@ for (const exit of [0, 1]) {
     ok(ours.hit === theirs.hit && ours.ms === theirs.ms && ours.range === theirs.range, `spells: ${name} timing matches the Boss's`);
     ok(JSON.stringify(ours.r) === JSON.stringify(theirs.aim[0]), `spells: ${name} right frame matches the Boss's`);
     ok(JSON.stringify(ours.l) === JSON.stringify(theirs.aim[12]), `spells: ${name} left frame matches the Boss's`);
+    for (const i of [0, 12]) {
+      const copy = readFileSync(join(root, `mods/office-mascots/art/aim/${name}-${i}.webp`));
+      ok(copy.equals(readFileSync(join(root, `mods/office-agents/fx/aim/${name}-${i}.webp`))),
+        `spells: ${name}-${i}.webp is the Boss's frame, copied locally`);
+    }
   }
   const from = { x: 100, y: 70 }, to = { x: 200, y: 66 };
   const aim = SP.aimSpell("chain-lightning", from, to);

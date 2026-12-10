@@ -234,10 +234,11 @@ export default class Mascots extends View {
     const at = a.go ? shot.end : shot.start;
     /** @type {Movement} */
     const glide = { duration: Math.max(16, shot.hit - M.CAST_READY), easing: "linear" };
-    const cast = div().id(`volley-cast-${a.index}`).absolute().left(at.x).top(at.y).w(0).h(0)
+    const w = shot.w * shot.scale, h = shot.h * shot.scale;
+    const cast = div().id(`volley-cast-${a.index}`).absolute().left(at.x).top(at.y).w(w).h(h)
       .transition("left", glide).transition("top", glide)
-      .child(image(`mods/office-agents/fx/aim/${shot.skill}-${shot.index}.webp`).id(`volley-art-${a.index}`)
-        .absolute().left(0).top(0).w(shot.w * shot.scale).h(shot.h * shot.scale));
+      .child(image(`${DIR}/aim/${shot.skill}-${shot.index}.webp`).id(`volley-art-${a.index}`)
+        .absolute().left(0).top(0).w(w).h(h));
     if (!(a.step === "hit" && shot.blocked)) return [cast];
     return [cast, svg("mods/office-mascots/icons/shield.svg").id(`volley-block-${a.index}`)
       .absolute().left(shot.target.x - 12).top(shot.target.y - 12).size(24).text_color("#83e4ed")];
@@ -409,7 +410,7 @@ export default class Mascots extends View {
         ...M.KINDS.flatMap((kind) => Object.keys(ART.species[kind].clips).flatMap((clip) =>
           ["r", "l"].map((face) => image(src(kind, clip, face)).w(1).h(1)))),
         ...(this.s.patrol ? SPELL_NAMES.flatMap((name) => [0, 12].map((i) =>
-          image(`mods/office-agents/fx/aim/${name}-${i}.webp`).w(1).h(1))) : []),
+          image(`${DIR}/aim/${name}-${i}.webp`).w(1).h(1))) : []),
         ...(this.s.bounce ? ["flower", "mushroom"].map((kind) => image(`${DIR}/item-${kind}.png`).w(1).h(1)) : []),
         ...(this.s.bounce ? (this.s.minis ?? []).map((mn) => image(`mods/office-agents/fx/${mn.kind}.webp`).w(1).h(1)) : []),
       ])

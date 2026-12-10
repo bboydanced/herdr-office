@@ -250,20 +250,22 @@ assert(elements.some(e => e.id === "hive-hex-coordinator"), "Coordinator Queen B
 assert(elements.some(e => e.id === "hive-hex-e2e-slice"), "Thread hex rendered");
 assert(paintedPaths.length >= 6, `Hive vector hexagons painted via PathBuilder (got ${paintedPaths.length})`);
 
-// Office faces: a seated member's bee wears its Office face; the bee stays
+// Faces: every live bee wears one over its head (the bee stays): the Office's
+// when the member has a desk there, else one from its role.
 const painted = () => elements.filter(e => e.tag === "image").map(e => e.path);
-const officeArt = () => painted().filter(p => p.startsWith("mods/office-agents/art/"));
-assert.deepEqual(officeArt(), [], "no Office faces before the Office shares them");
-officeFaces = { t10: "manager", t11: "developer" };
+const faceArt = () => painted().filter(p => p.startsWith("mods/office-agents/art/")).map(p => p.slice(23, -4));
+assert(faceArt().includes("manager") && painted().includes("mods/office-swarm/bee-queen.svg"), "the queen bee wears the manager's face");
+assert(faceArt().includes("tester") && painted().some(p => /bee-worker-\w+\.svg$/.test(p)), "the verifier bee wears the tester's face");
+const unseated = new Set(faceArt());
+const desk = ["developer", "designer", "analyst", "writer", "support", "intern"].find(j => !unseated.has(j));
+officeFaces = { t10: "manager", t11: desk };
 elements = [];
 assert.doesNotThrow(() => view.render());
-assert(officeArt().includes("mods/office-agents/art/manager.png") && painted().includes("mods/office-swarm/bee-queen.svg"), "the queen bee wears the coordinator's face");
-assert(officeArt().includes("mods/office-agents/art/developer.png") && painted().some(p => /bee-worker-\w+\.svg$/.test(p)), "a worker bee wears its face");
+assert(faceArt().includes(desk), "a member with an Office desk wears the Office's face");
 view.tab = "members";
 elements = [];
 assert.doesNotThrow(() => view.render());
-assert(officeArt().includes("mods/office-agents/art/developer.png") && painted().some(p => /avatar-worker-\w+\.svg$/.test(p)), "member avatars keep the bee under the face");
-assert(officeArt().every(p => /\/(manager|developer)\.png$/.test(p)), "a member the Office does not seat is a plain bee");
+assert(faceArt().includes(desk) && painted().some(p => /avatar-worker-\w+\.svg$/.test(p)), "member avatars keep the bee under the face");
 officeFaces = null;
 view.tab = "graph";
 
