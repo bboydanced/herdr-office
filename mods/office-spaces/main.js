@@ -68,10 +68,8 @@ function door(id, number, color, status, occupied, t) {
   const box = (top, left, w, h, bg, r = 0) => div().absolute().top(top).left(left).w(w).h(h).bg(bg).rounded(r);
   const lamp = { working: t.working, blocked: t.blocked }[status] ?? "#3a4250";
   return div().relative().w(30).h(34).flex_none()
-    .when(status === "working", (el) => el.child(box(0, 7, 16, 6, alpha(t.working, "50"), 3).id(`${id}-halo`)
-      .loop("opacity", { from: 0, to: 1, period: 1100 })))
+    .when(status === "working", (el) => el.child(box(0, 7, 16, 6, alpha(t.working, "50"), 3).id(`${id}-halo`)))
     .child(box(0, 10, 10, 3, lamp, 1.5).id(`${id}-lamp`)
-      .when(status === "working", (el) => el.loop("opacity", { from: 0.45, to: 1, period: 1100 }))
       .when(status === "blocked", (el) => el.loop("opacity", { from: 0.2, to: 1, period: 600, easing: "linear" })))
     .child(box(4, 0, 30, 30, darken(color, 0.45), 0).rounded_t(5).rounded_b(2))
     .child(box(5, 2, 26, 29, color, 0).rounded_t(4).rounded_b(1))
@@ -84,12 +82,13 @@ const note = (color, text) => div().relative().flex_none().h(13).px(4).flex().it
   .text_size(9.5).font_semibold().text_color(INK).child(text)
   .child(div().absolute().right(0).bottom(0).size(3).bg("#00000030"));
 
-// A row where someone works breathes in the working colour; one where someone
-// waits blinks red. No frame: the door's lamp says it too.
+// A row where someone works is tinted in the working colour; one where someone
+// waits blinks red. Only the blink moves: a loop repaints the whole window
+// every frame. No frame: the door's lamp says it too.
 function activity(id, status, t) {
   const fill = () => div().absolute().top(0).left(0).right(0).bottom(0).rounded(6);
   if (status === "working") {
-    return { under: [fill().id(`${id}-glow`).bg(alpha(t.working, "2e")).loop("opacity", { from: 0.15, to: 1, period: 1100 })], over: [] };
+    return { under: [fill().id(`${id}-glow`).bg(alpha(t.working, "2e"))], over: [] };
   }
   if (status === "blocked") {
     return { under: [fill().id(`${id}-blink`).bg(alpha(t.blocked, "40")).loop("opacity", { from: 0.3, to: 1, period: 600, easing: "linear" })], over: [] };
@@ -663,13 +662,12 @@ export default class Spaces extends View {
   }
 
   // A staff member's face (a dot until the office has said who is who), which
-  // moves with its status: bobbing at work, shaking while it waits for you.
+  // moves with its status: shaking while it waits for you; still at work.
   // `key`: where it is drawn, so its motion has an id of its own.
   face(a, t, key) {
     const src = portrait(this.faces[a.address]);
     const id = `${key}-${a.address}`;
-    const lively = (el) => (a.status === "working" ? el.id(id).loop("top", { from: 1, to: -1, period: 520 })
-      : a.status === "blocked" ? el.id(id).loop("left", { from: -1, to: 1, period: 160, easing: "linear" }) : el);
+    const lively = (el) => (a.status === "blocked" ? el.id(id).loop("left", { from: -1, to: 1, period: 160, easing: "linear" }) : el);
     return src
       ? div().relative().size(14).flex_none().rounded(4).overflow_hidden().border(1).border_color(t[a.status] ?? t.dim).bg(t.raised)
         .child(lively(image(src).absolute().top(0).left(0).size(12)))

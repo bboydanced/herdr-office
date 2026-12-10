@@ -154,7 +154,9 @@ export class Panel {
 
   // What the space's diff tab shows now, when it's this repository.
   shown() { return this.root ? shownIn(spaces().find((sp) => sp.active)?.id, this.root) : null; }
-  isShown(item) { return itemKey(this.shown()) === itemKey(item); }
+  // Read once per render: shared() and spaces() are host calls, and one per row
+  // interrupted the render on changes lists of a few hundred files.
+  isShown(item) { return itemKey(this.shownNow) === itemKey(item); }
 
   // Show it in the main area: one diff tab per space, reused and renamed.
   pick(item, cx, { edit = false } = {}) {
@@ -771,6 +773,7 @@ export class Panel {
     if (changed !== this.seenChange) { this.seenChange = changed; if (!this.busy) this.refresh(cx); }
     this.takePick(cx);
     const t = palette();
+    this.shownNow = this.shown();
     const backing = props()?.aurora === true ? "#00000000" : t.background;
     if (this.tab === "files" && this.files)
       return v_flex().id("ofc-files").size_full().min_h(0).overflow_hidden().bg(backing)

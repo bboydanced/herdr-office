@@ -32,10 +32,9 @@ DATA="$MODS office"                     # each mod's data folder, plus the layou
 KEEP="jobs.json replies.json boss.md"   # per-user files inside mods/office-agents, never overwritten on update
 OBSOLETE="mods/office-inbox data/office-inbox mods/office-workflows data/office-workflows"   # what earlier versions installed and nothing reads now
 # office-swarm's companion files, as "repo source:destination under $HOME". They live outside the
-# Herdr home, in other tools' own folders: one skill for the agent CLIs (the shared ~/.agents and
-# Antigravity's ~/.gemini/config), the Pi extension and the Claude command.
+# Herdr home, in other tools' own folders: one skill for the agent CLIs (the shared ~/.agents),
+# the Pi extension and the Claude command.
 SWARM_FILES="skills/office-swarm/SKILL.md:.agents/skills/office-swarm/SKILL.md
-skills/office-swarm/SKILL.md:.gemini/config/skills/office-swarm/SKILL.md
 extensions/office-swarm.ts:.pi/agent/extensions/office-swarm.ts
 adapters/claude/commands/office-swarm.md:.claude/commands/office-swarm.md"
 

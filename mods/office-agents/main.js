@@ -104,10 +104,10 @@ const GROUP_NEON = "#7fe3f0";
 const STOP_NEON = "#ff6b5a";
 // The boss's neon: a step of its flow done; text on its dark boards, and off.
 const DONE_NEON = "#a6da95", NIGHT_TEXT = "#c3cbe6", NIGHT_OFF = "#6f7898", NIGHT_HOVER = "#241c42";
-// A face (positioned absolute in its frame) that moves with its status:
-// bobbing while at work, as if typing; shaking while it waits for you.
-const lively = (el, id, status) => (status === "working" ? el.id(id).loop("top", { from: 1, to: -1, period: 520 })
-  : status === "blocked" ? el.id(id).loop("left", { from: -1, to: 1, period: 160, easing: "linear" }) : el);
+// A face (positioned absolute in its frame) that moves with its status: shaking
+// while it waits for you. Working stays still: a loop runs forever and every
+// frame repaints the whole window, and agents work most of the time.
+const lively = (el, id, status) => (status === "blocked" ? el.id(id).loop("left", { from: -1, to: 1, period: 160, easing: "linear" }) : el);
 // In the sidebar, wider than this many desks a split tree falls back to rows.
 const MOST_ACROSS = 3;
 const FILTERS = [["all", "All"], ["working", "Working"], ["blocked", "Needs you"], ["done", "Done"]];
@@ -241,16 +241,16 @@ async function moveTerminal(from, to) {
 }
 
 // How a desk or a rug shows that someone there is busy or waiting for you,
-// with one thin frame: busy, a glow breathing under it and the frame breathing
-// with it; waiting, a red tint and the frame blinking fast. The pulses run
-// natively; nothing re-renders for them.
+// with one thin frame: busy, a steady glow under it and the frame lit with it;
+// waiting, a red tint and the frame blinking fast. Only waiting moves: a loop
+// runs forever and the whole window repaints each frame.
 function activity(id, status, t, r = 0) {
   const fill = () => div().absolute().top(0).left(0).right(0).bottom(0).rounded(r);
   const frame = () => div().absolute().top(0).left(0).right(0).bottom(0).rounded(r).border(1);
   if (status === "working") {
     return {
-      under: [fill().id(`${id}-glow`).bg(withAlpha(t.working, "2e")).loop("opacity", { from: 0.15, to: 1, period: 1100 })],
-      over: [frame().id(`${id}-edge`).border_color(withAlpha(mixHex(t.working, "#ffffff", 0.3), "b3")).loop("opacity", { from: 0.4, to: 1, period: 1100 })],
+      under: [fill().id(`${id}-glow`).bg(withAlpha(t.working, "2e"))],
+      over: [frame().id(`${id}-edge`).border_color(withAlpha(mixHex(t.working, "#ffffff", 0.3), "b3"))],
     };
   }
   if (status === "blocked") {

@@ -24,11 +24,14 @@ import * as S from "./spots.js";
 
 const DIR = "mods/office-mascots/art";
 const src = (kind, clip, face) => `${DIR}/${kind}-${clip}-${face}.webp`;
+// An idle mascot is drawn still (tools/build-mascots.mjs --stills): a WebP
+// animating keeps its whole window redrawing every frame it is on screen.
+const still = (kind, face) => `${DIR}/${kind}-idle-${face}.png`;
 // Preload only the core clips briefly so startup doesn't decode 100+ WebPs at once.
 const WARM = 1200;
-const WARM_CLIPS = ["idle", "walk", "special", "happy", "wow", "land"];
+const WARM_CLIPS = ["walk", "special", "happy", "wow", "land"];
 // Throttle `STAGE(spot)` writes to `shared` (every write wakes all Herdr mods).
-const SAVE_MS = 2500;
+const SAVE_MS = 10000;
 const zoom = () => Number(settings()?.zoom) || 1;
 /** @typedef {{duration: number, easing: "linear" | "ease-in" | "ease-out"}} Movement */
 /** @type {Movement} */
@@ -481,8 +484,8 @@ export default class Mascots extends View {
     const sprite = div().id(`mascot-${m.kind}${clipped ? `-pipe-${warp.port}` : ""}`).absolute().w(w).h(h)
       .left(Math.round(left * 2) / 2).transition("left", across)
       .top(Math.round(top * 2) / 2).transition("top", up)
-      // A new id each clip, so it plays from its first frame.
-      .child(image(src(m.kind, m.clip, m.face)).id(`mascot-${m.kind}-${m.serial}`).absolute().left(0).top(0).w(w).h(h))
+      // A new id each clip, so it plays from its first frame; idle is a still.
+      .child(image(m.clip === "idle" ? still(m.kind, m.face) : src(m.kind, m.clip, m.face)).id(`mascot-${m.kind}-${m.serial}`).absolute().left(0).top(0).w(w).h(h))
       .child(div().id(`mascot-${m.kind}-hit`).absolute().left(b.x * sc).top(b.y * sc).w(b.w * sc).h(b.h * sc)
         .when(m.held, (el) => el.cursor_grabbing()).when(!m.held, (el) => el.cursor_grab())
         .on_mouse_down("left", (e, cx) => this.down(m, e, cx)));
@@ -547,7 +550,8 @@ export default class Mascots extends View {
       if (mn.back > now) return [];
       return [div().id(`mascot-mini-${mn.kind}`).absolute().left(x(mn.f) - M.MINI / 2)
         .top(floor - M.SHELVES[mn.shelf].h - M.MINI).w(M.MINI).h(M.MINI)
-        .child(image(`mods/office-agents/fx/${mn.kind}.webp`).w(M.MINI).h(M.MINI))];
+        // The looping FX is drawn still here: one animating keeps the window redrawing.
+        .child(image(`${DIR}/mini-${mn.kind}.png`).w(M.MINI).h(M.MINI))];
     });
     const pipes = this.s.warpPipes ? this.warpPipes() : div().id("mascot-pipe").absolute()
       .left(pipe.x - M.PIPE.w / 2).top(floor - pipe.h).w(M.PIPE.w).h(pipe.h).bg("#3fae57")
@@ -603,13 +607,17 @@ export default class Mascots extends View {
       .child(div().absolute().left(4).top(1).bottom(1).w(4).bg(c.hi).opacity(0.95));
     const flare = lit ? div().absolute().left(1).right(1).top(hanging ? height - 1 : -4).h(4).rounded(2)
       .bg(c.border).opacity(0.85) : null;
+    // A hanging pipe is mounted on a thin rail at the ceiling, lit like the floor's.
+    const rail = hanging ? div().absolute().left(-(x - w / 2)).right(-(this.s.width - x - w / 2)).top(0).h(2)
+      .bg("#00f5ff").child(div().absolute().left(0).right(0).top(2).h(4).bg("#00f5ff").opacity(0.22)) : null;
     return div().id(id).absolute().left(x - w / 2)
       .top(floor - Math.max(lift, base)).w(w).h(height).cursor_pointer()
       .when(Boolean(tip), (el) => el.tooltip(tip))
       .on_mouse_down("left", (_e, cx) => {
         cx.stop_propagation();
         if (!this.press) onClick(cx);
-      }).child(halo).child(body).child(lip).when(Boolean(flare), (el) => el.child(flare));
+      }).child(halo).child(body).child(lip).when(Boolean(flare), (el) => el.child(flare))
+      .when(Boolean(rail), (el) => el.child(rail));
   }
 
   warpPipes() {
