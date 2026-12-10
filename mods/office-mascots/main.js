@@ -48,6 +48,22 @@ const OPEN = "office-mascots.open";
 const STAGE = (spot) => `office-mascots.stage.${spot}`;
 const readOpen = () => { try { return JSON.parse(sessionStorage.getItem(OPEN) ?? "null"); } catch { return null; } };
 const readStage = (spot) => { try { return JSON.parse(shared(STAGE(spot)) ?? "null"); } catch { return null; } };
+// `shared` (every window): the Office's open spots, who lives where, what is
+// crossing between them, and a call for the other side to send one over.
+const ACTIVE_SPOTS = "office-mascots.activeSpots";
+const ROSTER = "office-mascots.roster";
+const TRANSIT = "office-mascots.transit";
+const SUMMON = "office-mascots.summon";
+const DEFAULT_ROSTER = { crab: "agents", cat: "agents", dragon: "pane", whale: "pane" };
+const readShared = (key, fallback) => { try { return JSON.parse(shared(key) ?? "null") ?? fallback; } catch { return fallback; } };
+const rosterFor = (spot) => {
+  const roster = readShared(ROSTER, DEFAULT_ROSTER);
+  return M.KINDS.filter((kind) => roster[kind] === spot);
+};
+const peerOf = (spot) => {
+  const other = spot === "pane" ? "agents" : "pane";
+  return readShared(ACTIVE_SPOTS, []).includes(other) ? other : null;
+};
 
 export default class Mascots extends View {
   init(_props, cx) {
@@ -55,18 +71,26 @@ export default class Mascots extends View {
     if (p.launcher) return this.launch(cx);
     this.spot = p.spot ?? null;
     const now = Date.now();
-    this.s = (this.spot && M.revive(readStage(this.spot), now)) || M.stage(0, now);
+    const saved = this.spot ? M.revive(readStage(this.spot), now, Math.random, { partial: true }) : null;
+    this.s = saved ?? M.stage(0, now, Math.random, 0, this.spot ? rosterFor(this.spot) : M.KINDS);
     this.s.patrol = this.spot === "pane";
     this.s.bounce = this.spot === "agents";
     this.s.warpPipes = this.s.bounce;
+    if (this.spot) {
+      this.s.unified = true;
+      this.s.spot = this.spot;
+      this.s.panePipe = this.spot === "pane";
+      this.s.peerSpot = peerOf(this.spot);
+    }
     // A newly opened pane can't resume a transition from the previous window.
-    // This also discards any shelf hop or growth saved by the old pane mode.
+    // It also discards any shelf hop; what it grew and its Boss move stay.
     if (this.s.patrol) {
-      for (const m of this.s.list) { m.hop = null; m.hopAt = 0; m.scale = 1; m.lift = 0; }
+      for (const m of this.s.list) { m.hop = null; m.hopAt = 0; m.lift = 0; }
       M.resetEncounter(this.s, now);
       M.enableBossMoves(this.s, now);
     }
     this.saved = null;
+    this.sig = null;
     this.press = null;
     this.task = null;
     this.hold = null;
@@ -126,7 +150,10 @@ export default class Mascots extends View {
           for (const id of this.doomed.splice(0)) try { closeOverlay(id); } catch { /* already closed */ }
         });
       }
-      if (changed) sessionStorage.setItem(OPEN, JSON.stringify(Object.values(this.open).filter(Boolean).map((o) => o.id)));
+      if (changed) {
+        sessionStorage.setItem(OPEN, JSON.stringify(Object.values(this.open).filter(Boolean).map((o) => o.id)));
+        this.publish(S.SPOTS.filter((spot) => want[spot]));
+      }
       return changed;
     };
     const look = (cx) => {
@@ -141,6 +168,7 @@ export default class Mascots extends View {
         }
         this.open = {};
         this.want = null;
+        this.publish([]);
         if (shared("layout") !== "office") return false;
       }
       this.want = S.spots(layout(), globalThis.window.viewport_size(), zoom());
@@ -156,9 +184,31 @@ export default class Mascots extends View {
     this.look = cx.timer.after(100, loop);
   }
 
+  // Which spots are open, for the spot windows to find their peer; and the
+  // roster to start out with (two in the sidebar, two in the terminal).
+  publish(active) {
+    const sig = active.join(",");
+    if (sig === this.spots) return;
+    this.spots = sig;
+    setShared(ACTIVE_SPOTS, JSON.stringify(active));
+    if (!shared(ROSTER)) setShared(ROSTER, JSON.stringify(DEFAULT_ROSTER));
+  }
+
   // One timer, for whatever tick has to do next.
   schedule(cx) {
     if (this.spot) {
+      // A mascot that finished sinking left for the other spot: pass the
+      // record on, so that window can send it down its own pipe.
+      const gone = M.drainDepartures(this.s);
+      if (gone.length) {
+        const transit = readShared(TRANSIT, []);
+        transit.push(...gone);
+        setShared(TRANSIT, JSON.stringify(transit));
+        const roster = readShared(ROSTER, DEFAULT_ROSTER);
+        let dirty = false;
+        for (const t of gone) if (roster[t.kind] !== t.toSpot) { roster[t.kind] = t.toSpot; dirty = true; }
+        if (dirty) setShared(ROSTER, JSON.stringify(roster));
+      }
       // `shared` wakes every mod, so only write when the stage really moved on.
       const state = JSON.stringify(this.s);
       if (state !== this.saved) { this.saved = state; setShared(STAGE(this.spot), state); }
@@ -178,6 +228,64 @@ export default class Mascots extends View {
       this.schedule(cx);
       if (changed) cx.notify();
     });
+  }
+
+  // Cross-window state lives in `shared`; apply it a frame later, so render()
+  // never writes it and wakes every window again from inside a render.
+  sync(cx) {
+    if (!this.spot) return;
+    const sig = `${shared(ACTIVE_SPOTS) ?? ""}|${shared(TRANSIT) ?? ""}|${shared(SUMMON) ?? ""}`;
+    if (sig === this.sig) return;
+    this.sig = sig;
+    cx.timer.after(0, (cx) => {
+      const changed = this.react();
+      this.sig = `${shared(ACTIVE_SPOTS) ?? ""}|${shared(TRANSIT) ?? ""}|${shared(SUMMON) ?? ""}`;
+      if (changed) { this.schedule(cx); cx.notify(); }
+    });
+  }
+
+  // What the other window did: open or close, send a mascot, or call for one.
+  react() {
+    if (!this.spot) return false;
+    const now = Date.now();
+    let changed = false;
+    const other = this.spot === "pane" ? "agents" : "pane";
+    const peer = readShared(ACTIVE_SPOTS, []).includes(other) ? other : null;
+    if (peer !== this.s.peerSpot) {
+      this.s.peerSpot = peer;
+      changed = true;
+      // The other window closed: anyone on its way there comes back here.
+      if (!peer) {
+        const transit = readShared(TRANSIT, []);
+        const back = transit.filter((t) => t.toSpot === other);
+        if (back.length) {
+          setShared(TRANSIT, JSON.stringify(transit.filter((t) => t.toSpot !== other)));
+          this.attribute(back.map((t) => t.kind));
+          if (M.reclaimMascots(this.s, back.map((t) => t.kind), now, Math.random)) changed = true;
+        }
+      }
+    }
+    const transit = readShared(TRANSIT, []);
+    const mine = transit.filter((t) => t.toSpot === this.spot);
+    if (mine.length) {
+      setShared(TRANSIT, JSON.stringify(transit.filter((t) => t.toSpot !== this.spot)));
+      for (const t of mine) if (M.receiveFromPipe(this.s, t, now, Math.random)) changed = true;
+      this.attribute(mine.map((t) => t.kind));
+    }
+    const summon = readShared(SUMMON, null);
+    if (summon && this.s.peerSpot && summon.toSpot === this.s.peerSpot) {
+      setShared(SUMMON, "null");
+      if (this.s.list.length > 0 && M.sendToSpot(this.s, summon.toSpot, summon.toPort, now, Math.random)) changed = true;
+    }
+    return changed;
+  }
+
+  // Keep the shared roster in step with where each mascot now lives.
+  attribute(kinds) {
+    const roster = readShared(ROSTER, DEFAULT_ROSTER);
+    let dirty = false;
+    for (const kind of kinds) if (roster[kind] !== this.spot) { roster[kind] = this.spot; dirty = true; }
+    if (dirty) setShared(ROSTER, JSON.stringify(roster));
   }
 
   down(m, e, cx) {
@@ -288,7 +396,7 @@ export default class Mascots extends View {
     const clipped = ["mouth", "sink", "arrive", "emerge", "stand", "land"].includes(phase);
     const submerged = phase === "sink" || phase === "arrive";
     const floor = M.floorHeight(this.s), edge = floor - m.lift;
-    const port = clipped ? P.portsAt(this.s.width)[warp.port] : null;
+    const port = clipped ? P.stagePorts(this.s)[warp.port] : null;
     const inverted = Boolean(port?.hanging);
     const clipTop = inverted ? floor - port.h : 0;
     /** @type {Movement} */
@@ -311,10 +419,12 @@ export default class Mascots extends View {
       .child(div().id(`mascot-${m.kind}-hit`).absolute().left(b.x * sc).top(b.y * sc).w(b.w * sc).h(b.h * sc)
         .when(m.held, (el) => el.cursor_grabbing()).when(!m.held, (el) => el.cursor_grab())
         .on_mouse_down("left", (e, cx) => this.down(m, e, cx)));
-    if (this.s.patrol) return [sprite, this.badge(m, m.x + centre, top, across, up)];
-    return [clipped ? div().id(`mascot-clip-${m.kind}-${warp.port}`).absolute().left(0).right(0)
+    const clippedSprite = clipped ? div().id(`mascot-clip-${m.kind}-${warp.port}`).absolute().left(0).right(0)
       .top(clipTop).h(inverted ? floor - clipTop : edge)
-      .overflow_hidden().child(sprite) : sprite];
+      .overflow_hidden().child(sprite) : sprite;
+    // The Boss move badge rides along, except while it is down the pipe.
+    if (this.s.patrol) return submerged ? [clippedSprite] : [clippedSprite, this.badge(m, m.x + centre, top, across, up)];
+    return [clippedSprite];
   }
 
   // The Mario set: shelves, warp pipes, stone blocks, mushrooms and the
@@ -398,13 +508,54 @@ export default class Mascots extends View {
           .top(floor - Math.max(lift, base)).w(w).h(height).cursor_pointer()
           .on_mouse_down("left", (_e, cx) => {
             cx.stop_propagation();
-            if (!this.press && M.sendThroughPipe(this.s, i, Date.now())) { this.schedule(cx); cx.notify(); }
+            if (this.press) return;
+            // This ground pipe faces the terminal: it carries a mascot across
+            // the Office instead of down a shelf.
+            if (i === P.SIDEBAR_PORTAL_PORT && this.s.peerSpot === "pane") this.portal(cx);
+            else if (M.sendThroughPipe(this.s, i, Date.now())) { this.schedule(cx); cx.notify(); }
           }).child(body).child(lip);
       }));
   }
 
-  render() {
+  // The terminal's left-edge pipe: the way across to the sidebar.
+  panePipe() {
+    const width = this.s.width, floor = M.floorHeight(this.s);
+    if (width < P.PIPE_MIN_W) return div();
+    const { x, h } = P.panePortsAt(width)[0], w = P.PIPE_W;
+    const body = div().absolute().left(4).right(4).top(8).h(h - 8)
+      .bg("#178436").border(1).border_color("#123d28")
+      .child(div().absolute().left(4).top(0).bottom(0).w(5).bg("#83e651"))
+      .child(div().absolute().left(10).top(0).bottom(0).w(7).bg("#3cbd48"))
+      .child(div().absolute().right(1).top(0).bottom(0).w(5).bg("#146331"));
+    const lip = div().absolute().left(0).right(0).top(0).h(11)
+      .bg("#34ad42").border(1).border_color("#103c28")
+      .child(div().absolute().left(6).top(2).bottom(2).w(6).bg("#8beb58"))
+      .child(div().absolute().left(2).right(2).top(0).h(2).bg("#183b25"));
+    return div().id("mascot-pane-pipe").absolute().left(x - w / 2).top(floor - h).w(w).h(h).cursor_pointer()
+      .on_mouse_down("left", (_e, cx) => {
+        cx.stop_propagation();
+        if (!this.press) this.portal(cx);
+      }).child(body).child(lip);
+  }
+
+  // A portal: send the nearest mascot over, or ask the other side for one.
+  portal(cx) {
+    const toSpot = this.s.peerSpot;
+    if (!toSpot) return;
+    const now = Date.now();
+    if (this.s.list.length > 0) {
+      const toPort = toSpot === "pane" ? P.PANE_PORTAL_PORT : P.SIDEBAR_PORTAL_PORT;
+      if (M.sendToSpot(this.s, toSpot, toPort, now, Math.random)) { this.schedule(cx); cx.notify(); }
+      return;
+    }
+    const toPort = this.spot === "pane" ? P.PANE_PORTAL_PORT : P.SIDEBAR_PORTAL_PORT;
+    setShared(SUMMON, JSON.stringify({ toSpot: this.spot, toPort, at: now }));
+    cx.notify();
+  }
+
+  render(cx) {
     if (this.launcher) return div();
+    this.sync(cx);
     const preload = this.warm
       ? div().absolute().left(0).top(0).w(1).h(1).overflow_hidden().opacity(0).children([
         ...M.KINDS.flatMap((kind) => Object.keys(ART.species[kind].clips).flatMap((clip) =>
@@ -428,6 +579,7 @@ export default class Mascots extends View {
       .when(Boolean(this.spot), (el) => el.on_mouse_down("left", (_e, cx) => cx.stop_propagation()))
       .when(this.s.warpPipes, (el) => el.child(this.turf()))
       .when(this.s.bounce, (el) => el.children(this.shelf()))
+      .when(this.s.panePipe, (el) => el.child(this.panePipe()))
       .when(Boolean(preload), (el) => el.child(preload))
       .children(order.flatMap((m) => this.mascot(m)))
       .when(this.s.patrol, (el) => el.children(this.volleyEffect()));
