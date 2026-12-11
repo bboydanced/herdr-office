@@ -1203,7 +1203,7 @@ function startVolley(s, e, chaser, runner, now) {
 // The mod's `volley` command: the two nearest free mascots start trading spells at once.
 /** @param {*} s @param {number} now */
 export function forceVolley(s, now) {
-  if (!sceneFree(s)) return false;
+  if (s.taskMarch || !sceneFree(s)) return false;
   if (!canCombat(s)) return false;
   if (!Array.isArray(s.encounters)) s.encounters = s.encounter ? [s.encounter] : [];
   const ready = s.list.filter((/** @type {*} */ m) => !m.held && !m.asleep && !m.lift && !m.fall && !m.slide && !m.warp && !encounterRole(s, m) && alone(s, m));
@@ -1523,6 +1523,68 @@ function tickGarden(s, now, rand, visible) {
   return true;
 }
 
+// A Task Boss takes priority over ambient scenes. Keep an in-flight portal
+// transfer intact; everything else lands, faces the boss, and walks on the floor.
+export function setTaskMarch(s, march, now, rand = Math.random) {
+  const previous = s.taskMarch;
+  if (previous?.id === march?.id && previous?.to === march?.to && previous?.x === march?.x) return false;
+  s.taskMarch = march;
+  s.marchAt = now;
+  if (previous?.id === march?.id) return true; // destination moved, but the fight hasn't changed
+  if (!march) {
+    resetEncounter(s, now, rand);
+    s.crossWarpAt = now + CROSS_WARP_AGAIN;
+    for (const m of s.list) if (!m.warp && !m.held) m.hopAt = now + between(HOP_REST, rand());
+    return true;
+  }
+  interruptScene(s, now);
+  for (const m of s.list) {
+    if (m.warp || m.held) continue;
+    stop(s, m, now);
+    m.lift = 0;
+    m.on = null;
+    m.fall = m.slide = false;
+    if (m.asleep) awake(m, now, rand);
+    play(m, "idle", now);
+  }
+  return true;
+}
+
+function tickTaskMarch(s, now, rand, visible) {
+  let changed = false;
+  for (const m of [...s.list]) if (m.warp && advanceWarp(s, m, now)) changed = true;
+  if (!visible || !s.width || !s.h) { s.marchAt = now + 650; return changed; }
+  const { to, x } = s.taskMarch;
+  if (to) {
+    if (now >= s.marchAt && s.list.length) {
+      s.marchAt = now + 650;
+      if (!s.list.some((/** @type {*} */ m) => m.warp)
+          && sendToSpot(s, to, portalPort(to, s.spot), now, rand, { force: true })) changed = true;
+    }
+    return changed;
+  }
+  if (!Number.isFinite(x)) return changed;
+  const line = s.list.filter((/** @type {*} */ m) => !m.warp && !m.held && !m.fall)
+    .sort((/** @type {*} */ a, /** @type {*} */ b) => KINDS.indexOf(a.kind) - KINDS.indexOf(b.kind));
+  const end = Math.max(30, x - 32), first = Math.max(26, end - 34 * (line.length - 1));
+  for (const [i, m] of line.entries()) {
+    if (m.walk || m.clip !== "idle") continue;
+    const centre = line.length < 2 ? end : first + (end - first) * i / (line.length - 1);
+    const b = box(m), dest = clamp(centre - b.x - b.w / 2, lo(m), hi(s, m));
+    const distance = Math.abs(dest - m.x);
+    if (distance < 2) {
+      if (m.face !== "r") { m.face = "r"; changed = true; }
+      continue;
+    }
+    m.face = dest > m.x ? "r" : "l";
+    m.walk = { from: m.x, t0: now, ms: Math.max(120, Math.round(distance / APPROACH * 1000)) };
+    m.x = dest;
+    play(m, "walk", now);
+    changed = true;
+  }
+  return changed;
+}
+
 // What is due by `now`: clips and strolls ending, naps starting and ending
 // (only for one standing alone: a tower stays awake), a stroll. `visible`:
 // the window shows, else nobody sets off. True if anything changed.
@@ -1554,6 +1616,7 @@ export function tick(s, now, rand = Math.random, visible = true) {
       awake(m, now, rand); play(m, "land", now); changed = true;
     }
   }
+  if (s.taskMarch) return tickTaskMarch(s, now, rand, visible) || changed;
   if (s.patrol) {
     for (const m of [...s.list]) {
       if (m.warp && advanceWarp(s, m, now)) changed = true;
@@ -1739,6 +1802,17 @@ export function nextAt(s) {
   if (!s.list.length) {
     let at = Infinity;
     for (const p of s.pops ?? []) at = Math.min(at, p.at + POP_MS);
+    return at;
+  }
+  if (s.taskMarch) {
+    let at = s.taskMarch.to ? s.marchAt : Infinity;
+    for (const m of s.list) {
+      if (m.held) continue;
+      if (m.warp) at = Math.min(at, m.warp.at);
+      if (m.walk) at = Math.min(at, m.walk.t0 + m.walk.ms);
+      if (m.until) at = Math.min(at, m.until);
+      if (m.bigUntil) at = Math.min(at, m.bigUntil);
+    }
     return at;
   }
   let at = canCombat(s) ? Math.min(s.encounterAt ?? Infinity, s.nextEncounterAt ?? Infinity, s.bossAt ?? Infinity) : s.bounce ? Infinity : s.wanderAt;

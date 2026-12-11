@@ -46,6 +46,7 @@ import { bossOffice, sidebarWall } from "./room.js";
 import { holidays } from "./season.js";
 import { BOSS_CHARGE, BOSS_FX, BossSkills, Effects, Lucky, officeChanges, officeSnapshot, place } from "./fx.js";
 import { BugHunt } from "./bugs.js";
+import { directEncounter, TASK_BOSS, taskBoard } from "./encounter.js";
 import { BOARD, NEON, neonColor, neonFrame, neonSign } from "./neon.js";
 import { lobbyTabs } from "./lobby.js";
 import { groupOf, loadGroups, planGroups, saveGroups } from "./groups.js";
@@ -1431,6 +1432,27 @@ export default class Office extends View {
     return known.find((k) => k.key === this.bossPick) ?? known.find((k) => k.key === DEFAULT_BOSS) ?? known[0] ?? null;
   }
 
+  // The right strip follows the visible workspace, not the room picker in Office.
+  shareTaskBoss(space, team, list, terms) {
+    const address = this.bosses()[space];
+    const request = team.requests.get(address);
+    const oldPlan = readJson(BOARDS, {})[address]?.plan;
+    const crew = new Set(team.bosses.get(address)?.staff ?? []);
+    const lead = taskBoard({ space, address, request, stage: team.stages.get(address),
+      status: list.find((a) => a.address === address)?.status,
+      crew: list.filter((a) => crew.has(a.address)).map((a) => a.status),
+      term: terms.find((t) => t.address === address), oldPlan });
+    this.directRaid = directEncounter(this.directRaid, space,
+      list.filter((a) => a.address !== address && !crew.has(a.address)), Date.now());
+    const direct = this.directRaid?.board;
+    let boss = direct ?? lead;
+    if (lead?.phase === "working" || lead?.phase === "waiting"
+        || (lead && lead.id === this.taskBossId && (!direct || direct.phase === "done"))) boss = lead;
+    this.taskBossId = boss?.id;
+    const payload = JSON.stringify(boss);
+    if (shared(TASK_BOSS) !== payload) setShared(TASK_BOSS, payload);
+  }
+
   // A space's boss and where it is in its flow; null with no boss there.
   bossFlow(spaceId) {
     const addr = this.bosses()[spaceId];
@@ -1885,6 +1907,7 @@ export default class Office extends View {
     const roles = uniqueFaces(seats, bosses);
     this.roles = roles; // the desk window's header wears the same face
     if (!this.wide) {
+      this.shareTaskBoss(sp.find((s) => s.active)?.id, team, list, terms);
       this.shareFaces(roles);
       // agent.next / agent.prev walk the agents in the order they are drawn.
       const order = (seated) => setAgentOrder(seated.filter((a) => !a.standIn).map((a) => a.address));

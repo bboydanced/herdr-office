@@ -517,7 +517,8 @@ it. The pin in its header switches to following the focused pane instead.
   an optional line of what to do; `Copy path` copies the same. Files on
   another machine are read-only here.
 - **Right-click** a file (in the tree, the changed list or what you found)
-  for the office's card menu: `Open`, `Edit` (the file window, editing),
+  for the office's card menu: `Open` (the floating window), `Open in tab`
+  (beside the terminals), `Edit` (the file window, editing),
   `Open in browser` / `Open in its app`, `Show in folder`, `Copy path`,
   `Copy full path`, `Rename…` and `Delete`. A folder adds `New file…` and
   `New folder…` (right-click `ALL FILES` for the repo's top). A name is typed
@@ -525,6 +526,10 @@ it. The pin in its header switches to following the focused pane instead.
   file already there. `Delete` asks once more and only moves it to the system
   trash (`gio trash`, `trash`, or the Finder), never deletes for good. A boss
   worktree's files can be opened and copied, not renamed or deleted, here.
+  A regular click still opens the floating window. `Open in tab` is also in
+  the Changes file menu; it reuses the file's tab in the same space if open.
+  Closing a Herdr file tab with unsaved edits keeps a local draft to restore
+  or discard the next time you open it. It doesn't write to the source file.
 
 #### The boss
 

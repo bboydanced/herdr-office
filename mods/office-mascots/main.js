@@ -19,8 +19,9 @@ import { agents, closeOverlay, focused, layout, nextCommand, openOverlay, props,
 import { ART } from "./art/assets.js";
 import * as M from "./lib.js";
 import * as P from "./pipes.js";
-import { SPELL_NAMES } from "./spells.js";
+import { aimSpell, pickSpell, SPELL_NAMES } from "./spells.js";
 import * as S from "./spots.js";
+import { BURST_AT, FINISH_MS, followTask, marchFor, TASK_BOSS } from "./task-boss.js";
 
 const DIR = "mods/office-mascots/art";
 const ICONS = "mods/office-mascots/icons";
@@ -43,6 +44,13 @@ const KUDOS = "office.bossKudos";
 const FX_OFF = "office.fxOff";
 const WINDOW_SHOWN = "office-mascots.windowShown";
 const TERMINAL_FOCUSED = "office-mascots.terminalFocused";
+const PANEL_STRIP = "office-mascots.strip";
+const RAID_CAST_GAP = 3200;
+const RAID_RETRY = 700;
+const RAID_BOLT_WINDUP = 45;
+const RAID_BOLT_FLIGHT = 290;
+const RAID_W = 104;
+const RAID_INSET = 8;
 const SOCIAL_GAP = 15_000;
 const SOCIAL_RETRY = 2500;
 const SOCIAL_START = new Map([["agents", 2500], ["pane", 3600], ["panel", 4700]]);
@@ -101,10 +109,16 @@ export default class Mascots extends View {
   init(_props, cx) {
     const p = props() ?? {};
     if (p.launcher) return this.launch(cx);
-    // The panel's strip sits over the bottom of whatever mod shows there; office-files
-    // pads its commit footer by it, so the footer's clicks aren't taken by the strip.
-    setShared("office-mascots.strip", M.STRIP_H);
+    if (p.spacer) { this.spacer = true; return; }
     this.spot = p.spot ?? null;
+    // The task's state belongs to this view, not the persistent mascot roster.
+    this.raid = null;
+    this.raidShot = null;
+    this.raidCastAt = Infinity;
+    this.raidBurst = false;
+    this.raidSpell = null;
+    this.raidCursor = 0;
+    this.raidPayload = null;
     const now = Date.now();
     const saved = this.spot ? M.revive(readStage(this.spot), now, Math.random, { partial: true }) : null;
     if (saved && this.spot) {
@@ -171,10 +185,10 @@ export default class Mascots extends View {
           if (act === "pet") M.pet(this.s, m, now);
           else this.poke(m, now);
         }
-        else if (c === "nap") M.napAll(this.s, now);
+        else if (c === "nap" && !this.s.taskMarch) M.napAll(this.s, now);
         else if (c === "wake") M.wakeAll(this.s, now);
-        else if (c === "tower") { M.interruptScene(this.s, now); M.towerAll(this.s, now); }
-        else if (c === "volley") { if (!M.forceVolley(this.s, now)) continue; }
+        else if (c === "tower" && !this.s.taskMarch) { M.interruptScene(this.s, now); M.towerAll(this.s, now); }
+        else if (c === "volley" && !this.s.taskMarch) { if (!M.forceVolley(this.s, now)) continue; }
         else continue;
         this.schedule(cx);
         cx.notify();
@@ -238,7 +252,10 @@ export default class Mascots extends View {
         this.publish([]);
         if (shared("layout") !== "office") return false;
       }
-      this.want = S.spots(layout(), globalThis.window.viewport_size(), zoom());
+      const root = layout();
+      this.want = S.spots(root, globalThis.window.viewport_size(), zoom());
+      const padding = this.want.panel ? S.panelFooterPadding(root) : 0;
+      if (shared(PANEL_STRIP) !== padding) setShared(PANEL_STRIP, padding);
       return apply(this.want, cx);
     };
     // Look again sooner while a spot is moving, and for a moment after, so a
@@ -289,7 +306,8 @@ export default class Mascots extends View {
       // (immediate only on departure or user interaction).
       const now = Date.now();
       if (saveNow || now - this.savedAt >= SAVE_MS) {
-        const state = JSON.stringify({ ...this.s, signature: undefined, charm: undefined, fieldMushroom: undefined });
+        const state = JSON.stringify({ ...this.s, signature: undefined, charm: undefined, fieldMushroom: undefined,
+          taskMarch: undefined, marchAt: undefined });
         if (state !== this.saved) {
           this.saved = state;
           this.savedAt = now;
@@ -301,8 +319,8 @@ export default class Mascots extends View {
     this.task = null;
     // Wait for on_size_change before starting a trip on a fresh stage.
     if (this.s.width <= 0 || this.s.h <= 0) return;
-    const social = this.shown() && !this.quiet() && shared(FX_OFF) !== true && this.s.list.length > 0;
-    const at = Math.min(M.nextAt(this.s), social ? this.socialAt : Infinity);
+    const social = !this.s.taskMarch && this.shown() && !this.quiet() && shared(FX_OFF) !== true && this.s.list.length > 0;
+    const at = Math.min(M.nextAt(this.s), social ? this.socialAt : Infinity, this.raidNext());
     if (!Number.isFinite(at)) return;
     // Native GPUI transitions carry smooth motion; 33ms floor avoids redundant JS wakeups.
     const delay = Math.max(this.shown() ? 33 : LOOK, Math.round(at - Date.now()));
@@ -323,18 +341,101 @@ export default class Mascots extends View {
   tickStage(now) {
     this.s.quiet = this.quiet() || Boolean(this.press);
     this.s.muteMushroomFX = shared(FX_OFF) === true;
-    return M.tick(this.s, now, Math.random, this.shown());
+    const changed = this.tickTaskBoss(now);
+    const board = this.spot === "panel" ? this.raid?.board : readShared(TASK_BOSS, null);
+    const march = board && marchFor(this.spot, readShared(ACTIVE_SPOTS, []), board, this.raidTarget().x, this.raid?.defeatedAt != null);
+    const rallied = M.setTaskMarch(this.s, march, now);
+    const moved = M.tick(this.s, now, Math.random, this.shown() && !(march && this.press));
+    return changed || rallied || moved;
+  }
+
+  raidNext() {
+    const finish = this.raid?.defeatedAt;
+    const shot = this.raidShot;
+    const flight = !shot ? Infinity : shot.phase === "ready" ? shot.goAt : shot.phase === "fly" ? shot.hitAt : shot.until;
+    return Math.min(this.raidCastAt, flight,
+      finish == null ? Infinity : finish + (this.raidBurst ? FINISH_MS : BURST_AT));
+  }
+
+  raidTarget() { return { x: this.s.width - RAID_INSET - RAID_W / 2, y: 51 }; }
+
+  castAtTaskBoss(now, finish = false) {
+    const target = this.raidTarget();
+    const actors = this.s.list.filter((m) => !m.asleep && !m.held && !m.warp && !m.on
+      && !m.walk && m.clip === "idle" && !M.encounterRole(this.s, m));
+    const hands = actors.map((m) => ({ x: M.xAt(m, now) + ART.w * M.mascotScale(this.s, m) / 2,
+      y: Math.max(8, M.floorHeight(this.s) - m.lift - 20) }));
+    if (!hands.length) return false;
+    const skill = finish ? "chain-lightning" : pickSpell(this.raidSpell);
+    this.raidSpell = skill;
+    const from = hands[this.raidCursor++ % hands.length];
+    const shot = Math.abs(from.x - target.x) <= 150 ? aimSpell(skill, from, target) : null;
+    const goAt = now + RAID_BOLT_WINDUP, hitAt = goAt + RAID_BOLT_FLIGHT;
+    this.raidShot = { shot, from, target, at: now, goAt, hitAt, phase: "ready",
+      until: now + (finish ? BURST_AT : Math.min(shot?.ms ?? 760, 1400)) };
+    return true;
+  }
+
+  tickTaskBoss(now) {
+    if (this.spot !== "panel") return false;
+    const effects = this.shown() && shared(FX_OFF) !== true;
+    const payload = shared(TASK_BOSS);
+    let changed = payload !== this.raidPayload;
+    if (changed) {
+      const board = readShared(TASK_BOSS, null);
+      const prev = this.raid;
+      this.raidPayload = payload;
+      this.raid = followTask(prev, board, now, effects);
+      if (board?.id !== prev?.board.id) this.raidCursor = 0;
+      if (board?.id !== prev?.board.id || board?.phase !== prev?.board.phase) {
+        this.raidShot = null;
+        this.raidBurst = false;
+        this.raidCastAt = board?.phase === "working" ? now + 800 : Infinity;
+        if (this.raid?.defeatedAt != null && !this.press) this.castAtTaskBoss(now, true);
+      }
+    }
+    if (!effects) {
+      changed ||= Boolean(this.raidShot) || this.raid?.defeatedAt != null;
+      this.raidShot = null;
+      if (this.raid) this.raid.defeatedAt = null;
+      this.raidCastAt = Infinity;
+      return changed;
+    }
+    const shot = this.raidShot;
+    if (shot && now >= shot.until) { this.raidShot = null; changed = true; }
+    else if (shot) {
+      const phase = now >= shot.hitAt ? "hit" : now >= shot.goAt ? "fly" : "ready";
+      if (shot.phase !== phase) { shot.phase = phase; changed = true; }
+    }
+    const defeat = this.raid?.defeatedAt;
+    if (defeat != null && now >= defeat + FINISH_MS) {
+      this.raid.defeatedAt = null;
+      changed = true;
+    } else if (defeat != null && !this.raidBurst && now >= defeat + BURST_AT) {
+      this.raidBurst = true;
+      if (!this.press) M.cheer(this.s, now);
+      changed = true;
+    }
+    if (this.raid?.board.phase === "working") {
+      if (!Number.isFinite(this.raidCastAt)) this.raidCastAt = now + RAID_RETRY;
+      if (now >= this.raidCastAt) {
+        const cast = !this.press && this.s.width > 0 && this.castAtTaskBoss(now);
+        this.raidCastAt = now + (cast ? RAID_CAST_GAP : RAID_RETRY);
+        changed ||= cast;
+      }
+    }
+    return changed;
   }
 
   /** @param {number} now */
   tryAutoCharm(now) {
-    return this.s.list.some((/** @type {*} */ m) => M.charmReady(m, now))
+    return !this.s.taskMarch && this.s.list.some((/** @type {*} */ m) => M.charmReady(m, now))
       && this.canCelebrate() && M.autoCharm(this.s, now);
   }
 
   /** @param {number} now */
   tryAmbientSignature(now) {
-    if (now < this.socialAt || shared(FX_OFF) === true || !this.s.list.length) return false;
+    if (this.s.taskMarch || now < this.socialAt || shared(FX_OFF) === true || !this.s.list.length) return false;
     const kind = this.canCelebrate() ? M.ambientSignature(this.s, now, this.socialCursor) : null;
     this.socialAt = now + (kind ? SOCIAL_GAP : SOCIAL_RETRY);
     if (kind) this.socialCursor = (M.KINDS.indexOf(kind) + 1) % M.KINDS.length;
@@ -348,7 +449,8 @@ export default class Mascots extends View {
 
   sharedSignature() {
     const kudos = this.spot === "panel" ? shared(KUDOS) : "";
-    return `${shared(ACTIVE_SPOTS) ?? ""}|${shared(ROSTER) ?? ""}|${shared(TRANSIT(this.spot)) ?? ""}|${shared(SUMMON) ?? ""}|${kudos ?? ""}|${shared(FX_OFF) === true}|${this.shown()}|${shared(TERMINAL_FOCUSED) === true}`;
+    const task = shared(TASK_BOSS);
+    return `${shared(ACTIVE_SPOTS) ?? ""}|${shared(ROSTER) ?? ""}|${shared(TRANSIT(this.spot)) ?? ""}|${shared(SUMMON) ?? ""}|${kudos ?? ""}|${shared(FX_OFF) === true}|${this.shown()}|${shared(TERMINAL_FOCUSED) === true}|${task ?? ""}`;
   }
 
   // Cross-window state lives in `shared`; apply it a frame later, so render()
@@ -468,6 +570,7 @@ export default class Mascots extends View {
   /** @param {*} m @param {number} now */
   poke(m, now) {
     const previous = this.s.signature;
+    if (this.s.taskMarch) { M.pet(this.s, m, now); return; }
     M.poke(this.s, m, now, Math.random, shared(FX_OFF) !== true);
     if (this.s.signature !== previous) this.socialAt = now + SOCIAL_GAP;
   }
@@ -639,6 +742,47 @@ export default class Mascots extends View {
       }
     }
     return out;
+  }
+
+  taskBossArt() {
+    const raid = this.raid;
+    if (!raid || (raid.board.phase === "done" && raid.defeatedAt == null)) return [];
+    const { board } = raid, shield = board.phase === "waiting", burst = this.raidBurst;
+    const hue = burst ? "#a1f1bb" : shield ? "#ffc071" : "#d5a0ff";
+    const x = this.raidTarget().x - RAID_W / 2;
+    const badge = div().id("task-boss").absolute().left(x).top(3).w(RAID_W).h(69)
+      .tooltip(shield && board.reason ? `${board.request} — ${board.reason}` : board.request)
+      .child(div().h(16).w_full().text_center().text_size(10).font_semibold().text_color(hue)
+        .child(burst ? "VICTORY" : shield ? "WAITING" : "TASK BOSS"))
+      .child(div().absolute().left(5).right(5).top(18).h(5).rounded(2).bg("#2b2038")
+        .child(div().h(5).w(Math.round((RAID_W - 10) * board.hp / 100)).rounded(2).bg(hue)))
+      .when(!burst, (el) => el
+        .when(shield, (e) => e.child(div().absolute().left(27).top(25).w(50).h(48).rounded(24)
+          .border(1).border_color(hue).bg("#ffc07122")))
+        .child(image(`${ICONS}/task-boss.svg`).absolute().left(31).top(30).w(42).h(35)))
+      .when(burst, (el) => el.children([[26, 41], [42, 29], [52, 47], [65, 31], [75, 43], [60, 62]]
+        .map(([px, py], i) => div().absolute().left(px).top(py).size(i % 2 ? 5 : 4)
+          .bg(i % 2 ? hue : "#ffe6a1").loop("opacity", { from: 0.3, to: 1, period: 330 + i * 50, easing: "ease-in-out" }))));
+    return [badge];
+  }
+
+  taskBossShot() {
+    if (!this.raidShot || shared(FX_OFF) === true) return [];
+    const { shot, at, from, target, phase } = this.raidShot;
+    const point = phase === "ready" ? from : target;
+    /** @type {Movement} */
+    const flight = { duration: RAID_BOLT_FLIGHT, easing: "linear" };
+    // At any distance the bolt visibly travels from the mascot to the boss.
+    // Close casts can also use the baked art without blowing up the sprite.
+    return [
+      ...(shot ? [image(`${DIR}/aim/${shot.skill}-${shot.index}.webp`).id(`task-cast-${at}`)
+        .absolute().left(shot.start.x).top(shot.start.y).w(shot.w * shot.scale).h(shot.h * shot.scale)] : []),
+      div().id(`task-bolt-${at}`).absolute().left(point.x - 3).top(point.y - 3).size(7)
+        .transition("left", flight).transition("top", flight).rounded(3)
+        .bg("#fff0b8").border(1).border_color("#df93ff").opacity(phase === "hit" ? 0 : 1),
+      ...(phase === "hit" ? [div().id(`task-hit-${at}`).absolute().left(target.x - 17).top(target.y - 17).size(34)
+        .rounded(17).border(2).border_color("#ffe18b").bg("#ffbb702f").opacity(0.85)] : []),
+    ];
   }
 
   // Subtle neon sparkle pops when a mascot eats a mushroom or mini bug.
@@ -839,7 +983,7 @@ export default class Mascots extends View {
   }
 
   render(cx) {
-    if (this.launcher) return div();
+    if (this.launcher || this.spacer) return div();
     this.sync(cx);
     const preload = this.warm
       ? div().absolute().left(0).top(0).w(1).h(1).overflow_hidden().opacity(0).children([
@@ -870,8 +1014,10 @@ export default class Mascots extends View {
         .absolute().left(Math.max(0, Math.min(this.s.width - M.PROP, this.s.fieldMushroom.x - M.PROP / 2)))
         .top(Math.max(0, M.floorHeight(this.s) - M.PROP - 3)).size(M.PROP)))
       .children(this.areaSpell())
+      .when(this.spot === "panel", (el) => el.children(this.taskBossArt()))
       .children(this.signatureBadge())
       .children(order.flatMap((m) => this.mascot(m)))
+      .when(this.spot === "panel", (el) => el.children(this.taskBossShot()))
       .children(this.charmEffect())
       .when(Boolean(this.s.garden), (el) => el.children(this.popEffects()))
       .when(this.s.patrol || this.s.combat, (el) => el.children(this.volleyEffect()));

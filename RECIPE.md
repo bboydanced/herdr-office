@@ -9,6 +9,16 @@ plans, hires other agents (whichever agent CLIs you have installed) into
 Herdr terminals, follows each piece of the work on a whiteboard, checks it
 itself, and reports back to you.
 
+When the right panel is open, the active space's work appears as a Task Boss
+at the bottom right. Mascots use the pipes to join the fight, line up in
+front of the boss, and pause their usual hopping and sparring until it ends.
+No team lead is required: overlapping direct agent turns share one fight and take off HP
+as they finish. Victory there means the turns ended, not that their output
+passed review. For requests sent through the team lead, reviewed pieces
+chip away at HP and `office.stage=done` triggers victory. Waiting for you
+raises a shield in either mode. If you kept a custom `boss.md` on update,
+add `waiting` and `done` from the bundled playbook for lead-run requests.
+
 ![Herdr Office](preview.png)
 
 ## Install

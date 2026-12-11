@@ -202,6 +202,12 @@
                     }
                   ],
                   "active": "files"
+                },
+                {
+                  "id": "panel-mascot-floor",
+                  "type": "block",
+                  "content": { "mod": "office-mascots", "props": { "spacer": true } },
+                  "size": { "px": 92 }
                 }
               ],
               "size": {

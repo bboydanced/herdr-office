@@ -12,10 +12,10 @@
 // git marks. Typing finds a file anywhere in the repo. A file opens in the
 // office's file window (viewer.js: read, edit, save, send to an agent).
 // Right-click a file or folder (or ALL FILES, for the root) for the card menu:
-// open, edit, copy its path, make, rename (typed in the row) or trash it.
+// open (in the window or a Herdr tab), edit, copy its path, make, rename or trash it.
 //
-// With props { viewer: true } this mod is that window; with { role: "menu" }
-// a Changes menu, with { role: "diff" } the diff tab.
+// With props { viewer: true } this mod is that window; with { role: "file" }
+// a single-file tab; with { role: "menu" } a menu, or { role: "diff" } a diff tab.
 //
 // The folder listing is Herdr's `files` mod's (Apache-2.0).
 import { View, div, svg } from "gpui-kit";
@@ -24,6 +24,7 @@ import { exec, focused, openOverlay, panes, props, setShared, settings, shared, 
 import { LAMP, ink } from "./card.js";
 import { ALL_FILES, ASK, CLOSED, LISTING, MOVE, NEW_FILE, NEW_FOLDER, OPEN, REPLACE, TRASH, joinPath, nameProblem, opensOutside, parentOf, STAMPS, ago, changedDirs, changedList, mergeChanges, parseAll, parseListing, parseNameStatus, parseStamps, parseStatus, parseWorktrees, perlProg, rankFiles, replacePlan, rgArgs, parseRgJson, splitPath, fileUrl, isHtmlFile } from "./lib.js";
 import { Viewer } from "./viewer.js";
+import { fileTabSource, openFileTab } from "./file-tab.js";
 import { openBrowserPane } from "./browser.js";
 import { Panel } from "./changes/panel.js";
 import { Menu } from "./changes/menu.js";
@@ -52,7 +53,8 @@ function place(follow) {
   if (follow === "pane") {
     const f = focused();
     const p = f?.pane ? panes().find((x) => x.pane === f.pane) : null;
-    return { on, folder: p?.cwd || f?.cwd || space?.folder || "" };
+    const file = p?.mod === "office-files" ? fileTabSource(f.tab) : null;
+    return file ? { on: file.on, folder: file.root } : { on, folder: p?.cwd || f?.cwd || space?.folder || "" };
   }
   const tabs = new Set((space?.tabs ?? []).map((c) => c.id));
   return { on, folder: space?.folder || panes().find((p) => tabs.has(p.tab) && p.cwd)?.cwd || "" };
@@ -61,8 +63,9 @@ function place(follow) {
 export default class OfficeFiles extends View {
   init(_props, cx) {
     this.lucky = new Lucky(new Effects(() => shared(FX_OFF) === true));
-    if (props()?.viewer) { this.viewer = new Viewer(cx); return; }
-    const role = props()?.role;
+    const p = props();
+    const role = p?.role;
+    if (p?.viewer || role === "file") { this.viewer = new Viewer(cx, role === "file" ? p : null); return; }
     if (role === "menu" || role === "diff") { this.part = role === "menu" ? new Menu() : new DiffView(); this.part.init(cx); return; }
     this.follow = localStorage.getItem(FOLLOW) === "pane" ? "pane" : "space";
     this.tops = new Map(); // [machine, folder] -> { root, on, git }
@@ -106,6 +109,7 @@ export default class OfficeFiles extends View {
       render: (cx) => this.renderFiles(cx),
       show: (cx) => this.refresh(cx),
       open: (dir, path, on) => this.open(dir, path, on),
+      openInTab: openFileTab,
       search: { render: (cx) => this.renderSearch(cx), show: (cx) => this.resolve(cx) },
     });
   }
@@ -114,7 +118,7 @@ export default class OfficeFiles extends View {
 
   // The file window going (its ✕, a layout switch): the panel opens a new one next time.
   async close() {
-    this.viewer?.closed();
+    this.viewer?.dispose();
   }
 
   reset() {
@@ -297,8 +301,10 @@ export default class OfficeFiles extends View {
     const ctx = this.ctx;
     if (!ctx) return;
     const abs = joinPath(dir, path), here = !ctx.on, inRoot = dir === ctx.root;
+    const space = spaces().find((s) => s.active)?.id;
     this.panel.popup([
       { label: "Open", icon: "file", run: () => this.open(dir, path) },
+      { label: "Open in tab", icon: "file", disabled: !space, run: () => openFileTab({ space, root: dir, path, on: ctx.on }) },
       { label: "Edit", icon: "diff", disabled: !here, run: () => this.open(dir, path, ctx.on, true) },
       { label: opensOutside(path) ? "Open in browser" : "Open in its app", icon: "cloud", disabled: !here, run: (cx) => this.outside(abs, cx) },
       ...(isHtmlFile(path) ? [{ label: "Open in browser pane", icon: "cloud", disabled: !here, run: (cx) => this.browserPane(abs, cx) }] : []),

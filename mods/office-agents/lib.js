@@ -365,13 +365,13 @@ export function bossStage(boss, crew, said) {
   const st = boss?.status ?? "idle";
   const live = st === "working" || st === "blocked";
   const busy = team.filter((a) => a.status === "working" || a.status === "blocked").length;
-  const blocked = st === "blocked" || team.some((a) => a.status === "blocked");
-  const told = BOSS_STAGES.includes(said) ? said : null;
+  const blocked = said === "waiting" || st === "blocked" || team.some((a) => a.status === "blocked");
+  const told = said === "done" || said === "waiting" ? "report" : BOSS_STAGES.includes(said) ? said : null;
   let stage;
   if (live || busy > 0) stage = told ?? (busy > 0 ? "hire" : team.length ? "review" : "plan");
   else if (told) stage = told === "plan" && st !== "done" ? "plan" : "report";
   else stage = team.length || st === "done" ? "report" : "plan";
-  return { stage, step: BOSS_STAGES.indexOf(stage), live: live || busy > 0, hired: team.length, busy, blocked };
+  return { stage, step: BOSS_STAGES.indexOf(stage), live: live || busy > 0 || said === "waiting", hired: team.length, busy, blocked };
 }
 
 const ROLE_WORDS = [

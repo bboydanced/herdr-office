@@ -18,14 +18,15 @@ const base = realpathSync(mkdtempSync(join(tmpdir(), "herdr-git-changes-ui-")));
 
 // --- the stand-in -------------------------------------------------------------
 
-// Copy the mod with its three runtime imports pointed at one stub module:
-// changes/ and the office-files modules it reaches (lib.js, preview.js, editing.js).
+// Copy the mod with its three runtime imports pointed at one stub module.
 const lib = join(base, "mod", "changes");
 mkdirSync(lib, { recursive: true });
 for (const f of readdirSync(modDir).filter((f) => f.endsWith(".js")))
   writeFileSync(join(lib, f), readFileSync(join(modDir, f), "utf8").replace(/from "(gpui-kit|gpui-base|herdr)"/g, 'from "./_stub.js"'));
-for (const f of ["lib.js", "preview.js", "card.js", "editing.js"])
+for (const f of readdirSync(filesDir).filter((f) => f.endsWith(".js")))
   writeFileSync(join(base, "mod", f), readFileSync(join(filesDir, f), "utf8").replace(/from "(gpui-kit|gpui-base|herdr)"/g, 'from "./changes/_stub.js"'));
+mkdirSync(join(base, "mod", "fx"));
+writeFileSync(join(base, "mod", "fx/assets.js"), readFileSync(join(filesDir, "fx/assets.js")));
 writeFileSync(join(lib, "_stub.js"), `
 const H = globalThis.__herdr;
 // Every element is a node that records its children, text and handlers; any builder call chains.
@@ -66,9 +67,11 @@ const state = () => ({ v: "", value() { return this.v; }, set_value(v) { this.v 
 export const InputState = { new: state }, TextareaState = { new: state };
 // The editor keeps its handlers and selection, so a test can type and see where the cursor went.
 export const EditorState = { new: (o = {}) => ({ ...state(), v: o.value ?? "", readonly: o.readonly, handlers: {}, range: null,
-  on(ev, fn) { this.handlers[ev] = fn; }, set_selected_range(r) { this.range = r; }, release() { this.released = true; } }) };
+  on(ev, fn) { this.handlers[ev] = fn; }, selected_range() { return this.range; }, set_selected_range(r) { this.range = r; }, release() { this.released = true; } }) };
 export const Editor = { new: (s) => { const e = el("editor"); e.props.state = [s]; return e; } };
 export const Input = { new: () => el("input") }, Textarea = { new: () => el("textarea") };
+export const Popover = { new: () => el("popover") }, TextView = { markdown: () => el("markdown") };
+export const agents = () => [], terminals = () => [], hc = async () => ({ code: 0 });
 export const spaces = () => H.spaces, panes = () => H.panes, focused = () => H.focused, layout = () => ({});
 export const theme = () => new Proxy({}, { get: (_t, k) => "#" + String(k).padEnd(6, "0").slice(0, 6) });
 export const settings = () => ({ zoom: 1, font_family: "Mono" });
@@ -80,7 +83,7 @@ export const notify = (n) => { H.notes.push(n); return ""; };
 export const openOverlay = (spec) => { H.overlays.push(spec); return "o1"; };
 export const closeOverlay = () => null;
 export const exec = (cmd, args, opts) => H.exec(cmd, args, opts);
-export const readTextFile = (p) => H.read(p);
+export const readTextFile = (p, opts) => H.read(p, opts);
 export const watchFolder = () => new Promise(() => {});
 export const nextCommand = () => new Promise(() => {});
 export const knownAgents = async () => H.known;
@@ -88,7 +91,7 @@ export const appHome = () => H.home;
 export const writeTextFile = async (p, text, expected) => { H.write(p, text, expected); return null; };
 `);
 
-globalThis.localStorage = { m: {}, getItem(k) { return this.m[k] ?? null; }, setItem(k, v) { this.m[k] = String(v); } };
+globalThis.localStorage = { m: {}, getItem(k) { return this.m[k] ?? null; }, setItem(k, v) { this.m[k] = String(v); }, removeItem(k) { delete this.m[k]; } };
 const env = { ...process.env, GIT_AUTHOR_NAME: "T", GIT_AUTHOR_EMAIL: "t@t", GIT_COMMITTER_NAME: "T", GIT_COMMITTER_EMAIL: "t@t", GIT_CONFIG_GLOBAL: "/dev/null", GIT_CONFIG_NOSYSTEM: "1" };
 const tasks = [];
 const H = globalThis.__herdr = {
@@ -555,6 +558,89 @@ await test("a picture opens as itself in the diff tab, copied under the app's fo
   H.shared["office-files.ask"] = null;
   click(tree, "gc-diff-open");
   assert.equal(H.shared["office-files.ask"].path, "logo.png", "Open asks the panel for the file window");
+});
+
+const { default: OfficeFiles } = await import(pathToFileURL(join(base, "mod/main.js")).href);
+let fileTabProps;
+await test("Files opens the window on click, or a reusable Herdr tab from the menu", async () => {
+  const terminal = { id: "tb1", name: "Terminal", active: true };
+  H.spaces = [{ id: "sp1", active: true, machine: null, folder: repo, tabs: [terminal] }];
+  H.panes = [{ pane: "p1", tab: "tb1", terminal: "t1", cwd: repo }];
+  H.focused = { space: "sp1", tab: "tb1", pane: "p1", terminal: "t1", cwd: repo };
+  H.currentProps = { tab: "files" };
+  H.shared["office-files.ask"] = null;
+  const host = new OfficeFiles(); host.init({}, cx);
+  host.setRoot({ root: repo, on: null, git: true }, cx);
+  await settle();
+  H.runs = [];
+  click(host.render(cx), "of-README.md");
+  assert.equal(H.overlays.at(-1).props.viewer, true);
+  assert.equal(H.shared["office-files.open"].path, "README.md");
+  assert.deepEqual(H.runs, []);
+
+  const chooseTab = async () => {
+    const row = byId(host.render(cx), "of-README.md");
+    row.handlers["mouse_down:right"]({}, cx);
+    chooseMenu(H.overlays.at(-1), "Open in tab");
+    host.render(cx); await settle();
+  };
+  await chooseTab();
+  fileTabProps = { role: "file", space: "sp1", root: repo, path: "README.md", on: null };
+  assert.deepEqual(H.runs, [["tab.new", { space: "sp1", name: "README.md", mod: "office-files", props: fileTabProps }]]);
+  assert.equal(H.overlays.at(-1).kind, "popup", "a menu, not another file window");
+  terminal.active = false;
+  H.spaces[0].tabs.push({ id: "tbFile", name: "README.md", active: true });
+  H.panes.push({ pane: "pFile", tab: "tbFile", mod: "office-files", terminal: null });
+  H.focused = { space: "sp1", tab: "tbFile", pane: "pFile" };
+  H.currentProps = fileTabProps;
+  const file = new OfficeFiles(); file.init({}, cx); await settle();
+  const view = file.render(cx);
+  assert.ok(byId(view, "ofv-body"));
+  assert.ok(!byId(view, "ofv-tabs"), "the native tab needs no floating-window bar");
+  assert.equal(file.viewer.tabs[0].text, "r\n");
+  H.shared["office-files.open"] = { root: repo, path: "src/app.ts", seq: 123 };
+  file.render(cx);
+  assert.equal(file.viewer.tabs.length, 1, "window requests don't leak into the tab");
+  assert.equal(file.viewer.tabs[0].path, "README.md");
+  H.runs = [];
+  H.currentProps = { tab: "files" };
+  await chooseTab();
+  assert.deepEqual(H.runs, [["tab.select", { id: "tbFile" }]]);
+
+  // Changes keeps its diff on the normal click, and offers the file in its own tab too.
+  host.panel.setTab("changes", cx); await settle();
+  byId(host.render(cx), "row-src/app.ts").handlers["mouse_down:right"]({}, cx);
+  chooseMenu(H.overlays.at(-1), "Open in tab");
+  host.render(cx); await settle();
+  assert.equal(H.runs.at(-1)[0], "tab.new");
+  assert.equal(H.runs.at(-1)[1].props.path, "src/app.ts");
+});
+
+await test("a tab's draft can be restored without silently overwriting a newer file", async () => {
+  const path = join(repo, "README.md");
+  H.currentProps = fileTabProps;
+  const file = new OfficeFiles(); file.init({}, cx); await settle();
+  const tab = file.viewer.tabs[0];
+  click(file.render(cx), "ofv-edit");
+  tab.editor.set_value("my draft\n");
+  tab.editor.handlers.change({}, cx);
+  await file.close();
+  assert.equal(readFileSync(path, "utf8"), "r\n");
+  writeFileSync(path, "agent edit\n");
+  const reopened = new OfficeFiles(); reopened.init({}, cx); await settle();
+  const view = reopened.render(cx);
+  click(view, "ofv-restore");
+  assert.equal(reopened.viewer.tabs[0].editor.value(), "my draft\n");
+  assert.ok(byId(reopened.render(cx), "ofv-stale"));
+  click(reopened.render(cx), "ofv-save"); await settle();
+  assert.equal(readFileSync(path, "utf8"), "agent edit\n");
+  await reopened.close();
+  const again = new OfficeFiles(); again.init({}, cx); await settle();
+  click(again.render(cx), "ofv-restore");
+  assert.ok(byId(again.render(cx), "ofv-stale"), "closing again does not accept the agent's version as the draft base");
+  click(again.render(cx), "ofv-mine"); await settle();
+  assert.equal(readFileSync(path, "utf8"), "my draft\n");
+  assert.equal(localStorage.getItem("file-tab.draft"), null);
 });
 
 rmSync(base, { recursive: true, force: true });
