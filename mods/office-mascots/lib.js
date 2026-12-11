@@ -12,6 +12,14 @@ import { FIELD_H, GROUND_DEPTH, GROUND_PORTS, PANE_PORTAL_PORT, PIPE_MIN_W, SIDE
 import { aimSpell, pickSpell } from "./spells.js";
 
 export const KINDS = ["crab", "cat", "dragon", "whale", "llama", "grok"];
+export const SIGNATURES = /** @type {const} */ ({
+  crab: { name: "High Five", color: "#ff9a73", reply: "happy", delay: 0 },
+  cat: { name: "Catwalk", color: "#fface8", reply: "pet", delay: 240 },
+  dragon: { name: "Toast Time", color: "#ffbe5c", reply: "happy", delay: 360 },
+  whale: { name: "Bubble Wash", color: "#8deeff", reply: "jiggle", delay: 360 },
+  llama: { name: "Llama Radio", color: "#dfadff", reply: "jiggle", delay: 240 },
+  grok: { name: "Pocket Aurora", color: "#94ffd0", reply: "wow", delay: 240 },
+});
 export const GAP = 6;                         // points between two towers
 export const HOLD = 380;                      // a press held this long, still, is a pet
 export const DRAG = 4;                        // a press moved this far is a drag
@@ -52,7 +60,18 @@ const MINI_BACK = [8_000, 18_000];            // until a eaten little agent is b
 const REACH = 22;                             // what a landing covers either side of it
 export const GROW = 0.25;                     // a mushroom eaten makes a mascot this much bigger
 export const BIG = 1.5;                       // and no bigger
-export const MUSHROOM_MS = 20_000;            // mushroom growth wears off so sizes stay balanced
+export const MUSHROOM_MS = 20_000;            // mushroom growth and its unused charm wear off together
+const CHARM_RANGE = 150;
+const CHARM_READY = 48;
+export const CHARM_FLIGHT = 380;
+const CHARM_POP = 480;
+export const FROG_MS = 920;
+export const SURF_MS = 560;
+const GATE_TRAVEL = 300;
+export const MUSHROOM_SPELLS = /** @type {const} */ (["wave", "portal", "polymorph", "kiss"]);
+export const CHARGE_SHOW_MS = 2200;
+const CHARGE_COOLDOWN_MS = 32_000;
+const CHARM_MEET = 96;
 export const POP_MS = 650;                    // sparkle pop-up duration on mushroom/bug eat
 // The Mario bits: a pipe on the floor that grows mushrooms, and stone blocks
 // over the strip that a head-butt opens, dropping a mushroom it held.
@@ -106,7 +125,8 @@ function makeMascot(kind, now, rand) {
   return {
     kind, x: 0, lift: 0, on: null, face: rand() < 0.5 ? "l" : "r", clip: "idle", serial: 0, until: 0,
     pokes: 0, lastPoke: 0, asleep: false, napAt: now + between(AWAKE, rand()), wakeAt: 0,
-    walk: null, slide: false, fall: false, held: false, hop: null, hopAt: 0, scale: 1,
+    walk: null, slide: false, fall: false, held: false, hop: null, hopAt: 0, scale: 1, bigUntil: 0,
+    charmReady: false, charmShowUntil: 0, nextMushroomCharge: 0, mushroomSpell: "kiss",
   };
 }
 
@@ -168,6 +188,9 @@ export function revive(saved, now, rand = Math.random, opts = {}) {
   if (!Number.isFinite(s.crossWarpAt)) s.crossWarpAt = now + CROSS_WARP_AGAIN;
   s.departures = [];
   s.pops = [];
+  delete s.signature;
+  delete s.charm;
+  delete s.fieldMushroom;
   if (!Number.isFinite(s.popSeq)) s.popSeq = 0;
   const blocks = Array.isArray(s.blocks) && s.blocks.length === BLOCKS.length
     && s.blocks.every((b) => Number.isFinite(b.f) && Number.isFinite(b.h) && Number.isFinite(b.back));
@@ -253,6 +276,7 @@ export function resize(s, width, h, now) {
   const was = s.width;
   s.width = width;
   s.h = h;
+  delete s.charm; // its native flight uses the old stage coordinates
   s.list.forEach((m) => { stop(s, m, now); m.slide = m.fall = false; });
   if (was < room(s)) { spread(s); return true; }
   for (const m of grounded(s)) m.x = clamp((mid(m) * width) / was - box(m).x - box(m).w / 2, lo(m), hi(s, m));
@@ -292,19 +316,332 @@ function stop(s, m, now) {
 
 const awake = (m, now, rand) => { m.asleep = false; m.napAt = now + between(AWAKE, rand()); };
 
+// These short scenes reuse one-shot clips. Never interrupt a move, a tower,
+// or any other scene on the strip.
+/** @param {*} s @param {*} m */
+const sceneReady = (s, m) => m.clip === "idle" && !m.asleep && !m.held && !m.walk
+  && !m.hop && !m.lift && !m.fall && !m.slide && !m.warp && alone(s, m);
+/** @param {*} s */
+const sceneFree = (s) => s.width > 0 && s.h > 0 && !s.charm && !s.encounter && !s.encounters?.length
+  && !s.list.some((/** @type {*} */ m) => m.held || m.clip === "special" || m.clip === "happy");
+
+/** @param {*} s @param {*} actor */
+function signaturePartner(s, actor, range = 72) {
+  let partner = null, nearest = range;
+  for (const m of s.list) {
+    if (m === actor || !sceneReady(s, m) || encounterOf(s, m)) continue;
+    const gap = Math.abs(mid(m) - mid(actor));
+    if (gap > 0 && gap <= nearest) { partner = m; nearest = gap; }
+  }
+  return partner;
+}
+
+/** @param {*} s @param {*} actor @param {number} now @param {boolean} [asked] */
+function showSignature(s, actor, now, asked = false) {
+  if (!asked && (!sceneFree(s) || !sceneReady(s, actor))) return false;
+  if (actor.held || actor.asleep || actor.warp || !alone(s, actor)) return false;
+  const partner = signaturePartner(s, actor);
+  if (partner) {
+    actor.face = mid(actor) < mid(partner) ? "r" : "l";
+    partner.face = actor.face === "r" ? "l" : "r";
+  }
+  const { delay, reply } = SIGNATURES[/** @type {keyof typeof SIGNATURES} */ (actor.kind)];
+  play(actor, "special", now);
+  if (partner) play(partner, delay ? "ask" : reply, now);
+  s.signature = { kind: actor.kind, serial: actor.serial, until: actor.until,
+    partner: partner?.kind, partnerSerial: partner?.serial, at: partner && delay ? now + delay : 0 };
+  return true;
+}
+
+// Start after the last featured species, skipping absent or busy mascots.
+/** @param {*} s @param {number} now @param {number} [start] @returns {string | null} */
+export function ambientSignature(s, now, start = 0) {
+  if (!sceneFree(s)) return null;
+  for (let n = 0; n < KINDS.length; n++) {
+    const kind = KINDS[(start + n) % KINDS.length];
+    const actor = s.list.find((/** @type {*} */ m) => m.kind === kind);
+    if (actor && showSignature(s, actor, now)) return kind;
+  }
+  return null;
+}
+
+/** @param {*} s @param {number} now */
+export function activeSignature(s, now) {
+  const trick = s.signature;
+  if (!trick || now >= trick.until) return null;
+  const actor = s.list.find((/** @type {*} */ m) => m.kind === trick.kind);
+  return actor && actor.serial === trick.serial && !actor.held && !actor.warp ? trick : null;
+}
+
+/** @param {*} m @param {*} trick */
+function performingSignature(m, trick) {
+  return trick && ((m.kind === trick.kind && m.serial === trick.serial)
+    || (m.kind === trick.partner && m.serial === trick.partnerSerial));
+}
+
+/** @param {*} s @param {number} now @param {boolean} visible */
+function advanceSignature(s, now, visible) {
+  if (!s.signature) return false;
+  const trick = activeSignature(s, now);
+  if (!trick) { delete s.signature; return true; }
+  if (!trick.at || now < trick.at) return false;
+  trick.at = 0;
+  if (!visible) return false;
+  const partner = s.list.find((/** @type {*} */ m) => m.kind === trick.partner);
+  if (!partner || partner.serial !== trick.partnerSerial || encounterOf(s, partner)) return false;
+  const reply = trick.kind === "whale" && partner.kind === "cat"
+    ? "special" : SIGNATURES[/** @type {keyof typeof SIGNATURES} */ (trick.kind)].reply;
+  play(partner, reply, now);
+  trick.partnerSerial = partner.serial;
+  return true;
+}
+
+/** @param {*} s @param {number} now */
+export function cheer(s, now) {
+  if (!sceneFree(s)) return false;
+  const m = s.list.find((/** @type {*} */ m) => sceneReady(s, m));
+  if (!m) return false;
+  play(m, "happy", now);
+  return true;
+}
+
+// One mushroom gives one charge. Recharging never stacks shots.
+/** @param {*} m @param {number} now */
+export const charmReady = (m, now) => m.charmReady === true && now < m.bigUntil;
+
+/** @param {{mushroomSpell?: string}} m */
+export function mushroomSpellOf(m) {
+  const spell = m.mushroomSpell;
+  return spell === "polymorph" || spell === "wave" || spell === "portal" ? spell : "kiss";
+}
+
+/** @param {*} s @param {*} m @param {number} now */
+export function frogForm(s, m, now) {
+  const shot = s.charm;
+  return shot?.spell === "polymorph" && shot.phase === "hit" && shot.transformed
+    && shot.target === m.kind && shot.serial === m.serial && now < shot.at && !m.held && !m.warp;
+}
+
+/** @param {*} s @param {*} m @param {number} now */
+export function surfing(s, m, now) {
+  const surf = s.charm?.riders?.[m.kind];
+  return Boolean(surf && surf.serial === m.serial && now < surf.until && !m.held && !m.warp);
+}
+
+/** @param {*} s @param {*} m */
+export function gateTravel(s, m) {
+  const shot = s.charm;
+  return shot?.spell === "portal" && shot.phase === "flight" && shot.caster === m.kind && shot.serial === m.serial;
+}
+
+/** @param {*} s @param {*} m */
+const charmFree = (s, m) => !m.asleep && !m.held && !m.warp && !m.walk && !m.hop && !m.lift
+  && !m.slide && !m.fall && alone(s, m) && !encounterOf(s, m);
+
+/** @param {*} s @param {*} m @param {number} now @param {boolean} [asked] */
+export function castCharm(s, m, now, asked = false) {
+  if (s.charm || !charmReady(m, now) || now < (m.charmShowUntil ?? 0) || !charmFree(s, m) || s.width < 32) return false;
+  if (!asked && m.clip !== "idle" && m.clip !== "happy") return false;
+  const spell = mushroomSpellOf(m);
+  if (spell === "wave") return castWave(s, m, now);
+  if (spell === "portal") return castGate(s, m, now);
+  const target = signaturePartner(s, m, CHARM_RANGE);
+  if (!asked && !target) return false;
+  const x = mid(m), y = Math.max(14, floorHeight(s) - 22 * mascotScale(s, m));
+  const toward = target ? mid(target) > x : x < s.width / 2;
+  m.face = toward ? "r" : "l";
+  const fromX = clamp(x + (toward ? 9 : -9), 12, s.width - 12);
+  const toX = target ? mid(target) : clamp(x + (toward ? 82 : -82), 12, s.width - 12);
+  if (target) { target.face = toward ? "l" : "r"; play(target, "ask", now); }
+  startMushroomShot(s, m, now, { spell, fromX, toX, y, target: target?.kind, serial: target?.serial, transformed: false });
+  return true;
+}
+
+/** @param {*} s @param {*} m @param {number} now @param {*} shot */
+function startMushroomShot(s, m, now, shot) {
+  m.charmReady = false;
+  delete m.charmSeeking;
+  play(m, "happy", now);
+  s.charm = { id: `${m.kind}-${m.serial}`, phase: "ready", at: now + CHARM_READY,
+    caster: m.kind, ...shot };
+}
+
+/** @param {*} s @param {*} m @param {number} now */
+function castWave(s, m, now) {
+  const x = mid(m), centre = x > s.width / 3 && x < s.width * 2 / 3;
+  const right = x <= s.width / 2;
+  const fromX = centre ? x : (right ? 0 : s.width);
+  const toX = right ? s.width : 0;
+  const otherX = centre ? (right ? 0 : s.width) : null;
+  const span = Math.abs(toX - fromX); // the longer branch sets a shared speed
+  m.face = right ? "r" : "l";
+  startMushroomShot(s, m, now, { spell: "wave", fromX, toX, otherX, span,
+    ms: Math.round(clamp(span * 2.2, 1000, 1750)), riders: {} });
+  return true;
+}
+
+/** @param {*} s @param {*} shot @param {number} now */
+function advanceWave(s, shot, now) {
+  if (shot.phase === "ready") {
+    shot.phase = "flight";
+    shot.end = now + shot.ms;
+    shot.hits = s.list.filter((/** @type {*} */ m) => m.kind !== shot.caster && sceneReady(s, m))
+      .map((/** @type {*} */ m) => ({ kind: m.kind, serial: m.serial, x: mid(m),
+        at: now + clamp(Math.round(Math.abs(mid(m) - shot.fromX) / shot.span * shot.ms), 1, shot.ms) }))
+      .sort((/** @type {*} */ a, /** @type {*} */ b) => a.at - b.at);
+    shot.at = shot.hits[0]?.at ?? shot.end;
+    return;
+  }
+  for (const kind of Object.keys(shot.riders)) {
+    if (shot.riders[kind].until <= now) delete shot.riders[kind];
+  }
+  if (shot.phase === "wash" && now >= shot.clearAt) { delete s.charm; return; }
+  while (shot.hits.length && shot.hits[0].at <= now) {
+    const hit = shot.hits.shift();
+    const m = s.list.find((/** @type {*} */ candidate) => candidate.kind === hit.kind);
+    if (!m || m.serial !== hit.serial || !charmFree(s, m) || Math.abs(mid(m) - hit.x) > 24) continue;
+    play(m, "happy", now);
+    shot.riders[m.kind] = { serial: m.serial, until: now + SURF_MS };
+  }
+  if (shot.phase === "flight" && now >= shot.end) {
+    shot.phase = "wash";
+    shot.clearAt = now + SURF_MS;
+  }
+  shot.at = Math.min(shot.phase === "wash" ? shot.clearAt : (shot.hits[0]?.at ?? shot.end),
+    ...Object.keys(shot.riders).map((kind) => shot.riders[kind].until));
+}
+
+// Pick the farthest gap across the midpoint of the same strip. Occupied
+// ground and moving neighbours count; nobody gets moved to make the exit fit.
+/** @param {*} s @param {*} m @param {number} now @param {number} [preferred] */
+function gateLanding(s, m, now, preferred) {
+  const body = box(m), radius = body.w * mascotScale(s, m) / 2;
+  const min = radius + 8, max = s.width - min, from = mid(m);
+  /** @type {[number, number][]} */
+  const blocked = grounded(s).filter((/** @type {*} */ o) => o !== m).map((/** @type {*} */ o) => {
+    const end = mid(o), start = end - o.x + xAt(o, now);
+    const pad = radius + box(o).w * mascotScale(s, o) / 2 + GAP;
+    return [Math.min(start, end) - pad, Math.max(start, end) + pad];
+  });
+  const spots = preferred === undefined ? [min, max, ...blocked.flat()] : [preferred];
+  const toRight = from <= s.width / 2;
+  return spots.filter((x) => x >= min && x <= max && Math.abs(x - from) >= 32
+    && (toRight ? x > s.width / 2 : x < s.width / 2)
+    && !blocked.some(([left, right]) => x > left && x < right))
+    .sort((a, b) => Math.abs(b - from) - Math.abs(a - from))[0];
+}
+
+/** @param {*} s @param {*} m @param {number} now */
+function castGate(s, m, now) {
+  const toX = gateLanding(s, m, now);
+  if (toX === undefined) return false;
+  const fromX = mid(m);
+  m.face = toX > fromX ? "r" : "l";
+  startMushroomShot(s, m, now, { spell: "portal", fromX, toX, ms: GATE_TRAVEL });
+  s.charm.serial = m.serial;
+  return true;
+}
+
+/** @param {*} s @param {*} shot @param {number} now */
+function advanceGate(s, shot, now) {
+  const m = s.list.find((/** @type {*} */ candidate) => candidate.kind === shot.caster);
+  if (!m || shot.phase === "hit" || shot.serial !== m.serial || !charmFree(s, m)) { delete s.charm; return; }
+  if (shot.phase === "ready") {
+    shot.phase = "flight";
+    shot.at = now + shot.ms;
+    return;
+  }
+  const landing = gateLanding(s, m, now, shot.toX);
+  if (landing !== undefined) {
+    m.x += landing - mid(m);
+    m.face = shot.toX > shot.fromX ? "l" : "r";
+    play(m, "happy", now);
+  }
+  shot.phase = "hit";
+  shot.at = now + CHARM_POP;
+}
+
+/** @param {*} s @param {*} m @param {*} target @param {number} now */
+function walkToCompanion(s, m, target, now) {
+  const from = mid(m), toward = mid(target) > from ? 1 : -1;
+  const x = clamp(m.x + mid(target) - from - toward * (CHARM_MEET - 14), lo(m), hi(s, m));
+  const step = x - m.x;
+  if (step * toward < 4) return false;
+  const blocked = grounded(s).some((/** @type {*} */ other) => {
+    if (other === m || other === target || other.lift || other.warp) return false;
+    const end = mid(other), start = end - other.x + xAt(other, now);
+    const pad = (box(m).w * mascotScale(s, m) + box(other).w * mascotScale(s, other)) / 2 + GAP;
+    return Math.max(from, from + step) > Math.min(start, end) - pad
+      && Math.min(from, from + step) < Math.max(start, end) + pad;
+  });
+  if (blocked) return false;
+  m.walk = { from: m.x, t0: now, ms: Math.max(180, Math.round(Math.abs(step) / APPROACH * 1000)) };
+  m.charmSeeking = target.kind;
+  m.x = x;
+  m.face = toward > 0 ? "r" : "l";
+  play(m, "walk", now);
+  return true;
+}
+
+/** @param {*} s @param {number} now */
+export function autoCharm(s, now) {
+  if (s.charm || s.signature || s.list.some((/** @type {*} */ m) => m.held)) return false;
+  for (const m of s.list) {
+    if (!charmReady(m, now) || now < (m.charmShowUntil ?? 0) || !sceneReady(s, m) || encounterOf(s, m)) continue;
+    const partner = signaturePartner(s, m, s.width);
+    if (!partner) continue;
+    if (Math.abs(mid(partner) - mid(m)) <= CHARM_MEET) {
+      if (castCharm(s, m, now)) return true;
+    } else if (walkToCompanion(s, m, partner, now)) return true;
+  }
+  return false;
+}
+
+/** @param {*} s @param {number} now @param {boolean} visible */
+function advanceCharm(s, now, visible) {
+  const shot = s.charm;
+  if (!shot || now < shot.at) return false;
+  if (!visible) { delete s.charm; return true; }
+  if (shot.spell === "wave") { advanceWave(s, shot, now); return true; }
+  if (shot.spell === "portal") { advanceGate(s, shot, now); return true; }
+  if (shot.phase === "poof") delete s.charm;
+  else if (shot.phase === "hit") {
+    if (shot.transformed) { shot.phase = "poof"; shot.at = now + 220; }
+    else delete s.charm;
+  } else if (shot.phase === "ready") {
+    shot.phase = "flight";
+    shot.at = now + CHARM_FLIGHT;
+  } else {
+    const target = s.list.find((/** @type {*} */ m) => m.kind === shot.target);
+    if (target && target.serial === shot.serial && charmFree(s, target) && Math.abs(mid(target) - shot.toX) < 18) {
+      if (shot.spell === "polymorph") {
+        play(target, "wow", now);
+        shot.serial = target.serial;
+        shot.transformed = true;
+      } else play(target, "pet", now);
+    }
+    shot.phase = "hit";
+    shot.at = now + (shot.transformed ? FROG_MS : CHARM_POP);
+  }
+  return true;
+}
+
 // ---- what you do to them ----
 
 // A click. Woken, it sulks; else each poke within POKE_RESET of the last goes
 // further: delight (or its own trick), a jiggle, a puzzled "?", a startled "!",
 // and at the fifth it sulks and the count starts over.
-export function poke(s, m, now, rand = Math.random) {
+export function poke(s, m, now, rand = Math.random, signature = false) {
+  const warping = Boolean(m.warp);
   stop(s, m, now);
   m.slide = m.fall = false;
   if (m.asleep) { awake(m, now, rand); m.pokes = 0; return play(m, "sulk", now); }
   awake(m, now, rand);
+  if (signature && !warping && signaturePartner(s, m, CHARM_MEET) && castCharm(s, m, now, true)) return;
   if (now - m.lastPoke > POKE_RESET) m.pokes = 0;
   m.pokes++;
   m.lastPoke = now;
+  if (m.pokes === 1 && signature && !warping && showSignature(s, m, now, true)) return;
   const clip = m.pokes === 1 ? (rand() < 0.5 ? "special" : "happy") : ["jiggle", "ask", "wow", "sulk"][m.pokes - 2];
   if (m.pokes >= 5) m.pokes = 0;
   play(m, clip, now);
@@ -494,10 +831,13 @@ export function sendToSpot(s, toSpot, toPort, now, rand = Math.random, opts = {}
   const port = ports[entrancePort];
   if (!port) return false;
   const force = Boolean(opts?.force);
+  const trick = activeSignature(s, now);
   /** @type {*[]} */
   const candidates = s.list.filter((/** @type {*} */ m) =>
     !m.held && !m.asleep && !m.fall && !m.warp && alone(s, m)
-    && (force || (!m.lift && !encounterRole(s, m) && (!m.hop || m.hop === "to"))));
+    && (force || (!m.lift && !encounterRole(s, m) && !performingSignature(m, trick)
+      && m.kind !== s.fieldMushroom?.kind && !(Number.isFinite(s.fieldMushroomAt) && charmReady(m, now))
+      && (!m.hop || m.hop === "to"))));
   const pick = candidates.map((/** @type {*} */ m) => {
     const x = portStandX(m, port);
     return { m, x, distance: Math.abs(xAt(m, now) - x) };
@@ -522,6 +862,10 @@ export function receiveFromPipe(s, transfer, now, rand = Math.random) {
   const m = makeMascot(transfer.kind, now, rand);
   m.scale = Number.isFinite(transfer.scale) ? transfer.scale : 1;
   m.bigUntil = Number.isFinite(transfer.bigUntil) ? transfer.bigUntil : 0;
+  m.charmReady = transfer.charmReady === true && now < m.bigUntil;
+  m.charmShowUntil = transfer.charmShowUntil ?? 0;
+  m.nextMushroomCharge = transfer.nextMushroomCharge ?? 0;
+  m.mushroomSpell = mushroomSpellOf(transfer);
   m.bossMove = transfer.bossMove ?? null;
   if (transfer.face === "l" || transfer.face === "r") m.face = transfer.face;
   m.pokes = Number.isFinite(transfer.pokes) ? transfer.pokes : 0;
@@ -626,6 +970,10 @@ function advanceWarp(s, m, now) {
           at: now,
           scale: m.scale ?? 1,
           bigUntil: m.bigUntil ?? 0,
+          charmReady: charmReady(m, now),
+          charmShowUntil: m.charmShowUntil,
+          nextMushroomCharge: m.nextMushroomCharge,
+          mushroomSpell: mushroomSpellOf(m),
           bossMove: m.bossMove ?? null,
           face: m.face,
           pokes: m.pokes ?? 0,
@@ -694,6 +1042,13 @@ function syncEncounters(s) {
 /** @param {*} s @param {*} m */
 export function usedBossMove(s, m) {
   return encounterOf(s, m)?.used?.[m.kind] ?? null;
+}
+
+/** @param {*} s @param {*} m */
+export function shielding(s, m) {
+  const e = encounterOf(s, m);
+  if (e?.phase === "spar") return e.used?.[m.kind] === "shield";
+  return e?.phase === "air" && e.air?.step === "hit" && e.air.shot?.blocked === true && e.air.turn !== m.kind;
 }
 
 /** @param {*} s @param {number} now @param {() => number} rand @param {boolean} visible */
@@ -929,7 +1284,9 @@ function advanceEncounter(s, now, rand, visible) {
 // The terminal strip has no scenery: walk toward an edge, hop forward,
 // and turn around when there is little room left in that direction.
 /** @param {*} s @param {*} m */
-const patrolReady = (s, m) => !m.held && !m.asleep && !m.walk && !m.warp && m.clip === "idle" && alone(s, m);
+const patrolReady = (s, m) => !m.held && !m.asleep && !m.walk && !m.warp && m.clip === "idle" && alone(s, m)
+  && !(m.charmReady && s.list.length > 1)
+  && !s.list.some((/** @type {*} */ other) => other.charmReady && other.walk && other.charmSeeking === m.kind);
 
 /** @param {*} s @param {number} now @param {() => number} rand @param {boolean} visible */
 function patrol(s, now, rand, visible) {
@@ -995,15 +1352,63 @@ export function openGarden(s, now) {
   place(s);
 }
 
-/** @param {*} s @param {*} m @param {number} now */
-function gardenPickup(s, m, now) {
-  if (s.garden.mushroomAt !== -1 || m.on || m.lift || Math.abs(mid(m) - gardenLayout(s).pickup) > GARDEN_REACH) return false;
-  s.garden.mushroomAt = 0;
-  s.garden.crateAt = now + GARDEN_RECHARGE;
+// Pane and panel get their own occasional mushroom without the garden's
+// shelves. Give a grounded mascot a short anticipation beat before it eats.
+/** @param {*} s @param {number} now */
+export function openFieldMushrooms(s, now) {
+  s.fieldMushroomAt ??= now + (s.spot === "panel" ? 4200 : 2800);
+}
+
+/** @param {*} s @param {number} now @param {boolean} visible @param {() => number} rand */
+function tickFieldMushroom(s, now, visible, rand) {
+  if (!(now >= s.fieldMushroomAt)) return false;
+  visible = visible && !s.muteMushroomFX;
+  const snack = s.fieldMushroom;
+  if (snack) {
+    delete s.fieldMushroom;
+    const m = s.list.find((/** @type {*} */ o) => o.kind === snack.kind);
+    if (!visible || !m || snack.serial !== m.serial || !charmFree(s, m) || !canCharge(m, now)) {
+      s.fieldMushroomAt = now + 1600;
+      return true;
+    }
+    growFromMushroom(m, now, rand);
+    play(m, "happy", now);
+    s.fieldMushroomAt = now + between([22_000, 36_000], rand());
+    return true;
+  }
+  const caster = visible && !s.charm && !s.signature && s.width > 0
+    && s.list.filter((/** @type {*} */ m) => sceneReady(s, m) && !encounterOf(s, m) && canCharge(m, now))
+      .sort((/** @type {*} */ a, /** @type {*} */ b) => (a.nextMushroomCharge ?? 0) - (b.nextMushroomCharge ?? 0))[0];
+  if (!caster) { s.fieldMushroomAt = now + 1600; return false; }
+  play(caster, "ask", now);
+  s.fieldMushroom = { kind: caster.kind, serial: caster.serial, x: mid(caster) };
+  s.fieldMushroomAt = now + 650;
+  return true;
+}
+
+/** @param {*} m @param {number} now */
+const canCharge = (m, now) => !charmReady(m, now) && now >= (m.nextMushroomCharge ?? 0);
+
+/** @param {*} m @param {number} now @param {() => number} rand */
+function growFromMushroom(m, now, rand) {
+  if (!canCharge(m, now)) return;
   m.scale = Math.min(BIG, (m.scale ?? 1) + GROW);
   m.bigUntil = now + MUSHROOM_MS;
+  m.charmReady = true;
+  m.charmShowUntil = now + CHARGE_SHOW_MS;
+  m.nextMushroomCharge = now + CHARGE_COOLDOWN_MS;
+  m.mushroomSpell = MUSHROOM_SPELLS[Math.floor(rand() * MUSHROOM_SPELLS.length)] ?? MUSHROOM_SPELLS[0];
+}
+
+/** @param {*} s @param {*} m @param {number} now @param {() => number} rand */
+function gardenPickup(s, m, now, rand) {
+  if (s.garden.mushroomAt !== -1 || !canCharge(m, now) || m.on || m.lift || Math.abs(mid(m) - gardenLayout(s).pickup) > GARDEN_REACH) return false;
+  s.garden.mushroomAt = 0;
+  s.garden.crateAt = now + GARDEN_RECHARGE;
+  growFromMushroom(m, now, rand);
   s.popSeq = (s.popSeq ?? 0) + 1;
-  s.pops.push({ id: s.popSeq, x: gardenLayout(s).pickup, y: floorHeight(s) - 18, color: "#ffd477", kind: "grow", at: now });
+  s.pops.push({ id: s.popSeq, x: gardenLayout(s).pickup, y: floorHeight(s) - 18,
+    color: m.mushroomSpell === "polymorph" ? "#c6a0ff" : "#ff9bdb", kind: "grow", at: now });
   play(m, "happy", now);
   return true;
 }
@@ -1020,13 +1425,13 @@ function gardenJump(s, m, now) {
   play(m, "land", now);
 }
 
-/** @param {*} s @param {*} m @param {number} now */
-function advanceGardenHop(s, m, now) {
+/** @param {*} s @param {*} m @param {number} now @param {() => number} rand */
+function advanceGardenHop(s, m, now, rand) {
   if (!m.hop || m.held || now < m.hopAt) return false;
   const g = s.garden, { crate, shelves } = gardenLayout(s);
   switch (m.hop) {
     case "to":
-      if (m.gardenTarget === "pickup") { m.hop = null; gardenPickup(s, m, now); }
+      if (m.gardenTarget === "pickup") { m.hop = null; gardenPickup(s, m, now, rand); }
       else gardenJump(s, m, now);
       break;
     case "rise": {
@@ -1062,7 +1467,7 @@ function tickGarden(s, now, rand, visible) {
   if (g.crateAt && now >= g.crateAt) { g.crateAt = 0; changed = true; }
   for (const m of [...s.list]) {
     if (m.warp) { if (advanceWarp(s, m, now)) changed = true; }
-    else if (advanceGardenHop(s, m, now)) changed = true;
+    else if (advanceGardenHop(s, m, now, rand)) changed = true;
   }
   if (!s.list.length || gardenBusy(s)) return changed;
   if (now >= s.warpAt) {
@@ -1072,9 +1477,13 @@ function tickGarden(s, now, rand, visible) {
   }
   if (now < g.next) return changed;
   g.next = now + 1600;
-  const free = s.list.filter((/** @type {*} */ m) => !m.held && !m.fall && !m.asleep && alone(s, m));
+  const trick = activeSignature(s, now);
+  const free = s.list.filter((/** @type {*} */ m) => !m.held && !m.fall && !m.asleep && !m.walk && !charmReady(m, now) && alone(s, m)
+    && !performingSignature(m, trick) && !surfing(s, m, now) && m.kind !== s.charm?.caster && m.kind !== s.charm?.target);
   if (!visible || !free.length || s.width < PIPE_MIN_W) return changed;
-  const m = free[g.turn++ % free.length];
+  const eligible = g.mushroomAt === -1 ? free.filter((/** @type {*} */ m) => canCharge(m, now)) : free;
+  if (!eligible.length) return changed;
+  const m = eligible[g.turn++ % eligible.length];
   const { crate, pickup, shelves } = gardenLayout(s);
   m.gardenTarget = g.mushroomAt === -1 ? "pickup" : !g.mushroomAt && !g.crateAt ? "crate" : "shelf";
   const sh = shelves[(g.turn - 1) % shelves.length];
@@ -1094,17 +1503,27 @@ function tickGarden(s, now, rand, visible) {
 // (only for one standing alone: a tower stays awake), a stroll. `visible`:
 // the window shows, else nobody sets off. True if anything changed.
 export function tick(s, now, rand = Math.random, visible = true) {
-  let changed = false;
+  let changed = advanceCharm(s, now, visible);
+  changed = advanceSignature(s, now, visible) || changed;
   if (Array.isArray(s.pops) && s.pops.length) {
     const before = s.pops.length;
     s.pops = s.pops.filter((p) => now < p.at + POP_MS);
     if (s.pops.length !== before) changed = true;
   }
   for (const m of s.list) {
+    if (m.charmShowUntil && now >= m.charmShowUntil) { m.charmShowUntil = 0; changed = true; }
     if (m.held) continue;
-    if (m.walk && now >= m.walk.t0 + m.walk.ms) { m.walk = null; play(m, rest(s, m), now); changed = true; }
+    if (m.walk && now >= m.walk.t0 + m.walk.ms) {
+      if (m.charmSeeking) {
+        const partner = s.list.find((/** @type {*} */ other) => other.kind === m.charmSeeking);
+        if (partner && !partner.hop) partner.hopAt = Math.max(partner.hopAt, now + 350);
+        if (s.garden) s.garden.next = Math.max(s.garden.next, now + 350);
+        delete m.charmSeeking;
+      }
+      m.walk = null; play(m, rest(s, m), now); changed = true;
+    }
     if (m.until && now >= m.until) { play(m, rest(s, m), now); m.slide = m.fall = false; changed = true; }
-    if ((m.scale ?? 1) > 1 && m.bigUntil && now >= m.bigUntil) { m.scale = 1; m.bigUntil = 0; changed = true; }
+    if (m.bigUntil && now >= m.bigUntil) { m.scale = 1; m.bigUntil = 0; m.charmReady = false; changed = true; }
     if (!s.bounce && !s.patrol && !m.asleep && !m.walk && m.clip === "idle" && alone(s, m) && now >= m.napAt) {
       m.asleep = true; m.wakeAt = now + between(NAP, rand()); play(m, "sleep", now); changed = true;
     } else if (m.asleep && m.clip === "sleep" && now >= m.wakeAt) {
@@ -1116,11 +1535,14 @@ export function tick(s, now, rand = Math.random, visible = true) {
       if (m.warp && advanceWarp(s, m, now)) changed = true;
     }
     if (visible && s.panePipe && s.peerSpot && now >= s.crossWarpAt) {
-      s.crossWarpAt = now + CROSS_WARP_AGAIN;
-      const toSpot = pickPeer(s, rand);
-      if (toSpot && (s.list.length >= 2 || (s.list.length === 1 && rand() < 0.35))
-        && sendToSpot(s, toSpot, portalPort(toSpot, s.spot ?? "pane"), now, rand)) changed = true;
+      const fillPanel = s.fillPanel && s.peerSpots?.includes("panel") && s.list.length >= 2;
+      const toSpot = fillPanel ? "panel" : pickPeer(s, rand);
+      const sent = toSpot && (s.list.length >= 2 || (s.list.length === 1 && rand() < 0.35))
+        && sendToSpot(s, toSpot, portalPort(toSpot, s.spot ?? "pane"), now, rand);
+      s.crossWarpAt = now + (fillPanel ? 3600 : CROSS_WARP_AGAIN);
+      if (sent) changed = true;
     }
+    changed = tickFieldMushroom(s, now, visible, rand) || changed;
     const gifted = giftBossMove(s, now, rand, visible);
     const played = advanceEncounter(s, now, rand, visible);
     return patrol(s, now, rand, visible) || gifted || played || changed;
@@ -1143,9 +1565,9 @@ export function tick(s, now, rand = Math.random, visible = true) {
       const c = (m.walk ? xAt(m, now) : m.x) + box(m).x + box(m).w / 2;
       s.ground = (s.ground ?? []).filter((gm) => {
         if ((gm.knocked && now < gm.knocked + ITEM_FALL) || Math.abs((gm.pipe ? pipe.x : xOf(gm.f)) - c) >= REACH) return true;
+        if (!canCharge(m, now)) return true;
         if (gm.pipe) s.pipe.back = now + between(PIPE_BACK, rand());
-        m.scale = Math.min(BIG, (m.scale ?? 1) + GROW);
-        m.bigUntil = now + MUSHROOM_MS;
+        growFromMushroom(m, now, rand);
         s.popSeq = (s.popSeq ?? 0) + 1;
         (s.pops ??= []).push({ id: s.popSeq, x: c, y: Math.max(12, floorHeight(s) - 18), color: "#ffd477", kind: "grow", at: now });
         play(m, "happy", now);
@@ -1296,6 +1718,9 @@ export function nextAt(s) {
     return at;
   }
   let at = canCombat(s) ? Math.min(s.encounterAt ?? Infinity, s.nextEncounterAt ?? Infinity, s.bossAt ?? Infinity) : s.bounce ? Infinity : s.wanderAt;
+  if (s.signature) at = Math.min(at, s.signature.until, s.signature.at || Infinity);
+  if (s.charm) at = Math.min(at, s.charm.at);
+  if (s.patrol && Number.isFinite(s.fieldMushroomAt)) at = Math.min(at, s.fieldMushroomAt);
   if (canCombat(s)) {
     for (const e of s.encounters ?? []) if (Number.isFinite(e.at)) at = Math.min(at, e.at);
   }
@@ -1304,6 +1729,7 @@ export function nextAt(s) {
   }
   for (const p of s.pops ?? []) at = Math.min(at, p.at + POP_MS);
   for (const m of s.list) {
+    if (m.charmShowUntil > 0) at = Math.min(at, m.charmShowUntil);
     if (m.held) continue;
     if (m.walk) at = Math.min(at, m.walk.t0 + m.walk.ms);
     if ((m.scale ?? 1) > 1 && m.bigUntil) at = Math.min(at, m.bigUntil);

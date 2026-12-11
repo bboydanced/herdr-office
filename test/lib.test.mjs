@@ -404,6 +404,20 @@ ok(/office\.piece=/.test(A.bossBrief({ request: "g", argv: ["claude"] })) && /of
 const playbook = readFileSync(new URL("../mods/office-agents/boss.md", import.meta.url), "utf8");
 ok(playbook.includes("office.plan") && playbook.includes("office.piece") && playbook.includes("[Office] The person accepts"), "playbook: whiteboard and accept");
 
+// boss kudos
+{
+  const busy = new Map([["boss", "working"], ["hire", "done"]]);
+  const done = new Map([["boss", "done"], ["hire", "done"]]);
+  ok(A.teamFinished(busy, done), "Kudos: the last working member finished");
+  ok(!A.teamFinished(undefined, done) && !A.teamFinished(done, done), "Kudos: no first-render or refresh celebration");
+  for (const status of ["blocked", "working"]) {
+    ok(!A.teamFinished(busy, new Map([["boss", "done"], ["hire", status]])), `Kudos: a ${status} teammate suppresses celebration`);
+  }
+  ok(!A.teamFinished(busy, new Map([["boss", "done"]])), "Kudos: a disappearing teammate isn't a finish");
+  ok(!A.teamFinished(busy, new Map([["boss", "done"], ["new-hire", "done"]])), "Kudos: a different roster isn't a finish");
+  ok(!A.teamFinished(busy, new Map([["boss", "idle"], ["hire", "done"]])), "Kudos: becoming idle alone isn't a finish");
+}
+
 // after hours
 ok(JSON.stringify(A.parseHours("22-6")) === '{"from":22,"to":6}' && JSON.stringify(A.parseHours("x")) === '{"from":19,"to":7}' && A.parseHours("5-5").from === 19 && A.parseHours("25-3").from === 19, "hours");
 const at = (h) => new Date(2026, 10, 16, h, 30);

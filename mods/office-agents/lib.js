@@ -622,6 +622,19 @@ export function isNight(date, hours) {
   return from > to ? h >= from || h < to : h >= from && h < to;
 }
 
+// Celebrate a real finish on the same team, not a refresh, a room switch,
+// or a still-working agent disappearing from the snapshot.
+/** @param {Map<string, string> | undefined} before @param {Map<string, string>} after */
+export function teamFinished(before, after) {
+  if (!before || before.size !== after.size) return false;
+  let finished = false;
+  for (const [id, status] of after) {
+    if (!before.has(id) || (status !== "idle" && status !== "done")) return false;
+    if (before.get(id) === "working" && status === "done") finished = true;
+  }
+  return finished;
+}
+
 // What changed while you were away: agents seen before (`before`: address ->
 // status) that finished or now wait for you. -> [{ at, address, name, status }].
 export function nightEvents(before, list, names, now) {

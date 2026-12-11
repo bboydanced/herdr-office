@@ -62,6 +62,68 @@ const span = (m) => [m.x + ART.species[m.kind].box.x, m.x + ART.species[m.kind].
 
 {
   const s = fresh();
+  const crab = get(s, "crab"), cat = get(s, "cat"), dragon = get(s, "dragon");
+  s.list = [crab, cat, dragon];
+  crab.x = 100; cat.x = 136; dragon.x = 152;
+  ok(M.ambientSignature(s, T0) === "crab" && crab.clip === "special" && cat.clip === "happy" && dragon.clip === "idle"
+    && crab.face === "r" && cat.face === "l", "High Five: only the crab and nearest partner face each other and play");
+  ok(!M.cheer(s, T0) && !M.ambientSignature(s, T0), "social scenes don't overlap");
+  M.tick(s, Math.max(crab.until, cat.until), seq(0.5));
+  ok(crab.clip === "idle" && cat.clip === "idle" && !s.signature, "High Five: both return to idle and the cue is cleared");
+  dragon.held = true;
+  ok(!M.ambientSignature(s, T0 + 2000) && !M.cheer(s, T0 + 2000), "social scenes don't start during a drag");
+  dragon.held = false;
+  ok(M.cheer(s, T0 + 2000) && s.list.filter((m) => m.clip === "happy").length === 1, "Kudos: only one free mascot cheers");
+}
+
+for (const kind of M.KINDS) {
+  ok(Boolean(M.SIGNATURES[kind]?.name) && existsSync(join(root, `mods/office-mascots/icons/trick-${kind}.svg`)), `${kind}: signature has a name and icon`);
+  const s = M.stage(300, T0, seq(0.5), M.STAGE_H, [kind]);
+  const [actor] = s.list;
+  M.poke(s, actor, T0, seq(0.9), true);
+  ok(actor.clip === "special" && M.activeSignature(s, T0)?.kind === kind, `${kind}: first click starts a recognizable signature even alone`);
+  M.poke(s, actor, T0 + 100, seq(0.9), true);
+  ok(actor.clip === "jiggle" && !M.activeSignature(s, T0 + 100), `${kind}: the next click keeps its usual reaction and clears the cue`);
+}
+
+{
+  const rand = seq(0.5);
+  const s = M.stage(240, T0, rand, M.STAGE_H, ["cat", "whale"]);
+  const cat = get(s, "cat"), whale = get(s, "whale");
+  cat.x = 70; whale.x = 105;
+  const start = M.KINDS.indexOf("whale");
+  ok(M.ambientSignature(s, T0, start) === "whale" && cat.clip === "ask", "ambient rotation starts with the requested species");
+  const replyAt = T0 + M.SIGNATURES.whale.delay;
+  ok(M.nextAt(s) === replyAt, "Bubble Wash: the reply is scheduled without a frame loop");
+  M.tick(s, replyAt, rand);
+  ok(cat.clip === "special", "Bubble Wash: the cat grooms after getting splashed");
+  const settled = Math.max(cat.until, whale.until);
+  M.tick(s, settled, rand);
+  ok(M.ambientSignature(s, settled, (start + 1) % M.KINDS.length) === "cat", "ambient cast wraps and skips absent species");
+
+  const other = M.stage(240, T0, rand, M.STAGE_H, ["cat", "whale"]);
+  const anotherCat = get(other, "cat"), anotherWhale = get(other, "whale");
+  anotherCat.x = 70; anotherWhale.x = 105;
+  M.poke(other, anotherWhale, T0, rand, true);
+  M.pet(other, anotherCat, T0 + 100, rand);
+  M.tick(other, replyAt, rand);
+  ok(anotherCat.clip === "pet", "a delayed signature reply never interrupts petting");
+  const reopened = M.revive(JSON.parse(JSON.stringify(other)), replyAt, rand, { partial: true });
+  ok(reopened && !reopened.signature, "a reopened stage never replays an interrupted signature");
+}
+
+{
+  const rand = seq(0.5), s = M.stage(240, T0, rand, P.FIELD_H, ["llama"]);
+  s.bounce = true;
+  M.openGarden(s, T0);
+  const [llama] = s.list;
+  M.poke(s, llama, T0, rand, true);
+  M.tick(s, s.garden.next, rand);
+  ok(llama.clip === "special" && !llama.hop, "garden autoplay doesn't interrupt a signature in progress");
+}
+
+{
+  const s = fresh();
   const ground = s.list.map(span).sort((a, b) => a[0] - b[0]);
   ok(ground.every((g, i) => g[0] >= 0 && g[1] <= 600 && (!i || g[0] - ground[i - 1][1] >= M.GAP - 0.01)), "spread out: on the stage, GAP apart");
   ok(ground.at(-1)[1] > 500, "spread towards the right end, clear of the prompt");
@@ -434,8 +496,9 @@ const onePair = (rand) => M.stage(760, T0, rand, M.STAGE_H, ["crab", "cat"]);
     ok(!chaser.bossMove && M.usedBossMove(s, chaser) === "stun", "Boss: Stun is consumed at the spar");
     ok(block ? !runner.bossMove && M.usedBossMove(s, runner) === "shield" && runner.x === x && runner.clip === "happy"
       : runner.clip === "sulk" && runner.x !== x, block ? "Boss: Shield blocks stun and recoil" : "Boss: an unshielded runner is briefly stunned");
+    ok(Boolean(M.shielding(s, runner)) === block && !M.shielding(s, chaser), "spar: the shield is drawn only on the blocking runner");
     M.tick(s, s.encounterAt, rand);
-    ok(!M.usedBossMove(s, chaser) && !M.usedBossMove(s, runner), "Boss: active move badges clear after the encounter");
+    ok(!M.usedBossMove(s, chaser) && !M.usedBossMove(s, runner) && !M.shielding(s, runner), "Boss: move badges and shield clear after the encounter");
   }
   for (const move of M.BOSS_MOVES) ok(existsSync(join(root, `mods/office-mascots/icons/${move}.svg`)), `Boss: ${move} has an icon`);
 }
@@ -511,6 +574,8 @@ const onePair = (rand) => M.stage(760, T0, rand, M.STAGE_H, ["crab", "cat"]);
       shots.push({ kind: air.turn, skill: air.shot.skill,
         facesTarget: (mid(target) > mid(shooter) ? "r" : "l") === shooter.face });
     }
+    ok(Boolean(M.shielding(s, chaser)) === (air.step === "hit" && air.shot?.blocked === true)
+      && !M.shielding(s, runner), "Volley: the shield appears only on the blocker at the blocked impact");
     if (air.step === "hit" && air.shot.blocked && !blocked) {
       blocked = true;
       ok(!chaser.bossMove && M.usedBossMove(s, chaser) === "shield", "Volley: Shield blocks the first return shot");

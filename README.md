@@ -263,7 +263,9 @@ bottom:
    lightning or an ice lance, never the same twice running.
    Click the charge to let it go sooner, or right-click the boss (or "Boss:
    cast a skill" in the palette) for one at once. Three renders a cast, none
-   in between; "Pixel effects: off" stops them too.
+   in between; "Pixel effects: off" stops them too. **Boss Kudos** gives the
+   selected team a thumbs-up and a small burst when the last working member
+   finishes and nobody needs you. A free mascot in the panel can cheer along.
 
    **Bugs** (`BugHunt` in `bugs.js`): now and then (20 to 45 seconds apart,
    at most three at once) a bug crawls onto the panel's floor (a slime, a bat,
@@ -329,12 +331,19 @@ when the terminal ends, and on a layout switch.
 
 Under the terminal, by the prompt, live **six mascots** (`mods/office-mascots`),
 each in its model's colours: a crab (Claude), a cat (Gemini), a dragon (Codex),
-a whale (DeepSeek), a llama (Meta) and a penguin (Grok), in pixel art. Click one
-and keep clicking:
-delight (or its own trick: the crab snaps, the cat grooms, the dragon breathes
-fire, the whale blows a spout, the llama hums, the penguin sparkles), a jiggle, a
-puzzled `?`, a startled `!`, then a
-sulk. Hold one still to pet it (hearts). Drag one anywhere on the strip and drop
+a whale (DeepSeek), a llama (Meta) and a penguin (Grok), in pixel art. The first
+click on an awake mascot standing alone plays its **signature trick**, with a
+coloured icon and name above it. If another mascot is nearby and free, it can
+react. These tricks also rotate on their own in the background:
+
+- **High Five:** crab snaps its claws and its partner cheers.
+- **Catwalk:** cat grooms and a fan shows hearts.
+- **Toast Time:** dragon breathes fire and a bystander cheers.
+- **Bubble Wash:** whale splashes a neighbour, who shakes off the water; cat grooms instead.
+- **Llama Radio:** llama hums and a neighbour dances along.
+- **Pocket Aurora:** penguin sparkles and a neighbour looks startled.
+
+Keep clicking for a jiggle, a puzzled `?`, a startled `!`, then a sulk. Hold one still to pet it (hearts). Drag one anywhere on the strip and drop
 it on another's head to build a tower, up to all six; pick one out of a tower
 and those on it come along, drop it beside another and that one jumps aside.
 Left alone they stroll, show off and nap now and then (a tower stays awake),
@@ -348,16 +357,35 @@ briefly, then go back to roaming. The Boss sometimes gives an unarmed mascot
 one move; click its icon to cycle **Dash → Shield → Stun → Air Volley**
 yourself. A chaser spends Dash to close the gap faster or Stun to daze its
 opponent at the end of the chase. A runner spends Shield to block the hit,
-including Stun. With Air Volley both take off and trade four of the Boss's
-own aimed spells — arcane missiles, chain lightning, ice lance — back and
-forth (a shield can block one), then land. Each move is single-use and only
-affects the mascot animation.
+including Stun. In a Volley, both stay grounded and trade four of the Boss's
+own aimed spells — arcane missiles, chain lightning, ice lance — back and forth
+(a shield can block one). Each move is single-use and only affects the mascot
+animation. Shield draws a ring around the mascot when it blocks. Each signature
+trick shows a small icon above the mascot, with no floating text. "Pixel effects:
+off" mutes the shield ring, signature scenes and Kudos, without changing
+petting or dragging.
 At the foot of the sidebar's Office Agent list is the **Mascot Garden**.
 It has one `?` crate, one mushroom tray and up to two shelves (one in a narrow
 sidebar), drawn directly over the sidebar without a separate backdrop. The
 mascots take turns hopping onto shelves, hitting the crate and picking up the
-mushroom to grow temporarily. Only one mushroom can sit in the tray, and the
-crate recharges after pickup. The pipes still connect the sidebar, terminal
+mushroom to grow temporarily and charge one random spell from
+**Sóng Thần** (Tidal Wave), **Hành Trình Kỳ Diệu** (Magical Journey),
+**Biến Hóa** (Polymorph) and **Hôn Gió** (Wind Kiss). A large wave sweeps the
+whole width of its mascot strip, lifting free companions in order without
+moving their feet along the strip. A cast near an edge sweeps toward the other
+edge; a cast from the middle sends a front toward each edge. Magical Journey
+opens two gold gates and takes only its caster from left to right (or right to
+left), to a clear landing on the opposite side of the same strip. A violet star turns
+a nearby companion into a hopping pixel frog, while a pink kiss makes them
+show hearts. The icon appears above the mascot as soon as it gains a charge.
+After a short pause the mascot walks over to an available companion and casts;
+a solo mascot holds its charge until it meets a companion or the growth wears
+off. Charges do not stack, and each mascot has a cooldown before it can get
+another. "Pixel effects: off" mutes all four moves. Only one mushroom can sit
+in the garden tray. The terminal strip and the open right panel also get
+occasional floor mushrooms. The terminal strip sends companions to the right
+panel when it has mascots to spare.
+The pipes still connect the sidebar, terminal
 and right panel. The right panel is an 88-point strip at its foot, over whichever of
 Files, Office or Swarm is open. Each mascot stage sits in a frameless window
 that takes no room from the

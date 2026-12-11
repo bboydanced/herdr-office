@@ -15,7 +15,7 @@
 // when something changes (a click, a clip ending, a stroll) and lets native
 // transitions carry a stroll, a slide and a fall.
 import { View, div, image, svg } from "gpui-kit";
-import { closeOverlay, layout, nextCommand, openOverlay, props, setShared, settings, shared, window as appWindow } from "herdr";
+import { agents, closeOverlay, layout, nextCommand, openOverlay, props, setShared, settings, shared, window as appWindow } from "herdr";
 import { ART } from "./art/assets.js";
 import * as M from "./lib.js";
 import * as P from "./pipes.js";
@@ -23,6 +23,13 @@ import { SPELL_NAMES } from "./spells.js";
 import * as S from "./spots.js";
 
 const DIR = "mods/office-mascots/art";
+const ICONS = "mods/office-mascots/icons";
+const MUSHROOM_FX = /** @type {const} */ ({
+  kiss: { name: "Hôn Gió", icon: "wind-kiss.svg", tint: "#ff75ca", edge: "#ffb9ed", glow: "#ff7ac533" },
+  polymorph: { name: "Biến Hóa", icon: "polymorph.svg", tint: "#ba87ff", edge: "#e3c7ff", glow: "#a361ff44" },
+  wave: { name: "Sóng Thần", icon: "tidal-wave.svg", tint: "#50dbff", edge: "#c7fbff", glow: "#20c8ff40" },
+  portal: { name: "Hành Trình Kỳ Diệu", icon: "bard-gate.svg", tint: "#ffc64b", edge: "#fff1a1", glow: "#ffad3233" },
+});
 const src = (kind, clip, face) => `${DIR}/${kind}-${clip}-${face}.webp`;
 // An idle mascot is drawn still (tools/build-mascots.mjs --stills): a WebP
 // animating keeps its whole window redrawing every frame it is on screen.
@@ -32,6 +39,11 @@ const WARM = 1200;
 const WARM_CLIPS = ["walk", "special", "happy", "wow", "land"];
 // Throttle `STAGE(spot)` writes to `shared` (every write wakes all Herdr mods).
 const SAVE_MS = 10000;
+const KUDOS = "office.bossKudos";
+const FX_OFF = "office.fxOff";
+const SOCIAL_GAP = 15_000;
+const SOCIAL_RETRY = 2500;
+const SOCIAL_START = new Map([["agents", 2500], ["pane", 3600], ["panel", 4700]]);
 const zoom = () => Number(settings()?.zoom) || 1;
 /** @typedef {{duration: number, easing: "linear" | "ease-in" | "ease-out"}} Movement */
 /** @type {Movement} */
@@ -105,6 +117,8 @@ export default class Mascots extends View {
     }
     this.s = saved ?? M.stage(0, now, Math.random, 0, this.spot ? rosterFor(this.spot) : M.KINDS);
     this.s.patrol = this.spot === "pane" || this.spot === "panel";
+    this.s.fillPanel = false;
+    if (this.s.patrol) M.openFieldMushrooms(this.s, now);
     this.s.bounce = this.spot === "agents";
     this.s.warpPipes = this.s.bounce;
     if (this.spot) {
@@ -131,6 +145,10 @@ export default class Mascots extends View {
     this.savedAt = 0;
     this.incomingPorts = new Set();
     this.sig = null;
+    this.kudosSeen = shared(KUDOS);
+    this.socialAt = now + (p.quick ? SOCIAL_GAP : SOCIAL_START.get(this.spot) ?? 3600);
+    /** @type {number} */
+    this.socialCursor = 0;
     this.press = null;
     this.task = null;
     this.hold = null;
@@ -146,7 +164,8 @@ export default class Mascots extends View {
         const m = this.s.list.find((x) => x.kind === kind);
         const now = Date.now();
         if (act === "grant") { if (!m || !M.cycleBossMove(this.s, m)) continue; }
-        else if (m) (act === "pet" ? M.pet : M.poke)(this.s, m, now);
+        else if (m && act === "pet") M.pet(this.s, m, now);
+        else if (m) this.poke(m, now);
         else if (c === "nap") M.napAll(this.s, now);
         else if (c === "wake") M.wakeAll(this.s, now);
         else if (c === "tower") M.towerAll(this.s, now);
@@ -261,7 +280,7 @@ export default class Mascots extends View {
       // (immediate only on departure or user interaction).
       const now = Date.now();
       if (saveNow || now - this.savedAt >= SAVE_MS) {
-        const state = JSON.stringify(this.s);
+        const state = JSON.stringify({ ...this.s, signature: undefined, charm: undefined, fieldMushroom: undefined });
         if (state !== this.saved) {
           this.saved = state;
           this.savedAt = now;
@@ -273,30 +292,64 @@ export default class Mascots extends View {
     this.task = null;
     // Wait for on_size_change before starting a trip on a fresh stage.
     if (this.s.width <= 0 || this.s.h <= 0) return;
-    const at = M.nextAt(this.s);
+    const social = shared(FX_OFF) !== true && this.s.list.length > 0;
+    const at = Math.min(M.nextAt(this.s), social ? this.socialAt : Infinity);
     if (!Number.isFinite(at)) return;
     // Native GPUI transitions carry smooth motion; 33ms floor avoids redundant JS wakeups.
     const delay = Math.max(appWindow()?.visible === false ? LOOK : 33, Math.round(at - Date.now()));
     this.task = cx.timer.after(delay, (cx) => {
       this.task = null;
       const now = Date.now(), visible = appWindow()?.visible !== false;
+      this.s.muteMushroomFX = shared(FX_OFF) === true;
       const changed = M.tick(this.s, now, Math.random, visible);
+      const charmed = this.tryAutoCharm(now);
+      const socialChanged = this.tryAmbientSignature(now);
       this.schedule(cx);
-      if (changed) cx.notify();
+      if (changed || charmed || socialChanged) cx.notify();
     });
+  }
+
+  /** @param {number} now */
+  tryAutoCharm(now) {
+    return this.s.list.some((/** @type {*} */ m) => M.charmReady(m, now))
+      && this.canCelebrate() && M.autoCharm(this.s, now);
+  }
+
+  /** @param {number} now */
+  tryAmbientSignature(now) {
+    if (now < this.socialAt || shared(FX_OFF) === true || !this.s.list.length) return false;
+    const kind = this.canCelebrate() ? M.ambientSignature(this.s, now, this.socialCursor) : null;
+    this.socialAt = now + (kind ? SOCIAL_GAP : SOCIAL_RETRY);
+    if (kind) this.socialCursor = (M.KINDS.indexOf(kind) + 1) % M.KINDS.length;
+    return Boolean(kind);
+  }
+
+  canCelebrate() {
+    return !this.press && appWindow()?.visible !== false && shared(FX_OFF) !== true
+      && !(agents() ?? []).some((a) => a.status === "blocked");
+  }
+
+  sharedSignature() {
+    const kudos = this.spot === "panel" ? shared(KUDOS) : "";
+    return `${shared(ACTIVE_SPOTS) ?? ""}|${shared(ROSTER) ?? ""}|${shared(TRANSIT(this.spot)) ?? ""}|${shared(SUMMON) ?? ""}|${kudos ?? ""}|${shared(FX_OFF) === true}`;
   }
 
   // Cross-window state lives in `shared`; apply it a frame later, so render()
   // never writes it and wakes every window again from inside a render.
   sync(cx) {
     if (!this.spot) return;
-    const sig = `${shared(ACTIVE_SPOTS) ?? ""}|${shared(ROSTER) ?? ""}|${shared(TRANSIT(this.spot)) ?? ""}|${shared(SUMMON) ?? ""}`;
+    const sig = this.sharedSignature();
     if (sig === this.sig) return;
     this.sig = sig;
     cx.timer.after(0, (cx) => {
+      if (shared(FX_OFF) === true) {
+        delete this.s.signature;
+        delete this.s.charm;
+      }
       const changed = this.react();
-      this.sig = `${shared(ACTIVE_SPOTS) ?? ""}|${shared(ROSTER) ?? ""}|${shared(TRANSIT(this.spot)) ?? ""}|${shared(SUMMON) ?? ""}`;
-      if (changed) { this.schedule(cx); cx.notify(); }
+      this.sig = this.sharedSignature();
+      this.schedule(cx);
+      if (changed) cx.notify();
     });
   }
 
@@ -305,6 +358,13 @@ export default class Mascots extends View {
     if (!this.spot) return false;
     const now = Date.now();
     let changed = false;
+    if (this.spot === "panel") {
+      const kudos = shared(KUDOS);
+      if (kudos !== this.kudosSeen) {
+        this.kudosSeen = kudos;
+        if (typeof kudos === "number" && now >= kudos && now - kudos < 1000 && this.canCelebrate()) changed = M.cheer(this.s, now);
+      }
+    }
     const active = readShared(ACTIVE_SPOTS, []);
     const peers = peersOf(this.spot, active);
     const prev = this.s.peerSpots ?? (this.s.peerSpot ? [this.s.peerSpot] : []);
@@ -316,6 +376,11 @@ export default class Mascots extends View {
       this.s.rightPipe = right;
       changed = true;
     }
+    const residents = right ? rosterFor("panel").length : 0;
+    const paneResidents = right ? rosterFor("pane").length : 0;
+    const needsMascot = right && paneResidents >= 2 && residents < (paneResidents + residents >= 3 ? 2 : 1);
+    if (needsMascot && !this.s.fillPanel) this.s.crossWarpAt = Math.min(this.s.crossWarpAt, now + 600);
+    this.s.fillPanel = needsMascot;
     // Consume any mascots arriving in our dedicated directional transit queue.
     const mine = readShared(TRANSIT(this.spot), []);
     this.incomingPorts = new Set(mine.map((t) => t.toPort ?? P.portalPort(this.spot, peers[0] ?? "pane")));
@@ -381,6 +446,13 @@ export default class Mascots extends View {
     if (Math.abs(p.m.x - bx) >= 0.5 || Math.abs(p.m.lift - bl) >= 0.5) cx.notify();
   }
 
+  /** @param {*} m @param {number} now */
+  poke(m, now) {
+    const previous = this.s.signature;
+    M.poke(this.s, m, now, Math.random, shared(FX_OFF) !== true);
+    if (this.s.signature !== previous) this.socialAt = now + SOCIAL_GAP;
+  }
+
   release(cx) {
     const p = this.press;
     if (!p) return;
@@ -388,14 +460,133 @@ export default class Mascots extends View {
     this.hold?.cancel();
     const now = Date.now();
     if (p.moved) M.drop(this.s, p.m, now);
-    else if (!p.petted) M.poke(this.s, p.m, now);
+    else if (!p.petted) this.poke(p.m, now);
     else return;
     this.schedule(cx, true);
     cx.notify();
   }
 
+  // Keep the cue above the sprite (and behind its hit target). One native
+  // pulse, tied to the clip's lifetime; no per-frame script work.
+  signatureBadge() {
+    if (shared(FX_OFF) === true) return [];
+    const now = Date.now();
+    const trick = M.activeSignature(this.s, now);
+    if (!trick) return [];
+    const kind = /** @type {keyof typeof M.SIGNATURES} */ (trick.kind);
+    const m = this.s.list.find((/** @type {{kind: string}} */ o) => o.kind === kind);
+    if (!m || M.charmReady(m, now)) return []; // the held spell icon takes priority
+    const info = M.SIGNATURES[kind];
+    const b = ART.species[kind].box;
+    const sc = M.mascotScale(this.s, m);
+    const centre = m.x + b.x + b.w / 2;
+    const size = 19;
+    const x = Math.max(0, Math.min(this.s.width - size, centre - size / 2));
+    const y = Math.max(0, M.floorHeight(this.s) - m.lift - (ART.h - b.y) * sc - size - 2);
+    return [div().id(`signature-${kind}-${trick.serial}`).absolute().left(x).top(y).size(size)
+      .rounded(size / 2).border(1).border_color(info.color).bg("#101427")
+      .flex().items_center().justify_center()
+      .loop("opacity", { from: 0.65, to: 1, period: 520, easing: "ease-in-out" })
+      .child(svg(`${ICONS}/trick-${kind}.svg`).size(12).text_color(info.color))];
+  }
+
+  // The same element moves from the mascot to the landing point natively.
+  charmEffect() {
+    const shot = this.s.charm;
+    if (!shot || shared(FX_OFF) === true || shot.spell === "wave" || shot.spell === "portal") return [];
+    const impact = shot.phase === "hit" || shot.phase === "poof";
+    const fx = MUSHROOM_FX[M.mushroomSpellOf({ mushroomSpell: shot.spell })];
+    const icon = `${ICONS}/${fx.icon}`;
+    const x = shot.phase === "ready" ? shot.fromX : shot.toX;
+    const trail = shot.toX >= shot.fromX ? -1 : 1;
+    /** @type {Movement} */
+    const flight = { duration: M.CHARM_FLIGHT, easing: "linear" };
+    const burst = !shot.transformed || shot.phase === "poof";
+    return [div().id(`mushroom-shot-${shot.id}`).absolute().left(x - 12).top(shot.y - 12).size(24)
+      .transition("left", flight)
+      .when(impact && burst, (el) => el.child(div().absolute().left(-5).top(-5).size(34).rounded(17)
+        .border(2).border_color(fx.edge).bg(fx.glow)))
+      .when(!impact, (el) => el.child(svg(icon).absolute()
+        .left(10 + trail * 17).top(9).size(9).text_color(fx.edge).opacity(0.65)))
+      .when(!impact || burst, (el) => el.child(svg(icon).absolute().left(0).top(0).size(24).text_color(impact ? fx.edge : fx.tint)))];
+  }
+
+  areaSpell() {
+    const shot = this.s.charm;
+    if (!shot || shared(FX_OFF) === true) return [];
+    if (shot.spell === "wave") return this.tidalWave(shot);
+    if (shot.spell === "portal") return this.magicGates(shot);
+    return [];
+  }
+
+  /** @param {*} shot */
+  tidalWave(shot) {
+    const { width } = this.s, floor = M.floorHeight(this.s);
+    const h = Math.min(116, floor * 0.85), w = Math.min(230, Math.max(84, width * 0.4));
+    const ready = shot.phase === "ready", wash = shot.phase === "wash";
+    const branches = shot.otherX == null ? [shot.toX] : [shot.toX, shot.otherX];
+    return branches.flatMap((toX, index) => {
+      const length = Math.abs(toX - shot.fromX);
+      /** @type {Movement} */
+      const glide = { duration: Math.max(16, Math.round(length / shot.span * shot.ms)), easing: "linear" };
+      const wake = div().id(`tidal-wake-${shot.id}-${index}`).absolute().top(floor - h * 0.36).h(h * 0.36)
+        .w(ready ? 0 : length).transition("width", glide).bg("#20bbfa55").border_t(2).border_color("#79f4ff99")
+        .opacity(wash ? 0.38 : 0.9).transition("opacity", { duration: 400, easing: "ease-out" });
+      if (toX > shot.fromX) wake.left(shot.fromX); else wake.right(width - shot.fromX);
+      const crest = div().id(`tidal-crest-${shot.id}-${index}`).absolute().top(floor - h)
+        .left((ready ? shot.fromX : toX) - w / 2).w(w).h(h).transition("left", glide)
+        .opacity(wash ? 0 : 1).transition("opacity", { duration: 250, easing: "ease-out" })
+        .child(image(`${DIR}/tidal-crest.svg`).w(w).h(h));
+      return [wake, crest];
+    });
+  }
+
+  /** @param {*} shot */
+  magicGates(shot) {
+    const floor = M.floorHeight(this.s);
+    const active = shot.phase === "flight", arrived = shot.phase === "hit";
+    const gates = [shot.fromX, shot.toX].map((x, i) => div().id(`magic-gate-${shot.id}-${i}`).absolute()
+      .left(x - 18).top(floor - 54).w(36).h(56)
+      .child(div().absolute().left(0).top(0).w(36).h(56).rounded(18)
+        .bg("#ffbc5644").border(2).border_color("#ffbd61"))
+      .child(div().absolute().left(4).top(4).w(28).h(48).rounded(14)
+        .bg("#442948").border(2).border_color("#fff1a1"))
+      .child(div().id(`magic-gate-glow-${shot.id}-${i}`).absolute().left(8).top(8).w(20).h(40)
+        .rounded(10).bg("#ffdb7788").loop("opacity", { from: 0.35, to: 1, period: 620 })));
+    /** @type {Movement} */
+    const trip = { duration: shot.ms, easing: "linear" };
+    gates.push(div().id(`magic-traveller-${shot.id}`).absolute().left((active || arrived ? shot.toX : shot.fromX) - 7)
+      .top(floor - 35).size(14).rounded(7).bg("#fff1a1").border(2).border_color("#ffffff")
+      .opacity(arrived ? 0 : 1).transition("left", trip));
+    return gates;
+  }
+
+  /** @param {*} m @param {number} centre @param {number} h @param {number} scale */
+  frogSprite(m, centre, h, scale) {
+    const size = 29 * scale;
+    const at = h - size;
+    return div().id(`frog-hop-${m.kind}-${m.serial}`).absolute().left(centre * scale - size / 2).top(at).size(size)
+      .loop("top", { from: at, to: at - 10 * scale, period: M.FROG_MS, easing: "ease-in-out" })
+      .child(image(`${ICONS}/polymorph-frog.svg`).size(size));
+  }
+
+  /** @param {*} m @param {number} centre @param {number} h @param {number} scale */
+  mascotArt(m, centre, h, scale) {
+    const effects = shared(FX_OFF) !== true, now = Date.now();
+    if (effects && M.frogForm(this.s, m, now)) return this.frogSprite(m, centre, h, scale);
+    const art = image(m.clip === "idle" ? still(m.kind, m.face) : src(m.kind, m.clip, m.face))
+      .id(`mascot-${m.kind}-${m.serial}`).absolute().left(0).top(0).w(ART.w * scale).h(h);
+    if (effects && M.surfing(this.s, m, now)) {
+      return div().id(`surf-${m.kind}-${m.serial}`).absolute().left(0).top(0).w(ART.w * scale).h(h)
+        .loop("top", { from: 0, to: -18 * scale, period: M.SURF_MS, easing: "ease-in-out" })
+        .child(art).child(div().absolute().left(centre * scale - 15).top(h - 4).w(30).h(5)
+          .rounded(3).bg("#61e9ff").border(1).border_color("#e5fcff"));
+    }
+    return art.opacity(effects && M.gateTravel(this.s, m) ? 0.14 : 1);
+  }
+
   // A shot is the Boss's own aimed WebP, painted at the hand and carried to the
-  // target; a shield icon marks the hit it blocks, and an unblocked hit / spar flashes a neon burst.
+  // target; an unblocked hit or spar flashes a neon burst.
   volleyEffect() {
     const out = [];
     const floor = M.floorHeight(this.s);
@@ -412,29 +603,19 @@ export default class Mascots extends View {
           .transition("left", glide).transition("top", glide)
           .child(image(`${DIR}/aim/${shot.skill}-${shot.index}.webp`).id(`volley-art-${key}`)
             .absolute().left(0).top(0).w(w).h(h)));
-        if (a.step === "hit" && shot.blocked) {
-          out.push(svg("mods/office-mascots/icons/shield.svg").id(`volley-block-${key}`)
-            .absolute().left(shot.target.x - 11).top(shot.target.y - 11).size(22).text_color("#83e4ed"));
-        } else if (a.step === "hit") {
+        if (a.step === "hit" && !shot.blocked) {
           out.push(div().id(`volley-hit-${key}`).absolute().left(shot.target.x - 9).top(shot.target.y - 9).w(18).h(18)
             .rounded(9).border(2).border_color("#ffd477").bg("#ffd477").opacity(0.45));
         }
       } else if (e?.phase === "spar") {
         const runner = this.s.list.find((m) => m.kind === e.runner);
-        if (runner) {
+        if (runner && !M.shielding(this.s, runner)) {
           const b = ART.species[runner.kind].box;
           const cx = runner.x + b.x + b.w / 2;
           const cy = floor - runner.lift - Math.round(12 * M.mascotScale(this.s, runner));
-          const blocked = e.used?.[runner.kind] === "shield";
-          const stunned = e.used?.[e.chaser] === "stun" && !blocked;
-          if (blocked) {
-            out.push(svg("mods/office-mascots/icons/shield.svg").id(`spar-shield-${e.id ?? 0}`)
-              .absolute().left(cx - 10).top(cy - 10).size(20).text_color("#83e4ed"));
-          } else {
-            const sparkColor = stunned ? "#dbadff" : "#ffbf77";
-            out.push(div().id(`spar-spark-${e.id ?? 0}`).absolute().left(cx - 8).top(cy - 8).w(16).h(16)
-              .rounded(8).border(2).border_color(sparkColor).opacity(0.8));
-          }
+          const sparkColor = e.used?.[e.chaser] === "stun" ? "#dbadff" : "#ffbf77";
+          out.push(div().id(`spar-spark-${e.id ?? 0}`).absolute().left(cx - 8).top(cy - 8).w(16).h(16)
+            .rounded(8).border(2).border_color(sparkColor).opacity(0.8));
         }
       }
     }
@@ -485,13 +666,28 @@ export default class Mascots extends View {
     const top = horiz ? Math.max(0, edge - h)
       : inverted ? (submerged ? -h : edge - h - clipTop)
       : submerged ? edge : Math.max(0, edge - h);
+    const now = Date.now(), effects = shared(FX_OFF) !== true;
+    const charged = effects && M.charmReady(m, now) && !clipped && !base.held;
+    const chargeFx = MUSHROOM_FX[M.mushroomSpellOf(m)];
+    const freshCharge = charged && now < (m.charmShowUntil ?? 0);
+    const badge = freshCharge ? 24 : 19;
     const sprite = div().id(`mascot-${m.kind}${clipped ? `-pipe-${warp.port}` : ""}`).absolute().w(w).h(h)
       .left(Math.round(left * 2) / 2).transition("left", across)
       .top(Math.round(top * 2) / 2).transition("top", up)
       // A new id each clip, so it plays from its first frame; idle is a still.
-      .child(image(m.clip === "idle" ? still(m.kind, m.face) : src(m.kind, m.clip, m.face)).id(`mascot-${m.kind}-${m.serial}`).absolute().left(0).top(0).w(w).h(h))
+      .child(this.mascotArt(m, centre, h, sc))
+      .when(effects && M.shielding(this.s, m), (el) => el.child(div().id(`mascot-${m.kind}-shield`)
+        .absolute().left(b.x * sc - 4).top(b.y * sc - 4).w(b.w * sc + 8).h(b.h * sc + 8)
+        .rounded(Math.min(b.w, b.h) * sc / 2 + 4).border(2).border_color("#83e4ed").bg("#83e4ed22")))
+      .when(charged, (el) => el.child(div().id(`charge-${m.kind}`).absolute()
+        .left(centre * sc - badge / 2).top(Math.max(-top, b.y * sc - badge + 2)).size(badge)
+        .rounded(badge / 2).border(freshCharge ? 2 : 1).border_color(chargeFx.tint).bg("#251737")
+        .flex().items_center().justify_center()
+        .child(svg(`${ICONS}/${chargeFx.icon}`).size(badge - 7).text_color(chargeFx.edge))))
       .child(div().id(`mascot-${m.kind}-hit`).absolute().left(b.x * sc).top(b.y * sc).w(b.w * sc).h(b.h * sc)
         .when(m.held, (el) => el.cursor_grabbing()).when(!m.held, (el) => el.cursor_grab())
+        .tooltip(charged ? `${chargeFx.name} · looking for a companion · hold to pet`
+          : "Click for trick · hold to pet")
         .on_mouse_down("left", (e, cx) => this.down(m, e, cx)));
     if (!clipped) return [sprite];
     if (horiz === "r") {
@@ -632,7 +828,9 @@ export default class Mascots extends View {
           ["r", "l"].map((face) => image(src(kind, clip, face)).w(1).h(1)))),
         ...((this.s.patrol || this.s.combat) ? SPELL_NAMES.flatMap((name) => [0, 12].map((i) =>
           image(`${DIR}/aim/${name}-${i}.webp`).w(1).h(1))) : []),
-        ...(this.s.garden ? [image(`${DIR}/item-mushroom.png`).w(1).h(1)] : []),
+        image(`${ICONS}/polymorph-frog.svg`).w(1).h(1),
+        image(`${DIR}/tidal-crest.svg`).w(1).h(1),
+        ...((this.s.garden || this.s.patrol) ? [image(`${DIR}/item-mushroom.png`).w(1).h(1)] : []),
       ])
       : null;
     // Low to high, so a rider draws over the one it stands on, and what's in hand over all.
@@ -649,7 +847,13 @@ export default class Mascots extends View {
       .when(Boolean(this.s.garden), (el) => el.children(this.garden()))
       .when(this.s.warpPipes, (el) => el.child(this.warpPipes()))
       .when(Boolean(preload), (el) => el.child(preload))
+      .when(Boolean(this.s.fieldMushroom), (el) => el.child(image(`${DIR}/item-mushroom.png`).id("field-mushroom")
+        .absolute().left(Math.max(0, Math.min(this.s.width - M.PROP, this.s.fieldMushroom.x - M.PROP / 2)))
+        .top(Math.max(0, M.floorHeight(this.s) - M.PROP - 3)).size(M.PROP)))
+      .children(this.areaSpell())
+      .children(this.signatureBadge())
       .children(order.flatMap((m) => this.mascot(m)))
+      .children(this.charmEffect())
       .when(Boolean(this.s.garden), (el) => el.children(this.popEffects()))
       .when(this.s.patrol || this.s.combat, (el) => el.children(this.volleyEffect()));
   }

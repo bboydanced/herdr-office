@@ -38,7 +38,7 @@
 import { View, div, image, svg } from "gpui-kit";
 import { Input, InputState, Popover, Textarea, TextareaState, h_flex, v_flex } from "gpui-base";
 import { agents, appHome, closeOverlay, commands, exec, focused, hc, home, knownAgents, layout, machines, nextCommand, openOverlay, panes, props, readTextFile, run, setAgentOrder, setShared, settings, shared, spaces, terminals, theme, window as appWindow } from "herdr";
-import { WORKTREE_PROBE, acceptMessage, ago, backings, bossBrief, bossStage, bossTabOf, deskColumns, requestOf, labelOf, deskJobs, deskLabel, deskState, deskTip, filterPlan, findBosses, firstLine, fitAcross, isBossTab, isHire, isSwarmMember, isNight, localId, mixHex, morningSummary, nightEvents, officePlan, oneLine, parseHours, parseProbe, parsePrompt, planAge, planNotes, portraitPath, screenLines, seatStep, shortPath, spaceColor, speechLine, splitTree, staffOf, standIn, swarmLeads, tally, treeWidth, underHc, uniqueFaces, withAlpha, worktreeOf } from "./lib.js";
+import { WORKTREE_PROBE, acceptMessage, ago, backings, bossBrief, bossStage, bossTabOf, deskColumns, requestOf, labelOf, deskJobs, deskLabel, deskState, deskTip, filterPlan, findBosses, firstLine, fitAcross, isBossTab, isHire, isSwarmMember, isNight, localId, mixHex, morningSummary, nightEvents, officePlan, oneLine, parseHours, parseProbe, parsePrompt, planAge, planNotes, portraitPath, screenLines, seatStep, shortPath, spaceColor, speechLine, splitTree, staffOf, standIn, swarmLeads, tally, teamFinished, treeWidth, underHc, uniqueFaces, withAlpha, worktreeOf } from "./lib.js";
 import { briefFiles } from "./hiring.js";
 import { Desk } from "./desk.js";
 import { LOOKS, bossFigure, deskFigure } from "./figure.js";
@@ -70,6 +70,7 @@ const holidaysNow = () => seasonOn() && holidays(new Date());
 // Pixel effects (fx.js): FX_OFF, shared, turns them off everywhere (the
 // palette's "Pixel effects: off" / "on").
 const FX_OFF = "office.fxOff", FX_WARM = 8000;
+const KUDOS = "office.bossKudos", KUDOS_FX = "boss-kudos";
 // The palette's "Boss: cast a skill" (any copy may get it), for the panel's: when.
 const BOSS_CAST = "office.bossCast";
 // The desk window: one, replaced in place when another desk is picked; its
@@ -377,7 +378,8 @@ export default class Office extends View {
     if (props()?.wide) {
       this.bandFree = false;
       this.castSeen = shared(BOSS_CAST) ?? null;
-      this.skills = new BossSkills(this.fx, () => this.bandFree && !this.bandFolded && !this.fx.quiet() && this.shown());
+      this.skills = new BossSkills(this.fx, () => this.bandFree && !this.bandFolded && !this.fx.quiet()
+        && !this.fx.playing(KUDOS_FX) && this.shown());
       this.skills.start(cx);
       // Bugs on the floor (fx.js): a press on one, either button, and the
       // boss squashes it; the band keeps the count.
@@ -1633,11 +1635,33 @@ export default class Office extends View {
       .child(h_flex().flex_wrap().gap(4).children(notes.map((n, i) => note(n, i))).when(age.stale, (el) => el.opacity(0.55)));
   }
 
+  // A thumbs-up only when the selected room actually finishes. Keep snapshots
+  // while folded or muted too, so opening the band never replays a finish.
+  /** @param {import("gpui-kit").Context} cx @param {string | null} key
+   * @param {{address: string, status: string} | null} boss @param {string[]} hires
+   * @param {{address: string, status: string, standIn?: boolean}[]} crew @param {boolean} needsYou */
+  trackKudos(cx, key, boss, hires, crew, needsYou) {
+    const before = this.kudosTeam;
+    const statuses = boss && hires.length === crew.length && !crew.some((a) => a.standIn)
+      ? new Map([boss, ...crew].map((a) => [a.address, a.status])) : new Map();
+    this.kudosTeam = { key, statuses };
+    const quiet = !key || needsYou || this.drag?.moved || this.bandFolded || !this.shown() || this.fx.quiet();
+    if (quiet) { this.kudosFor = null; return false; }
+    if (before && before.key === key && teamFinished(before.statuses, statuses) && !this.skills.doing() && !this.hunt.firing()
+      && this.fx.play(cx, "collect-burst", KUDOS_FX)) {
+      this.kudosFor = key;
+      const at = Date.now();
+      cx.timer.after(0, () => { if (this.kudosFor === key && shared(FX_OFF) !== true) setShared(KUDOS, at); });
+    }
+    return this.kudosFor === key && Boolean(this.fx.playing(KUDOS_FX));
+  }
+
   // The boss's office: its back wall with its nameplate (where the request goes)
   // and what it does pinned on it, the boss standing on the left; on the floor
   // what it says, then who leads a new team and the request itself. Folded: its
   // face and its line. `width`: the panel's, what shows of the room.
-  bossBand(t, sp, list, team, width) {
+  /** @param {import("gpui-kit").Context} cx */
+  bossBand(t, sp, list, team, width, cx) {
     this.boardNow = null;
     const room = this.room(sp);
     const bosses = this.bosses();
@@ -1650,6 +1674,8 @@ export default class Office extends View {
     const crewText = hires.length ? `team ${hires.length} · ${busy}/${STAFF_CAP} working` : "";
     const over = busy > STAFF_CAP;
     const state = boss?.status ?? "idle";
+    const kudos = this.trackKudos(cx, bossAddr ? `${room.id}:${bossAddr}` : null, boss, hires, crew,
+      list.some((a) => a.status === "blocked"));
     // Its skills come at work too; not while it waits for you.
     this.bandFree = state !== "blocked";
     // What it says: its office.say label, else its screen's last line.
@@ -1724,6 +1750,7 @@ export default class Office extends View {
     // Its skills, over all of the band: from its hands (bossFigure's cast), and
     // while it charges, the charge in them to click.
     const doing = this.hunt.firing() ? "bug-bolt" : this.skills.doing();
+    const restingPose = kudos ? "done" : state;
     const hand = BOSS_HAND;
     const skill = this.skills.at(hand);
     const charge = doing === BOSS_CHARGE ? div().id("boss-charge").absolute().left(hand.x - 16).top(hand.top - 16).size(32).cursor_pointer()
@@ -1734,7 +1761,7 @@ export default class Office extends View {
       .child(div().absolute().top(12).right(10).child(fold))
       .child(div().id("boss").absolute().left(BOSS_X).top(BOSS_Y).w(64).h(88).cursor_pointer().tooltip(tip).on_click(onBoss)
         .on_mouse_down("right", (_e, cx) => { this.skills.cast(cx, null, true); })
-        .child(bossFigure("boss-fig", doing ? "cast" : state, 64, 88, { hat: this.hat }))
+        .child(bossFigure("boss-fig", doing ? "cast" : restingPose, 64, 88, { hat: this.hat }))
         .children(boss?.pane ? this.fx.at(`pane:${boss.pane}`, { bottom: 4 }) : []))
       .child(v_flex().relative().pl(left).pr(12).pt(9).pb(10).gap(6)
         // On the wall: whose office (the nameplate picks it), its team, how it works, and Stop.
@@ -1778,6 +1805,7 @@ export default class Office extends View {
             .tooltip(bossAddr ? "Send the request to the boss (Ctrl+Enter)" : `Hire ${pick?.name ?? "an agent"} as the boss with this request (Ctrl+Enter)`)
             .on_click((_e, cx) => this.assign(cx)).child(bossAddr ? "Tell ⏎" : "Hire ⏎"))))
       .children(skill)
+      .when(kudos && !doing, (el) => el.children(this.fx.at(KUDOS_FX, { x: BOSS_X + 52, top: BOSS_Y + 36, scale: 0.5 })))
       .when(Boolean(charge), (el) => el.child(charge));
   }
 
@@ -1999,7 +2027,7 @@ export default class Office extends View {
       .when(this.wide, (el) => {
         const ask = this.needsYou(list, roles, sp, t, mono);
         const memo = this.morning(t);
-        return el.child(this.header(n, desks, t)).child(this.bossBand(t, sp, list, team, width))
+        return el.child(this.header(n, desks, t)).child(this.bossBand(t, sp, list, team, width, cx))
           .when(Boolean(memo), (el) => el.child(memo)).when(Boolean(ask), (el) => el.child(ask));
       })
       .child(v_flex().id("office-floor").flex_1().min_h(0).p(this.wide ? 10 : 8).gap(this.wide ? 10 : 8).overflow_y_scrollbar()
