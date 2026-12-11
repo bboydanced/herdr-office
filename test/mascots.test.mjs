@@ -341,11 +341,13 @@ for (const exit of [0, 1]) {
   ok(Math.abs(e.x - (at + 20)) < 0.01 && e.clip === "idle", "revive: a stroll already over leaves it at its destination");
 }
 
+// Use one pair for tests that advance a single scene through its full lifecycle.
+const onePair = (rand) => M.stage(760, T0, rand, M.STAGE_H, ["crab", "cat"]);
+
 // Pane encounters pause two patrols for a chase, then a harmless spar.
 {
   const rand = seq(0.5);
-  const start = () => {
-    const s = fresh(760);
+  const start = (s = onePair(rand)) => {
     s.patrol = true;
     M.resetEncounter(s, T0, rand);
     const at = s.encounterAt;
@@ -370,12 +372,18 @@ for (const exit of [0, 1]) {
     ok(!s.encounter && s.encounterAt > done, "pane play: patrol resumes and the next scene waits");
   }
 
-  const interrupted = start();
+  const interrupted = start(fresh(760));
+  const otherScenes = interrupted.s.encounters.slice(1);
+  ok(otherScenes.length > 0 && interrupted.chaser && interrupted.runner,
+    "pane play: the full roster starts concurrent chases");
   if (interrupted.chaser && interrupted.runner) {
     const now = interrupted.at + 100, x = M.xAt(interrupted.runner, now);
     M.poke(interrupted.s, interrupted.chaser, now, rand);
-    ok(!interrupted.s.encounter && !interrupted.runner.walk && interrupted.runner.x === x,
+    ok(!M.encounterRole(interrupted.s, interrupted.chaser) && !M.encounterRole(interrupted.s, interrupted.runner)
+      && !interrupted.runner.walk && interrupted.runner.x === x,
       "pane play: a click interrupts both sides without teleporting the runner");
+    ok(interrupted.s.encounters.length === otherScenes.length && otherScenes.every((scene) => interrupted.s.encounters.includes(scene)),
+      "pane play: a click leaves the other scenes running");
   }
   const busy = fresh(760);
   busy.patrol = true;
@@ -404,7 +412,7 @@ for (const exit of [0, 1]) {
   ok(get(M.revive(JSON.parse(JSON.stringify(unarmed)), giftAt, rand), "cat").bossMove === "dash", "Boss: queued move survives reopening");
 
   const start = (dash = false) => {
-    const s = fresh(760);
+    const s = onePair(rand);
     s.patrol = true;
     if (dash) for (const m of s.list) M.cycleBossMove(s, m);
     M.resetEncounter(s, T0, rand);
