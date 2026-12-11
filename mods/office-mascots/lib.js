@@ -280,8 +280,9 @@ export function play(m, clip, now) {
 function stop(s, m, now) {
   const enc = encounterOf(s, m);
   if (enc) finishEncounter(s, now, Math.random, enc);
-  if (canCombat(s) && m.hop) m.lift = 0;
+  if ((canCombat(s) || s.garden) && m.hop) m.lift = 0;
   m.hop = null;
+  delete m.gardenTarget;
   if (m.warp) { m.warp = null; m.lift = 0; }
   if (!m.walk) return;
   m.x = xAt(m, now);
@@ -440,7 +441,7 @@ function portStandX(m, port) {
 /** @param {*} s @param {number|null} target @param {number} now @param {() => number} [rand] @param {{ force?: boolean }} [opts] */
 export function sendThroughPipe(s, target, now, rand = Math.random, opts = {}) {
   if (!s.warpPipes || s.width < PIPE_MIN_W || s.h < FIELD_H - 1) return false;
-  const ports = portsAt(s.width);
+  const ports = stagePorts(s);
   if (target != null && !ports[target]) return false;
   const active = s.list.find((/** @type {*} */ m) => m.warp);
   if (active) {
@@ -965,6 +966,130 @@ function patrol(s, now, rand, visible) {
   return changed;
 }
 
+// Sidebar garden: scenery and hit targets share the same point coordinates.
+const GARDEN_SPROUT = 280;
+const GARDEN_RECHARGE = 2400;
+const GARDEN_JUMP = 48;
+const GARDEN_REACH = 12;
+
+/** @param {{width:number}} s */
+export function gardenLayout(s) {
+  const w = s.width;
+  const shelves = [{ from: w * 0.49, to: w * 0.69, h: 26 }];
+  if (w >= 240) shelves.push({ from: w * 0.72, to: w * 0.84, h: 42 });
+  return { shelves, crate: { x: w * 0.36, h: 64 }, pickup: Math.min(w - 44, w * 0.72) };
+}
+
+/** @param {*} s @param {number} now */
+export function openGarden(s, now) {
+  const saved = s.garden;
+  s.garden = {
+    turn: 0, next: now + 800,
+    // 0: empty; a positive deadline: sprouting; -1: ready at the tray.
+    mushroomAt: Number.isFinite(saved?.mushroomAt) ? saved.mushroomAt : 0,
+    crateAt: Number.isFinite(saved?.crateAt) ? saved.crateAt : 0,
+  };
+  for (const m of s.list) {
+    if (m.hop) { stop(s, m, now); m.lift = 0; play(m, rest(s, m), now); }
+  }
+  place(s);
+}
+
+/** @param {*} s @param {*} m @param {number} now */
+function gardenPickup(s, m, now) {
+  if (s.garden.mushroomAt !== -1 || m.on || m.lift || Math.abs(mid(m) - gardenLayout(s).pickup) > GARDEN_REACH) return false;
+  s.garden.mushroomAt = 0;
+  s.garden.crateAt = now + GARDEN_RECHARGE;
+  m.scale = Math.min(BIG, (m.scale ?? 1) + GROW);
+  m.bigUntil = now + MUSHROOM_MS;
+  s.popSeq = (s.popSeq ?? 0) + 1;
+  s.pops.push({ id: s.popSeq, x: gardenLayout(s).pickup, y: floorHeight(s) - 18, color: "#ffd477", kind: "grow", at: now });
+  play(m, "happy", now);
+  return true;
+}
+
+/** @param {*} s @param {*} m */
+const gardenHead = (s, m) => (ART.h - box(m).y) * mascotScale(s, m);
+
+/** @param {*} s @param {*} m @param {number} now */
+function gardenJump(s, m, now) {
+  const { crate } = gardenLayout(s);
+  m.lift = m.gardenTarget === "crate" ? clamp(crate.h - gardenHead(s, m), 0, GARDEN_JUMP) : GARDEN_JUMP;
+  m.hop = "rise";
+  m.hopAt = now + HOP_MS;
+  play(m, "land", now);
+}
+
+/** @param {*} s @param {*} m @param {number} now */
+function advanceGardenHop(s, m, now) {
+  if (!m.hop || m.held || now < m.hopAt) return false;
+  const g = s.garden, { crate, shelves } = gardenLayout(s);
+  switch (m.hop) {
+    case "to":
+      if (m.gardenTarget === "pickup") { m.hop = null; gardenPickup(s, m, now); }
+      else gardenJump(s, m, now);
+      break;
+    case "rise": {
+      const head = gardenHead(s, m);
+      if (m.gardenTarget === "crate" && !g.crateAt && !g.mushroomAt
+          && Math.abs(mid(m) - crate.x) <= GARDEN_REACH && m.lift + head >= crate.h - 0.01) {
+        g.mushroomAt = now + GARDEN_SPROUT;
+        play(m, "happy", now);
+      }
+      m.lift = shelves.filter((sh) => m.lift >= sh.h && mid(m) >= sh.from && mid(m) <= sh.to).reduce((h, sh) => Math.max(h, sh.h), 0);
+      m.hop = "fall";
+      m.hopAt = now + HOP_MS;
+      break;
+    }
+    case "stand":
+      m.hop = "fall";
+      m.hopAt = now + HOP_MS;
+      m.lift = 0;
+      break;
+    case "fall":
+      m.hop = m.lift ? "stand" : null;
+      m.hopAt = now + 950;
+      break;
+  }
+  return true;
+}
+
+/** @param {*} s @param {number} now @param {() => number} rand @param {boolean} visible */
+function tickGarden(s, now, rand, visible) {
+  const g = s.garden;
+  let changed = false;
+  if (g.mushroomAt > 0 && now >= g.mushroomAt) { g.mushroomAt = -1; changed = true; }
+  if (g.crateAt && now >= g.crateAt) { g.crateAt = 0; changed = true; }
+  for (const m of [...s.list]) {
+    if (m.warp) { if (advanceWarp(s, m, now)) changed = true; }
+    else if (advanceGardenHop(s, m, now)) changed = true;
+  }
+  if (!s.list.length || gardenBusy(s)) return changed;
+  if (now >= s.warpAt) {
+    s.warpAt = now + CROSS_WARP_AGAIN;
+    const to = visible && pickPeer(s, rand);
+    if (to && s.list.length > 1 && sendToSpot(s, to, portalPort(to, "agents"), now, rand)) return true;
+  }
+  if (now < g.next) return changed;
+  g.next = now + 1600;
+  const free = s.list.filter((/** @type {*} */ m) => !m.held && !m.fall && !m.asleep && alone(s, m));
+  if (!visible || !free.length || s.width < PIPE_MIN_W) return changed;
+  const m = free[g.turn++ % free.length];
+  const { crate, pickup, shelves } = gardenLayout(s);
+  m.gardenTarget = g.mushroomAt === -1 ? "pickup" : !g.mushroomAt && !g.crateAt ? "crate" : "shelf";
+  const sh = shelves[(g.turn - 1) % shelves.length];
+  const target = m.gardenTarget === "pickup" ? pickup : m.gardenTarget === "crate" ? crate.x : (sh.from + sh.to) / 2;
+  const x = clamp(m.x + target - mid(m), lo(m), hi(s, m));
+  const ms = Math.max(180, Math.round(Math.abs(x - m.x) / APPROACH * 1000));
+  m.walk = { from: m.x, t0: now, ms };
+  m.face = x < m.x ? "l" : "r";
+  m.x = x;
+  m.hop = "to";
+  m.hopAt = now + ms;
+  play(m, "walk", now);
+  return true;
+}
+
 // What is due by `now`: clips and strolls ending, naps starting and ending
 // (only for one standing alone: a tower stays awake), a stroll. `visible`:
 // the window shows, else nobody sets off. True if anything changed.
@@ -1000,6 +1125,7 @@ export function tick(s, now, rand = Math.random, visible = true) {
     const played = advanceEncounter(s, now, rand, visible);
     return patrol(s, now, rand, visible) || gifted || played || changed;
   }
+  if (s.garden) return tickGarden(s, now, rand, visible) || changed;
   if (s.bounce) {
     // The sidebar's strip is Mario: they walk to a shelf or a stone block, spring
     // up, butt a block open (it drops the mushroom it held) or stand on a shelf,
@@ -1146,6 +1272,22 @@ export function tick(s, now, rand = Math.random, visible = true) {
   return changed;
 }
 
+/** @param {*} s */
+const gardenBusy = (s) => s.list.some((/** @type {*} */ m) => m.hop || m.warp);
+
+/** @param {*} s @param {number} at */
+function nextGardenAt(s, at) {
+  const g = s.garden;
+  if (!gardenBusy(s)) at = Math.min(at, g.next, s.warpAt);
+  if (g.mushroomAt > 0) at = Math.min(at, g.mushroomAt);
+  if (g.crateAt > 0) at = Math.min(at, g.crateAt);
+  for (const m of s.list) {
+    if (m.warp) at = Math.min(at, m.warp.at);
+    if (!m.held && m.hop) at = Math.min(at, m.hopAt);
+  }
+  return at;
+}
+
 // When tick has something to do next.
 export function nextAt(s) {
   if (!s.list.length) {
@@ -1157,7 +1299,7 @@ export function nextAt(s) {
   if (canCombat(s)) {
     for (const e of s.encounters ?? []) if (Number.isFinite(e.at)) at = Math.min(at, e.at);
   }
-  if (s.peerSpot && (s.warpPipes || s.panePipe) && Number.isFinite(s.crossWarpAt)) {
+  if (!s.garden && s.peerSpot && (s.warpPipes || s.panePipe) && Number.isFinite(s.crossWarpAt)) {
     at = Math.min(at, s.crossWarpAt);
   }
   for (const p of s.pops ?? []) at = Math.min(at, p.at + POP_MS);
@@ -1171,6 +1313,7 @@ export function nextAt(s) {
     if (s.panePipe && m.warp) at = Math.min(at, m.warp.at);
     if (s.patrol && !m.warp && !encounterRole(s, m) && (m.hop || patrolReady(s, m))) at = Math.min(at, m.hopAt);
   }
+  if (s.garden) return nextGardenAt(s, at);
   // A bounce in progress or a rest between two: `hopAt` is the next one. A
   // knocked item needs a look when it hits the floor, and another when it is back.
   if (s.bounce) {

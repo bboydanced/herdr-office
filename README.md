@@ -352,15 +352,13 @@ including Stun. With Air Volley both take off and trade four of the Boss's
 own aimed spells — arcane missiles, chain lightning, ice lance — back and
 forth (a shield can block one), then land. Each move is single-use and only
 affects the mascot animation.
-Six more live at the foot of the sidebar's Office Agent list.
-There they jump onto shelves, butt blocks open, eat mushrooms to grow bigger
-like Mario, knock flowers off and eat the little agents living there. The sidebar
-stage has tall green pipes at both ends, two more on brick platforms, and an
-inverted pipe in the sky that drops its travelers feet-first. Mascots use the
-pipes on their own, or you can click one to choose their exit. Between the
-sidebar, the terminal and the right panel they cross on their own, hopping over
-the strip's edge, so nothing stands on the terminal or the panel to cover its
-content. The right panel is an 88-point strip at its foot, over whichever of
+At the foot of the sidebar's Office Agent list is the **Mascot Garden**.
+It has one `?` crate, one mushroom tray and up to two shelves (one in a narrow
+sidebar), drawn directly over the sidebar without a separate backdrop. The
+mascots take turns hopping onto shelves, hitting the crate and picking up the
+mushroom to grow temporarily. Only one mushroom can sit in the tray, and the
+crate recharges after pickup. The pipes still connect the sidebar, terminal
+and right panel. The right panel is an 88-point strip at its foot, over whichever of
 Files, Office or Swarm is open. Each mascot stage sits in a frameless window
 that takes no room from the
 layout; a hidden float in `layouts/office.json` (`mascots`) keeps them there as

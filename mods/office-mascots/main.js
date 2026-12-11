@@ -113,7 +113,7 @@ export default class Mascots extends View {
       this.s.spot = this.spot;
       this.s.panePipe = this.spot === "pane" || this.spot === "panel";
       this.s.rightPipe = this.spot === "pane" && peers.includes("panel");
-      this.s.combat = true;
+      this.s.combat = !this.s.bounce;
       this.s.peerSpots = peers;
       this.s.peerSpot = peers[0] ?? null;
     }
@@ -126,6 +126,7 @@ export default class Mascots extends View {
       M.resetEncounter(this.s, now);
       M.enableBossMoves(this.s, now);
     }
+    if (this.s.bounce) M.openGarden(this.s, now);
     this.saved = null;
     this.savedAt = 0;
     this.incomingPorts = new Set();
@@ -506,71 +507,25 @@ export default class Mascots extends View {
       .overflow_hidden().child(sprite)];
   }
 
-  // The Mario set: shelves, warp pipes, stone blocks, mushrooms and the
-  // little agents living there. Landings knock flowers off, eat little agents,
-  // and butting a block drops the mushroom it held; lib.js runs the rest.
-  shelf() {
-    const now = Date.now();
-    /** @param {number} f */
-    const x = (f) => this.s.width * f;
-    const pipe = M.mushroomPipe(this.s), floor = M.floorHeight(this.s);
-    const planks = M.SHELVES.map((sh, i) => {
-      const c = NEON_PIPES[i % 5];
-      return div().id(`mascot-shelf-${i}`).absolute().left(x(sh.from)).top(floor - sh.h)
-        .w(x(sh.to) - x(sh.from)).h(5).rounded(2).bg("#14203b")
-        .border_t(2).border_color(c.border)
-        .child(div().absolute().left(2).right(2).bottom(0).h(2).bg(c.border).opacity(0.28));
-    });
-    // Neon arcade '?' crates: bright gold glow when holding a mushroom, dim when recharging.
-    const blocks = (this.s.blocks ?? []).map((blk, i) => {
-      const ready = now >= blk.back;
-      return div().id(`mascot-block-${i}`).absolute().left(x(blk.f) - 8).top(floor - blk.h)
-        .w(16).h(14).rounded(2).bg(ready ? "#26365e" : "#111728")
-        .border(ready ? 2 : 1).border_color(ready ? "#ffe066" : "#273352")
-        .when(ready, (el) => el.child(div().absolute().left(4).top(3).w(4).h(4).rounded(1).bg("#fff3b0")));
-    });
-    // Mushrooms on the floor: the pipe's sits beside the left pipe; a block's falls smoothly to the floor.
-    const ground = (this.s.ground ?? []).map((gm, i) => {
-      const left = gm.pipe
-        ? (this.s.warpPipes ? Math.min(this.s.width - M.PROP, pipe.x + P.PIPE_W / 2 + 4) : pipe.x - M.PROP / 2)
-        : x(gm.f) - M.PROP / 2;
-      const top = floor - M.PROP - (gm.pipe && !this.s.warpPipes ? pipe.h : 0);
-      return div().id(`mascot-ground-${gm.id ?? i}`).absolute().left(left)
-        .top(top).w(M.PROP).h(M.PROP)
-        .transition("top", gm.knocked && !gm.pipe ? { duration: M.ITEM_FALL, easing: "ease-in" } : INSTANT)
-        .child(image(`${DIR}/item-mushroom.png`).w(M.PROP).h(M.PROP));
-    });
-    const items = (this.s.items ?? []).flatMap((it) => {
-      const falling = it.knocked > 0 && now < it.knocked + M.ITEM_FALL;
-      if (!falling && it.back > now) return [];
-      const on = floor - M.SHELVES[it.shelf].h - M.PROP;
-      return [div().id(`mascot-item-${it.kind}-${it.f}`).absolute().left(x(it.f) - M.PROP / 2)
-        .top(falling ? floor - M.PROP : on).w(M.PROP).h(M.PROP)
-        .transition("top", falling ? { duration: M.ITEM_FALL, easing: "ease-in" } : INSTANT)
-        .child(image(`${DIR}/item-${it.kind}.png`).w(M.PROP).h(M.PROP))];
-    });
-    const minis = (this.s.minis ?? []).flatMap((mn) => {
-      if (mn.back > now) return [];
-      return [div().id(`mascot-mini-${mn.kind}`).absolute().left(x(mn.f) - M.MINI / 2)
-        .top(floor - M.SHELVES[mn.shelf].h - M.MINI).w(M.MINI).h(M.MINI)
-        // The looping FX is drawn still here: one animating keeps the window redrawing.
-        .child(image(`${DIR}/mini-${mn.kind}.png`).w(M.MINI).h(M.MINI))];
-    });
-    const pipes = this.s.warpPipes ? this.warpPipes() : div().id("mascot-pipe").absolute()
-      .left(pipe.x - M.PIPE.w / 2).top(floor - pipe.h).w(M.PIPE.w).h(pipe.h).bg("#3fae57")
-      .child(div().absolute().left(-2).top(0).w(M.PIPE.w + 4).h(5).bg("#2f8a45"));
-    return [...planks, ...blocks, ...items, ...minis, pipes, ...ground];
-  }
-
-  turf() {
-    const floor = M.floorHeight(this.s);
-    // Luminous office-night neon floor rail with soft cyan under-glow.
-    return div().id("mascot-turf").absolute().left(0).right(0).top(floor).h(P.GROUND_DEPTH).bg("#0c1324")
-      .child(div().absolute().left(0).right(0).top(0).h(2).bg("#00f5ff"))
-      .child(div().absolute().left(0).right(0).top(2).h(5).bg("#00f5ff").opacity(0.22));
+  garden() {
+    const floor = M.floorHeight(this.s), g = this.s.garden;
+    const { shelves, crate, pickup } = M.gardenLayout(this.s);
+    const ready = !g.crateAt && !g.mushroomAt;
+    return [
+      div().id("garden-floor").absolute().left(0).right(0).top(floor).h(1).bg("#58978a").opacity(0.65),
+      ...shelves.map((sh, i) => div().id(`garden-shelf-${i}`).absolute().left(sh.from).top(floor - sh.h)
+        .w(sh.to - sh.from).h(6).rounded(2).bg("#24423f").border_t(2).border_color("#58978a")),
+      div().id("garden-crate").absolute().left(crate.x - 10).top(floor - crate.h - 20).w(20).h(20)
+        .flex().items_center().justify_center().rounded(3).border(1).border_color(ready ? "#fbd981" : "#53615a")
+        .bg(ready ? "#604923" : "#263432").text_color(ready ? "#fff1b5" : "#a5aaa1").text_size(13).child("?"),
+      div().id("garden-tray").absolute().left(pickup - 10).top(floor - 3).w(20).h(3).rounded(1).bg("#b69152"),
+      ...(g.mushroomAt === -1 ? [image(`${DIR}/item-mushroom.png`).id("garden-mushroom").absolute()
+        .left(pickup - M.PROP / 2).top(floor - M.PROP).w(M.PROP).h(M.PROP)] : []),
+    ];
   }
 
   // Luminous neon pipe renderer: vertical (normal/hanging) or horizontal ("l"/"r" wall portal).
+  /** @param {string} id @param {P.Port} port @param {*} options */
   drawPipe(id, { x, h: lift, base, hanging, horizontal, len }, { palette, portal = false, active = false, incoming = false, tip = "", onClick }) {
     const floor = M.floorHeight(this.s), w = P.PIPE_W;
     const c = palette ?? NEON_PIPES[0];
@@ -626,17 +581,10 @@ export default class Mascots extends View {
   warpPipes() {
     const floor = M.floorHeight(this.s), width = this.s.width;
     if (width < P.PIPE_MIN_W || this.s.h < P.FIELD_H - 1) return div();
-    const ports = P.portsAt(width);
+    const ports = P.stagePorts(this.s);
     const activePort = this.s.list.find((m) => m.warp)?.warp?.port ?? -1;
     const hasPeer = this.s.peerSpot === "pane";
     return div().id("mascot-warp-pipes").absolute().left(0).top(0).w(width).h(floor)
-      .children(ports.filter((port) => port.base && !port.hanging).map(({ x, base }, idx) => {
-        const left = Math.max(0, Math.min(width - 64, x - 32));
-        const glow = NEON_PIPES[(idx + 2) % 5].border;
-        return div().absolute().left(left).top(floor - base).w(64).h(10).rounded(2).bg("#14203b")
-          .border(1).border_color(glow)
-          .child(div().absolute().left(2).right(2).top(0).h(2).bg(glow).opacity(0.45));
-      }))
       .children(ports.map((port, i) => {
         const isPortal = i === P.SIDEBAR_PORTAL_PORT && hasPeer;
         const tip = isPortal
@@ -648,7 +596,7 @@ export default class Mascots extends View {
           active: activePort === i,
           incoming: this.incomingPorts.has(i),
           tip,
-          onClick: (cx) => {
+          onClick: (/** @type {import("gpui-kit").Context} */ cx) => {
             if (isPortal) this.portal(cx, "pane", i);
             else if (this.s.list.length === 0 && hasPeer) this.summon(cx, i, "pane");
             else if (M.sendThroughPipe(this.s, i, Date.now(), Math.random, { force: true })) { this.schedule(cx, true); cx.notify(); }
@@ -684,7 +632,7 @@ export default class Mascots extends View {
           ["r", "l"].map((face) => image(src(kind, clip, face)).w(1).h(1)))),
         ...((this.s.patrol || this.s.combat) ? SPELL_NAMES.flatMap((name) => [0, 12].map((i) =>
           image(`${DIR}/aim/${name}-${i}.webp`).w(1).h(1))) : []),
-        ...(this.s.bounce ? ["flower", "mushroom"].map((kind) => image(`${DIR}/item-${kind}.png`).w(1).h(1)) : []),
+        ...(this.s.garden ? [image(`${DIR}/item-mushroom.png`).w(1).h(1)] : []),
       ])
       : null;
     // Low to high, so a rider draws over the one it stands on, and what's in hand over all.
@@ -698,11 +646,11 @@ export default class Mascots extends View {
       .on_window_mouse_up("left", (_e, cx) => this.release(cx))
       // In its own window, a press beside them doesn't drag the window off its spot.
       .when(Boolean(this.spot), (el) => el.on_mouse_down("left", (_e, cx) => cx.stop_propagation()))
-      .when(this.s.warpPipes, (el) => el.child(this.turf()))
-      .when(this.s.bounce, (el) => el.children(this.shelf()))
+      .when(Boolean(this.s.garden), (el) => el.children(this.garden()))
+      .when(this.s.warpPipes, (el) => el.child(this.warpPipes()))
       .when(Boolean(preload), (el) => el.child(preload))
       .children(order.flatMap((m) => this.mascot(m)))
-      .when(this.s.bounce, (el) => el.children(this.popEffects()))
+      .when(Boolean(this.s.garden), (el) => el.children(this.popEffects()))
       .when(this.s.patrol || this.s.combat, (el) => el.children(this.volleyEffect()));
   }
 }
