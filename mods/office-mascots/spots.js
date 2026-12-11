@@ -1,20 +1,22 @@
 // Where the mascots' frameless windows sit over the Office layout
-// (layouts/office.json): the bottom right of the tab's panes, and of the
-// sidebar's Office Agent list. Herdr tells no block where it is, so this works
-// it out from the layout's sizes and the window's; test/mascots.test.mjs runs it.
-import { STAGE_H } from "./lib.js";
+// (layouts/office.json): the bottom right of the tab's panes, of the
+// sidebar's Office Agent list, and of the right panel (Files / Office / Swarm,
+// whichever is open). Herdr tells no block where it is, so this works it
+// out from the layout's sizes and the window's; test/mascots.test.mjs runs it.
+import { STRIP_H } from "./lib.js";
 import { FIELD_H } from "./pipes.js";
 
 /** @param {Spot} spot */
-export const stageHeight = (spot) => spot === "agents" ? FIELD_H : STAGE_H;
+export const stageHeight = (spot) => spot === "agents" ? FIELD_H : STRIP_H;
 
-export const SPOTS = /** @type {const} */ (["pane", "agents"]);
+export const SPOTS = /** @type {const} */ (["pane", "agents", "panel"]);
 /** @typedef {(typeof SPOTS)[number]} Spot */
 /** @typedef {{ id?: string, children?: LayoutNode[], hidden?: boolean, size?: { px?: number }, padding?: number, gap?: number }} LayoutNode */
 /** @typedef {{ x: number, y: number, w: number }} Placement */
 // Points in from the edges: pane's left sits flush against the sidebar (2px border)
 // and clears its right scrollbar (16px); agents' right sits flush against the divider (2px).
-const INSET = { pane: { l: 2, r: 16, y: 6 }, agents: { l: 8, r: 2, y: 3 } };
+// The panel's strip sits inside its 4px padding.
+const INSET = { pane: { l: 2, r: 16, y: 6 }, agents: { l: 8, r: 2, y: 3 }, panel: { l: 6, r: 6, y: 4 } };
 const MIN_W = 120;   // narrower than this, no room for the shelf and its mascots
 
 /** @param {LayoutNode|null} node @param {string} id @returns {LayoutNode|null} */
@@ -50,11 +52,16 @@ export function spots(root, viewport, zoom = 1) {
   };
   const main = find(root, "main");
   if (main && !main.hidden) {
-    const panel = px(find(root, "panel")), status = px(find(root, "status"));
+    const panelNode = find(root, "panel"), panel = px(panelNode), status = px(find(root, "status"));
     const left = pad + (side ? side + gap : 0);
     const right = W - pad - (panel ? panel + (find(root, "work-body")?.gap ?? 0) : 0);
     const bottom = H - pad - (status ? status + (find(root, "work")?.gap ?? 0) : 0);
     span("pane", right, bottom, left);
+    // The panel's strip spans the panel inside its own padding, over whichever mod shows there.
+    if (panel) {
+      const inset = panelNode?.padding ?? 0;
+      span("panel", W - pad - inset, bottom, W - pad - panel + inset);
+    }
   }
   const agents = find(root, "agents");
   if (agents && !agents.hidden && side) {

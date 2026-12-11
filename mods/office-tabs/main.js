@@ -150,8 +150,9 @@ export default class OfficeTabs extends View {
       return h_flex().id(`tab-${c.id}`).relative().h(48).px(8).gap(7).items_center().flex_none().rounded(8).text_size(12.8)
         .border(1).border_color(c.active ? `${t.accent}99` : t.chrome).bg(c.active ? t.raised : t.chrome).text_color(c.active ? t.foreground : t.muted)
         .hover(s => s.bg(t.hover))
-        // The tab you are in, lit like a neon sign: a tube round it and its glow breathing.
-        .when(c.active, el => el.children(neonFrame(`tab-neon-${c.id}`, t.accent, 8, { width: 2, glow: "40" })))
+        // The tab you are in, lit like a neon sign: a tube round it and its glow.
+        // It does not breathe: a loop repaints the whole window every frame.
+        .when(c.active, el => el.children(neonFrame(`tab-neon-${c.id}`, t.accent, 8, { width: 2, glow: "40", breathe: false })))
         .on_mouse_down("left", (e, cx) => { cx.stop_propagation(); this.pressed = i; if (e.click_count === 2) run("tab.rename", { id: c.id }); })
         .on_mouse_up("left", () => {
           const from = this.pressed; this.pressed = null;
@@ -165,7 +166,8 @@ export default class OfficeTabs extends View {
           .child(svg("mods/office-chrome/terminal.svg").size(12).text_color(t.dim))
           .when(others > 1, el => el.child(String(others)))))
         .child(div().max_w(170).truncate().child(c.zoomed ? `${name} Z` : name))
-        .when(c.status === "working", el => el.child(svg("mods/office-chrome/spinner.svg").size(12).flex_none().text_color(t.working).spin(900)))
+        // Held still: a spinning icon repaints the whole window forever.
+        .when(c.status === "working", el => el.child(svg("mods/office-chrome/spinner.svg").size(12).flex_none().text_color(t.working)))
         .when(c.status === "blocked" || c.status === "done", el => el.child(div().size(6).rounded(3).bg(t[c.status])))
         .when(c.active, el => el.child(div().id(`close-${c.id}`).text_color(t.dim).on_mouse_down("left", stop).on_click((_e, cx) => { cx.stop_propagation(); run("tab.close", { id: c.id }); }).child(svg("mods/pane/close.svg").size(12))));
     };

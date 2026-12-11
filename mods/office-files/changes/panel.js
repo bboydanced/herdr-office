@@ -154,7 +154,9 @@ export class Panel {
 
   // What the space's diff tab shows now, when it's this repository.
   shown() { return this.root ? shownIn(spaces().find((sp) => sp.active)?.id, this.root) : null; }
-  isShown(item) { return itemKey(this.shown()) === itemKey(item); }
+  // Read once per render: shared() and spaces() are host calls, and one per row
+  // interrupted the render on changes lists of a few hundred files.
+  isShown(item) { return itemKey(this.shownNow) === itemKey(item); }
 
   // Show it in the main area: one diff tab per space, reused and renamed.
   pick(item, cx, { edit = false } = {}) {
@@ -771,18 +773,22 @@ export class Panel {
     if (changed !== this.seenChange) { this.seenChange = changed; if (!this.busy) this.refresh(cx); }
     this.takePick(cx);
     const t = palette();
+    this.shownNow = this.shown();
+    // The mascots' strip over the panel's bottom takes its clicks; keep the content above it.
+    const strip = Number(shared("office-mascots.strip")) || 0;
+    const backing = props()?.aurora === true ? "#00000000" : t.background;
     if (this.tab === "files" && this.files)
-      return v_flex().id("ofc-files").size_full().min_h(0).overflow_hidden().bg(t.background)
-        .text_color(t.foreground).text_size(13).child(this.tabs(t)).child(v_flex().flex_1().min_h(0).child(this.files.render(cx)));
+      return v_flex().id("ofc-files").size_full().min_h(0).overflow_hidden().bg(backing)
+        .pb(strip).text_color(t.foreground).text_size(13).child(this.tabs(t)).child(v_flex().flex_1().min_h(0).child(this.files.render(cx)));
     if (this.tab === "search" && this.files?.search)
-      return v_flex().id("ofc-search").size_full().min_h(0).overflow_hidden().bg(t.background)
-        .text_color(t.foreground).text_size(13).child(this.tabs(t)).child(v_flex().flex_1().min_h(0).child(this.files.search.render(cx)));
+      return v_flex().id("ofc-search").size_full().min_h(0).overflow_hidden().bg(backing)
+        .pb(strip).text_color(t.foreground).text_size(13).child(this.tabs(t)).child(v_flex().flex_1().min_h(0).child(this.files.search.render(cx)));
     const history = this.tab === "history" && Boolean(this.root);
     const list = !history && this.root ? this.changesList(t).out : [];
     const graph = history && (this.history.commits.length
       ? this.historyView(t)
       : div().flex_1().p(12).text_color(t.dim).child(this.hasHead ? "Loading history…" : "No commits yet"));
-    return v_flex().id("ofc").size_full().min_h(0).overflow_hidden().bg(t.background).border_1().border_color(t.border).text_color(t.foreground).text_size(13).track_focus(this.handle)
+    return v_flex().id("ofc").size_full().min_h(0).overflow_hidden().bg(backing).pb(strip).border_1().border_color(t.border).text_color(t.foreground).text_size(13).track_focus(this.handle)
       .on_size_change((size, cx) => {
         const width = Math.round(size.width / (settings().zoom ?? 1));
         if (width !== this.panelWidth) { this.panelWidth = width; cx.notify(); }

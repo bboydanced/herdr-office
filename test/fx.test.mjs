@@ -306,8 +306,15 @@ const call = (n, k, arg) => n.calls.find((c) => c[0] === k && (arg === undefined
   timers = []; renders = 0;
   let free = true, seq = [0.5, 0.2, 0.9, 0.1, 0.7, 0.3, 0.6, 0.4], i = 0, squashes = 0;
   const rand = () => seq[i++ % seq.length];
-  const hunt = new H.BugHunt(() => free, () => squashes++, rand);
+  const redraws = [];
+  const hunt = new H.BugHunt(() => free, () => squashes++, rand, (cx, bossChanged) => {
+    redraws.push(bossChanged);
+    cx.notify();
+  });
   const from = { x: 66, y: 114 };
+  const retained = { __node: { kind: "retained" } };
+  ok(hunt.draw(from, 2, retained)[0]?.__node.kids[0] === retained.__node && hunt.sprites().length === 0,
+    "the retained sprite layer stays mounted when no bug is visible");
   const stage = () => hunt.draw(from, 2)[0]?.__node;
   const find = (id) => stage() && all(stage()).find((nd) => nd.s.id === id);
   hunt.start(cx);
@@ -340,6 +347,8 @@ const call = (n, k, arg) => n.calls.find((c) => c[0] === k && (arg === undefined
   const press = (button) => call(stage(), "on_mouse_down", button)[2]({ local_position: { x: 500, y: 864 } }, ecx);
   press("left");
   ok(stopped === 0 && timers.every((t) => t.ms >= lo || t.ms === H.BUG_STAY), "an empty stage press is ignored");
+  ok(redraws.length > 0 && redraws.every((bossChanged) => !bossChanged), "spawning bugs only redraws the sprites");
+  redraws.length = 0;
   timers = []; const n = renders;
   const pick = call(hit(), "on_mouse_down", "left")[2];
   pick({ local_position: { x: 20, y: 64 } }, ecx);
@@ -370,6 +379,7 @@ const call = (n, k, arg) => n.calls.find((c) => c[0] === k && (arg === undefined
   ok(!cast() && hit(), "the spell can finish while the bug's impact remains");
   timers.shift().f(cx);
   ok(!find(`bug-${b.id}`), "gone when both effects end");
+  ok(redraws.join() === "true,false,true,false,false", "only starting the cast and the hit redraw the Boss; flight and cleanup just redraw the sprites");
   timers = [];
   hunt.bugs = []; hunt.spawn(cx);
   const m = renders;

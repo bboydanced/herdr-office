@@ -1,5 +1,5 @@
-// Geometry shared by the sidebar playfield and mascot movement. The pane
-// and desk mascots keep their separate 88-point strips.
+// Geometry shared by the sidebar playfield and mascot movement. The pane,
+// panel and desk mascots keep their separate 88-point strips.
 export const FIELD_H = 236;
 export const GROUND_DEPTH = 16;
 export const PIPE_W = 26;
@@ -8,6 +8,8 @@ export const PIPE_MIN_W = 120;
 export const GROUND_PORTS = [0, 1];
 export const SIDEBAR_PORTAL_PORT = 1;
 export const PANE_PORTAL_PORT = 0;
+export const PANEL_PORTAL_PORT = 0;
+export const PANE_RIGHT_PORTAL_PORT = 1;
 const MARGIN = 18;
 const PORTS = [
   { f: 0, h: 28, base: 0 },
@@ -26,15 +28,25 @@ export function portsAt(width) {
   }));
 }
 
-/** @param {number} width */
-export function panePortsAt(width) {
+/** @param {number} width @param {boolean} [right] also a pipe at the right edge (the way to the panel) */
+export function panePortsAt(width, right = false) {
   const len = Math.min(H_PIPE_LEN, Math.round(width / 2));
-  return [{ h: PIPE_W, base: 0, x: len, horizontal: /** @type {"l"} */ ("l"), len }];
+  const ports = [{ h: PIPE_W, base: 0, x: len, horizontal: /** @type {"l"} */ ("l"), len }];
+  if (right) ports.push({ h: PIPE_W, base: 0, x: width - len, horizontal: /** @type {"r"} */ ("r"), len });
+  return ports;
 }
 
-/** @param {{ warpPipes?: boolean, panePipe?: boolean, width: number }} s */
+/** @param {{ warpPipes?: boolean, panePipe?: boolean, rightPipe?: boolean, width: number }} s */
 export function stagePorts(s) {
-  return s?.warpPipes ? portsAt(s.width) : s?.panePipe ? panePortsAt(s.width) : [];
+  return s?.warpPipes ? portsAt(s.width) : s?.panePipe ? panePortsAt(s.width, Boolean(s.rightPipe)) : [];
+}
+
+// The pipe a mascot leaves or enters `spot` by when crossing to/from `peer`:
+// the pane's side depends on which neighbour, the others each have one portal.
+/** @param {string} spot @param {string} peer */
+export function portalPort(spot, peer) {
+  if (spot === "pane") return peer === "panel" ? PANE_RIGHT_PORTAL_PORT : PANE_PORTAL_PORT;
+  return spot === "agents" ? SIDEBAR_PORTAL_PORT : PANEL_PORTAL_PORT;
 }
 
 export const WARP_MS = { jump: 290, mouth: 80, sink: 260, arrive: 80, emerge: 260, stand: 2200, land: 390 };
