@@ -73,13 +73,22 @@ def save(name: str, frames: list[Image.Image]) -> None:
 
 def main() -> None:
     OUT.mkdir(parents=True, exist_ok=True)
+    edges = (("top", 180, 12), ("left", 270, 24), ("right", 90, 36))
+    if "--stills" in sys.argv:
+        frame(0).save(OUT / "bottom.png", optimize=True)
+        for name, angle, offset in edges:
+            frame(offset).resize((WIDTH, EDGE_DEPTH)).rotate(angle, expand=True).save(OUT / f"{name}.png", optimize=True)
+        return
     bottom = [frame(i) for i in range(FRAMES)]
     save("bottom", bottom)
+    bottom[0].save(OUT / "bottom.png", optimize=True)
     narrow = [im.resize((WIDTH, EDGE_DEPTH)) for im in bottom]
     # Rotate the same softly feathered profile: brightness is always nearest
     # the outer edge. Phase offsets keep the corners from pulsing in unison.
-    for name, angle, offset in (("top", 180, 12), ("left", 270, 24), ("right", 90, 36)):
-        save(name, [narrow[(i + offset) % FRAMES].rotate(angle, expand=True) for i in range(FRAMES)])
+    for name, angle, offset in edges:
+        frames = [narrow[(i + offset) % FRAMES].rotate(angle, expand=True) for i in range(FRAMES)]
+        save(name, frames)
+        frames[0].save(OUT / f"{name}.png", optimize=True)
 
 
 if __name__ == "__main__":

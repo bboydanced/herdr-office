@@ -418,16 +418,6 @@ ok(playbook.includes("office.plan") && playbook.includes("office.piece") && play
   ok(!A.teamFinished(busy, new Map([["boss", "idle"], ["hire", "done"]])), "Kudos: becoming idle alone isn't a finish");
 }
 
-// after hours
-ok(JSON.stringify(A.parseHours("22-6")) === '{"from":22,"to":6}' && JSON.stringify(A.parseHours("x")) === '{"from":19,"to":7}' && A.parseHours("5-5").from === 19 && A.parseHours("25-3").from === 19, "hours");
-const at = (h) => new Date(2026, 10, 16, h, 30);
-ok(A.isNight(at(23)) && A.isNight(at(3)) && !A.isNight(at(7)) && !A.isNight(at(12)) && A.isNight(at(19)), "night across midnight");
-ok(A.isNight(at(13), { from: 12, to: 14 }) && !A.isNight(at(14), { from: 12, to: 14 }), "night within a day");
-const before = new Map([["t1", "working"], ["t2", "working"], ["t3", "done"]]);
-const ev = A.nightEvents(before, [{ address: "t1", status: "done" }, { address: "t2", status: "blocked", program: { name: "Codex" } }, { address: "t3", status: "done" }, { address: "t4", status: "done" }], new Map([["t1", "developer-nav"]]), 5);
-ok(ev.map((e) => `${e.name}:${e.status}:${e.at}`).join("|") === "developer-nav:done:5|Codex:blocked:5", "night events: changes to done or blocked, seen before");
-ok(JSON.stringify(A.morningSummary([...ev, { address: "t2", name: "Codex", status: "done" }])) === '{"done":["developer-nav","Codex"],"blocked":[]}' && A.morningSummary(null).done.length === 0, "morning: last word per agent");
-
 // office files
 ok(JSON.stringify(F.parseListing("f\0b.txt\0d\0src\0f\0a.md\0")) === '[{"name":"src","dir":true},{"name":"a.md","dir":false},{"name":"b.txt","dir":false}]', "files: listing, folders first");
 ok(JSON.stringify(F.parseStatus(" M a.js\0?? new/b.ts\0D  gone.md\0UU c.js\0A  d.js\0")) === '[{"path":"a.js","mark":"M"},{"path":"new/b.ts","mark":"A"},{"path":"gone.md","mark":"D"},{"path":"c.js","mark":"U"},{"path":"d.js","mark":"A"}]', "files: status marks");

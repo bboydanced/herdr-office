@@ -38,7 +38,7 @@
 import { View, div, image, svg } from "gpui-kit";
 import { Input, InputState, Popover, Textarea, TextareaState, h_flex, v_flex } from "gpui-base";
 import { agents, appHome, closeOverlay, commands, exec, focused, hc, home, knownAgents, layout, machines, nextCommand, openOverlay, panes, props, readTextFile, run, setAgentOrder, setShared, settings, shared, spaces, terminals, theme, window as appWindow } from "herdr";
-import { WORKTREE_PROBE, acceptMessage, ago, backings, bossBrief, bossStage, bossTabOf, deskColumns, requestOf, labelOf, deskJobs, deskLabel, deskState, deskTip, filterPlan, findBosses, firstLine, fitAcross, isBossTab, isHire, isSwarmMember, isNight, localId, mixHex, morningSummary, nightEvents, officePlan, oneLine, parseHours, parseProbe, parsePrompt, planAge, planNotes, portraitPath, screenLines, seatStep, shortPath, spaceColor, speechLine, splitTree, staffOf, standIn, swarmLeads, tally, teamFinished, treeWidth, underHc, uniqueFaces, withAlpha, worktreeOf } from "./lib.js";
+import { WORKTREE_PROBE, acceptMessage, ago, backings, bossBrief, bossStage, bossTabOf, deskColumns, requestOf, labelOf, deskJobs, deskLabel, deskState, deskTip, filterPlan, findBosses, firstLine, fitAcross, isBossTab, isHire, isSwarmMember, localId, mixHex, officePlan, oneLine, parseProbe, parsePrompt, planAge, planNotes, portraitPath, screenLines, seatStep, shortPath, spaceColor, speechLine, splitTree, staffOf, standIn, swarmLeads, tally, teamFinished, treeWidth, underHc, uniqueFaces, withAlpha, worktreeOf } from "./lib.js";
 import { briefFiles } from "./hiring.js";
 import { Desk } from "./desk.js";
 import { LOOKS, bossFigure, deskFigure } from "./figure.js";
@@ -146,9 +146,6 @@ const NOTE = {
 const FAINT = new Set(["todo", "merged", "skipped"]);
 // How often a piece done in a worktree has its diff read again.
 const DIFF_EVERY = 15000;
-// After hours: what finished or waited for you while you were away (the
-// sidebar writes it, the panel's morning memo reads it), and the switch.
-const NIGHT_LOG = "office.nightLog";
 // The usage meter (usage.js + usage-collect.mjs): the sidebar runs the collector every
 // USAGE_EVERY and shares the result plus a pre-formatted bar payload, which
 // office-chrome draws in the status bar, right of the sidebar's footer.
@@ -159,12 +156,7 @@ const USAGE_EVERY = 60000;
 const USAGE_ASK = "office.usageRefresh";
 const USAGE_DONE = "office.usageRefreshed";
 const COLLECTOR = `${appHome()}/mods/office-agents/usage-collect.mjs`;
-const AFTER_HOURS = "office.afterHours";
 const readJson = (key, fallback) => { try { return JSON.parse(localStorage.getItem(key)) ?? fallback; } catch { return fallback; } };
-const afterHoursOn = () => shared(AFTER_HOURS) ?? localStorage.getItem(AFTER_HOURS) !== "off";
-const nightNow = () => afterHoursOn() && isNight(new Date(), parseHours(localStorage.getItem("office.hours")));
-const hh = (h) => `${String(h).padStart(2, "0")}:00`;
-const clockAt = (ms) => { const d = new Date(ms); return `${String(d.getHours()).padStart(2, "0")}:${String(d.getMinutes()).padStart(2, "0")}`; };
 // The orchestrator picked by default, when it is installed.
 const DEFAULT_BOSS = "claude";
 const BAND_FOLDED_H = 34;
@@ -349,11 +341,8 @@ export default class Office extends View {
       this.accepting = null; // the hire whose Accept asks "Merge?"
       cx.timer.every(READ_EVERY, (cx) => this.poll(cx));
     } else {
-      // The sidebar's office runs the hires' seating and keeps the night's
-      // log: it is always there.
-      this.seen = null; // address -> status, a tick ago
-      if (!Array.isArray(shared(NIGHT_LOG))) setShared(NIGHT_LOG, readJson(NIGHT_LOG, []));
-      cx.timer.every(READ_EVERY, () => { this.seat(); this.watchNight(); });
+      // The sidebar's office is always there, so it runs the hires' seating.
+      cx.timer.every(READ_EVERY, () => this.seat());
       cx.timer.every(USAGE_EVERY, () => this.collectUsage(cx));
       this.usageAsked = shared(USAGE_ASK) ?? null;
       cx.timer.every(1000, () => {
@@ -484,9 +473,6 @@ export default class Office extends View {
     // Add desk; a boss stays in its Boss tab, where it is found.
     const movable = this.wide && Boolean(terminal && d.pane) && !this.bossAddrs.has(terminal);
     const held = this.drag?.moved && this.drag.terminal === terminal;
-    // After hours, wide: a desk at work keeps its lamp on, the others dim.
-    const lit = this.wide && this.night && a?.status === "working";
-    const dim = this.wide && this.night && !lit && !held;
     const line = (h, size) => div().h(h).max_w(z.slot).px(4).flex().items_center().text_size(size).rounded(R.tag);
     // Wide, in a room on several branches: the one this desk's terminal is on.
     const branch = this.wide && (row.branches?.length ?? 0) > 1 ? d.pane?.branch ?? null : null;
@@ -533,8 +519,6 @@ export default class Office extends View {
         })
         .on_mouse_move((_e, cx) => this.dragOver(terminal, cx)))
       .when(held, (el) => el.opacity(0.4))
-      .when(dim, (el) => el.opacity(0.5))
-      .when(lit, (el) => el.bg(withAlpha(LAMP, "24")))
       .on_click((e, cx) => {
         if (held) return;
         // In the panel a click picks them (the desk window opens); a double-click, or a click in the sidebar, goes there.
@@ -1108,52 +1092,6 @@ export default class Office extends View {
     });
   }
 
-  // Sidebar, every tick, after hours: who finished or started waiting for you.
-  watchNight() {
-    const list = agents();
-    const before = this.seen;
-    this.seen = new Map(list.map((a) => [a.address, a.status]));
-    if (!before || !nightNow()) return;
-    const terms = terminals() ?? [];
-    const names = new Map(list.map((a) => [a.address, terms.find((x) => x?.address === a.address)?.name || deskLabel({ agent: a })]));
-    const events = nightEvents(before, list, names, Date.now());
-    if (!events.length) return;
-    const log = [...(shared(NIGHT_LOG) ?? []), ...events].slice(-60);
-    setShared(NIGHT_LOG, log);
-    localStorage.setItem(NIGHT_LOG, JSON.stringify(log));
-  }
-
-  clearNight() {
-    setShared(NIGHT_LOG, []);
-    localStorage.setItem(NIGHT_LOG, "[]");
-  }
-
-  toggleAfterHours() {
-    const on = !afterHoursOn();
-    setShared(AFTER_HOURS, on);
-    localStorage.setItem(AFTER_HOURS, on ? "on" : "off");
-  }
-
-  // In the day, after a night with news: what finished and who waited for you.
-  morning(t) {
-    const log = shared(NIGHT_LOG);
-    if (this.night || !Array.isArray(log) || !log.length) return null;
-    const s = morningSummary(log);
-    if (!s.done.length && !s.blocked.length) return null;
-    const few = (names) => `${names.slice(0, 3).join(", ")}${names.length > 3 ? ` +${names.length - 3}` : ""}`;
-    const parts = [
-      s.done.length ? `✓ ${s.done.length} finished: ${few(s.done)}` : "",
-      s.blocked.length ? `! ${s.blocked.length} waited for you: ${few(s.blocked)}` : "",
-    ].filter(Boolean);
-    const tip = [s.done.length ? `Finished: ${s.done.join(", ")}` : "", s.blocked.length ? `Waited for you: ${s.blocked.join(", ")}` : ""].filter(Boolean).join("\n");
-    return h_flex().id("office-morning").flex_none().h(30).pl(10).pr(8).gap(8).items_center().bg(t.raised).border_b(1).border_color(t.border)
-      .child(div().w(3).h(16).flex_none().bg(LAMP))
-      .child(div().flex_none().text_size(10).font_bold().text_color(LAMP).child("MORNING"))
-      .child(div().id("office-morning-text").flex_1().min_w(0).truncate().text_size(11.5).text_color(t.foreground).tooltip(tip)
-        .child(`Since ${clockAt(log[0].at)}: ${parts.join(" · ")}`))
-      .child(this.small("office-morning-ok", "Got it", "Clear the night's notes", t, (_e, cx) => { this.clearNight(); cx.notify(); }));
-  }
-
   flash(text, tone, cx, slot) {
     const note = { text, tone };
     this[slot] = note;
@@ -1232,9 +1170,6 @@ export default class Office extends View {
           .child(div().text_color(key === "blocked" && n.blocked ? t.blocked : t.dim).child(String(key === "all" ? total : n[key])));
       }))
       .child(div().flex_1())
-      .child(this.button("office-night", this.night ? "☾" : afterHoursOn() ? "☼" : "☾ off",
-        `After hours ${hh(this.hours.from)}–${hh(this.hours.to)}: ${afterHoursOn() ? "on" : "off"}. At night idle desks dim, desks at work keep a lamp on, and in the morning a memo says what happened.\nClick to turn it ${afterHoursOn() ? "off" : "on"}`,
-        t, (_e, cx) => { this.toggleAfterHours(); cx.notify(); }))
       .child(this.button("office-new-group", "▤", "New group of spaces", t,
         () => openGroupDialog("@new")))
       .child(div().flex_none().pl(4).text_size(11).text_color(t.dim).child(this.time));
@@ -1966,8 +1901,6 @@ export default class Office extends View {
     this.z = this.wide ? WIDE : SMALL;
     this.most = this.wide ? fitAcross(width - this.z.pad, this.z.slot, this.z.gap) : MOST_ACROSS;
     this.now = Date.now();
-    this.hours = parseHours(localStorage.getItem("office.hours"));
-    this.night = nightNow();
     this.hat = holidaysNow();
     this.bossAddrs = new Set(Object.values(this.bosses()));
     // Each space's own folder, as a desk shows one (shortPath), and its room
@@ -2006,7 +1939,7 @@ export default class Office extends View {
     const empty = plan.length === 0 ? "Nobody in yet. Open a space to start."
       : { working: "Nobody at work right now.", blocked: "Nobody needs you.", done: "Nothing finished yet." }[filter];
     const aurora = props()?.aurora === true;
-    const floorOpacity = (this.night ? 0.4 : 1) * (aurora ? 0.3 : 1);
+    const floorOpacity = aurora ? 0.3 : 1;
     return v_flex()
       .id("office")
       .size_full()
@@ -2026,9 +1959,8 @@ export default class Office extends View {
       .when(this.fxLoad === true, (el) => el.children(this.fx.preload(this.wide ? [] : BOSS_FX)))
       .when(this.wide, (el) => {
         const ask = this.needsYou(list, roles, sp, t, mono);
-        const memo = this.morning(t);
         return el.child(this.header(n, desks, t)).child(this.bossBand(t, sp, list, team, width, cx))
-          .when(Boolean(memo), (el) => el.child(memo)).when(Boolean(ask), (el) => el.child(ask));
+          .when(Boolean(ask), (el) => el.child(ask));
       })
       .child(v_flex().id("office-floor").flex_1().min_h(0).p(this.wide ? 10 : 8).gap(this.wide ? 10 : 8).overflow_y_scrollbar()
         .when(Boolean(moveLine), (el) => el.child(div().flex_none().text_size(11).text_color(moveLine.tone).child(moveLine.text)))

@@ -15,7 +15,7 @@
 // when something changes (a click, a clip ending, a stroll) and lets native
 // transitions carry a stroll, a slide and a fall.
 import { View, div, image, svg } from "gpui-kit";
-import { agents, closeOverlay, layout, nextCommand, openOverlay, props, setShared, settings, shared, window as appWindow } from "herdr";
+import { agents, closeOverlay, focused, layout, nextCommand, openOverlay, props, setShared, settings, shared, window as appWindow } from "herdr";
 import { ART } from "./art/assets.js";
 import * as M from "./lib.js";
 import * as P from "./pipes.js";
@@ -41,6 +41,8 @@ const WARM_CLIPS = ["walk", "special", "happy", "wow", "land"];
 const SAVE_MS = 10000;
 const KUDOS = "office.bossKudos";
 const FX_OFF = "office.fxOff";
+const WINDOW_SHOWN = "office-mascots.windowShown";
+const TERMINAL_FOCUSED = "office-mascots.terminalFocused";
 const SOCIAL_GAP = 15_000;
 const SOCIAL_RETRY = 2500;
 const SOCIAL_START = new Map([["agents", 2500], ["pane", 3600], ["panel", 4700]]);
@@ -164,11 +166,14 @@ export default class Mascots extends View {
         const m = this.s.list.find((x) => x.kind === kind);
         const now = Date.now();
         if (act === "grant") { if (!m || !M.cycleBossMove(this.s, m)) continue; }
-        else if (m && act === "pet") M.pet(this.s, m, now);
-        else if (m) this.poke(m, now);
+        else if (m) {
+          M.interruptScene(this.s, now);
+          if (act === "pet") M.pet(this.s, m, now);
+          else this.poke(m, now);
+        }
         else if (c === "nap") M.napAll(this.s, now);
         else if (c === "wake") M.wakeAll(this.s, now);
-        else if (c === "tower") M.towerAll(this.s, now);
+        else if (c === "tower") { M.interruptScene(this.s, now); M.towerAll(this.s, now); }
         else if (c === "volley") { if (!M.forceVolley(this.s, now)) continue; }
         else continue;
         this.schedule(cx);
@@ -215,7 +220,11 @@ export default class Mascots extends View {
       return changed;
     };
     const look = (cx) => {
-      if (!appWindow()) return false;
+      const win = appWindow();
+      if (!win) return false;
+      const shown = win.visible, typingArea = Boolean(focused()?.terminal);
+      if (shared(WINDOW_SHOWN) !== shown) setShared(WINDOW_SHOWN, shown);
+      if (shared(TERMINAL_FOCUSED) !== typingArea) setShared(TERMINAL_FOCUSED, typingArea);
       const now = Date.now(), stale = now - this.seen > LOOK * 4;
       this.seen = now;
       if (stale || shared("layout") !== "office") {
@@ -292,21 +301,29 @@ export default class Mascots extends View {
     this.task = null;
     // Wait for on_size_change before starting a trip on a fresh stage.
     if (this.s.width <= 0 || this.s.h <= 0) return;
-    const social = shared(FX_OFF) !== true && this.s.list.length > 0;
+    const social = this.shown() && !this.quiet() && shared(FX_OFF) !== true && this.s.list.length > 0;
     const at = Math.min(M.nextAt(this.s), social ? this.socialAt : Infinity);
     if (!Number.isFinite(at)) return;
     // Native GPUI transitions carry smooth motion; 33ms floor avoids redundant JS wakeups.
-    const delay = Math.max(appWindow()?.visible === false ? LOOK : 33, Math.round(at - Date.now()));
+    const delay = Math.max(this.shown() ? 33 : LOOK, Math.round(at - Date.now()));
     this.task = cx.timer.after(delay, (cx) => {
       this.task = null;
-      const now = Date.now(), visible = appWindow()?.visible !== false;
-      this.s.muteMushroomFX = shared(FX_OFF) === true;
-      const changed = M.tick(this.s, now, Math.random, visible);
+      const now = Date.now();
+      const changed = this.tickStage(now);
       const charmed = this.tryAutoCharm(now);
       const socialChanged = this.tryAmbientSignature(now);
       this.schedule(cx);
       if (changed || charmed || socialChanged) cx.notify();
     });
+  }
+
+  shown() { return appWindow()?.visible !== false && shared(WINDOW_SHOWN) !== false; }
+  quiet() { return this.spot === "pane" && shared(TERMINAL_FOCUSED) === true; }
+
+  tickStage(now) {
+    this.s.quiet = this.quiet() || Boolean(this.press);
+    this.s.muteMushroomFX = shared(FX_OFF) === true;
+    return M.tick(this.s, now, Math.random, this.shown());
   }
 
   /** @param {number} now */
@@ -325,13 +342,13 @@ export default class Mascots extends View {
   }
 
   canCelebrate() {
-    return !this.press && appWindow()?.visible !== false && shared(FX_OFF) !== true
+    return !this.press && !this.quiet() && this.shown() && shared(FX_OFF) !== true
       && !(agents() ?? []).some((a) => a.status === "blocked");
   }
 
   sharedSignature() {
     const kudos = this.spot === "panel" ? shared(KUDOS) : "";
-    return `${shared(ACTIVE_SPOTS) ?? ""}|${shared(ROSTER) ?? ""}|${shared(TRANSIT(this.spot)) ?? ""}|${shared(SUMMON) ?? ""}|${kudos ?? ""}|${shared(FX_OFF) === true}`;
+    return `${shared(ACTIVE_SPOTS) ?? ""}|${shared(ROSTER) ?? ""}|${shared(TRANSIT(this.spot)) ?? ""}|${shared(SUMMON) ?? ""}|${kudos ?? ""}|${shared(FX_OFF) === true}|${this.shown()}|${shared(TERMINAL_FOCUSED) === true}`;
   }
 
   // Cross-window state lives in `shared`; apply it a frame later, so render()
@@ -342,11 +359,10 @@ export default class Mascots extends View {
     if (sig === this.sig) return;
     this.sig = sig;
     cx.timer.after(0, (cx) => {
-      if (shared(FX_OFF) === true) {
-        delete this.s.signature;
-        delete this.s.charm;
-      }
-      const changed = this.react();
+      const now = Date.now(), hidden = !this.shown();
+      const interrupted = (hidden || shared(FX_OFF) === true) && M.interruptScene(this.s, now, hidden);
+      const reacted = this.react();
+      const changed = this.tickStage(now) || reacted || interrupted;
       this.sig = this.sharedSignature();
       this.schedule(cx);
       if (changed) cx.notify();
@@ -417,7 +433,10 @@ export default class Mascots extends View {
   down(m, e, cx) {
     // Stopped, so the press doesn't drag the window it is in.
     cx.stop_propagation();
-    const p = { m, x0: e.position.x, y0: e.position.y, start: M.xAt(m, Date.now()), lift: m.lift, moved: false, petted: false };
+    const now = Date.now();
+    M.interruptScene(this.s, now);
+    const p = { m, x0: e.position.x, y0: e.position.y, start: M.xAt(m, now), lift: m.lift, moved: false, petted: false };
+    cx.notify();
     this.press = p;
     this.hold?.cancel();
     this.hold = cx.timer.after(M.HOLD, (cx) => {

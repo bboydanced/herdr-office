@@ -58,6 +58,18 @@ for (const width of [120, 230, 290]) {
   });
 }
 
+test("a saved garden sleeper without a wake deadline returns to idle", () => {
+  const saved = garden(230);
+  saved.night = true;
+  Object.assign(saved.list[0], { gardenBed: true, asleep: true, lift: 26, wakeAt: null });
+  M.play(saved.list[0], "sleep", T0);
+  const s = M.revive(saved, T0 + 1, rand, { partial: true });
+  assert.equal(s.night, undefined);
+  assert.equal(s.list[0].clip, "idle");
+  assert.equal(s.list[0].asleep, false);
+  assert.equal(s.list[0].lift, 0);
+});
+
 test("mushroom charm: one aimed shot, a heart reaction, and no repeat", () => {
   const s = garden(230);
   const [caster, target] = s.list;

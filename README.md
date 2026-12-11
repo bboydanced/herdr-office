@@ -34,8 +34,9 @@ Changes is the first tab of the Files panel: a fork of
 - **Cards on a dark frame:** a soft, animated **Aurora** rises from the bottom
   of the center terminal, with lighter color around its other edges and in
   both sidebars. `mods/office-aurora/` uses stock Herdr image animation, with
-  no text, pointer tracking, or setting. Regenerate its art with
-  `python3 tools/build-aurora.py`.
+  no text or pointer tracking. It shows stills when Herdr is inactive or
+  hidden. Regenerate
+  its art with `python3 tools/build-aurora.py` (`--stills` for just the PNGs).
 - **Sidebar:** on top the **Office Agent** logo (`mods/office-chrome/logo.js`,
   a chibi at a laptop in a night office, drawn in blocks), then two parts:
   - **Spaces, the room directory:** a row per space. Its door in the
@@ -213,8 +214,7 @@ bottom:
 
 1. **The header:** filters with their counts (`All` counts every desk on the
    floor, a terminal's too; `Working`, `Needs you`, `Done` count agents;
-   remembered), the after-hours switch (`☼` / `☾`, see below), `▤` for
-   a new group and the time.
+   remembered), `▤` for a new group, and the time.
 2. **The boss's office** (see below): a panelled room under strip lights,
    night windows onto the city, a neon `OA` sign, a neon clock, chart and
    plants, a printer on a cabinet, bookcases, a sideboard and a sofa (only what the panel's
@@ -285,8 +285,7 @@ bottom:
    and Files (each carries a copy of `fx.js`, which draws office-agents'
    WebPs). Only one that fits the view, at half size in a
    strip; none in the status bar.
-3. **The morning memo** after a night with news (see After hours), then
-   **Needs you**, while an agent waits for you (see below).
+3. **Needs you**, while an agent waits for you (see below).
 4. **The floor:** rugs, cubicles and desks. Each rug opens with its room
    number in neon, in the space's colour: the number on its door in Spaces.
    Under each desk a second line: the
@@ -395,6 +394,12 @@ pointer over the bottom-right strip of a pane (up to 760 × 88, shrinking on
 narrow panes), over the sidebar's width × 236 above its footer, and over the
 open panel's width × 88 inside its padding.
 
+Each mascot strip runs at most one big mascot scene at a time. A direct
+mascot interaction can interrupt a scene. While a terminal has focus, its
+strip does not start automatic tricks, chases, or mushroom casts, though
+small movements and direct interaction still work. Hidden scenes do not
+play back on return. Agent status and **Needs you** remain independent.
+
 Only the sidebar's office sets the `agent.next` / `agent.prev` order.
 
 **The whiteboard** hangs in the boss's office once the boss has a plan or a
@@ -416,14 +421,6 @@ A new request to a boss that already had a plan leaves that plan behind: the
 board keeps its notes, faint and marked **`OLD REQUEST`** (hover: the request they
 were for), until the boss writes its next plan, which is fresh again. Nothing
 is cleared, so a team still working on the old pieces keeps its board.
-
-**After hours** (on by default, 19:00 to 07:00; the header's `☼` turns it off,
-`☾` shows at night; `localStorage` `office.hours` takes other hours, like
-`22-6`): at night idle desks and the floor dim, a desk at work keeps its lamp
-on, and the sidebar's office notes every agent that finishes or starts waiting
-for you. In the day after, a **MORNING** memo under the boss's office says what
-finished and who waited for you since when; `Got it` clears it. Herdr's own
-sounds and notifications are Herdr's: the office can't mute them.
 
 **Menus are office cards.** Every dropdown and menu is the same card
 (`mods/office-agents/card.js`, copied into the mods that draw one), in the
@@ -743,8 +740,7 @@ its terminal.
   piece done in a worktree the panel runs `git rev-parse`, `git diff
   --shortstat` and `git status --porcelain` there (with `sh`, at most every
   15 seconds a piece, only while it waits for review), and `hc send` when you
-  accept it. After hours the sidebar keeps the night's notes (names and
-  statuses only) in `localStorage`.
+  accept it.
 - `office-add` asks Herdr which agents are installed (`knownAgents`: Herdr looks
   in the shell agents start in, at most once a minute per machine) and runs
   `tab.new`, `pane.split` or `terminal.open` only for what you pick.

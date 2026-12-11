@@ -175,7 +175,11 @@ export function revive(saved, now, rand = Math.random, opts = {}) {
   } else if (list.length !== KINDS.length || !KINDS.every((k) => list.some((m) => m?.kind === k))) {
     return null;
   }
-  const s = { ...saved, list: list.map((m) => ({ ...m, slide: false, fall: false })) };
+  // A saved garden sleeper from the old layout has no wake deadline.
+  const { night, towerKey, towerAurora, ...snapshot } = saved;
+  const s = { ...snapshot, list: list.map(({ gardenBed, ...m }) => ({
+    ...m, ...(gardenBed ? { asleep: false, lift: 0 } : {}), slide: false, fall: false,
+  })) };
   // A stage saved before the shelves existed has no flowers, mushrooms or little
   // agents yet; the first version's loose items are not these either.
   const props = (list) => Array.isArray(list) && list.every((p) => p?.kind && Number.isInteger(p.shelf) && Number.isFinite(p.f));
@@ -322,8 +326,21 @@ const awake = (m, now, rand) => { m.asleep = false; m.napAt = now + between(AWAK
 const sceneReady = (s, m) => m.clip === "idle" && !m.asleep && !m.held && !m.walk
   && !m.hop && !m.lift && !m.fall && !m.slide && !m.warp && alone(s, m);
 /** @param {*} s */
-const sceneFree = (s) => s.width > 0 && s.h > 0 && !s.charm && !s.encounter && !s.encounters?.length
+const sceneFree = (s) => s.width > 0 && s.h > 0 && !s.signature && !s.charm
+  && !s.encounter && !s.encounters?.length
   && !s.list.some((/** @type {*} */ m) => m.held || m.clip === "special" || m.clip === "happy");
+
+/** Direct interaction takes the strip from a decorative scene. */
+export function interruptScene(s, now, combat = true) {
+  const fight = combat && Boolean(s.encounter || s.encounters?.length);
+  if (fight) finishEncounter(s, now);
+  const trick = s.signature;
+  for (const m of s.list) if (performingSignature(m, trick)) play(m, rest(s, m), now);
+  const interrupted = fight || Boolean(trick || s.charm);
+  delete s.signature;
+  delete s.charm;
+  return interrupted;
+}
 
 /** @param {*} s @param {*} actor */
 function signaturePartner(s, actor, range = 72) {
@@ -585,7 +602,7 @@ function walkToCompanion(s, m, target, now) {
 
 /** @param {*} s @param {number} now */
 export function autoCharm(s, now) {
-  if (s.charm || s.signature || s.list.some((/** @type {*} */ m) => m.held)) return false;
+  if (!sceneFree(s)) return false;
   for (const m of s.list) {
     if (!charmReady(m, now) || now < (m.charmShowUntil ?? 0) || !sceneReady(s, m) || encounterOf(s, m)) continue;
     const partner = signaturePartner(s, m, s.width);
@@ -1106,7 +1123,7 @@ function finishEncounter(s, now, rand = Math.random, target = null) {
 function startEncounter(s, now, rand) {
   if (!Array.isArray(s.encounters)) s.encounters = s.encounter ? [s.encounter] : [];
   let started = false;
-  for (;;) {
+  while (!started) {
     const candidates = s.list.filter((/** @type {*} */ m) =>
       !m.held && !m.asleep && !m.lift && !m.fall && !m.slide && !m.warp && !encounterRole(s, m)
       && alone(s, m) && (m.clip === "idle" || m.clip === "walk"));
@@ -1186,6 +1203,7 @@ function startVolley(s, e, chaser, runner, now) {
 // The mod's `volley` command: the two nearest free mascots start trading spells at once.
 /** @param {*} s @param {number} now */
 export function forceVolley(s, now) {
+  if (!sceneFree(s)) return false;
   if (!canCombat(s)) return false;
   if (!Array.isArray(s.encounters)) s.encounters = s.encounter ? [s.encounter] : [];
   const ready = s.list.filter((/** @type {*} */ m) => !m.held && !m.asleep && !m.lift && !m.fall && !m.slide && !m.warp && !encounterRole(s, m) && alone(s, m));
@@ -1277,7 +1295,13 @@ function advanceEncounter(s, now, rand, visible) {
     changed = true;
   }
   const spawnAt = s.nextEncounterAt ?? s.encounterAt;
-  if (visible && now >= spawnAt && startEncounter(s, now, rand)) changed = true;
+  if (now >= spawnAt) {
+    if (visible && !s.quiet && sceneFree(s)) changed = startEncounter(s, now, rand) || changed;
+    else {
+      s.nextEncounterAt = now + 1200;
+      if (!s.encounters.length) s.encounterAt = s.nextEncounterAt;
+    }
+  }
   return changed;
 }
 
