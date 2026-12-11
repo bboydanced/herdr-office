@@ -46,7 +46,7 @@ import { bossOffice, sidebarWall } from "./room.js";
 import { holidays } from "./season.js";
 import { BOSS_CHARGE, BOSS_FX, BossSkills, Effects, Lucky, officeChanges, officeSnapshot, place } from "./fx.js";
 import { BugHunt } from "./bugs.js";
-import { directEncounter, TASK_BOSS, taskBoard } from "./encounter.js";
+import { directEncounter, presentTaskBoss, TASK_BOSS, taskBoard } from "./encounter.js";
 import { BOARD, NEON, neonColor, neonFrame, neonSign } from "./neon.js";
 import { lobbyTabs } from "./lobby.js";
 import { groupOf, loadGroups, planGroups, saveGroups } from "./groups.js";
@@ -1447,9 +1447,9 @@ export default class Office extends View {
     const direct = this.directRaid?.board;
     let boss = direct ?? lead;
     if (lead?.phase === "working" || lead?.phase === "waiting"
-        || (lead && lead.id === this.taskBossId && (!direct || direct.phase === "done"))) boss = lead;
-    this.taskBossId = boss?.id;
-    const payload = JSON.stringify(boss);
+        || (lead && lead.id === this.taskBossPublished?.id && (!direct || direct.phase === "done"))) boss = lead;
+    this.taskBossPublished = presentTaskBoss(boss, this.taskBossPublished, Date.now());
+    const payload = JSON.stringify(this.taskBossPublished);
     if (shared(TASK_BOSS) !== payload) setShared(TASK_BOSS, payload);
   }
 

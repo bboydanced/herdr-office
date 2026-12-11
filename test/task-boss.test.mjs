@@ -1,7 +1,8 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { test } from "node:test";
-import { directEncounter, taskBoard, TASK_BOSS as SOURCE } from "../mods/office-agents/encounter.js";
+import { directEncounter, presentTaskBoss, taskBoard, TASK_BOSS as SOURCE } from "../mods/office-agents/encounter.js";
+import { taskBossStatus, TASK_BOSS as STATUS } from "../mods/office-chrome/task-boss.js";
 import { followTask, marchFor, TASK_BOSS } from "../mods/office-mascots/task-boss.js";
 import * as M from "../mods/office-mascots/lib.js";
 import { PANE_RIGHT_PORTAL_PORT } from "../mods/office-mascots/pipes.js";
@@ -46,6 +47,27 @@ test("finisher plays once for an observed request, not when opening or switching
 
 const agent = (address, status, since, space = "space-a") => ({ address, space, status, since });
 const direct = (prev, at, ...agents) => directEncounter(prev, "space-a", agents, at);
+
+test("status-bar segments and boss share HP, colors, and the finishing cue", () => {
+  assert.equal(STATUS, SOURCE);
+  const active = presentTaskBoss(board({ term: plan("search:ok;tests") }), null, 10);
+  const badge = (snapshot, now) => taskBossStatus(JSON.stringify(snapshot), now);
+  assert.equal(badge(active, 10).color, active.badge.color);
+  assert.deepEqual(badge(active, 10).widths, [7, 7, 7, 2, 0, 0]);
+  const waiting = presentTaskBoss(board({ crew: ["blocked"] }), active, 11);
+  assert.equal(badge(waiting, 11).color, waiting.badge.color);
+  assert.equal(badge(waiting, 11).label, "Waiting");
+
+  const result = board({ stage: "done", status: "done" });
+  const done = presentTaskBoss(result, waiting, 20);
+  assert.equal(badge(done, 21).label, "Final hit");
+  assert.equal(badge(done, 21).color, active.badge.color);
+  assert.equal(badge(done, done.finish.burstAt).color, done.badge.color);
+  assert.equal(badge(done, done.finish.burstAt).label, "Victory");
+  assert.equal(badge(presentTaskBoss(result, done, 25), done.finish.until), null);
+  assert.equal(badge(presentTaskBoss(result, null, 20), 21), null);
+  assert.equal(followTask(followTask(null, waiting, 10, true), done, 40, true).defeatedAt, done.finish.at);
+});
 
 test("direct turns in the active workspace fight together without a lead", () => {
   const one = agent("a", "working", 10), two = agent("b", "working", 15);

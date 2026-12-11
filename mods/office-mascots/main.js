@@ -350,11 +350,15 @@ export default class Mascots extends View {
   }
 
   raidNext() {
-    const finish = this.raid?.defeatedAt;
     const shot = this.raidShot;
     const flight = !shot ? Infinity : shot.phase === "ready" ? shot.goAt : shot.phase === "fly" ? shot.hitAt : shot.until;
-    return Math.min(this.raidCastAt, flight,
-      finish == null ? Infinity : finish + (this.raidBurst ? FINISH_MS : BURST_AT));
+    const finish = this.raidFinish();
+    return Math.min(this.raidCastAt, flight, finish ? (this.raidBurst ? finish.until : finish.burstAt) : Infinity);
+  }
+
+  raidFinish() {
+    const at = this.raid?.defeatedAt;
+    return at == null ? null : this.raid.board.finish ?? { burstAt: at + BURST_AT, until: at + FINISH_MS };
   }
 
   raidTarget() { return { x: this.s.width - RAID_INSET - RAID_W / 2, y: 51 }; }
@@ -407,11 +411,11 @@ export default class Mascots extends View {
       const phase = now >= shot.hitAt ? "hit" : now >= shot.goAt ? "fly" : "ready";
       if (shot.phase !== phase) { shot.phase = phase; changed = true; }
     }
-    const defeat = this.raid?.defeatedAt;
-    if (defeat != null && now >= defeat + FINISH_MS) {
+    const finish = this.raidFinish();
+    if (finish && now >= finish.until) {
       this.raid.defeatedAt = null;
       changed = true;
-    } else if (defeat != null && !this.raidBurst && now >= defeat + BURST_AT) {
+    } else if (finish && !this.raidBurst && now >= finish.burstAt) {
       this.raidBurst = true;
       if (!this.press) M.cheer(this.s, now);
       changed = true;
@@ -748,12 +752,14 @@ export default class Mascots extends View {
     const raid = this.raid;
     if (!raid || (raid.board.phase === "done" && raid.defeatedAt == null)) return [];
     const { board } = raid, shield = board.phase === "waiting", burst = this.raidBurst;
-    const hue = burst ? "#a1f1bb" : shield ? "#ffc071" : "#d5a0ff";
+    const finalHit = board.phase === "done" && !burst;
+    const hue = finalHit ? board.finish?.chargeColor ?? "#d5a0ff"
+      : board.badge?.color ?? (burst ? "#a1f1bb" : shield ? "#ffc071" : "#d5a0ff");
     const x = this.raidTarget().x - RAID_W / 2;
     const badge = div().id("task-boss").absolute().left(x).top(3).w(RAID_W).h(69)
       .tooltip(shield && board.reason ? `${board.request} — ${board.reason}` : board.request)
       .child(div().h(16).w_full().text_center().text_size(10).font_semibold().text_color(hue)
-        .child(burst ? "VICTORY" : shield ? "WAITING" : "TASK BOSS"))
+        .child(finalHit ? "TASK BOSS" : board.badge?.title ?? (burst ? "VICTORY" : shield ? "WAITING" : "TASK BOSS")))
       .child(div().absolute().left(5).right(5).top(18).h(5).rounded(2).bg("#2b2038")
         .child(div().h(5).w(Math.round((RAID_W - 10) * board.hp / 100)).rounded(2).bg(hue)))
       .when(!burst, (el) => el

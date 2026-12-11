@@ -17,6 +17,7 @@ export function followTask(previous, board, now, effects) {
   if (!board) return null;
   if (board.phase !== "done") return { board, defeatedAt: null };
   const same = previous?.board.id === board.id;
-  const defeatedAt = !effects || !same ? null : previous.board.phase === "done" ? previous.defeatedAt : now;
+  const defeatedAt = !effects || !same || (board.finish && now >= board.finish.until) ? null
+    : previous.board.phase === "done" ? previous.defeatedAt : board.finish?.at ?? now;
   return { board, defeatedAt };
 }

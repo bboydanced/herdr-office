@@ -16,8 +16,10 @@ No team lead is required: overlapping direct agent turns share one fight and tak
 as they finish. Victory there means the turns ended, not that their output
 passed review. For requests sent through the team lead, reviewed pieces
 chip away at HP and `office.stage=done` triggers victory. Waiting for you
-raises a shield in either mode. If you kept a custom `boss.md` on update,
-add `waiting` and `done` from the bundled playbook for lead-run requests.
+raises a shield in either mode. The bottom status bar mirrors the boss's
+HP and colors without changing the usage indicators. If you kept a custom
+`boss.md` on update, add `waiting` and `done` from the bundled playbook for
+lead-run requests.
 
 ![Herdr Office](preview.png)
 
