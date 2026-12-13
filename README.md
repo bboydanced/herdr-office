@@ -34,8 +34,9 @@ Changes is the first tab of the Files panel: a fork of
 - **Cards on a dark frame:** a soft, animated **Aurora** rises from the bottom
   of the center terminal, with lighter color around its other edges and in
   both sidebars. `mods/office-aurora/` uses stock Herdr image animation, with
-  no text, pointer tracking, or setting. Regenerate its art with
-  `python3 tools/build-aurora.py`.
+  no text or pointer tracking. It shows stills when Herdr is inactive or
+  hidden. Regenerate
+  its art with `python3 tools/build-aurora.py` (`--stills` for just the PNGs).
 - **Sidebar:** on top the **Office Agent** logo (`mods/office-chrome/logo.js`,
   a chibi at a laptop in a night office, drawn in blocks), then two parts:
   - **Spaces, the room directory:** a row per space. Its door in the
@@ -213,8 +214,7 @@ bottom:
 
 1. **The header:** filters with their counts (`All` counts every desk on the
    floor, a terminal's too; `Working`, `Needs you`, `Done` count agents;
-   remembered), the after-hours switch (`☼` / `☾`, see below), `▤` for
-   a new group and the time.
+   remembered), `▤` for a new group, and the time.
 2. **The boss's office** (see below): a panelled room under strip lights,
    night windows onto the city, a neon `OA` sign, a neon clock, chart and
    plants, a printer on a cabinet, bookcases, a sideboard and a sofa (only what the panel's
@@ -263,7 +263,9 @@ bottom:
    lightning or an ice lance, never the same twice running.
    Click the charge to let it go sooner, or right-click the boss (or "Boss:
    cast a skill" in the palette) for one at once. Three renders a cast, none
-   in between; "Pixel effects: off" stops them too.
+   in between; "Pixel effects: off" stops them too. **Boss Kudos** gives the
+   selected team a thumbs-up and a small burst when the last working member
+   finishes and nobody needs you. A free mascot in the panel can cheer along.
 
    **Bugs** (`BugHunt` in `bugs.js`): now and then (20 to 45 seconds apart,
    at most three at once) a bug crawls onto the panel's floor (a slime, a bat,
@@ -283,8 +285,7 @@ bottom:
    and Files (each carries a copy of `fx.js`, which draws office-agents'
    WebPs). Only one that fits the view, at half size in a
    strip; none in the status bar.
-3. **The morning memo** after a night with news (see After hours), then
-   **Needs you**, while an agent waits for you (see below).
+3. **Needs you**, while an agent waits for you (see below).
 4. **The floor:** rugs, cubicles and desks. Each rug opens with its room
    number in neon, in the space's colour: the number on its door in Spaces.
    Under each desk a second line: the
@@ -329,12 +330,19 @@ when the terminal ends, and on a layout switch.
 
 Under the terminal, by the prompt, live **six mascots** (`mods/office-mascots`),
 each in its model's colours: a crab (Claude), a cat (Gemini), a dragon (Codex),
-a whale (DeepSeek), a llama (Meta) and a penguin (Grok), in pixel art. Click one
-and keep clicking:
-delight (or its own trick: the crab snaps, the cat grooms, the dragon breathes
-fire, the whale blows a spout, the llama hums, the penguin sparkles), a jiggle, a
-puzzled `?`, a startled `!`, then a
-sulk. Hold one still to pet it (hearts). Drag one anywhere on the strip and drop
+a whale (DeepSeek), a llama (Meta) and a penguin (Grok), in pixel art. The first
+click on an awake mascot standing alone plays its **signature trick**, with a
+coloured icon and name above it. If another mascot is nearby and free, it can
+react. These tricks also rotate on their own in the background:
+
+- **High Five:** crab snaps its claws and its partner cheers.
+- **Catwalk:** cat grooms and a fan shows hearts.
+- **Toast Time:** dragon breathes fire and a bystander cheers.
+- **Bubble Wash:** whale splashes a neighbour, who shakes off the water; cat grooms instead.
+- **Llama Radio:** llama hums and a neighbour dances along.
+- **Pocket Aurora:** penguin sparkles and a neighbour looks startled.
+
+Keep clicking for a jiggle, a puzzled `?`, a startled `!`, then a sulk. Hold one still to pet it (hearts). Drag one anywhere on the strip and drop
 it on another's head to build a tower, up to all six; pick one out of a tower
 and those on it come along, drop it beside another and that one jumps aside.
 Left alone they stroll, show off and nap now and then (a tower stays awake),
@@ -348,19 +356,36 @@ briefly, then go back to roaming. The Boss sometimes gives an unarmed mascot
 one move; click its icon to cycle **Dash → Shield → Stun → Air Volley**
 yourself. A chaser spends Dash to close the gap faster or Stun to daze its
 opponent at the end of the chase. A runner spends Shield to block the hit,
-including Stun. With Air Volley both take off and trade four of the Boss's
-own aimed spells — arcane missiles, chain lightning, ice lance — back and
-forth (a shield can block one), then land. Each move is single-use and only
-affects the mascot animation.
-Six more live at the foot of the sidebar's Office Agent list.
-There they jump onto shelves, butt blocks open, eat mushrooms to grow bigger
-like Mario, knock flowers off and eat the little agents living there. The sidebar
-stage has tall green pipes at both ends, two more on brick platforms, and an
-inverted pipe in the sky that drops its travelers feet-first. Mascots use the
-pipes on their own, or you can click one to choose their exit. Between the
-sidebar, the terminal and the right panel they cross on their own, hopping over
-the strip's edge, so nothing stands on the terminal or the panel to cover its
-content. The right panel is an 88-point strip at its foot, over whichever of
+including Stun. In a Volley, both stay grounded and trade four of the Boss's
+own aimed spells — arcane missiles, chain lightning, ice lance — back and forth
+(a shield can block one). Each move is single-use and only affects the mascot
+animation. Shield draws a ring around the mascot when it blocks. Each signature
+trick shows a small icon above the mascot, with no floating text. "Pixel effects:
+off" mutes the shield ring, signature scenes and Kudos, without changing
+petting or dragging.
+At the foot of the sidebar's Office Agent list is the **Mascot Garden**.
+It has one `?` crate, one mushroom tray and up to two shelves (one in a narrow
+sidebar), drawn directly over the sidebar without a separate backdrop. The
+mascots take turns hopping onto shelves, hitting the crate and picking up the
+mushroom to grow temporarily and charge one random spell from
+**Sóng Thần** (Tidal Wave), **Hành Trình Kỳ Diệu** (Magical Journey),
+**Biến Hóa** (Polymorph) and **Hôn Gió** (Wind Kiss). A large wave sweeps the
+whole width of its mascot strip, lifting free companions in order without
+moving their feet along the strip. A cast near an edge sweeps toward the other
+edge; a cast from the middle sends a front toward each edge. Magical Journey
+opens two gold gates and takes only its caster from left to right (or right to
+left), to a clear landing on the opposite side of the same strip. A violet star turns
+a nearby companion into a hopping pixel frog, while a pink kiss makes them
+show hearts. The icon appears above the mascot as soon as it gains a charge.
+After a short pause the mascot walks over to an available companion and casts;
+a solo mascot holds its charge until it meets a companion or the growth wears
+off. Charges do not stack, and each mascot has a cooldown before it can get
+another. "Pixel effects: off" mutes all four moves. Only one mushroom can sit
+in the garden tray. The terminal strip and the open right panel also get
+occasional floor mushrooms. The terminal strip sends companions to the right
+panel when it has mascots to spare.
+The pipes still connect the sidebar, terminal
+and right panel. The right panel is an 88-point strip at its foot, over whichever of
 Files, Office or Swarm is open. Each mascot stage sits in a frameless window
 that takes no room from the
 layout; a hidden float in `layouts/office.json` (`mascots`) keeps them there as
@@ -368,6 +393,12 @@ the panel, the sidebar or the window change size. Those windows catch the
 pointer over the bottom-right strip of a pane (up to 760 × 88, shrinking on
 narrow panes), over the sidebar's width × 236 above its footer, and over the
 open panel's width × 88 inside its padding.
+
+Each mascot strip runs at most one big mascot scene at a time. A direct
+mascot interaction can interrupt a scene. While a terminal has focus, its
+strip does not start automatic tricks, chases, or mushroom casts, though
+small movements and direct interaction still work. Hidden scenes do not
+play back on return. Agent status and **Needs you** remain independent.
 
 Only the sidebar's office sets the `agent.next` / `agent.prev` order.
 
@@ -390,14 +421,6 @@ A new request to a boss that already had a plan leaves that plan behind: the
 board keeps its notes, faint and marked **`OLD REQUEST`** (hover: the request they
 were for), until the boss writes its next plan, which is fresh again. Nothing
 is cleared, so a team still working on the old pieces keeps its board.
-
-**After hours** (on by default, 19:00 to 07:00; the header's `☼` turns it off,
-`☾` shows at night; `localStorage` `office.hours` takes other hours, like
-`22-6`): at night idle desks and the floor dim, a desk at work keeps its lamp
-on, and the sidebar's office notes every agent that finishes or starts waiting
-for you. In the day after, a **MORNING** memo under the boss's office says what
-finished and who waited for you since when; `Got it` clears it. Herdr's own
-sounds and notifications are Herdr's: the office can't mute them.
 
 **Menus are office cards.** Every dropdown and menu is the same card
 (`mods/office-agents/card.js`, copied into the mods that draw one), in the
@@ -494,7 +517,8 @@ it. The pin in its header switches to following the focused pane instead.
   an optional line of what to do; `Copy path` copies the same. Files on
   another machine are read-only here.
 - **Right-click** a file (in the tree, the changed list or what you found)
-  for the office's card menu: `Open`, `Edit` (the file window, editing),
+  for the office's card menu: `Open` (the floating window), `Open in tab`
+  (beside the terminals), `Edit` (the file window, editing),
   `Open in browser` / `Open in its app`, `Show in folder`, `Copy path`,
   `Copy full path`, `Rename…` and `Delete`. A folder adds `New file…` and
   `New folder…` (right-click `ALL FILES` for the repo's top). A name is typed
@@ -502,6 +526,10 @@ it. The pin in its header switches to following the focused pane instead.
   file already there. `Delete` asks once more and only moves it to the system
   trash (`gio trash`, `trash`, or the Finder), never deletes for good. A boss
   worktree's files can be opened and copied, not renamed or deleted, here.
+  A regular click still opens the floating window. `Open in tab` is also in
+  the Changes file menu; it reuses the file's tab in the same space if open.
+  Closing a Herdr file tab with unsaved edits keeps a local draft to restore
+  or discard the next time you open it. It doesn't write to the source file.
 
 #### The boss
 
@@ -717,8 +745,7 @@ its terminal.
   piece done in a worktree the panel runs `git rev-parse`, `git diff
   --shortstat` and `git status --porcelain` there (with `sh`, at most every
   15 seconds a piece, only while it waits for review), and `hc send` when you
-  accept it. After hours the sidebar keeps the night's notes (names and
-  statuses only) in `localStorage`.
+  accept it.
 - `office-add` asks Herdr which agents are installed (`knownAgents`: Herdr looks
   in the shell agents start in, at most once a minute per machine) and runs
   `tab.new`, `pane.split` or `terminal.open` only for what you pick.

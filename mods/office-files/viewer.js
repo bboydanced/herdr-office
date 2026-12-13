@@ -10,24 +10,28 @@
 // source a click away); "Open ↗" hands any file here to the browser or the app
 // the system picks, which is how HTML and PDF are seen.
 //
-// The window is dragged by its tab bar; everything else stops the press.
+// The window is dragged by its tab bar; a Herdr file tab uses the same body
+// without that bar, reads its own props, and keeps a draft on native close.
 import { div, image, svg } from "gpui-kit";
 import { Editor, Input, InputState, Popover, TextView, h_flex, v_flex } from "gpui-base";
-import { agents, closeOverlay, hc, props, readTextFile, setShared, shared, terminals, theme } from "herdr";
+import { agents, closeOverlay, focused, hc, props, readTextFile, setShared, shared, terminals, theme } from "herdr";
 import { LAMP, ink } from "./card.js";
+import { claimFileTab } from "./file-tab.js";
 import { codeEditor, keepTheirs, picked, saveDoc, takeDisk } from "./editing.js";
 import { CLOSED, OPEN, fileRef, isImage, isMarkdown, lineRange, opensOutside, refFor, splitPath } from "./lib.js";
 import { cachedImage, openOutside } from "./preview.js";
 
 const ICON = (name) => `mods/office-files/${name}.svg`;
 const MOST_TABS = 12;
+const DRAFT = "file-tab.draft"; // Herdr scopes storage to these pane props.
 const firstLine = (s) => String(s ?? "").split("\n").find((l) => l.trim()) ?? "";
 const abs = (tab) => `${tab.root.replace(/\/+$/, "")}/${tab.path}`;
 const stop = (_e, cx) => cx.stop_propagation();
 
 export class Viewer {
-  constructor(cx) {
-    this.overlay = props()?.overlay ?? null;
+  constructor(cx, file = null) {
+    this.file = file;
+    this.overlay = file ? null : props()?.overlay ?? null;
     this.tabs = []; // [{ id, root, path, on, text, editor, editing, source, dirty, stale, gone, error, loading, closing, image, picture, pictureError }]
     this.at = 0;
     this.seen = null; // the OPEN taken last
@@ -38,7 +42,8 @@ export class Viewer {
     this.closingAll = false;
     this.sendNote = InputState.new({ placeholder: "What should they do with it? (optional)" });
     this.handle = cx.focus_handle();
-    this.take(cx);
+    if (file) this.add(file, cx);
+    else this.take(cx);
     cx.timer.every(2000, (cx) => this.follow(cx));
   }
 
@@ -59,8 +64,12 @@ export class Viewer {
       const old = this.tabs.findIndex((x) => !x.dirty);
       if (old >= 0) this.drop(old);
     }
+    this.add(req, cx);
+  }
+
+  add(req, cx) {
     const picture = isImage(req.path);
-    const tab = { id: `${req.seq}`, root: req.root, path: req.path, on: req.on ?? null, text: null, editor: null,
+    const tab = { id: this.file ? "single" : `${req.seq}`, root: req.root, path: req.path, on: req.on ?? null, text: null, editor: null,
       editing: false, source: !isMarkdown(req.path) && !picture, dirty: false, stale: null, gone: false, error: null, loading: true, closing: false,
       image: picture, picture: null, pictureError: null, wantEdit: Boolean(req.edit) };
     this.tabs.push(tab);
@@ -84,11 +93,37 @@ export class Viewer {
         tab.error = "Cannot read this file (binary, over 1 MB, or unreadable)";
       }
       if (tab.image && tab.picture) tab.error = null;
+      if (this.file && tab.editor && !tab.on) this.readDraft(tab);
       tab.loading = false;
       // Asked to open for editing (the tree's Edit, a new file).
       if (tab.wantEdit && tab.editor && !tab.on) { tab.wantEdit = false; this.edit(tab, true, cx); }
       cx.notify();
     });
+  }
+
+  readDraft(tab) {
+    try {
+      const draft = JSON.parse(localStorage.getItem(DRAFT) ?? "null");
+      if (typeof draft?.base === "string" && typeof draft.value === "string" && draft.value !== tab.text) tab.draft = draft;
+    } catch { /* No readable draft; the file itself still opens. */ }
+  }
+
+  restoreDraft(tab, cx) {
+    const draft = tab.draft;
+    tab.draft = null;
+    this.edit(tab, true, cx);
+    tab.editor.set_value(draft.value);
+    tab.dirty = draft.value !== tab.text;
+    if (tab.dirty && draft.base !== tab.text) {
+      tab.stale = tab.text;
+      tab.text = draft.base; // The draft still belongs to the original disk version.
+    }
+    cx.notify();
+  }
+
+  clearDraft(tab) {
+    tab.draft = null;
+    try { localStorage.removeItem(DRAFT); } catch { /* best effort */ }
   }
 
   // The picture's copy under the app's folder; true when it changed.
@@ -136,6 +171,7 @@ export class Viewer {
   // keeps them and says the file changed. A picture is copied again when its
   // content changed.
   follow(cx) {
+    if (this.tabId && focused()?.tab !== this.tabId) return;
     const tab = this.tabs[this.at];
     if (!tab || tab.loading || tab.reading) return;
     if (tab.on && Date.now() - (tab.readAt ?? 0) < 6000) return;
@@ -164,11 +200,14 @@ export class Viewer {
   // Over the text it read, or (yours) over what is there now.
   save(tab, cx, overwrite = false) {
     if (!tab?.editor || tab.on || this.saving || (!tab.dirty && !overwrite)) return;
+    if (tab.stale !== null && !overwrite) { this.flash("Choose Keep theirs or Keep mine first", "blocked", cx); cx.notify(); return; }
     this.saving = true;
     cx.notify();
     cx.spawn(async (cx) => {
-      if (await saveDoc(tab, abs(tab), overwrite)) this.flash(`Saved ${splitPath(tab.path).name}`, "done", cx);
-      else this.flash("Not saved: the file changed meanwhile", "blocked", cx);
+      if (await saveDoc(tab, abs(tab), overwrite)) {
+        if (this.file) this.clearDraft(tab);
+        this.flash(`Saved ${splitPath(tab.path).name}`, "done", cx);
+      } else this.flash("Not saved: the file changed meanwhile", "blocked", cx);
       this.saving = false;
       cx.notify();
     });
@@ -219,6 +258,18 @@ export class Viewer {
     this.tabs = [];
     this.closed();
     if (this.overlay) closeOverlay(this.overlay);
+  }
+
+  // Native tab closes cannot ask the viewer for confirmation. Save any
+  // unsaved text as a local draft, without touching the source file.
+  dispose() {
+    if (!this.file) return this.closed();
+    const tab = this.tabs[0];
+    if (!tab?.editor || tab.on) return;
+    if (tab.dirty) {
+      try { localStorage.setItem(DRAFT, JSON.stringify({ base: tab.text, value: tab.editor.value() })); }
+      catch (e) { console.warn("Could not keep the office file tab's draft:", e); }
+    } else if (!tab.draft) this.clearDraft(tab);
   }
 
   // The panel opens a new window once this one is gone.
@@ -296,13 +347,14 @@ export class Viewer {
   }
 
   render(cx) {
-    this.take(cx);
+    if (this.file) this.tabId ??= claimFileTab(this.file);
+    else this.take(cx);
     const t = theme();
     const c = ink();
     const tab = this.tabs[this.at] ?? null;
     const md = tab && isMarkdown(tab.path);
     const remote = Boolean(tab?.on);
-    const tabsBar = h_flex().id("ofv-tabs").h(30).flex_none().pl(4).gap(2).items_end().bg(c.tab).border_b(1).border_color(c.edge)
+    const tabsBar = this.file ? null : h_flex().id("ofv-tabs").h(30).flex_none().pl(4).gap(2).items_end().bg(c.tab).border_b(1).border_color(c.edge)
       .children(this.tabs.map((x, i) => {
         const on = i === this.at;
         const { name } = splitPath(x.path);
@@ -337,7 +389,7 @@ export class Viewer {
         tab.source ? "Show it formatted" : "Show its Markdown source", (cx) => { tab.source = !tab.source; cx.notify(); })))
       .when(tab.image && !tab.editing && Boolean(tab.editor), (el) => el.child(this.button("ofv-pic", tab.source ? "Picture" : "Source",
         tab.source ? "Show the picture" : "Show its SVG source", (cx) => { tab.source = !tab.source; cx.notify(); })))
-      .when(Boolean(tab.editor) && !tab.editing, (el) => el.child(this.button("ofv-edit", "Edit",
+      .when(Boolean(tab.editor) && !tab.editing && !tab.draft, (el) => el.child(this.button("ofv-edit", "Edit",
         remote ? "Files on another machine are read-only here" : "Edit this file (Ctrl+S saves)", (cx) => this.edit(tab, true, cx), { icon: "square-pen", enabled: !remote })))
       .when(tab.editing, (el) => el
         .child(this.button("ofv-save", this.saving ? "Saving…" : "Save", "Save (Ctrl+S)", (cx) => this.save(tab, cx), { on: tab.dirty, enabled: tab.dirty && !this.saving }))
@@ -350,7 +402,12 @@ export class Viewer {
         cx.write_to_clipboard(this.ref(tab, null));
         this.flash("Path copied", "done", cx);
       }));
-    const banner = tab.stale !== null
+    const banner = tab.draft
+      ? h_flex().id("ofv-draft").h(32).flex_none().px(10).gap(8).items_center().bg(withTone(t.blocked)).border_b(1).border_color(c.edge).on_mouse_down("left", stop)
+        .child(div().flex_1().min_w(0).truncate().text_size(11.5).child("Unsaved draft from the last time this tab was open"))
+        .child(this.button("ofv-restore", "Restore draft", "Keep editing the draft", (cx) => this.restoreDraft(tab, cx)))
+        .child(this.button("ofv-forget", "Discard draft", "Keep the file as it is on disk", (cx) => { this.clearDraft(tab); cx.notify(); }))
+      : tab.stale !== null
       ? h_flex().id("ofv-stale").h(32).flex_none().px(10).gap(8).items_center().bg(withTone(t.blocked)).border_b(1).border_color(c.edge).on_mouse_down("left", stop)
         .child(div().flex_1().min_w(0).truncate().text_size(11.5).text_color(c.text).child("The file changed on disk while you edited it (an agent?)"))
         .child(this.button("ofv-theirs", "Keep theirs", "Drop your edits and show the file as it is now", (cx) => this.theirs(tab, cx)))
@@ -372,10 +429,10 @@ export class Viewer {
       .on_key_down((e, cx) => {
         const mod = e.modifiers.control || e.modifiers.platform;
         if (mod && e.key === "s") { this.save(tab, cx); cx.stop_propagation(); }
-        else if (mod && e.key === "w") { this.closeTab(this.at, cx); cx.stop_propagation(); }
+        else if (!this.file && mod && e.key === "w") { this.closeTab(this.at, cx); cx.stop_propagation(); }
         else if (e.key === "escape" && this.sendOpen) { this.sendOpen = false; cx.notify(); }
       })
-      .child(tabsBar)
+      .when(Boolean(tabsBar), (el) => el.child(tabsBar))
       .child(tools)
       .when(Boolean(banner), (el) => el.child(banner))
       .child(div().id("ofv-body").flex_1().min_h(0).overflow_hidden().on_mouse_down("left", stop)

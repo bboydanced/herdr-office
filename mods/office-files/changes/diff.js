@@ -27,6 +27,7 @@ import { icon } from "./menu.js";
 import { ASK, isImage, opensOutside } from "../lib.js";
 import { cachedImage, openOutside } from "../preview.js";
 import { codeEditor, keepTheirs, saveDoc, takeDisk } from "../editing.js";
+import { fileTabSource } from "../file-tab.js";
 import { alpha, palette } from "./office.js";
 
 const MAX = 5000;
@@ -113,7 +114,7 @@ export class DiffView {
     const space = spaces().find((s) => s.id === this.space);
     if (!space) return;
     const tabs = new Map(space.tabs.map((t) => [t.id, t]));
-    const mine = panes().filter((p) => p.mod === "office-files" && tabs.has(p.tab));
+    const mine = panes().filter((p) => p.mod === "office-files" && tabs.has(p.tab) && !fileTabSource(p.tab));
     const tab = (mine.find((p) => tabs.get(p.tab).active) ?? mine[0])?.tab;
     if (tab) setShared("office-files.view", { ...(shared("office-files.view") ?? {}), [this.space]: { ...e, tab, opening: null } });
   }

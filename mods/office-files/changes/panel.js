@@ -26,6 +26,7 @@ import { LAMP, alpha, palette } from "./office.js";
 import * as G from "./git.js";
 import { icon, menuHeight } from "./menu.js";
 import { canEdit, showInTab, shownIn, shownSource, getLayout, setLayout } from "./diff.js";
+import { fileTabSource } from "../file-tab.js";
 import { History } from "./history.js";
 
 // The focused terminal's folder, or `props.folder` when opened as a pane on one repository.
@@ -34,9 +35,9 @@ function location() {
   if (fixed) return { cwd: fixed, on: props()?.on ?? null };
   const space = spaces().find((s) => s.active), f = focused();
   const pane = f?.pane ? panes().find((p) => p.pane === f.pane) : null;
-  // The diff tab is a mod pane with no folder: keep showing the repository it shows.
+  // File and diff tabs are mod panes with no folder: use their repository.
   if (pane?.mod === "office-files") {
-    const shown = shownSource(space?.id);
+    const shown = fileTabSource(f.tab) ?? shownSource(space?.id);
     if (shown) return { cwd: shown.root, on: shown.on ?? null };
   }
   const on = f?.pane === null ? (f.terminal?.includes("/") ? f.terminal.split("/")[0] : null) : space?.machine ?? null;
@@ -52,8 +53,8 @@ const pickedEdge = () => div().absolute().left(0).top(0).bottom(0).w(2).bg(LAMP)
 const firstLine = (s) => String(s ?? "").split("\n").find((l) => l.trim()) ?? "";
 
 export class Panel {
-  // `files`: the host's Files tab, { render(cx), show(cx), open(dir, path, on) }, with an
-  // optional `search` of the same shape for the Search tab.
+  // `files`: the host's Files tab, with render, show, open and openInTab callbacks,
+  // and an optional `search` (render and show) for the Search tab.
   init(cx, files = null) {
     this.files = files;
     this.writers = new Map(); // machine ("" here) -> [{ key, name, argv }], or "loading"
@@ -388,11 +389,14 @@ export class Panel {
 
   fileMenu(e, cx) {
     const staged = e.staged === "all";
+    const space = spaces().find((s) => s.active)?.id;
     this.menu([
       { label: staged ? "Unstage" : e.conflict ? "Mark resolved" : "Stage", icon: staged ? "minus" : "plus", run: (cx) => this.act(cx, staged ? "Unstage" : "Stage", G.toggleArgs(e, this.hasHead)) },
       { label: "Show diff", icon: "diff", run: (cx) => this.pick(e, cx) },
       { label: "Edit", icon: "square-pen", disabled: !canEdit(e, this.on), run: (cx) => this.pick(e, cx, { edit: true }) },
       this.files && { label: "Open file", icon: "file", disabled: e.status === "D", run: () => this.openFile(e) },
+      this.files?.openInTab && { label: "Open in tab", icon: "file", disabled: !space || e.status === "D",
+        run: () => this.files.openInTab({ space, root: this.root, path: e.path, on: this.on }) },
       { label: opensOutside(e.path) ? "Open in browser" : "Open in its app", icon: "cloud", disabled: e.status === "D" || Boolean(this.on), run: (cx) => this.openOutside(e, cx) },
       { separator: true },
       { label: "Copy path", icon: "copy", copy: e.path },

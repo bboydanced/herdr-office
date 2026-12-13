@@ -39,7 +39,8 @@ stuck.
 ## How you work
 
 At each step, set your step label (see Reporting): `plan`, `hire`, `review`,
-`report`. A new request starts again at `plan`.
+`report`. A new request starts again at `plan`; use `waiting` while the person
+needs to act, then restore the current step when work resumes.
 
 0. **Classify, and keep it short.** What arrives is a request, never a
    goal: a fix (change one specific thing), a how-to question (the person
@@ -306,8 +307,11 @@ git worktree add .worktrees/<name> -b office/<name>
 The Office panel shows your labels. Keep them current.
 
 - `hc label $HC_TERMINAL_ID office.stage=<step>`: `plan`, `hire`, `review` or
-  `report`, the step you are on. The panel lights it in its Plan / Hired /
-  Review / Report strip.
+  `report`, the step you are on. Use `waiting` when progress requires the
+  person's answer or approval; put why in `office.say`. At the end, use `done`
+  only once the request's agreed work and checks are complete and no required
+  action is pending. For a short question, use `done` when the answer is ready.
+  Don't use `done` for a stopped, stuck, or partially completed request.
 - `hc label $HC_TERMINAL_ID office.say="<one short line>"`: what you are doing
   now, in the person's language. For example "Planning", "Hired 3:
   frontend-nav, design-login, tester-e2e", "Waiting for tester-e2e", "Done:

@@ -32,6 +32,9 @@ function find(node, id) {
 /** @param {LayoutNode|null} node */
 const px = (node) => (node && !node.hidden ? node.size?.px ?? 0 : 0);
 
+// Older/custom layouts still need the Files footer's own legacy padding.
+export const panelFooterPadding = (root) => px(find(root, "panel-mascot-floor")) >= STRIP_H + INSET.panel.y ? 0 : STRIP_H;
+
 // `root`: layout(); `viewport`: the window's size in window px. Each spot's top
 // left and width in window px, or absent where its block is missing or too
 // narrow.

@@ -6,6 +6,7 @@ const ASSET = "mods/office-aurora";
 const BOTTOM_ASPECT = 432 / 144;
 const EDGE_ASPECT = 432 / 40;
 const area = () => props()?.area ?? "center";
+const animate = (win) => win.visible && win.active;
 
 /** @typedef {{ id?: string, children?: LayoutNode[], hidden?: boolean, size?: { px?: number }, padding?: number | [number, number], gap?: number }} LayoutNode */
 
@@ -40,6 +41,7 @@ function stageHeight() {
 export default class BottomAurora extends View {
   width = 0;
   height = 0;
+  animated = false;
 
   /** @param {unknown} _props @param {import("gpui-kit").Context} cx */
   init(_props, cx) {
@@ -47,12 +49,15 @@ export default class BottomAurora extends View {
     // A height-only resize doesn't change the zero-height header's bounds.
     // GPUI drives image frames; this timer only refreshes geometry on resize.
     cx.timer.every(250, (cx) => {
-      if (appWindow()?.visible && stageHeight() !== this.height) cx.notify();
+      const win = appWindow();
+      if (win && (animate(win) !== this.animated || (win.visible && stageHeight() !== this.height))) cx.notify();
     });
   }
 
   render() {
-    if (!appWindow()) return div();
+    const win = appWindow();
+    if (!win) return div();
+    this.animated = animate(win);
     this.height = stageHeight();
     const height = this.height;
     const width = this.width / (Number(settings().zoom) || 1);
@@ -62,7 +67,8 @@ export default class BottomAurora extends View {
     const edge = Math.max(height / EDGE_ASPECT, width * 0.055);
     const halo = center ? 0.60 : 0.14;
     /** @param {string} name @param {number} x @param {number} y @param {number} w @param {number} h @param {number} opacity */
-    const strip = (name, x, y, w, h, opacity) => image(`${ASSET}/${name}.webp`).id(`office-aurora-${name}`)
+    const strip = (name, x, y, w, h, opacity) => image(`${ASSET}/${name}.${this.animated ? "webp" : "png"}`)
+      .id(`office-aurora-${name}-${this.animated ? "moving" : "still"}`)
       .absolute().left(x).top(y).w(w).h(h).opacity(opacity);
     return div().relative().w_full()
       .on_size_change((size, cx) => {

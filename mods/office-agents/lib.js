@@ -365,13 +365,13 @@ export function bossStage(boss, crew, said) {
   const st = boss?.status ?? "idle";
   const live = st === "working" || st === "blocked";
   const busy = team.filter((a) => a.status === "working" || a.status === "blocked").length;
-  const blocked = st === "blocked" || team.some((a) => a.status === "blocked");
-  const told = BOSS_STAGES.includes(said) ? said : null;
+  const blocked = said === "waiting" || st === "blocked" || team.some((a) => a.status === "blocked");
+  const told = said === "done" || said === "waiting" ? "report" : BOSS_STAGES.includes(said) ? said : null;
   let stage;
   if (live || busy > 0) stage = told ?? (busy > 0 ? "hire" : team.length ? "review" : "plan");
   else if (told) stage = told === "plan" && st !== "done" ? "plan" : "report";
   else stage = team.length || st === "done" ? "report" : "plan";
-  return { stage, step: BOSS_STAGES.indexOf(stage), live: live || busy > 0, hired: team.length, busy, blocked };
+  return { stage, step: BOSS_STAGES.indexOf(stage), live: live || busy > 0 || said === "waiting", hired: team.length, busy, blocked };
 }
 
 const ROLE_WORDS = [
@@ -605,41 +605,15 @@ export function planAge({ plan, mark } = {}) {
   return { stale: Boolean(text && was && text === was), previous };
 }
 
-// ---- after hours ----
-
-// The office's night: "19-7" is 19:00 to 07:00. -> { from, to } (hours);
-// anything else is that default.
-export function parseHours(text) {
-  const m = typeof text === "string" ? text.trim().match(/^(\d{1,2})\s*-\s*(\d{1,2})$/) : null;
-  const from = m ? Number(m[1]) : NaN;
-  const to = m ? Number(m[2]) : NaN;
-  return from >= 0 && from < 24 && to >= 0 && to < 24 && from !== to ? { from, to } : { from: 19, to: 7 };
-}
-
-export function isNight(date, hours) {
-  const h = date.getHours();
-  const { from, to } = hours ?? parseHours();
-  return from > to ? h >= from || h < to : h >= from && h < to;
-}
-
-// What changed while you were away: agents seen before (`before`: address ->
-// status) that finished or now wait for you. -> [{ at, address, name, status }].
-export function nightEvents(before, list, names, now) {
-  const out = [];
-  for (const a of Array.isArray(list) ? list : []) {
-    if (!a?.address || !before?.has(a.address)) continue;
-    const was = before.get(a.address);
-    if (was === a.status || !["done", "blocked"].includes(a.status)) continue;
-    out.push({ at: now, address: a.address, name: names?.get(a.address) || a.program?.name || a.address, status: a.status });
+// Celebrate a real finish on the same team, not a refresh, a room switch,
+// or a still-working agent disappearing from the snapshot.
+/** @param {Map<string, string> | undefined} before @param {Map<string, string>} after */
+export function teamFinished(before, after) {
+  if (!before || before.size !== after.size) return false;
+  let finished = false;
+  for (const [id, status] of after) {
+    if (!before.has(id) || (status !== "idle" && status !== "done")) return false;
+    if (before.get(id) === "working" && status === "done") finished = true;
   }
-  return out;
-}
-
-// The morning memo from the night's events: each agent once, by what it did
-// last. -> { done: [names], blocked: [names] }.
-export function morningSummary(log) {
-  const last = new Map();
-  for (const e of Array.isArray(log) ? log : []) if (e?.address) last.set(e.address, e);
-  const pick = (status) => [...last.values()].filter((e) => e.status === status).map((e) => e.name);
-  return { done: pick("done"), blocked: pick("blocked") };
+  return finished;
 }
