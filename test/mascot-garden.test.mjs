@@ -1,8 +1,14 @@
 import assert from "node:assert/strict";
+import { existsSync } from "node:fs";
+import { dirname, join, resolve } from "node:path";
 import { test } from "node:test";
+import { fileURLToPath } from "node:url";
 import { ART } from "../mods/office-mascots/art/assets.js";
 import * as M from "../mods/office-mascots/lib.js";
 import * as P from "../mods/office-mascots/pipes.js";
+import { SPELL_NAMES, SPELLS } from "../mods/office-mascots/spells.js";
+
+const root = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 
 const T0 = 100_000;
 const rand = () => 0.5;
@@ -324,6 +330,206 @@ test("pane sends a resident to an open empty panel before normal random trips", 
   const traveller = s.list.find((m) => m.warp);
   assert.equal(traveller?.warp.toSpot, "panel");
   assert.equal(s.list.filter((m) => !m.warp).length, 1);
+});
+
+test("Final Spark: telegraphs along the beam, hits all free companions ahead, skips dodgers", () => {
+  const s = M.stage(620, T0, rand, M.STRIP_H, ["whale", "crab", "cat", "llama"]);
+  const [caster, behind, frontA, frontB] = s.list;
+  caster.x = 180; behind.x = 40; frontA.x = 280; frontB.x = 450;
+  caster.charmReady = true;
+  caster.mushroomSpell = "spark";
+  caster.bigUntil = T0 + M.MUSHROOM_MS;
+  assert.ok(M.castCharm(s, caster, T0));
+  assert.equal(s.charm.spell, "spark");
+  assert.equal(s.charm.phase, "ready");
+  assert.equal(s.charm.toX, s.width);
+  assert.equal(frontA.clip, "ask");
+  assert.equal(frontB.clip, "ask");
+  assert.equal(behind.clip, "idle");
+
+  M.grab(s, frontB, T0 + 20, rand);
+  M.tick(s, s.charm.at, rand);
+  assert.equal(s.charm.phase, "flight");
+  assert.equal(caster.clip, "special");
+  assert.equal(frontA.clip, "wow");
+  assert.equal(frontB.clip, "dangle");
+  assert.deepEqual(s.charm.hits.map((h) => h.kind), ["cat"]);
+
+  M.tick(s, s.charm.at, rand);
+  assert.equal(s.charm.phase, "hit");
+  M.tick(s, s.charm.at, rand);
+  assert.equal(s.charm, undefined);
+});
+
+test("Rocket Grab: pulls a companion to the caster, or retracts without overlapping a blocker", () => {
+  const s = M.stage(620, T0, rand, M.STRIP_H, ["crab", "cat"]);
+  const [caster, target] = s.list;
+  caster.x = 80; target.x = 260;
+  caster.charmReady = true;
+  caster.mushroomSpell = "grab";
+  caster.bigUntil = T0 + M.MUSHROOM_MS;
+  assert.ok(M.castCharm(s, caster, T0, true));
+  assert.equal(s.charm.spell, "grab");
+  assert.equal(target.clip, "ask");
+  M.tick(s, s.charm.at, rand);
+  assert.equal(s.charm.phase, "flight");
+  M.tick(s, s.charm.at, rand);
+  assert.equal(s.charm.phase, "pull");
+  assert.ok(s.charm.grabbed);
+  assert.ok(target.walk && target.x < 260 && target.x > caster.x);
+  assert.equal(target.clip, "wow");
+  M.tick(s, s.charm.at, rand);
+  assert.equal(s.charm.phase, "hit");
+  assert.equal(caster.clip, "happy");
+  M.tick(s, s.charm.at, rand);
+  assert.equal(s.charm, undefined);
+
+  // Blocked path: a sleeping mascot sits on the floor between caster and target.
+  const blocked = M.stage(620, T0, rand, M.STRIP_H, ["crab", "whale", "cat"]);
+  const [c2, mid2, t2] = blocked.list;
+  c2.x = 80; mid2.x = 135; mid2.asleep = true; t2.x = 240;
+  c2.charmReady = true;
+  c2.mushroomSpell = "grab";
+  c2.bigUntil = T0 + M.MUSHROOM_MS;
+  assert.ok(M.castCharm(blocked, c2, T0, true));
+  assert.equal(blocked.charm.target, "cat");
+  M.tick(blocked, blocked.charm.at, rand);
+  M.tick(blocked, blocked.charm.at, rand);
+  assert.equal(blocked.charm.phase, "pull");
+  assert.ok(!blocked.charm.grabbed);
+  assert.equal(t2.x, 240);
+});
+
+test("Cung Ánh Sáng: sweeps a crescent across the strip, hitting companions in order", () => {
+  const s = M.stage(620, T0, rand, M.STRIP_H, ["whale", "crab", "cat", "llama"]);
+  const [caster, behind, near, far] = s.list;
+  caster.x = 160; behind.x = 20; near.x = 240; far.x = 460;
+  caster.charmReady = true;
+  caster.mushroomSpell = "arc";
+  caster.bigUntil = T0 + M.MUSHROOM_MS;
+  assert.ok(M.castCharm(s, caster, T0));
+  assert.equal(s.charm.spell, "arc");
+  assert.equal(s.charm.phase, "ready");
+  M.tick(s, s.charm.at, rand);
+  assert.equal(s.charm.phase, "flight");
+  assert.equal(caster.clip, "special");
+  assert.deepEqual(s.charm.hits.map((h) => h.kind), ["cat", "llama"]);
+  M.tick(s, s.charm.hits[0].at, rand);
+  assert.equal(near.clip, "wow");
+  assert.equal(far.clip, "idle");
+  assert.equal(behind.clip, "idle");
+  M.tick(s, s.charm.at, rand);
+  assert.equal(far.clip, "wow");
+  M.tick(s, s.charm.end, rand);
+  assert.equal(s.charm.phase, "hit");
+  M.tick(s, s.charm.at, rand);
+  assert.equal(s.charm, undefined);
+});
+
+test("Bùng Nổ Sức Mạnh: gathers 6 dark spheres and fires them into the target", () => {
+  const s = M.stage(620, T0, rand, M.STRIP_H, ["whale", "cat"]);
+  const [caster, target] = s.list;
+  caster.x = 120; target.x = 260;
+  caster.charmReady = true;
+  caster.mushroomSpell = "unleash";
+  caster.bigUntil = T0 + M.MUSHROOM_MS;
+  assert.ok(M.castCharm(s, caster, T0));
+  assert.equal(s.charm.spell, "unleash");
+  assert.equal(s.charm.phase, "ready");
+  assert.equal(s.charm.spheres.length, 6);
+  assert.equal(target.clip, "ask");
+  assert.equal(s.charm.hits, 0);
+
+  let steps = 0;
+  while (s.charm && s.charm.phase !== "hit" && steps < 30) {
+    M.tick(s, s.charm.at, rand);
+    steps += 1;
+  }
+  assert.equal(s.charm.phase, "hit");
+  assert.equal(s.charm.hits, 6);
+  assert.ok(s.charm.spheres.every((sp) => sp.state === "hit"));
+  assert.equal(target.clip, "wow");
+  assert.equal(caster.clip, "special");
+  M.tick(s, s.charm.at, rand);
+  assert.equal(s.charm, undefined);
+});
+
+test("the mushroom pool keeps all eight LoL spells plus the three Boss spells", () => {
+  assert.deepEqual(new Set(M.MUSHROOM_SPELLS), new Set([
+    "wave", "portal", "kiss", "polymorph", "spark", "grab", "arc", "unleash", ...SPELL_NAMES,
+  ]));
+  assert.equal(M.MUSHROOM_SPELLS.length, 11);
+});
+
+for (const [i, spell] of SPELL_NAMES.entries()) {
+  test(`${spell}: a mushroom cast reacts only when the slower shot arrives`, () => {
+    const s = M.stage(270, T0, rand, M.STRIP_H, ["whale", "cat"]);
+    const [caster, target] = s.list;
+    caster.x = i % 2 ? 135 : 35;
+    target.x = i % 2 ? 35 : 135;
+    Object.assign(caster, { charmReady: true, mushroomSpell: spell, bigUntil: T0 + M.MUSHROOM_MS });
+    assert.ok(M.castCharm(s, caster, T0, true));
+    assert.equal(s.charm.aimed.skill, spell);
+    assert.equal(s.charm.aimed.target.x, center(target));
+    const launch = s.charm.at;
+    M.tick(s, launch, rand);
+    const impact = launch + SPELLS[spell].flight;
+    assert.equal(s.charm.at, impact);
+    M.tick(s, impact - 1, rand);
+    assert.equal(s.charm.phase, "flight");
+    assert.notEqual(target.clip, "wow");
+    if (i === 1) M.grab(s, target, impact - 1, rand);
+    M.tick(s, impact, rand);
+    assert.equal(s.charm.phase, "hit");
+    assert.equal(s.charm.landed === true, i !== 1);
+    assert.equal(target.clip, i === 1 ? "dangle" : "wow");
+    M.tick(s, s.charm.at, rand);
+    assert.equal(s.charm, undefined);
+  });
+}
+
+test("ranged spells launch from 280 points rather than walking into melee range", () => {
+  for (const spell of [...SPELL_NAMES, "kiss", "polymorph", "unleash", "grab"]) {
+    const s = M.stage(670, T0, rand, M.STRIP_H, ["whale", "cat"]);
+    const [caster, target] = s.list;
+    caster.x = 46;
+    target.x += center(caster) + 279 - center(target);
+    Object.assign(caster, { charmReady: true, mushroomSpell: spell, bigUntil: T0 + M.MUSHROOM_MS });
+    assert.ok(M.autoCharm(s, T0), spell);
+    assert.equal(caster.walk, null, spell);
+    assert.equal(s.charm.target, target.kind, spell);
+    assert.ok(s.charm.toX - s.charm.fromX >= 265, spell);
+  }
+});
+
+test("Boss projectile creates launch space when there is room and still casts on narrow stages", () => {
+  for (const width of [120, 600]) {
+    const s = M.stage(width, T0, rand, M.STRIP_H, ["whale", "cat"]);
+    const [caster, target] = s.list;
+    caster.x = width === 120 ? -ART.species[caster.kind].box.x : 200;
+    target.x += center(caster) + 76 - center(target);
+    Object.assign(caster, { charmReady: true, mushroomSpell: "arcane-missiles", bigUntil: T0 + M.MUSHROOM_MS });
+    assert.ok(M.autoCharm(s, T0));
+    if (width === 600) {
+      assert.ok(caster.walk && caster.x < 200);
+      assert.equal(s.charm, undefined);
+      const at = T0 + caster.walk.ms;
+      M.tick(s, at, rand);
+      assert.ok(M.autoCharm(s, at));
+      assert.ok(s.charm.toX - s.charm.fromX >= 125);
+    } else {
+      assert.equal(s.charm.spell, "arcane-missiles");
+    }
+  }
+});
+
+test("LoL spell art and icons exist on disk", () => {
+  for (const icon of ["wind-kiss.svg", "polymorph.svg", "polymorph-frog.svg", "tidal-wave.svg", "bard-gate.svg", "final-spark.svg", "rocket-grab.svg", "light-bow.svg", "dark-spheres.svg"]) {
+    assert.ok(existsSync(join(root, "mods/office-mascots/icons", icon)), `${icon} exists`);
+  }
+  for (const art of ["tidal-crest.svg", "tidal-crest-l.svg", "rocket-fist-r.svg", "rocket-fist-l.svg", "light-arc-r.svg", "light-arc-l.svg", "dark-sphere.svg"]) {
+    assert.ok(existsSync(join(root, "mods/office-mascots/art", art)), `${art} exists`);
+  }
 });
 
 test("garden: reopening clears an interrupted jump and resumes autoplay", () => {

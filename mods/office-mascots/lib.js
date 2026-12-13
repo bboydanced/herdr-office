@@ -9,7 +9,7 @@
 // its frame's foot is above the ground, in points. Times are ms.
 import { ART } from "./art/assets.js";
 import { FIELD_H, GROUND_DEPTH, GROUND_PORTS, PANE_PORTAL_PORT, PIPE_MIN_W, SIDEBAR_PORTAL_PORT, WARP_MS, portalPort, portsAt, stagePorts } from "./pipes.js";
-import { aimSpell, pickSpell } from "./spells.js";
+import { aimSpell, isBossSpell, pickSpell, SPELL_NAMES, SPELLS } from "./spells.js";
 
 export const KINDS = ["crab", "cat", "dragon", "whale", "llama", "grok"];
 export const SIGNATURES = /** @type {const} */ ({
@@ -37,7 +37,7 @@ const PLAY_RETRY = 750;
 const RECOIL = 16;
 export const BOSS_MOVES = /** @type {const} */ (["dash", "shield", "stun", "volley"]);
 const VOLLEY_SHOTS = 4;
-export const CAST_READY = 48;                 // paint the cast at the hand before it flies
+export const CAST_READY = 140;                // paint the cast at the hand before it flies
 const HIT_SETTLE = 300;                       // the target's reaction before the next shot
 const BOSS_PAUSE = /** @type {[number, number]} */ ([7000, 12000]);
 // Shelves left to right, each a stretch of the strip at its own height: a
@@ -61,14 +61,37 @@ const REACH = 22;                             // what a landing covers either si
 export const GROW = 0.25;                     // a mushroom eaten makes a mascot this much bigger
 export const BIG = 1.5;                       // and no bigger
 export const MUSHROOM_MS = 20_000;            // mushroom growth and its unused charm wear off together
-const CHARM_RANGE = 150;
-const CHARM_READY = 48;
-export const CHARM_FLIGHT = 380;
+const SPELL_RANGE = 340;
+const MIN_FLIGHT_GAP = 140;
+const CHARM_READY = 140;
+export const CHARM_FLIGHT = 730;
 const CHARM_POP = 480;
 export const FROG_MS = 920;
 export const SURF_MS = 560;
-const GATE_TRAVEL = 300;
-export const MUSHROOM_SPELLS = /** @type {const} */ (["wave", "portal", "polymorph", "kiss"]);
+const GATE_TRAVEL = 870;
+export const GRAB_FLIGHT = 690;
+export const GRAB_PULL = 530;
+const GRAB_RANGE = 280;
+export const SPARK_AIM_MS = 540;
+export const SPARK_BEAM_MS = 590;
+export const SPARK_FADE_MS = 300;
+export const ARC_WINDUP_MS = 220;
+export const ARC_FADE_MS = 320;
+export const UNLEASH_GATHER_MS = 350;
+export const UNLEASH_STEP_MS = 105;
+export const UNLEASH_FLIGHT_MS = 590;
+export const UNLEASH_FADE_MS = 320;
+export const MUSHROOM_SPELLS = /** @type {const} */ (["wave", "portal", "kiss", "unleash", "spark", "polymorph", "grab", "arc", ...SPELL_NAMES]);
+const SPELL_POP_COLOR = /** @type {const} */ ({
+  wave: "#50dbff",
+  portal: "#ffc64b",
+  kiss: "#ff9bdb",
+  unleash: "#c25eff",
+  polymorph: "#c6a0ff",
+  spark: "#fff090",
+  grab: "#ffbe3b",
+  arc: "#ffd447",
+});
 export const CHARGE_SHOW_MS = 2200;
 const CHARGE_COOLDOWN_MS = 32_000;
 const CHARM_MEET = 96;
@@ -200,8 +223,11 @@ export function revive(saved, now, rand = Math.random, opts = {}) {
     && s.blocks.every((b) => Number.isFinite(b.f) && Number.isFinite(b.h) && Number.isFinite(b.back));
   if (!blocks) s.blocks = BLOCKS.map((b) => ({ ...b, open: 0, back: 0 }));
   const rawEncounters = Array.isArray(s.encounters) ? s.encounters : (s.encounter ? [s.encounter] : []);
-  s.encounters = rawEncounters.filter((e) => e && s.list.some((m) => m.kind === e.chaser) && s.list.some((m) => m.kind === e.runner));
+  s.encounters = rawEncounters.filter((e) => e && s.list.some((m) => m.kind === e.chaser) && s.list.some((m) => m.kind === e.runner)
+    && (!e.air?.shot || (isBossSpell(e.air.shot.skill) && e.air.shot.from && e.air.shot.target && Number.isFinite(e.air.shot.flight))));
   s.encounter = s.encounters[0] ?? null;
+  // An older saved Volley has baked-frame coordinates, not a flight path.
+  if (!s.encounter && rawEncounters.length) s.encounterAt = s.nextEncounterAt = now + PLAY_RETRY;
   if (!Number.isFinite(s.encounterSeq)) s.encounterSeq = s.encounters.length;
   for (const m of s.list) if (m.on && !holderOf(s, m)) m.on = null;
   for (const m of s.list) {
@@ -343,12 +369,12 @@ export function interruptScene(s, now, combat = true) {
 }
 
 /** @param {*} s @param {*} actor */
-function signaturePartner(s, actor, range = 72) {
-  let partner = null, nearest = range;
+function signaturePartner(s, actor, range = 72, far = false) {
+  let partner = null, best = far ? 0 : range;
   for (const m of s.list) {
     if (m === actor || !sceneReady(s, m) || encounterOf(s, m)) continue;
     const gap = Math.abs(mid(m) - mid(actor));
-    if (gap > 0 && gap <= nearest) { partner = m; nearest = gap; }
+    if (gap > 0 && gap <= range && (far ? gap >= best : gap <= best)) { partner = m; best = gap; }
   }
   return partner;
 }
@@ -429,8 +455,12 @@ export const charmReady = (m, now) => m.charmReady === true && now < m.bigUntil;
 /** @param {{mushroomSpell?: string}} m */
 export function mushroomSpellOf(m) {
   const spell = m.mushroomSpell;
-  return spell === "polymorph" || spell === "wave" || spell === "portal" ? spell : "kiss";
+  return MUSHROOM_SPELLS.find((name) => name === spell) ?? "kiss";
 }
+
+/** @param {typeof MUSHROOM_SPELLS[number]} spell */
+const charmRange = (spell) => spell === "grab" ? GRAB_RANGE
+  : spell === "wave" || spell === "portal" ? CHARM_MEET : SPELL_RANGE;
 
 /** @param {*} s @param {*} m @param {number} now */
 export function frogForm(s, m, now) {
@@ -448,7 +478,7 @@ export function surfing(s, m, now) {
 /** @param {*} s @param {*} m */
 export function gateTravel(s, m) {
   const shot = s.charm;
-  return shot?.spell === "portal" && shot.phase === "flight" && shot.caster === m.kind && shot.serial === m.serial;
+  return shot?.spell === "portal" && shot.phase === "flight" && shot.casterRef === m;
 }
 
 /** @param {*} s @param {*} m */
@@ -462,15 +492,22 @@ export function castCharm(s, m, now, asked = false) {
   const spell = mushroomSpellOf(m);
   if (spell === "wave") return castWave(s, m, now);
   if (spell === "portal") return castGate(s, m, now);
-  const target = signaturePartner(s, m, CHARM_RANGE);
+  if (spell === "spark") return castSpark(s, m, now, asked);
+  if (spell === "grab") return castGrab(s, m, now, asked);
+  if (spell === "arc") return castArc(s, m, now, asked);
+  if (spell === "unleash") return castUnleash(s, m, now, asked);
+  const target = signaturePartner(s, m, SPELL_RANGE, true);
   if (!asked && !target) return false;
   const x = mid(m), y = Math.max(14, floorHeight(s) - 22 * mascotScale(s, m));
   const toward = target ? mid(target) > x : x < s.width / 2;
   m.face = toward ? "r" : "l";
   const fromX = clamp(x + (toward ? 9 : -9), 12, s.width - 12);
-  const toX = target ? mid(target) : clamp(x + (toward ? 82 : -82), 12, s.width - 12);
+  const toX = target ? mid(target) : clamp(x + (toward ? SPELL_RANGE : -SPELL_RANGE), 12, s.width - 12);
   if (target) { target.face = toward ? "l" : "r"; play(target, "ask", now); }
-  startMushroomShot(s, m, now, { spell, fromX, toX, y, target: target?.kind, serial: target?.serial, transformed: false });
+  const aimed = isBossSpell(spell) ? aimSpell(spell, { x: fromX, y },
+    { x: toX, y: target ? Math.max(14, floorHeight(s) - 20 * mascotScale(s, target)) : y }) : null;
+  startMushroomShot(s, m, now, { spell, fromX, toX, y, aimed, target: target?.kind, targetRef: target,
+    serial: target?.serial, transformed: false });
   return true;
 }
 
@@ -480,7 +517,7 @@ function startMushroomShot(s, m, now, shot) {
   delete m.charmSeeking;
   play(m, "happy", now);
   s.charm = { id: `${m.kind}-${m.serial}`, phase: "ready", at: now + CHARM_READY,
-    caster: m.kind, ...shot };
+    caster: m.kind, casterRef: m, ...shot };
 }
 
 /** @param {*} s @param {*} m @param {number} now */
@@ -493,7 +530,7 @@ function castWave(s, m, now) {
   const span = Math.abs(toX - fromX); // the longer branch sets a shared speed
   m.face = right ? "r" : "l";
   startMushroomShot(s, m, now, { spell: "wave", fromX, toX, otherX, span,
-    ms: Math.round(clamp(span * 2.2, 1000, 1750)), riders: {} });
+    ms: Math.round(clamp(span * 3, 1350, 2350)), riders: {} });
   return true;
 }
 
@@ -503,7 +540,7 @@ function advanceWave(s, shot, now) {
     shot.phase = "flight";
     shot.end = now + shot.ms;
     shot.hits = s.list.filter((/** @type {*} */ m) => m.kind !== shot.caster && sceneReady(s, m))
-      .map((/** @type {*} */ m) => ({ kind: m.kind, serial: m.serial, x: mid(m),
+      .map((/** @type {*} */ m) => ({ kind: m.kind, target: m, serial: m.serial, x: mid(m),
         at: now + clamp(Math.round(Math.abs(mid(m) - shot.fromX) / shot.span * shot.ms), 1, shot.ms) }))
       .sort((/** @type {*} */ a, /** @type {*} */ b) => a.at - b.at);
     shot.at = shot.hits[0]?.at ?? shot.end;
@@ -515,8 +552,8 @@ function advanceWave(s, shot, now) {
   if (shot.phase === "wash" && now >= shot.clearAt) { delete s.charm; return; }
   while (shot.hits.length && shot.hits[0].at <= now) {
     const hit = shot.hits.shift();
-    const m = s.list.find((/** @type {*} */ candidate) => candidate.kind === hit.kind);
-    if (!m || m.serial !== hit.serial || !charmFree(s, m) || Math.abs(mid(m) - hit.x) > 24) continue;
+    const m = hit.target;
+    if (!s.list.includes(m) || m.serial !== hit.serial || !charmFree(s, m) || Math.abs(mid(m) - hit.x) > 24) continue;
     play(m, "happy", now);
     shot.riders[m.kind] = { serial: m.serial, until: now + SURF_MS };
   }
@@ -555,14 +592,13 @@ function castGate(s, m, now) {
   const fromX = mid(m);
   m.face = toX > fromX ? "r" : "l";
   startMushroomShot(s, m, now, { spell: "portal", fromX, toX, ms: GATE_TRAVEL });
-  s.charm.serial = m.serial;
   return true;
 }
 
 /** @param {*} s @param {*} shot @param {number} now */
 function advanceGate(s, shot, now) {
-  const m = s.list.find((/** @type {*} */ candidate) => candidate.kind === shot.caster);
-  if (!m || shot.phase === "hit" || shot.serial !== m.serial || !charmFree(s, m)) { delete s.charm; return; }
+  const m = shot.casterRef;
+  if (!s.list.includes(m) || shot.phase === "hit" || !charmFree(s, m)) { delete s.charm; return; }
   if (shot.phase === "ready") {
     shot.phase = "flight";
     shot.at = now + shot.ms;
@@ -578,24 +614,267 @@ function advanceGate(s, shot, now) {
   shot.at = now + CHARM_POP;
 }
 
-/** @param {*} s @param {*} m @param {*} target @param {number} now */
-function walkToCompanion(s, m, target, now) {
-  const from = mid(m), toward = mid(target) > from ? 1 : -1;
-  const x = clamp(m.x + mid(target) - from - toward * (CHARM_MEET - 14), lo(m), hi(s, m));
-  const step = x - m.x;
-  if (step * toward < 4) return false;
-  const blocked = grounded(s).some((/** @type {*} */ other) => {
-    if (other === m || other === target || other.lift || other.warp) return false;
-    const end = mid(other), start = end - other.x + xAt(other, now);
-    const pad = (box(m).w * mascotScale(s, m) + box(other).w * mascotScale(s, other)) / 2 + GAP;
-    return Math.max(from, from + step) > Math.min(start, end) - pad
-      && Math.min(from, from + step) < Math.max(start, end) + pad;
+/** @param {*} s @param {*} m @param {number} now @param {boolean} asked */
+function castSpark(s, m, now, asked) {
+  const partner = signaturePartner(s, m, asked ? s.width : SPELL_RANGE);
+  if (!asked && !partner) return false;
+  const x = mid(m), y = Math.max(18, floorHeight(s) - 22 * mascotScale(s, m));
+  const toward = partner ? mid(partner) >= x : x < s.width / 2;
+  m.face = toward ? "r" : "l";
+  const fromX = clamp(x + (toward ? 10 : -10), 8, s.width - 8);
+  const toX = toward ? s.width : 0;
+  for (const o of s.list) {
+    if (o !== m && charmFree(s, o) && (toward ? mid(o) >= fromX - 14 : mid(o) <= fromX + 14)) {
+      o.face = toward ? "l" : "r";
+      play(o, "ask", now);
+    }
+  }
+  startMushroomShot(s, m, now, { spell: "spark", fromX, toX, y, span: Math.abs(toX - fromX), hits: [] });
+  s.charm.at = now + SPARK_AIM_MS;
+  s.charm.serial = m.serial;
+  return true;
+}
+
+/** @param {*} s @param {*} shot @param {number} now */
+function advanceSpark(s, shot, now) {
+  if (shot.phase === "ready") {
+    const caster = s.list.find((/** @type {*} */ o) => o.kind === shot.caster);
+    if (caster && caster.serial === shot.serial && !caster.held && !caster.warp) play(caster, "special", now);
+    const toward = shot.toX >= shot.fromX;
+    shot.hits = s.list.filter((/** @type {*} */ o) => o.kind !== shot.caster && charmFree(s, o)
+      && (toward ? mid(o) >= shot.fromX - 14 : mid(o) <= shot.fromX + 14))
+      .map((/** @type {*} */ o) => {
+        play(o, "wow", now);
+        return { kind: o.kind, serial: o.serial, x: mid(o), y: Math.max(16, floorHeight(s) - 20 * mascotScale(s, o)) };
+      });
+    shot.phase = "flight";
+    shot.at = now + SPARK_BEAM_MS;
+    return;
+  }
+  if (shot.phase === "flight") {
+    shot.phase = "hit";
+    shot.at = now + SPARK_FADE_MS;
+    return;
+  }
+  delete s.charm;
+}
+
+/** @param {*} s @param {*} m @param {number} now @param {boolean} asked */
+function castArc(s, m, now, asked) {
+  const partner = signaturePartner(s, m, asked ? s.width : SPELL_RANGE);
+  if (!asked && !partner) return false;
+  const x = mid(m), y = Math.max(18, floorHeight(s) - 22 * mascotScale(s, m));
+  const toward = partner ? mid(partner) >= x : x < s.width / 2;
+  m.face = toward ? "r" : "l";
+  const fromX = clamp(x + (toward ? 10 : -10), 8, s.width - 8);
+  const toX = toward ? s.width : 0;
+  const span = Math.max(1, Math.abs(toX - fromX));
+  const ms = Math.round(clamp(span * 2.25, 800, 1450));
+  startMushroomShot(s, m, now, { spell: "arc", fromX, toX, y, span, ms, hits: [], flashes: [] });
+  s.charm.at = now + ARC_WINDUP_MS;
+  s.charm.serial = m.serial;
+  return true;
+}
+
+/** @param {*} s @param {*} shot @param {number} now */
+function advanceArc(s, shot, now) {
+  if (shot.phase === "ready") {
+    const caster = s.list.find((/** @type {*} */ o) => o.kind === shot.caster);
+    if (caster && caster.serial === shot.serial && !caster.held && !caster.warp) play(caster, "special", now);
+    const toward = shot.toX >= shot.fromX;
+    shot.phase = "flight";
+    shot.end = now + shot.ms;
+    shot.hits = s.list.filter((/** @type {*} */ o) => o.kind !== shot.caster && charmFree(s, o)
+      && (toward ? mid(o) >= shot.fromX - 12 : mid(o) <= shot.fromX + 12))
+      .map((/** @type {*} */ o) => ({ kind: o.kind, target: o, serial: o.serial, x: mid(o),
+        at: now + clamp(Math.round(Math.abs(mid(o) - shot.fromX) / shot.span * shot.ms), 1, shot.ms) }))
+      .sort((/** @type {*} */ a, /** @type {*} */ b) => a.at - b.at);
+    shot.at = shot.hits[0]?.at ?? shot.end;
+    return;
+  }
+  if (shot.phase === "flight") {
+    while (shot.hits.length && shot.hits[0].at <= now) {
+      const hit = shot.hits.shift();
+      const target = hit.target;
+      if (!s.list.includes(target) || target.serial !== hit.serial || !charmFree(s, target) || Math.abs(mid(target) - hit.x) > 24) continue;
+      play(target, "wow", now);
+      shot.flashes.push({ kind: target.kind, x: mid(target), y: Math.max(16, floorHeight(s) - 20 * mascotScale(s, target)) });
+    }
+    if (now >= shot.end) {
+      shot.phase = "hit";
+      shot.at = now + ARC_FADE_MS;
+    } else {
+      shot.at = shot.hits[0]?.at ?? shot.end;
+    }
+    return;
+  }
+  delete s.charm;
+}
+
+/** @param {*} s @param {*} m @param {number} now @param {boolean} asked */
+function castUnleash(s, m, now, asked) {
+  const target = signaturePartner(s, m, asked ? s.width : SPELL_RANGE, true);
+  if (!asked && !target) return false;
+  const x = mid(m), y = Math.max(18, floorHeight(s) - 22 * mascotScale(s, m));
+  const toward = target ? mid(target) >= x : x < s.width / 2;
+  m.face = toward ? "r" : "l";
+  const toX = target ? mid(target) : clamp(x + (toward ? 110 : -110), 14, s.width - 14);
+  const toY = target ? Math.max(14, floorHeight(s) - 18 * mascotScale(s, target)) : y;
+  if (target) { target.face = toward ? "l" : "r"; play(target, "ask", now); }
+  const maxY = Math.max(14, floorHeight(s) - 10);
+  const offsets = [[-22, -14], [-12, -24], [0, -28], [12, -24], [22, -14], [0, -12]];
+  const spheres = offsets.map(([ox, oy], id) => {
+    const launchAt = now + UNLEASH_GATHER_MS + id * UNLEASH_STEP_MS;
+    return {
+      id,
+      fromX: clamp(x + (toward ? ox : -ox), 10, s.width - 10),
+      fromY: clamp(y + oy, 10, maxY),
+      toX,
+      toY,
+      launchAt,
+      hitAt: launchAt + UNLEASH_FLIGHT_MS,
+      state: "ready",
+    };
   });
-  if (blocked) return false;
+  startMushroomShot(s, m, now, {
+    spell: "unleash",
+    fromX: x,
+    fromY: y,
+    toX,
+    toY,
+    target: target?.kind,
+    targetRef: target,
+    serial: target?.serial,
+    hits: 0,
+    spheres,
+  });
+  s.charm.at = now + UNLEASH_GATHER_MS;
+  s.charm.casterSerial = m.serial;
+  return true;
+}
+
+/** @param {*} s @param {*} shot @param {number} now */
+function advanceUnleash(s, shot, now) {
+  if (shot.phase === "ready") {
+    const caster = s.list.find((/** @type {*} */ o) => o.kind === shot.caster);
+    if (caster && caster.serial === shot.casterSerial && !caster.held && !caster.warp) play(caster, "special", now);
+    shot.phase = "flight";
+  }
+  if (shot.phase === "flight") {
+    const target = shot.targetRef;
+    const liveTarget = s.list.includes(target) && target.serial === shot.serial && charmFree(s, target) ? target : null;
+    if (liveTarget) {
+      shot.toX = mid(liveTarget);
+      shot.toY = Math.max(14, floorHeight(s) - 18 * mascotScale(s, liveTarget));
+    }
+    let next = Infinity;
+    for (const sp of shot.spheres) {
+      if (sp.state === "ready" && sp.launchAt <= now) {
+        sp.state = "flight";
+        sp.toX = shot.toX;
+        sp.toY = shot.toY;
+      }
+      if (sp.state === "flight" && sp.hitAt <= now) {
+        sp.state = "hit";
+        shot.hits += 1;
+        if (liveTarget && Math.abs(mid(liveTarget) - sp.toX) < 18 && (shot.hits === 1 || shot.hits === shot.spheres.length)) {
+          play(liveTarget, "wow", now);
+          shot.serial = liveTarget.serial;
+        }
+      }
+      if (sp.state === "ready") next = Math.min(next, sp.launchAt);
+      else if (sp.state === "flight") next = Math.min(next, sp.hitAt);
+    }
+    if (next === Infinity) {
+      shot.phase = "hit";
+      shot.at = now + UNLEASH_FADE_MS;
+    } else {
+      shot.at = next;
+    }
+    return;
+  }
+  delete s.charm;
+}
+
+/** @param {*} s @param {*} m @param {number} now @param {boolean} asked */
+function castGrab(s, m, now, asked) {
+  const target = signaturePartner(s, m, GRAB_RANGE, true);
+  if (!asked && !target) return false;
+  const x = mid(m), y = Math.max(14, floorHeight(s) - 22 * mascotScale(s, m));
+  const toward = target ? mid(target) >= x : x < s.width / 2;
+  m.face = toward ? "r" : "l";
+  const fromX = clamp(x + (toward ? 10 : -10), 12, s.width - 12);
+  const toX = target ? mid(target) : clamp(x + (toward ? 96 : -96), 12, s.width - 12);
+  if (target) { target.face = toward ? "l" : "r"; play(target, "ask", now); }
+  startMushroomShot(s, m, now, { spell: "grab", fromX, toX, y,
+    target: target?.kind, targetRef: target, serial: target?.serial, grabbed: false, pullX: fromX });
+  return true;
+}
+
+/** @param {*} s @param {*} shot @param {number} now */
+function advanceGrab(s, shot, now) {
+  if (shot.phase === "ready") {
+    shot.phase = "flight";
+    shot.at = now + GRAB_FLIGHT;
+    return;
+  }
+  if (shot.phase === "flight") {
+    const { casterRef: caster, targetRef: target } = shot;
+    if (s.list.includes(caster) && s.list.includes(target) && target.serial === shot.serial && charmFree(s, target)
+        && !caster.held && !caster.warp && Math.abs(mid(target) - shot.toX) < 20) {
+      const dir = shot.toX >= shot.fromX ? 1 : -1;
+      const casterHalf = box(caster).w * mascotScale(s, caster) / 2;
+      const targetHalf = box(target).w * mascotScale(s, target) / 2;
+      const curMid = mid(target);
+      const idealMid = mid(caster) + dir * (casterHalf + targetHalf + GAP + 2);
+      const destX = clamp(idealMid - (curMid - target.x), lo(target), hi(s, target));
+      const destMid = destX + curMid - target.x;
+      const wantsPull = dir > 0 ? destMid < curMid - 4 : destMid > curMid + 4;
+      if (wantsPull && groundPathClear(s, target, caster, curMid, destMid, now)) {
+        target.walk = { from: target.x, t0: now, ms: GRAB_PULL };
+        target.x = destX;
+        target.face = dir > 0 ? "l" : "r";
+        shot.pullX = mid(target);
+        shot.grabbed = true;
+      }
+      play(target, "wow", now);
+    }
+    shot.phase = "pull";
+    shot.at = now + GRAB_PULL;
+    return;
+  }
+  if (shot.phase === "pull") {
+    const caster = s.list.find((/** @type {*} */ o) => o.kind === shot.caster);
+    if (shot.grabbed && caster && !caster.held && !caster.warp && charmFree(s, caster)) play(caster, "happy", now);
+    shot.phase = "hit";
+    shot.at = now + CHARM_POP;
+    return;
+  }
+  delete s.charm;
+}
+
+/** @param {*} s @param {*} mover @param {*} partner @param {number} fromMid @param {number} toMid @param {number} now */
+function groundPathClear(s, mover, partner, fromMid, toMid, now) {
+  return !grounded(s).some((/** @type {*} */ other) => {
+    if (other === mover || other === partner || other.lift || other.warp) return false;
+    const end = mid(other), start = end - other.x + xAt(other, now);
+    const pad = (box(mover).w * mascotScale(s, mover) + box(other).w * mascotScale(s, other)) / 2 + GAP;
+    return Math.max(fromMid, toMid) > Math.min(start, end) - pad
+      && Math.min(fromMid, toMid) < Math.max(start, end) + pad;
+  });
+}
+
+/** @param {*} s @param {*} m @param {*} target @param {number} now @param {number} gap */
+function spaceForCast(s, m, target, now, gap) {
+  const from = mid(m), toward = mid(target) > from ? 1 : -1;
+  const x = clamp(m.x + mid(target) - from - toward * gap, lo(m), hi(s, m));
+  const step = x - m.x;
+  if (Math.abs(step) < 4) return false;
+  if (!groundPathClear(s, m, target, from, from + step, now)) return false;
   m.walk = { from: m.x, t0: now, ms: Math.max(180, Math.round(Math.abs(step) / APPROACH * 1000)) };
   m.charmSeeking = target.kind;
   m.x = x;
-  m.face = toward > 0 ? "r" : "l";
+  m.face = step > 0 ? "r" : "l";
   play(m, "walk", now);
   return true;
 }
@@ -605,11 +884,18 @@ export function autoCharm(s, now) {
   if (!sceneFree(s)) return false;
   for (const m of s.list) {
     if (!charmReady(m, now) || now < (m.charmShowUntil ?? 0) || !sceneReady(s, m) || encounterOf(s, m)) continue;
-    const partner = signaturePartner(s, m, s.width);
-    if (!partner) continue;
-    if (Math.abs(mid(partner) - mid(m)) <= CHARM_MEET) {
+    const spell = mushroomSpellOf(m), range = charmRange(spell);
+    const aimed = spell !== "arc" && spell !== "spark" && range > CHARM_MEET;
+    const partner = signaturePartner(s, m, range, aimed);
+    if (partner) {
+      // Back up only if there is clear room; a narrow stage can still cast.
+      if (isBossSpell(spell) && Math.abs(mid(partner) - mid(m)) < MIN_FLIGHT_GAP
+          && spaceForCast(s, m, partner, now, MIN_FLIGHT_GAP)) return true;
       if (castCharm(s, m, now)) return true;
-    } else if (walkToCompanion(s, m, partner, now)) return true;
+    } else {
+      const nearest = signaturePartner(s, m, s.width);
+      if (nearest && spaceForCast(s, m, nearest, now, range - 14)) return true;
+    }
   }
   return false;
 }
@@ -621,21 +907,28 @@ function advanceCharm(s, now, visible) {
   if (!visible) { delete s.charm; return true; }
   if (shot.spell === "wave") { advanceWave(s, shot, now); return true; }
   if (shot.spell === "portal") { advanceGate(s, shot, now); return true; }
+  if (shot.spell === "spark") { advanceSpark(s, shot, now); return true; }
+  if (shot.spell === "grab") { advanceGrab(s, shot, now); return true; }
+  if (shot.spell === "arc") { advanceArc(s, shot, now); return true; }
+  if (shot.spell === "unleash") { advanceUnleash(s, shot, now); return true; }
   if (shot.phase === "poof") delete s.charm;
   else if (shot.phase === "hit") {
     if (shot.transformed) { shot.phase = "poof"; shot.at = now + 220; }
     else delete s.charm;
   } else if (shot.phase === "ready") {
     shot.phase = "flight";
-    shot.at = now + CHARM_FLIGHT;
+    shot.at = now + (shot.aimed?.flight ?? CHARM_FLIGHT);
   } else {
-    const target = s.list.find((/** @type {*} */ m) => m.kind === shot.target);
-    if (target && target.serial === shot.serial && charmFree(s, target) && Math.abs(mid(target) - shot.toX) < 18) {
+    const target = shot.targetRef;
+    if (s.list.includes(target) && target.serial === shot.serial && charmFree(s, target) && Math.abs(mid(target) - shot.toX) < 18) {
       if (shot.spell === "polymorph") {
         play(target, "wow", now);
         shot.serial = target.serial;
         shot.transformed = true;
-      } else play(target, "pet", now);
+      } else {
+        shot.landed = true;
+        play(target, shot.aimed ? "wow" : "pet", now);
+      }
     }
     shot.phase = "hit";
     shot.at = now + (shot.transformed ? FROG_MS : CHARM_POP);
@@ -654,7 +947,7 @@ export function poke(s, m, now, rand = Math.random, signature = false) {
   m.slide = m.fall = false;
   if (m.asleep) { awake(m, now, rand); m.pokes = 0; return play(m, "sulk", now); }
   awake(m, now, rand);
-  if (signature && !warping && signaturePartner(s, m, CHARM_MEET) && castCharm(s, m, now, true)) return;
+  if (signature && !warping && signaturePartner(s, m, charmRange(mushroomSpellOf(m))) && castCharm(s, m, now, true)) return;
   if (now - m.lastPoke > POKE_RESET) m.pokes = 0;
   m.pokes++;
   m.lastPoke = now;
@@ -1180,16 +1473,21 @@ function startEncounter(s, now, rand) {
 /** @param {*} s @param {*} e @param {*} chaser @param {*} runner @param {number} now */
 function startVolley(s, e, chaser, runner, now) {
   const turn = chaser.bossMove === "volley" ? chaser.kind : runner.kind;
-  const half = Math.min(68, Math.max(20, s.width / 2 - 20));
-  const center = clamp((mid(chaser) + mid(runner)) / 2, 18 + half, s.width - 18 - half);
-  const stepMs = 180;
-  for (const m of [chaser, runner]) {
-    const front = m === chaser;
+  const left = mid(chaser) <= mid(runner) ? chaser : runner;
+  const right = left === chaser ? runner : chaser;
+  const leftMid = mid(left), rightMid = mid(right);
+  const extra = Math.max(0, Math.min(126, (SPELL_RANGE - (rightMid - leftMid)) / 2));
+  const steps = [[left, right, -extra], [right, left, extra]].map(([m, other, step]) => {
+    const x = clamp(m.x + step, lo(m), hi(s, m));
+    const from = mid(m);
+    return { m, x: groundPathClear(s, m, other, from, from + x - m.x, now) ? x : m.x };
+  });
+  const stepMs = Math.max(180, Math.round(Math.max(...steps.map(({ m, x }) => Math.abs(x - m.x))) * 3));
+  for (const { m, x } of steps) {
     if (m.bossMove === "volley") { m.bossMove = null; e.used[m.kind] = "volley"; }
     m.walk = { from: m.x, t0: now, ms: stepMs };
-    const target = center + (front ? -1 : 1) * e.dir * half;
-    m.x = clamp(target - (mid(m) - m.x), lo(m), hi(s, m));
-    m.face = center > mid(m) ? "r" : "l";
+    m.x = x;
+    m.face = m === left ? "r" : "l";
     m.lift = 0;
     m.hop = null;
     play(m, "walk", now);
@@ -1200,7 +1498,7 @@ function startVolley(s, e, chaser, runner, now) {
   syncEncounters(s);
 }
 
-// The mod's `volley` command: the two nearest free mascots start trading spells at once.
+// Pick a pair with a long shot without making them cross the whole strip.
 /** @param {*} s @param {number} now */
 export function forceVolley(s, now) {
   if (s.taskMarch || !sceneFree(s)) return false;
@@ -1208,11 +1506,13 @@ export function forceVolley(s, now) {
   if (!Array.isArray(s.encounters)) s.encounters = s.encounter ? [s.encounter] : [];
   const ready = s.list.filter((/** @type {*} */ m) => !m.held && !m.asleep && !m.lift && !m.fall && !m.slide && !m.warp && !encounterRole(s, m) && alone(s, m));
   if (ready.length < 2) return false;
-  let a = ready[0], b = ready[1];
+  let a = ready[0], b = ready[1], best = Infinity;
   for (const x of ready) for (const y of ready) {
-    if (x !== y && Math.abs(mid(x) - mid(y)) < Math.abs(mid(a) - mid(b))) { a = x; b = y; }
+    const gap = mid(y) - mid(x);
+    if (x === y || gap < 0) continue;
+    const score = Math.abs(SPELL_RANGE - gap);
+    if (score < best) { a = x; b = y; best = score; }
   }
-  if (mid(a) > mid(b)) [a, b] = [b, a];
   const enc = { id: ++s.encounterSeq || (s.encounterSeq = 1), chaser: a.kind, runner: b.kind, dir: 1, phase: "chase", used: {}, at: now };
   s.encounters.push(enc);
   startVolley(s, enc, a, b, now);
@@ -1228,7 +1528,7 @@ function advanceVolley(s, e, now, rand) {
   if (a.step === "charge") {
     a.go = true;
     a.step = "flight";
-    e.at = now + Math.max(0, a.shot.hit - CAST_READY);
+    e.at = now + a.shot.flight;
   } else if (a.step === "flight") {
     const shield = to.bossMove === "shield";
     if (shield) { to.bossMove = null; e.used[to.kind] = "shield"; }
@@ -1248,9 +1548,9 @@ function advanceVolley(s, e, now, rand) {
     const skill = pickSpell(a.last, rand);
     a.last = skill;
     const floor = floorHeight(s);
-    const casterY = floor - caster.lift - Math.round(12 * mascotScale(s, caster));
-    const targetY = floor - target.lift - Math.round(12 * mascotScale(s, target));
-    a.shot = { ...aimSpell(skill, { x: mid(caster), y: casterY }, { x: mid(target), y: targetY }), blocked: false };
+    const casterY = floor - caster.lift - Math.round(22 * mascotScale(s, caster));
+    const targetY = floor - target.lift - Math.round(22 * mascotScale(s, target));
+    a.shot = { ...aimSpell(skill, { x: mid(caster) + 9 * dir, y: casterY }, { x: mid(target), y: targetY }), blocked: false };
     a.step = "charge";
     a.go = false;
     play(caster, "special", now);
@@ -1431,8 +1731,9 @@ function gardenPickup(s, m, now, rand) {
   s.garden.crateAt = now + GARDEN_RECHARGE;
   growFromMushroom(m, now, rand);
   s.popSeq = (s.popSeq ?? 0) + 1;
+  const spell = mushroomSpellOf(m);
   s.pops.push({ id: s.popSeq, x: gardenLayout(s).pickup, y: floorHeight(s) - 18,
-    color: m.mushroomSpell === "polymorph" ? "#c6a0ff" : "#ff9bdb", kind: "grow", at: now });
+    color: isBossSpell(spell) ? SPELLS[spell].color : SPELL_POP_COLOR[spell], kind: "grow", at: now });
   play(m, "happy", now);
   return true;
 }
@@ -1608,7 +1909,16 @@ export function tick(s, now, rand = Math.random, visible = true) {
       }
       m.walk = null; play(m, rest(s, m), now); changed = true;
     }
-    if (m.until && now >= m.until) { play(m, rest(s, m), now); m.slide = m.fall = false; changed = true; }
+    if (m.until && now >= m.until) {
+      // A slow projectile can outlast the target's cast reaction. Keep its lock
+      // through that clip's natural end, but not if the target started a new action.
+      const shot = s.charm;
+      const locked = shot?.targetRef === m && shot.serial === m.serial && (m.clip === "ask" || shot.spell === "unleash");
+      play(m, rest(s, m), now);
+      if (locked) shot.serial = m.serial;
+      m.slide = m.fall = false;
+      changed = true;
+    }
     if (m.bigUntil && now >= m.bigUntil) { m.scale = 1; m.bigUntil = 0; m.charmReady = false; changed = true; }
     if (!s.bounce && !s.patrol && !m.asleep && !m.walk && m.clip === "idle" && alone(s, m) && now >= m.napAt) {
       m.asleep = true; m.wakeAt = now + between(NAP, rand()); play(m, "sleep", now); changed = true;

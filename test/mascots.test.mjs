@@ -510,27 +510,20 @@ const onePair = (rand) => M.stage(760, T0, rand, M.STAGE_H, ["crab", "cat"]);
   for (const move of M.BOSS_MOVES) ok(existsSync(join(root, `mods/office-mascots/icons/${move}.svg`)), `Boss: ${move} has an icon`);
 }
 
-// The pane's spells are the Boss's three, aimed down the strip.
+// Mascots share the Boss spell ids, but have distinct art and slower flight.
 {
   ok(JSON.stringify(SP.SPELL_NAMES) === JSON.stringify(Object.keys(BOSS_AIM)), "spells: the Boss's three, in order");
   for (const name of SP.SPELL_NAMES) {
-    const ours = SP.SPELLS[name], theirs = BOSS_AIM[name];
-    ok(ours.hit === theirs.hit && ours.ms === theirs.ms && ours.range === theirs.range, `spells: ${name} timing matches the Boss's`);
-    ok(JSON.stringify(ours.r) === JSON.stringify(theirs.aim[0]), `spells: ${name} right frame matches the Boss's`);
-    ok(JSON.stringify(ours.l) === JSON.stringify(theirs.aim[12]), `spells: ${name} left frame matches the Boss's`);
-    for (const i of [0, 12]) {
-      const copy = readFileSync(join(root, `mods/office-mascots/art/aim/${name}-${i}.webp`));
-      ok(copy.equals(readFileSync(join(root, `mods/office-agents/fx/aim/${name}-${i}.webp`))),
-        `spells: ${name}-${i}.webp is the Boss's frame, copied locally`);
+    const { sprite, icon, flight } = SP.SPELLS[name];
+    ok(flight > BOSS_AIM[name].hit, `spells: ${name} gives mascot projectiles more time on screen`);
+    ok(existsSync(join(root, `mods/office-mascots/art/${sprite}.svg`)), `spells: ${name} has a dedicated sprite`);
+    ok(existsSync(join(root, `mods/office-mascots/icons/${icon}`)), `spells: ${name} has a charge icon`);
+    const a = { x: 100, y: 70 }, b = { x: 200, y: 66 };
+    for (const [from, target] of [[a, b], [b, a]]) {
+      const shot = SP.aimSpell(name, from, target);
+      ok(shot.from === from && shot.target === target && shot.flight === flight, `spells: ${name} aims from hand to target in either direction`);
     }
   }
-  const from = { x: 100, y: 70 }, to = { x: 200, y: 66 };
-  const aim = SP.aimSpell("chain-lightning", from, to);
-  const source = BOSS_AIM["chain-lightning"], frame = source.aim[0];
-  const scale = Math.max(0.3, Math.hypot(to.x - from.x, to.y - from.y) / source.range);
-  ok(aim.index === 0 && aim.scale === scale && Math.abs(aim.start.x - (from.x - frame.ox * scale)) < 1e-9
-    && Math.abs(aim.end.x - (to.x - (frame.ox + frame.dx) * scale)) < 1e-9, "spells: the cast starts at the hand and ends on the target");
-  ok(SP.aimSpell("chain-lightning", to, from).index === 12, "spells: casting left uses the left frame");
   ok(SP.pickSpell("chain-lightning", seq(0.99)) !== "chain-lightning", "spells: never the same twice running");
 }
 
@@ -583,6 +576,7 @@ const onePair = (rand) => M.stage(760, T0, rand, M.STAGE_H, ["crab", "cat"]);
     }
     ok(Boolean(M.shielding(s, chaser)) === (air.step === "hit" && air.shot?.blocked === true)
       && !M.shielding(s, runner), "Volley: the shield appears only on the blocker at the blocked impact");
+    if (air.step === "flight") ok(cur.at === now + air.shot.flight, "Volley: impact waits for the full flight");
     if (air.step === "hit" && air.shot.blocked && !blocked) {
       blocked = true;
       ok(!chaser.bossMove && M.usedBossMove(s, chaser) === "shield", "Volley: Shield blocks the first return shot");
@@ -604,6 +598,14 @@ const onePair = (rand) => M.stage(760, T0, rand, M.STAGE_H, ["crab", "cat"]);
     "Volley command: first pair starts trading spells");
   ok(cmd.list.every((m) => m.lift === 0), "Volley command: no forced jump");
   ok(!M.forceVolley(cmd, T0) && cmd.encounters.length === 1, "Volley command: does not start a second scene");
+  M.tick(cmd, cmd.encounter.at, rand);
+  const wideShot = cmd.encounter.air.shot;
+  ok(Math.abs(wideShot.target.x - wideShot.from.x) >= 240, "Volley: on a wide strip the shot crosses a visible stretch");
+  const legacy = JSON.parse(JSON.stringify(cmd));
+  const oldShot = legacy.encounters[0].air.shot;
+  delete oldShot.from;
+  delete oldShot.flight;
+  ok(!M.revive(legacy, T0, rand).encounter, "Volley: a saved cast with old baked-frame coordinates is safely dropped");
 
   // Sidebar combat: Boss moves and spell volleys work on the narrower sidebar playfield too.
   const side = fresh(267, P.FIELD_H);
@@ -611,13 +613,14 @@ const onePair = (rand) => M.stage(760, T0, rand, M.STAGE_H, ["crab", "cat"]);
   const sideCrab = get(side, "crab");
   ok(M.cycleBossMove(side, sideCrab) && sideCrab.bossMove === "dash", "sidebar combat: Boss moves cycle on the sidebar");
   ok(M.forceVolley(side, T0) && side.encounter?.phase === "air", "sidebar combat: Volley launches on the sidebar");
-  let snow = side.encounter.at, sideShots = 0;
-  for (let i = 0; i < 60 && side.encounter; i++) {
+  let snow = side.encounter.at;
+  const sideShots = new Set();
+  for (let i = 0; i < 120 && side.encounter; i++) {
     snow = Math.max(snow + 1, M.nextAt(side));
     M.tick(side, snow, rand);
-    if (side.encounter?.air?.step === "charge") sideShots++;
+    if (side.encounter?.air?.step === "charge") sideShots.add(side.encounter.air.index);
   }
-  ok(sideShots === 4 && !side.encounter, "sidebar combat: four spells traded grounded");
+  ok(sideShots.size === 4 && !side.encounter, "sidebar combat: four spells traded grounded");
 }
 
 // ---- where their windows sit over the Office layout ----

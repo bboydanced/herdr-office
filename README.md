@@ -357,8 +357,10 @@ one move; click its icon to cycle **Dash → Shield → Stun → Air Volley**
 yourself. A chaser spends Dash to close the gap faster or Stun to daze its
 opponent at the end of the chase. A runner spends Shield to block the hit,
 including Stun. In a Volley, both stay grounded and trade four of the Boss's
-own aimed spells — arcane missiles, chain lightning, ice lance — back and forth
-(a shield can block one). Each move is single-use and only affects the mascot
+aimed spells — Mưa Plasma, Tia Hextech, and Cầu Băng — back and forth
+(a shield can block one). Mascots use the same art for those spells in a Volley,
+in the Task Boss raid, and when a mushroom charges one. Boss-vs-bug effects
+are unchanged. Each move is single-use and only affects the mascot
 animation. Shield draws a ring around the mascot when it blocks. Each signature
 trick shows a small icon above the mascot, with no floating text. "Pixel effects:
 off" mutes the shield ring, signature scenes and Kudos, without changing
@@ -369,18 +371,30 @@ sidebar), drawn directly over the sidebar without a separate backdrop. The
 mascots take turns hopping onto shelves, hitting the crate and picking up the
 mushroom to grow temporarily and charge one random spell from
 **Sóng Thần** (Tidal Wave), **Hành Trình Kỳ Diệu** (Magical Journey),
-**Biến Hóa** (Polymorph) and **Hôn Gió** (Wind Kiss). A large wave sweeps the
+**Biến Hóa** (Polymorph), **Hôn Gió** (Wind Kiss), **Cầu Vồng Tối Thượng** (Final Spark),
+**Bàn Tay Hỏa Tiễn** (Rocket Grab), **Cung Ánh Sáng** (Trueshot Barrage),
+**Bùng Nổ Sức Mạnh** (Unleashed Power), **Mưa Plasma**, **Tia Hextech**, and **Cầu Băng**.
+A large wave sweeps the
 whole width of its mascot strip, lifting free companions in order without
 moving their feet along the strip. A cast near an edge sweeps toward the other
 edge; a cast from the middle sends a front toward each edge. Magical Journey
 opens two gold gates and takes only its caster from left to right (or right to
 left), to a clear landing on the opposite side of the same strip. A violet star turns
 a nearby companion into a hopping pixel frog, while a pink kiss makes them
-show hearts. The icon appears above the mascot as soon as it gains a charge.
-After a short pause the mascot walks over to an available companion and casts;
-a solo mascot holds its charge until it meets a companion or the growth wears
+show hearts. Final Spark projects a thin laser warning before firing a wide
+prismatic beam across the strip, Rocket Grab shoots a mechanical fist on an
+electric chain to yank a companion across the floor, Trueshot Barrage sends
+a golden-cyan crescent arc sweeping across the strip, and Unleashed Power gathers
+six dark spheres around the caster before firing them into a companion.
+The three Boss-inspired casts are a fan of violet missiles (Kai'Sa Q), a moving
+amber ray (Viktor E), and an icy orb (inspired by Karma Q). Projectiles and
+sweeps move more slowly so their paths are easier to follow. The icon appears
+above the mascot as soon as it gains a charge. After a short pause the mascot
+casts at an available companion; most projectiles can be launched from up to
+340 points away, and the three Boss spells leave extra space when there is room.
+A solo mascot holds its charge until it meets a companion or the growth wears
 off. Charges do not stack, and each mascot has a cooldown before it can get
-another. "Pixel effects: off" mutes all four moves. Only one mushroom can sit
+another. "Pixel effects: off" mutes all eleven spells. Only one mushroom can sit
 in the garden tray. The terminal strip and the open right panel also get
 occasional floor mushrooms. The terminal strip sends companions to the right
 panel when it has mascots to spare.
