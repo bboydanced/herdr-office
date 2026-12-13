@@ -1,0 +1,23 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="46" height="54" viewBox="0 0 46 54">
+  <defs>
+    <linearGradient id="arcGold" x1="1" y1="0" x2="0" y2="0">
+      <stop offset="0" stop-color="#ff9d22" stop-opacity="0"/>
+      <stop offset=".45" stop-color="#ffd84d" stop-opacity=".85"/>
+      <stop offset=".85" stop-color="#fff8b8"/>
+      <stop offset="1" stop-color="#ffffff"/>
+    </linearGradient>
+    <linearGradient id="arcCyan" x1="1" y1="0" x2="0" y2="0">
+      <stop offset="0" stop-color="#33c9ff" stop-opacity="0"/>
+      <stop offset=".6" stop-color="#6ef6ff" stop-opacity=".75"/>
+      <stop offset="1" stop-color="#e3ffff"/>
+    </linearGradient>
+  </defs>
+  <g transform="translate(46 0) scale(-1 1)">
+    <path fill="url(#arcCyan)" d="M4 5c18 4 31 12 37 22-6 10-19 18-37 22 11-8 17-15 17-22S15 13 4 5z"/>
+    <path fill="url(#arcGold)" d="M10 3c17 4 30 13 35 24-5 11-18 20-35 24 12-8 19-16 19-24S22 11 10 3z"/>
+    <path fill="none" stroke="#ffffff" stroke-width="2.2" stroke-linecap="round" d="M18 7c12 5 21 12 24 20-3 8-12 15-24 20"/>
+    <circle cx="14" cy="18" r="1.6" fill="#fff6b3" opacity=".85"/>
+    <circle cx="9" cy="27" r="2" fill="#80f8ff" opacity=".85"/>
+    <circle cx="14" cy="36" r="1.6" fill="#fff6b3" opacity=".85"/>
+  </g>
+</svg>

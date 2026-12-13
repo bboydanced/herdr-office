@@ -26,10 +26,14 @@ import { BURST_AT, FINISH_MS, followTask, marchFor, TASK_BOSS } from "./task-bos
 const DIR = "mods/office-mascots/art";
 const ICONS = "mods/office-mascots/icons";
 const MUSHROOM_FX = /** @type {const} */ ({
-  kiss: { name: "Hôn Gió", icon: "wind-kiss.svg", tint: "#ff75ca", edge: "#ffb9ed", glow: "#ff7ac533" },
+  kiss: { name: "Hôn Gió", icon: "wind-kiss.svg", tint: "#ff75ca", edge: "#ffb9ed", glow: "#ff7ac540" },
   polymorph: { name: "Biến Hóa", icon: "polymorph.svg", tint: "#ba87ff", edge: "#e3c7ff", glow: "#a361ff44" },
   wave: { name: "Sóng Thần", icon: "tidal-wave.svg", tint: "#50dbff", edge: "#c7fbff", glow: "#20c8ff40" },
   portal: { name: "Hành Trình Kỳ Diệu", icon: "bard-gate.svg", tint: "#ffc64b", edge: "#fff1a1", glow: "#ffad3233" },
+  spark: { name: "Cầu Vồng Tối Thượng", icon: "final-spark.svg", tint: "#ffe26a", edge: "#ffffff", glow: "#ffd84d44" },
+  grab: { name: "Bàn Tay Hỏa Tiễn", icon: "rocket-grab.svg", tint: "#ffbe3b", edge: "#fff09c", glow: "#ff9e2244" },
+  arc: { name: "Cung Ánh Sáng", icon: "light-bow.svg", tint: "#ffd447", edge: "#fff7b8", glow: "#ffbe2e44" },
+  unleash: { name: "Bùng Nổ Sức Mạnh", icon: "dark-spheres.svg", tint: "#b64cff", edge: "#f0b3ff", glow: "#8b2cff44" },
 });
 const src = (kind, clip, face) => `${DIR}/${kind}-${clip}-${face}.webp`;
 // An idle mascot is drawn still (tools/build-mascots.mjs --stills): a WebP
@@ -620,6 +624,10 @@ export default class Mascots extends View {
   charmEffect() {
     const shot = this.s.charm;
     if (!shot || shared(FX_OFF) === true || shot.spell === "wave" || shot.spell === "portal") return [];
+    if (shot.spell === "grab") return this.rocketGrab(shot);
+    if (shot.spell === "spark") return this.sparkHits(shot);
+    if (shot.spell === "arc") return this.arcHits(shot);
+    if (shot.spell === "unleash") return this.unleashSpheres(shot);
     const impact = shot.phase === "hit" || shot.phase === "poof";
     const fx = MUSHROOM_FX[M.mushroomSpellOf({ mushroomSpell: shot.spell })];
     const icon = `${ICONS}/${fx.icon}`;
@@ -628,13 +636,142 @@ export default class Mascots extends View {
     /** @type {Movement} */
     const flight = { duration: M.CHARM_FLIGHT, easing: "linear" };
     const burst = !shot.transformed || shot.phase === "poof";
+    const frogAura = shot.spell === "polymorph" && shot.transformed && shot.phase === "hit";
+    const isKiss = shot.spell === "kiss";
     return [div().id(`mushroom-shot-${shot.id}`).absolute().left(x - 12).top(shot.y - 12).size(24)
       .transition("left", flight)
-      .when(impact && burst, (el) => el.child(div().absolute().left(-5).top(-5).size(34).rounded(17)
-        .border(2).border_color(fx.edge).bg(fx.glow)))
-      .when(!impact, (el) => el.child(svg(icon).absolute()
-        .left(10 + trail * 17).top(9).size(9).text_color(fx.edge).opacity(0.65)))
-      .when(!impact || burst, (el) => el.child(svg(icon).absolute().left(0).top(0).size(24).text_color(impact ? fx.edge : fx.tint)))];
+      .when(!impact, (el) => el
+        .child(div().absolute().left(-6).top(-6).size(36).rounded(18)
+          .bg(fx.glow).border(1).border_color(fx.edge))
+        .when(isKiss, (e) => e.child(div().absolute().left(trail > 0 ? 15 : -19).top(10).w(26).h(4)
+          .rounded(2).bg("#ff75ca66")))
+        .child(svg(icon).absolute().left(10 + trail * 18).top(8).size(10).text_color(fx.edge).opacity(0.8))
+        .child(svg(icon).absolute().left(11 + trail * 28).top(10).size(7).text_color(fx.tint).opacity(0.55)))
+      .when(impact && burst, (el) => el
+        .child(div().absolute().left(-9).top(-9).size(42).rounded(21)
+          .border(2).border_color(fx.edge).bg(fx.glow))
+        .child(div().absolute().left(-3).top(-3).size(30).rounded(15)
+          .border(1).border_color("#ffffffbb"))
+        .when(isKiss, (e) => e
+          .child(svg(icon).id(`kiss-float-a-${shot.id}`).absolute().left(-8).top(-18).size(9).text_color("#ffb9ed")
+            .loop("top", { from: -12, to: -24, period: 460, easing: "ease-out" }))
+          .child(svg(icon).id(`kiss-float-b-${shot.id}`).absolute().left(18).top(-16).size(8).text_color("#ff75ca")
+            .loop("top", { from: -10, to: -22, period: 520, easing: "ease-out" }))
+          .child(svg(icon).id(`kiss-float-c-${shot.id}`).absolute().left(7).top(-22).size(7).text_color("#ffffff")
+            .loop("top", { from: -15, to: -26, period: 420, easing: "ease-out" })))
+        .when(!isKiss, (e) => e
+          .child(div().absolute().left(-7).top(-7).size(4).rounded(2).bg("#fff0c2"))
+          .child(div().absolute().left(27).top(-7).size(4).rounded(2).bg("#e3c7ff"))
+          .child(div().absolute().left(-7).top(27).size(4).rounded(2).bg("#e3c7ff"))
+          .child(div().absolute().left(27).top(27).size(4).rounded(2).bg("#fff0c2"))))
+      .when(frogAura, (el) => el
+        .child(div().id(`poly-aura-${shot.id}`).absolute().left(-9).top(-5).size(42).rounded(21)
+          .border(1).border_color("#c699ff88").bg("#8c4dff22")
+          .loop("opacity", { from: 0.45, to: 1, period: 460, easing: "ease-in-out" }))
+        .child(svg(icon).id(`poly-star-a-${shot.id}`).absolute().left(-10).top(-6).size(9).text_color("#e3c7ff")
+          .loop("opacity", { from: 0.35, to: 1, period: 360 }))
+        .child(svg(icon).id(`poly-star-b-${shot.id}`).absolute().left(25).top(-4).size(8).text_color("#fff0b5")
+          .loop("opacity", { from: 1, to: 0.35, period: 380 }))
+        .child(svg(icon).id(`poly-star-c-${shot.id}`).absolute().left(23).top(20).size(7).text_color("#c699ff")
+          .loop("opacity", { from: 0.4, to: 1, period: 420 })))
+      .when(!impact || burst, (el) => {
+        const s = svg(icon).absolute().left(0).top(0).size(24).text_color(impact ? fx.edge : fx.tint);
+        return el.child(!impact && shot.spell === "polymorph" ? s.spin(600) : s);
+      })];
+  }
+
+  /** @param {*} shot */
+  rocketGrab(shot) {
+    const { width } = this.s;
+    const ready = shot.phase === "ready", flight = shot.phase === "flight";
+    const pull = shot.phase === "pull", impact = shot.phase === "hit";
+    const dirRight = shot.toX >= shot.fromX;
+    const fistX = ready ? shot.fromX : flight ? shot.toX : shot.pullX;
+    const span = ready || impact ? 0 : Math.abs(fistX - shot.fromX);
+    /** @type {Movement} */
+    const move = { duration: pull ? M.GRAB_PULL : M.GRAB_FLIGHT, easing: pull ? "ease-out" : "linear" };
+    const chain = div().id(`grab-chain-${shot.id}`).absolute().top(shot.y - 3).h(6)
+      .w(span).transition("width", move).rounded(3).bg("#4ee8ffcc")
+      .border(1).border_color("#ffbe3b").opacity(impact ? 0 : 1)
+      .child(div().absolute().left(0).right(0).top(1).h(2).bg("#ffffffcc"));
+    if (dirRight) chain.left(shot.fromX); else chain.right(width - shot.fromX);
+    const fist = div().id(`grab-fist-${shot.id}`).absolute().left(fistX - 16).top(shot.y - 12).w(32).h(24)
+      .transition("left", move)
+      .when(pull && shot.grabbed, (el) => el.child(div().absolute().left(1).top(-4).size(30).rounded(15)
+        .border(2).border_color("#7cf8ff").bg("#35d6ff33")))
+      .when(!impact, (el) => el.child(image(`${DIR}/rocket-fist-${dirRight ? "r" : "l"}.svg`).w(32).h(24)))
+      .when(impact, (el) => el
+        .child(div().absolute().left(-3).top(-7).size(38).rounded(19)
+          .border(2).border_color("#fff09c").bg("#ffbe3b44"))
+        .child(div().absolute().left(4).top(0).size(24).rounded(12)
+          .border(2).border_color("#7cf8ff"))
+        .child(div().absolute().left(-4).top(-6).size(5).rounded(2).bg("#7cf8ff"))
+        .child(div().absolute().left(31).top(-6).size(5).rounded(2).bg("#fff09c"))
+        .child(div().absolute().left(-4).top(25).size(5).rounded(2).bg("#fff09c"))
+        .child(div().absolute().left(31).top(25).size(5).rounded(2).bg("#7cf8ff")));
+    return [chain, fist];
+  }
+
+  /** @param {*} shot */
+  sparkHits(shot) {
+    if (shot.phase !== "flight" && shot.phase !== "hit") return [];
+    const fade = shot.phase === "hit";
+    return (shot.hits ?? []).map((/** @type {*} */ hit) => div().id(`spark-hit-${shot.id}-${hit.kind}`).absolute()
+      .left(hit.x - 18).top(hit.y - 18).size(36)
+      .opacity(fade ? 0 : 1).transition("opacity", { duration: M.SPARK_FADE_MS, easing: "ease-out" })
+      .child(div().absolute().left(0).top(0).size(36).rounded(18).border(2).border_color("#fff4a8").bg("#ffe26a33"))
+      .child(div().absolute().left(6).top(6).size(24).rounded(12).border(1).border_color("#7ff6ff"))
+      .child(svg(`${ICONS}/final-spark.svg`).absolute().left(10).top(10).size(16).text_color("#ffffff")));
+  }
+
+  /** @param {*} shot */
+  arcHits(shot) {
+    if (shot.phase !== "flight" && shot.phase !== "hit") return [];
+    const fade = shot.phase === "hit";
+    return (shot.flashes ?? []).map((/** @type {*} */ hit) => div().id(`arc-hit-${shot.id}-${hit.kind}`).absolute()
+      .left(hit.x - 16).top(hit.y - 16).size(32)
+      .opacity(fade ? 0 : 1).transition("opacity", { duration: M.ARC_FADE_MS, easing: "ease-out" })
+      .child(div().absolute().left(0).top(0).size(32).rounded(16).border(2).border_color("#fff7b8").bg("#ffd44738"))
+      .child(div().absolute().left(5).top(5).size(22).rounded(11).border(1).border_color("#7cf6ff"))
+      .child(svg(`${ICONS}/light-bow.svg`).absolute().left(8).top(8).size(16).text_color("#ffffff")));
+  }
+
+  /** @param {*} shot */
+  unleashSpheres(shot) {
+    const fade = shot.phase === "hit";
+    /** @type {Movement} */
+    const flight = { duration: M.UNLEASH_FLIGHT_MS, easing: "ease-in" };
+    /** @type {Movement} */
+    const alpha = { duration: M.UNLEASH_FADE_MS, easing: "ease-out" };
+    const gathering = shot.spheres.some((/** @type {*} */ sp) => sp.state === "ready");
+    const aura = gathering ? [div().id(`unleash-aura-${shot.id}`).absolute()
+      .left(shot.fromX - 24).top(shot.fromY - 24).size(48).rounded(24)
+      .border(1).border_color("#d980ff66").bg("#6c14c922")] : [];
+    const orbs = shot.spheres.map((/** @type {*} */ sp) => {
+      const flying = sp.state !== "ready";
+      const x = flying ? sp.toX : sp.fromX;
+      const y = flying ? sp.toY : sp.fromY;
+      return div().id(`unleash-orb-${shot.id}-${sp.id}`).absolute()
+        .left(x - 10).top(y - 10).size(20)
+        .transition("left", flight).transition("top", flight)
+        .opacity(sp.state === "hit" ? 0 : 1).transition("opacity", { duration: 110, easing: "ease-out" })
+        .child(image(`${DIR}/dark-sphere.svg`).w(20).h(20));
+    });
+    const hits = shot.hits ?? 0;
+    const burst = hits > 0 ? [div().id(`unleash-burst-${shot.id}`).absolute()
+      .left(shot.toX - 22).top(shot.toY - 22).size(44)
+      .opacity(fade ? 0 : 1).transition("opacity", alpha)
+      .child(div().absolute().left(2).top(2).size(40).rounded(20)
+        .border(2).border_color("#f0b3ff").bg("#9e2bff38"))
+      .child(div().absolute().left(9).top(9).size(26).rounded(13)
+        .border(1).border_color("#ffffffbb"))
+      .when(hits >= 4, (el) => el
+        .child(div().absolute().left(-2).top(-2).size(5).rounded(2).bg("#f5ccff"))
+        .child(div().absolute().left(41).top(-2).size(5).rounded(2).bg("#c86bff"))
+        .child(div().absolute().left(-2).top(41).size(5).rounded(2).bg("#c86bff"))
+        .child(div().absolute().left(41).top(41).size(5).rounded(2).bg("#f5ccff")))
+      .child(svg(`${ICONS}/dark-spheres.svg`).absolute().left(14).top(14).size(16).text_color("#ffffff"))] : [];
+    return [...aura, ...orbs, ...burst];
   }
 
   areaSpell() {
@@ -642,7 +779,72 @@ export default class Mascots extends View {
     if (!shot || shared(FX_OFF) === true) return [];
     if (shot.spell === "wave") return this.tidalWave(shot);
     if (shot.spell === "portal") return this.magicGates(shot);
+    if (shot.spell === "spark") return this.finalSpark(shot);
+    if (shot.spell === "arc") return this.lightArc(shot);
     return [];
+  }
+
+  /** @param {*} shot */
+  lightArc(shot) {
+    const { width } = this.s;
+    const ready = shot.phase === "ready", fade = shot.phase === "hit";
+    const dirRight = shot.toX >= shot.fromX;
+    /** @type {Movement} */
+    const glide = { duration: shot.ms, easing: "linear" };
+    /** @type {Movement} */
+    const alpha = { duration: M.ARC_FADE_MS, easing: "ease-out" };
+    const trail = div().id(`arc-trail-${shot.id}`).absolute().top(shot.y - 7).h(14)
+      .w(ready ? 0 : shot.span).transition("width", glide).rounded(7)
+      .bg("#ffd44733").opacity(fade ? 0 : 0.9).transition("opacity", alpha)
+      .child(div().absolute().left(0).right(0).top(5).h(4).bg("#7cf6ff88"));
+    if (dirRight) trail.left(shot.fromX); else trail.right(width - shot.fromX);
+    const charge = ready ? [div().id(`arc-charge-${shot.id}`).absolute().left(shot.fromX - 13).top(shot.y - 13).size(26)
+      .rounded(13).border(2).border_color("#fff7b8").bg("#ffd44744")
+      .child(svg(`${ICONS}/light-bow.svg`).absolute().left(4).top(4).size(18).text_color("#ffffff"))] : [];
+    const crescent = div().id(`arc-crescent-${shot.id}`).absolute()
+      .left((ready ? shot.fromX : shot.toX) - 23).top(shot.y - 27).w(46).h(54)
+      .transition("left", glide).opacity(fade ? 0 : 1).transition("opacity", alpha)
+      .child(image(`${DIR}/${dirRight ? "light-arc-r.svg" : "light-arc-l.svg"}`).w(46).h(54));
+    return [trail, ...charge, crescent];
+  }
+
+  /** @param {*} shot */
+  finalSpark(shot) {
+    const aim = shot.phase === "ready", beam = shot.phase === "flight", fade = shot.phase === "hit";
+    const dirRight = shot.toX >= shot.fromX;
+    const len = Math.max(8, Math.abs(shot.toX - shot.fromX));
+    const beamLeft = dirRight ? shot.fromX : shot.toX;
+    const outerH = aim ? 6 : beam ? 30 : 6;
+    const midH = aim ? 2 : beam ? 18 : 3;
+    const coreH = aim ? 2 : beam ? 8 : 2;
+    /** @type {Movement} */
+    const shape = { duration: beam ? 100 : 240, easing: beam ? "ease-out" : "ease-in" };
+    /** @type {Movement} */
+    const alpha = { duration: M.SPARK_FADE_MS, easing: "ease-out" };
+    const outer = div().id(`spark-outer-${shot.id}`).absolute().left(beamLeft).top(shot.y - outerH / 2).w(len).h(outerH)
+      .transition("top", shape).transition("height", shape)
+      .bg(aim ? "#ff7be538" : "#b87aff58")
+      .opacity(fade ? 0 : 1).transition("opacity", alpha)
+      .child(div().absolute().left(0).right(0).top(0).h(beam ? 2 : 1).bg("#70f6ffcc"))
+      .child(div().absolute().left(0).right(0).bottom(0).h(beam ? 2 : 1).bg("#ff7ce0cc"));
+    const mid = div().id(`spark-mid-${shot.id}`).absolute().left(beamLeft).top(shot.y - midH / 2).w(len).h(midH)
+      .transition("top", shape).transition("height", shape)
+      .bg(aim ? "#ffe26a77" : "#ffe26add")
+      .opacity(fade ? 0 : 1).transition("opacity", alpha)
+      .when(beam, (el) => el
+        .child(div().absolute().left(0).right(0).top(0).h(2).bg("#a5fbff"))
+        .child(div().absolute().left(0).right(0).bottom(0).h(2).bg("#ffb0ee")));
+    const core = div().id(`spark-core-${shot.id}`).absolute().left(beamLeft).top(shot.y - coreH / 2).w(len).h(coreH)
+      .transition("top", shape).transition("height", shape)
+      .bg("#ffffff").opacity(fade ? 0 : (aim ? 0.85 : 1)).transition("opacity", alpha);
+    const orbSize = aim ? 22 : beam ? 34 : 18;
+    const orb = div().id(`spark-orb-${shot.id}`).absolute().left(shot.fromX - orbSize / 2).top(shot.y - orbSize / 2).size(orbSize)
+      .opacity(fade ? 0 : 1).transition("opacity", alpha)
+      .child(div().absolute().left(0).top(0).size(orbSize).rounded(orbSize / 2)
+        .bg(beam ? "#fff3a866" : "#ffe26a38").border(2).border_color(beam ? "#ffffff" : "#ffe26a"))
+      .child(svg(`${ICONS}/final-spark.svg`).absolute().left(3).top(3).size(orbSize - 6)
+        .text_color("#ffffff").spin(beam ? 360 : 520));
+    return [outer, mid, core, orb];
   }
 
   /** @param {*} shot */
@@ -653,16 +855,18 @@ export default class Mascots extends View {
     const branches = shot.otherX == null ? [shot.toX] : [shot.toX, shot.otherX];
     return branches.flatMap((toX, index) => {
       const length = Math.abs(toX - shot.fromX);
+      const dirRight = toX > shot.fromX;
       /** @type {Movement} */
       const glide = { duration: Math.max(16, Math.round(length / shot.span * shot.ms)), easing: "linear" };
-      const wake = div().id(`tidal-wake-${shot.id}-${index}`).absolute().top(floor - h * 0.36).h(h * 0.36)
-        .w(ready ? 0 : length).transition("width", glide).bg("#20bbfa55").border_t(2).border_color("#79f4ff99")
-        .opacity(wash ? 0.38 : 0.9).transition("opacity", { duration: 400, easing: "ease-out" });
-      if (toX > shot.fromX) wake.left(shot.fromX); else wake.right(width - shot.fromX);
+      const wake = div().id(`tidal-wake-${shot.id}-${index}`).absolute().top(floor - h * 0.38).h(h * 0.38)
+        .w(ready ? 0 : length).transition("width", glide).bg("#148fe666").border_t(2).border_color("#b5fcffcc")
+        .opacity(wash ? 0.25 : 0.92).transition("opacity", { duration: 400, easing: "ease-out" })
+        .child(div().absolute().left(0).right(0).top(0).h(h * 0.14).bg("#68efff55"));
+      if (dirRight) wake.left(shot.fromX); else wake.right(width - shot.fromX);
       const crest = div().id(`tidal-crest-${shot.id}-${index}`).absolute().top(floor - h)
         .left((ready ? shot.fromX : toX) - w / 2).w(w).h(h).transition("left", glide)
         .opacity(wash ? 0 : 1).transition("opacity", { duration: 250, easing: "ease-out" })
-        .child(image(`${DIR}/tidal-crest.svg`).w(w).h(h));
+        .child(image(`${DIR}/${dirRight ? "tidal-crest.svg" : "tidal-crest-l.svg"}`).w(w).h(h));
       return [wake, crest];
     });
   }
@@ -671,29 +875,47 @@ export default class Mascots extends View {
   magicGates(shot) {
     const floor = M.floorHeight(this.s);
     const active = shot.phase === "flight", arrived = shot.phase === "hit";
+    const tunnelLeft = Math.min(shot.fromX, shot.toX);
+    const tunnelW = Math.max(8, Math.abs(shot.toX - shot.fromX));
+    const tunnel = div().id(`magic-tunnel-${shot.id}`).absolute().left(tunnelLeft).top(floor - 39).w(tunnelW).h(22)
+      .rounded(11).bg("#ffbe452a").border_t(1).border_b(1).border_color("#ffe48f77")
+      .opacity(active ? 0.95 : arrived ? 0 : 0.35).transition("opacity", { duration: 260, easing: "ease-out" })
+      .child(div().absolute().left(0).right(0).top(8).h(6).rounded(3).bg("#fff3ba66"));
     const gates = [shot.fromX, shot.toX].map((x, i) => div().id(`magic-gate-${shot.id}-${i}`).absolute()
-      .left(x - 18).top(floor - 54).w(36).h(56)
-      .child(div().absolute().left(0).top(0).w(36).h(56).rounded(18)
+      .left(x - 20).top(floor - 56).w(40).h(58)
+      .child(div().absolute().left(0).top(0).w(40).h(58).rounded(20)
+        .bg("#ffaa222e").border(1).border_color("#ffd66b99"))
+      .child(div().absolute().left(3).top(3).w(34).h(52).rounded(17)
         .bg("#ffbc5644").border(2).border_color("#ffbd61"))
-      .child(div().absolute().left(4).top(4).w(28).h(48).rounded(14)
-        .bg("#442948").border(2).border_color("#fff1a1"))
-      .child(div().id(`magic-gate-glow-${shot.id}-${i}`).absolute().left(8).top(8).w(20).h(40)
-        .rounded(10).bg("#ffdb7788").loop("opacity", { from: 0.35, to: 1, period: 620 })));
+      .child(div().absolute().left(7).top(7).w(26).h(44).rounded(13)
+        .bg("#24143e").border(2).border_color("#fff1a1"))
+      .child(div().id(`magic-gate-glow-${shot.id}-${i}`).absolute().left(10).top(10).w(20).h(38)
+        .rounded(10).bg("#ffdb7788").loop("opacity", { from: 0.35, to: 1, period: 560 }))
+      .child(svg(`${ICONS}/bard-gate.svg`).absolute().left(12).top(21).size(16).text_color("#fff4b8")));
     /** @type {Movement} */
     const trip = { duration: shot.ms, easing: "linear" };
-    gates.push(div().id(`magic-traveller-${shot.id}`).absolute().left((active || arrived ? shot.toX : shot.fromX) - 7)
-      .top(floor - 35).size(14).rounded(7).bg("#fff1a1").border(2).border_color("#ffffff")
-      .opacity(arrived ? 0 : 1).transition("left", trip));
-    return gates;
+    const traveller = div().id(`magic-traveller-${shot.id}`).absolute().left((active || arrived ? shot.toX : shot.fromX) - 10)
+      .top(floor - 38).size(20).opacity(arrived ? 0 : 1).transition("left", trip)
+      .child(div().absolute().left(0).top(0).size(20).rounded(10).bg("#ffbe4455").border(1).border_color("#fff1a1"))
+      .child(div().absolute().left(3).top(3).size(14).rounded(7).bg("#ffe885").border(2).border_color("#ffffff"))
+      .child(div().absolute().left(7).top(7).size(6).rounded(3).bg("#ffffff"));
+    const exitBurst = arrived ? [div().id(`magic-exit-burst-${shot.id}`).absolute().left(shot.toX - 20).top(floor - 48)
+      .size(40).rounded(20).border(2).border_color("#fff4b8").bg("#ffcf5633")
+      .loop("opacity", { from: 0.9, to: 0.25, period: 360 })] : [];
+    return [tunnel, ...gates, traveller, ...exitBurst];
   }
 
   /** @param {*} m @param {number} centre @param {number} h @param {number} scale */
   frogSprite(m, centre, h, scale) {
     const size = 29 * scale;
     const at = h - size;
-    return div().id(`frog-hop-${m.kind}-${m.serial}`).absolute().left(centre * scale - size / 2).top(at).size(size)
-      .loop("top", { from: at, to: at - 10 * scale, period: M.FROG_MS, easing: "ease-in-out" })
-      .child(image(`${ICONS}/polymorph-frog.svg`).size(size));
+    const left = centre * scale - size / 2;
+    return div().id(`frog-wrap-${m.kind}-${m.serial}`).absolute().left(0).top(0).w(ART.w * scale).h(h)
+      .child(div().absolute().left(left + 4 * scale).top(h - 4 * scale).w(size - 8 * scale).h(4 * scale)
+        .rounded(2).bg("#0b241c55"))
+      .child(div().id(`frog-hop-${m.kind}-${m.serial}`).absolute().left(left).top(at).size(size)
+        .loop("top", { from: at, to: at - 10 * scale, period: Math.round(M.FROG_MS / 2), easing: "ease-in-out" })
+        .child(image(`${ICONS}/polymorph-frog.svg`).size(size)));
   }
 
   /** @param {*} m @param {number} centre @param {number} h @param {number} scale */
@@ -705,8 +927,12 @@ export default class Mascots extends View {
     if (effects && M.surfing(this.s, m, now)) {
       return div().id(`surf-${m.kind}-${m.serial}`).absolute().left(0).top(0).w(ART.w * scale).h(h)
         .loop("top", { from: 0, to: -18 * scale, period: M.SURF_MS, easing: "ease-in-out" })
-        .child(art).child(div().absolute().left(centre * scale - 15).top(h - 4).w(30).h(5)
-          .rounded(3).bg("#61e9ff").border(1).border_color("#e5fcff"));
+        .child(art)
+        .child(div().absolute().left(centre * scale - 17).top(h - 5).w(34).h(6)
+          .rounded(3).bg("#1896e8").border(1).border_color("#8bf6ff")
+          .child(div().absolute().left(5).right(5).top(1).h(2).rounded(1).bg("#e6ffff")))
+        .child(div().absolute().left(centre * scale - 20).top(h - 7).size(4).rounded(2).bg("#bdfbff"))
+        .child(div().absolute().left(centre * scale + 16).top(h - 7).size(4).rounded(2).bg("#bdfbff"));
     }
     return art.opacity(effects && M.gateTravel(this.s, m) ? 0.14 : 1);
   }
@@ -999,6 +1225,12 @@ export default class Mascots extends View {
           image(`${DIR}/aim/${name}-${i}.webp`).w(1).h(1))) : []),
         image(`${ICONS}/polymorph-frog.svg`).w(1).h(1),
         image(`${DIR}/tidal-crest.svg`).w(1).h(1),
+        image(`${DIR}/tidal-crest-l.svg`).w(1).h(1),
+        image(`${DIR}/rocket-fist-r.svg`).w(1).h(1),
+        image(`${DIR}/rocket-fist-l.svg`).w(1).h(1),
+        image(`${DIR}/light-arc-r.svg`).w(1).h(1),
+        image(`${DIR}/light-arc-l.svg`).w(1).h(1),
+        image(`${DIR}/dark-sphere.svg`).w(1).h(1),
         ...((this.s.garden || this.s.patrol) ? [image(`${DIR}/item-mushroom.png`).w(1).h(1)] : []),
       ])
       : null;

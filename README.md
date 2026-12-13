@@ -369,18 +369,23 @@ sidebar), drawn directly over the sidebar without a separate backdrop. The
 mascots take turns hopping onto shelves, hitting the crate and picking up the
 mushroom to grow temporarily and charge one random spell from
 **Sóng Thần** (Tidal Wave), **Hành Trình Kỳ Diệu** (Magical Journey),
-**Biến Hóa** (Polymorph) and **Hôn Gió** (Wind Kiss). A large wave sweeps the
+**Biến Hóa** (Polymorph), **Hôn Gió** (Wind Kiss), **Cầu Vồng Tối Thượng** (Final Spark),
+**Bàn Tay Hỏa Tiễn** (Rocket Grab), **Cung Ánh Sáng** (Trueshot Barrage) and **Bùng Nổ Sức Mạnh** (Unleashed Power). A large wave sweeps the
 whole width of its mascot strip, lifting free companions in order without
 moving their feet along the strip. A cast near an edge sweeps toward the other
 edge; a cast from the middle sends a front toward each edge. Magical Journey
 opens two gold gates and takes only its caster from left to right (or right to
 left), to a clear landing on the opposite side of the same strip. A violet star turns
 a nearby companion into a hopping pixel frog, while a pink kiss makes them
-show hearts. The icon appears above the mascot as soon as it gains a charge.
+show hearts. Final Spark projects a thin laser warning before firing a wide
+prismatic beam across the strip, Rocket Grab shoots a mechanical fist on an
+electric chain to yank a companion across the floor, Trueshot Barrage sends
+a golden-cyan crescent arc sweeping across the strip, and Unleashed Power gathers
+six dark spheres around the caster before firing them into a companion. The icon appears above the mascot as soon as it gains a charge.
 After a short pause the mascot walks over to an available companion and casts;
 a solo mascot holds its charge until it meets a companion or the growth wears
 off. Charges do not stack, and each mascot has a cooldown before it can get
-another. "Pixel effects: off" mutes all four moves. Only one mushroom can sit
+another. "Pixel effects: off" mutes all eight moves. Only one mushroom can sit
 in the garden tray. The terminal strip and the open right panel also get
 occasional floor mushrooms. The terminal strip sends companions to the right
 panel when it has mascots to spare.
