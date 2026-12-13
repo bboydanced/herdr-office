@@ -510,13 +510,17 @@ const onePair = (rand) => M.stage(760, T0, rand, M.STAGE_H, ["crab", "cat"]);
   for (const move of M.BOSS_MOVES) ok(existsSync(join(root, `mods/office-mascots/icons/${move}.svg`)), `Boss: ${move} has an icon`);
 }
 
-// Mascots share the Boss spell ids, but have distinct art and slower flight.
+// Mascots share the Boss spell ids; the original art uses the Boss's hit cues.
 {
   ok(JSON.stringify(SP.SPELL_NAMES) === JSON.stringify(Object.keys(BOSS_AIM)), "spells: the Boss's three, in order");
   for (const name of SP.SPELL_NAMES) {
     const { sprite, icon, flight } = SP.SPELLS[name];
-    ok(flight > BOSS_AIM[name].hit, `spells: ${name} gives mascot projectiles more time on screen`);
-    ok(existsSync(join(root, `mods/office-mascots/art/${sprite}.svg`)), `spells: ${name} has a dedicated sprite`);
+    if (name === "chain-lightning") {
+      ok(flight > BOSS_AIM[name].hit, "spells: Tia Hextech keeps its slower flight");
+      ok(existsSync(join(root, `mods/office-mascots/art/${sprite}.svg`)), "spells: Tia Hextech has a dedicated sprite");
+    } else {
+      ok(flight === BOSS_AIM[name].hit, `spells: ${name} lands on the original animation's hit cue`);
+    }
     ok(existsSync(join(root, `mods/office-mascots/icons/${icon}`)), `spells: ${name} has a charge icon`);
     const a = { x: 100, y: 70 }, b = { x: 200, y: 66 };
     for (const [from, target] of [[a, b], [b, a]]) {
@@ -621,6 +625,31 @@ const onePair = (rand) => M.stage(760, T0, rand, M.STAGE_H, ["crab", "cat"]);
     if (side.encounter?.air?.step === "charge") sideShots.add(side.encounter.air.index);
   }
   ok(sideShots.size === 4 && !side.encounter, "sidebar combat: four spells traded grounded");
+}
+
+// A third mascot can take the hit in front of its partner, not at its partner's feet.
+{
+  const rand = seq(0.5);
+  const s = M.stage(460, T0, rand, M.STRIP_H, ["crab", "whale", "cat"]);
+  s.patrol = true;
+  const [caster, helper, target] = s.list;
+  caster.x = 44; helper.x = 219; target.x = 354;
+  caster.bossMove = "volley";
+  helper.bossMove = "shield";
+  ok(M.forceVolley(s, T0), "Braum: a Volley starts");
+  const enc = s.encounter;
+  M.tick(s, enc.at, rand);
+  const shot = enc.air.shot;
+  ok(enc.air.guard?.kind === helper.kind && shot.target === enc.air.guard.at && shot.target.x < mid(target),
+    "Braum: the helper moves into the firing line and the shot aims at the shield");
+  ok(helper.walk && helper.x > 219 && M.encounterRole(s, helper) === "air", "Braum: the helper joins the encounter");
+  M.tick(s, enc.at, rand);
+  M.tick(s, enc.at, rand);
+  ok(shot.blocked && M.shielding(s, helper) && !M.shielding(s, target) && target.clip !== "wow",
+    "Braum: the helper alone takes the block and the protected mascot is untouched");
+  ok(helper.bossMove === null, "Braum: assistance spends the helper's charge");
+  M.interruptScene(s, enc.at);
+  ok(!M.encounterRole(s, helper), "Braum: cancelling the duel releases the helper as well");
 }
 
 // ---- where their windows sit over the Office layout ----

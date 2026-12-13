@@ -6,7 +6,9 @@ import { fileURLToPath } from "node:url";
 import { ART } from "../mods/office-mascots/art/assets.js";
 import * as M from "../mods/office-mascots/lib.js";
 import * as P from "../mods/office-mascots/pipes.js";
-import { SPELL_NAMES, SPELLS } from "../mods/office-mascots/spells.js";
+import { AIM_DIRECTIONS, BOSS_AIM } from "../mods/office-agents/fx/aim/assets.js";
+import { BOSS_AIM as MASCOT_AIM } from "../mods/office-mascots/boss-aim.js";
+import { aimSpell, bossAnimation, SPELL_NAMES, SPELLS } from "../mods/office-mascots/spells.js";
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 
@@ -48,8 +50,9 @@ for (const width of [120, 230, 290]) {
       }
       if (before === -1 && s.garden.mushroomAt === 0) {
         pickups++;
-        const m = s.list.find((m) => m.bigUntil > now && Math.abs(center(m) - pickup) < 0.01);
+        const m = s.list.find((m) => m.bigUntil === now + M.MUSHROOM_MS);
         assert.ok(m && m.scale > 1 && m.lift === 0);
+        assert.ok(Math.abs(center(m) - pickup) < 0.01);
         assert.ok(M.charmReady(m, now), "a mushroom loads one shot");
         assert.equal(M.mushroomSpellOf(m), "polymorph", "the injected random roll selects the spell");
         assert.equal(m.charmShowUntil, now + M.CHARGE_SHOW_MS);
@@ -63,6 +66,36 @@ for (const width of [120, 230, 290]) {
     assert.ok(pickups > 1);
   });
 }
+
+test("after eating, a garden mascot keeps its charge on the ground until its partner is ready", () => {
+  const s = garden(290);
+  const [caster, partner] = s.list;
+  const { pickup } = M.gardenLayout(s);
+  caster.x += pickup - center(caster);
+  partner.x = 60;
+  partner.held = true;
+  s.garden.mushroomAt = -1;
+  s.garden.next = T0;
+  M.tick(s, T0, rand);
+  assert.equal(caster.gardenTarget, "pickup");
+  const eatAt = caster.hopAt;
+  M.tick(s, eatAt, rand);
+  assert.ok(M.charmReady(caster, eatAt));
+  const showUntil = caster.charmShowUntil;
+  const afterCrateReset = s.garden.crateAt + 1;
+  for (let now = M.nextAt(s, eatAt); now < afterCrateReset; now = M.nextAt(s, now)) {
+    M.tick(s, now, rand);
+    assert.equal(caster.hop, null, "a charged mascot must not leave the ground to look for more mushrooms");
+    assert.equal(caster.walk, null);
+  }
+  assert.ok(afterCrateReset > showUntil);
+  assert.equal(center(caster), pickup);
+  partner.held = false;
+  M.tick(s, afterCrateReset, rand);
+  assert.ok(M.autoCharm(s, afterCrateReset));
+  assert.equal(s.charm.casterRef, caster);
+  assert.equal(s.charm.targetRef, partner);
+});
 
 test("a saved garden sleeper without a wake deadline returns to idle", () => {
   const saved = garden(230);
@@ -155,7 +188,8 @@ test("Polymorph: the target becomes a frog only after impact, then returns in pl
   assert.equal(s.charm.phase, "poof");
   assert.equal(target.x, 120);
   M.tick(s, s.charm.at, rand);
-  assert.equal(s.charm, undefined);
+  assert.equal(s.charm.casterRef, target, "the recovered mascot fires back after the poof");
+  assert.equal(s.charm.targetRef, caster);
 });
 
 test("Polymorph: grabbing the frog immediately restores the normal mascot", () => {
@@ -203,7 +237,8 @@ test("Tidal Wave crosses the entire 760pt strip and lifts mascots in order, with
   M.tick(s, s.charm.end, rand);
   assert.equal(s.charm.phase, "wash");
   M.tick(s, s.charm.clearAt, rand);
-  assert.equal(s.charm, undefined);
+  assert.equal(s.charm.casterRef, near, "only the opening pair trades spells");
+  assert.equal(s.charm.targetRef, caster);
 });
 
 test("Tidal Wave can split from the middle or cross from the right edge", () => {
@@ -300,6 +335,8 @@ for (const spot of ["pane", "panel"]) {
       M.tick(s, eatAt, roll);
       assert.ok(M.charmReady(m, eatAt));
       assert.equal(M.mushroomSpellOf(m), spell);
+      assert.equal(m.nextMushroomCharge, eatAt + 18_000);
+      assert.ok(s.fieldMushroomAt >= eatAt + 13_000 && s.fieldMushroomAt <= eatAt + 21_000);
       assert.ok(!M.charmReady(friend, eatAt));
       const showUntil = eatAt + M.CHARGE_SHOW_MS;
       assert.ok(!M.autoCharm(s, showUntil - 1));
@@ -321,6 +358,58 @@ for (const spot of ["pane", "panel"]) {
     }
   });
 }
+
+for (const interrupted of [false, true]) {
+  test(`pending spell keeps both mascots off the pipe; ${interrupted ? "a grab cancels" : "the target answers with"} the counter`, () => {
+    const s = M.stage(620, T0, rand, M.STRIP_H, ["whale", "cat"]);
+    const [caster, target] = s.list;
+    caster.x = 70; target.x = 290;
+    caster.hopAt = target.hopAt = T0;
+    Object.assign(s, { spot: "pane", patrol: true, panePipe: true, rightPipe: true, fillPanel: true,
+      peerSpots: ["panel"], peerSpot: "panel", crossWarpAt: T0 });
+    Object.assign(caster, { charmReady: true, mushroomSpell: "arcane-missiles", bigUntil: T0 + M.MUSHROOM_MS,
+      charmShowUntil: T0 + M.CHARGE_SHOW_MS });
+    M.resetEncounter(s, T0, rand);
+    M.tick(s, T0, rand);
+    assert.ok(s.list.every((m) => !m.warp && !m.hop));
+    assert.equal(M.nextAt(s, T0), caster.charmShowUntil, "no overdue patrol timer during windup");
+    const castAt = caster.charmShowUntil;
+    s.crossWarpAt = castAt;
+    M.tick(s, castAt, rand);
+    assert.ok(M.autoCharm(s, castAt));
+    assert.equal(s.charm.targetRef, target);
+    const launchAt = s.charm.at;
+    s.crossWarpAt = launchAt;
+    M.tick(s, launchAt, rand);
+    assert.ok(s.list.every((m) => !m.warp && !m.hop));
+    const impactAt = s.charm.at;
+    if (interrupted) M.grab(s, target, impactAt - 1, rand);
+    M.tick(s, impactAt, rand);
+    M.tick(s, s.charm.at, rand);
+    if (interrupted) {
+      assert.equal(s.charm, undefined);
+      return;
+    }
+    assert.equal(s.charm.casterRef, target);
+    assert.equal(s.charm.targetRef, caster);
+    assert.notEqual(s.charm.spell, "arcane-missiles");
+    assert.ok(!M.charmReady(target, impactAt), "a free reply grants no mushroom charge");
+    for (let i = 0; i < 3; i++) M.tick(s, s.charm.at, rand);
+    assert.equal(s.charm, undefined, "exactly one return shot");
+  });
+}
+
+test("an idle charge does not stop patrol without an available partner", () => {
+  const s = M.stage(620, T0, rand, M.STRIP_H, ["whale", "cat"]);
+  const [caster, target] = s.list;
+  s.patrol = true;
+  Object.assign(caster, { charmReady: true, bigUntil: T0 + M.MUSHROOM_MS, hopAt: T0 });
+  target.held = true;
+  M.resetEncounter(s, T0, rand);
+  M.tick(s, T0, rand);
+  assert.equal(caster.hop, "to");
+  assert.ok(M.charmReady(caster, T0));
+});
 
 test("pane sends a resident to an open empty panel before normal random trips", () => {
   const s = M.stage(520, T0, rand, M.STRIP_H, ["whale", "cat"]);
@@ -454,15 +543,71 @@ test("Bùng Nổ Sức Mạnh: gathers 6 dark spheres and fires them into the ta
   assert.equal(s.charm, undefined);
 });
 
-test("the mushroom pool keeps all eight LoL spells plus the three Boss spells", () => {
+test("the mushroom pool includes Thresh's lantern and the eleven prior spells", () => {
   assert.deepEqual(new Set(M.MUSHROOM_SPELLS), new Set([
-    "wave", "portal", "kiss", "polymorph", "spark", "grab", "arc", "unleash", ...SPELL_NAMES,
+    "wave", "portal", "kiss", "polymorph", "spark", "grab", "arc", "unleash", "lantern", ...SPELL_NAMES,
   ]));
-  assert.equal(M.MUSHROOM_SPELLS.length, 11);
+  assert.equal(M.MUSHROOM_SPELLS.length, 12);
+});
+
+for (const mode of ["click", "auto", "blocked"]) {
+  test(`Thresh lantern: ${mode} pickup after flight, without crossing another mascot`, () => {
+    const s = M.stage(600, T0, rand, M.STRIP_H, ["crab", "cat"]);
+    const [caster, ally] = s.list;
+    caster.x = 45;
+    ally.x = 304;
+    Object.assign(caster, { charmReady: true, mushroomSpell: "lantern", bigUntil: T0 + M.MUSHROOM_MS });
+    assert.ok(M.castCharm(s, caster, T0));
+    assert.ok(s.charm.toX - s.charm.fromX > 200);
+    assert.ok(!M.claimLantern(s, T0));
+    const launch = s.charm.at;
+    M.tick(s, launch, rand);
+    const arrival = s.charm.at;
+    assert.equal(arrival - launch, M.LANTERN_FLIGHT);
+    M.tick(s, arrival, rand);
+    assert.equal(s.charm.phase, "wait");
+    assert.equal(ally.x, 304);
+    if (mode === "blocked") {
+      const blocker = M.stage(600, T0, rand, M.STRIP_H, ["llama"]).list[0];
+      blocker.x = 170;
+      s.list.push(blocker);
+      assert.ok(!M.claimLantern(s, arrival + 1));
+      M.tick(s, s.charm.at, rand);
+      assert.equal(s.charm, undefined);
+      assert.equal(ally.x, 304);
+      return;
+    }
+    if (mode === "click") assert.ok(M.claimLantern(s, arrival + 1));
+    else M.tick(s, s.charm.at, rand);
+    assert.equal(s.charm.phase, "pull");
+    assert.equal(ally.walk.ms, M.LANTERN_PULL);
+    assert.ok(ally.x > caster.x && ally.x < 130);
+    M.tick(s, s.charm.at, rand);
+    assert.equal(s.charm.phase, "hit");
+    assert.equal(ally.clip, "happy");
+  });
+}
+
+test("Kai'Sa and Cầu Băng reuse the original Boss art and hit cues", () => {
+  for (const skill of ["arcane-missiles", "ice-lance-throw"]) {
+    assert.deepEqual(MASCOT_AIM[skill], BOSS_AIM[skill]);
+    for (const [index, x] of [[0, 305], [AIM_DIRECTIONS / 2, 15]]) {
+      const shot = aimSpell(skill, { x: 160, y: 64 }, { x, y: 64 });
+      const animation = bossAnimation(shot);
+      const frame = BOSS_AIM[skill].aim[index];
+      const scale = animation.w / frame.w;
+      assert.equal(shot.flight, BOSS_AIM[skill].hit);
+      assert.equal(animation.art, `mods/office-agents/fx/aim/${skill}-${index}.webp`);
+      assert.ok(existsSync(join(root, animation.art)));
+      assert.ok(Math.abs(animation.start.x + frame.ox * scale - shot.from.x) < 0.01);
+      assert.ok(Math.abs(animation.end.x + (frame.ox + frame.dx) * scale - x) < 0.01);
+    }
+  }
+  assert.equal(bossAnimation(aimSpell("chain-lightning", { x: 0, y: 0 }, { x: 10, y: 0 })), null);
 });
 
 for (const [i, spell] of SPELL_NAMES.entries()) {
-  test(`${spell}: a mushroom cast reacts only when the slower shot arrives`, () => {
+  test(`${spell}: a mushroom cast reacts only when the shot arrives`, () => {
     const s = M.stage(270, T0, rand, M.STRIP_H, ["whale", "cat"]);
     const [caster, target] = s.list;
     caster.x = i % 2 ? 135 : 35;

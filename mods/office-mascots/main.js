@@ -35,6 +35,7 @@ const MUSHROOM_FX = /** @type {const} */ ({
   grab: { name: "Bàn Tay Hỏa Tiễn", icon: "rocket-grab.svg", tint: "#ffbe3b", edge: "#fff09c", glow: "#ff9e2244" },
   arc: { name: "Cung Ánh Sáng", icon: "light-bow.svg", tint: "#ffd447", edge: "#fff7b8", glow: "#ffbe2e44" },
   unleash: { name: "Bùng Nổ Sức Mạnh", icon: "dark-spheres.svg", tint: "#b64cff", edge: "#f0b3ff", glow: "#8b2cff44" },
+  lantern: { name: "Lồng Đèn Cứu Bạn", icon: "soul-lantern.svg", tint: "#57dda7", edge: "#d3ffe0", glow: "#4affaa44" },
   "arcane-missiles": { name: "Mưa Plasma", ...bossCharge(SPELLS["arcane-missiles"]) },
   "chain-lightning": { name: "Tia Hextech", ...bossCharge(SPELLS["chain-lightning"]) },
   "ice-lance-throw": { name: "Cầu Băng", ...bossCharge(SPELLS["ice-lance-throw"]) },
@@ -56,7 +57,7 @@ const FX_OFF = "office.fxOff";
 const WINDOW_SHOWN = "office-mascots.windowShown";
 const TERMINAL_FOCUSED = "office-mascots.terminalFocused";
 const PANEL_STRIP = "office-mascots.strip";
-const RAID_CAST_GAP = 3200;
+const RAID_CAST_GAP = 2400;
 const RAID_RETRY = 700;
 const RAID_BOLT_WINDUP = 140;
 const RAID_W = 104;
@@ -349,7 +350,7 @@ export default class Mascots extends View {
   quiet() { return this.spot === "pane" && shared(TERMINAL_FOCUSED) === true; }
 
   tickStage(now) {
-    this.s.quiet = this.quiet() || Boolean(this.press);
+    this.s.quiet = this.quiet() || Boolean(this.press) || (agents() ?? []).some((a) => a.status === "blocked");
     this.s.muteMushroomFX = shared(FX_OFF) === true;
     const changed = this.tickTaskBoss(now);
     const board = this.spot === "panel" ? this.raid?.board : readShared(TASK_BOSS, null);
@@ -485,9 +486,10 @@ export default class Mascots extends View {
       const interrupted = (hidden || shared(FX_OFF) === true) && M.interruptScene(this.s, now, hidden);
       const reacted = this.react();
       const changed = this.tickStage(now) || reacted || interrupted;
+      const charmed = this.tryAutoCharm(now);
       this.sig = this.sharedSignature();
       this.schedule(cx);
-      if (changed) cx.notify();
+      if (changed || charmed) cx.notify();
     });
   }
 
@@ -636,6 +638,7 @@ export default class Mascots extends View {
   charmEffect() {
     const shot = this.s.charm;
     if (!shot || shared(FX_OFF) === true || shot.spell === "wave" || shot.spell === "portal") return [];
+    if (shot.spell === "lantern") return this.soulLantern(shot);
     if (shot.spell === "grab") return this.rocketGrab(shot);
     if (shot.spell === "spark") return this.sparkHits(shot);
     if (shot.spell === "arc") return this.arcHits(shot);
@@ -691,6 +694,37 @@ export default class Mascots extends View {
         const s = svg(icon).absolute().left(0).top(0).size(24).text_color(impact ? fx.edge : fx.tint);
         return el.child(!impact && shot.spell === "polymorph" ? s.spin(600) : s);
       })];
+  }
+
+  /** @param {*} shot */
+  soulLantern(shot) {
+    const ready = shot.phase === "ready", waiting = shot.phase === "wait";
+    const pull = shot.phase === "pull", hit = shot.phase === "hit";
+    const x = ready ? shot.fromX : (pull || hit) ? shot.pullX : shot.toX;
+    const w = 27, h = 32;
+    const transfer = { duration: pull ? M.LANTERN_PULL : M.LANTERN_FLIGHT, easing: /** @type {const} */ ("linear") };
+    const chain = div().id(`lantern-chain-${shot.id}`).absolute().top(shot.y + 1).h(4)
+      .w(Math.abs(x - shot.fromX)).transition("width", transfer).opacity(hit ? 0.18 : 1)
+      .bg("#297f65").border_t(1).border_color("#8afbc0").overflow_hidden()
+      .children(Array.from({ length: 28 }, (_, i) => div().absolute().left(i * 12).top(2).w(5).h(2).bg("#d6ffdc")));
+    if (shot.dir > 0) chain.left(shot.fromX); else chain.right(this.s.width - shot.fromX);
+    const arch = Math.min(56, Math.round(Math.abs(shot.toX - shot.fromX) / 4), Math.max(0, shot.y - 20));
+    const up = div().id(`lantern-up-${shot.id}`).absolute().left(0).top(ready ? 0 : -arch).size(w)
+      .transition("top", { duration: M.LANTERN_FLIGHT, easing: "ease-out" });
+    const down = div().id(`lantern-down-${shot.id}`).absolute().left(0).top(ready ? 0 : arch).w(w).h(h)
+      .transition("top", { duration: M.LANTERN_FLIGHT, easing: "ease-in" });
+    const lantern = div().id(`lantern-${shot.id}`).absolute().left(x - w / 2).top(shot.y - h / 2).w(w).h(h)
+      .transition("left", transfer).opacity(hit ? 0.45 : 1)
+      .child(up.child(down.child(image(`${DIR}/soul-lantern.svg`).w(w).h(h))))
+      .when(waiting, (el) => el.cursor_pointer().tooltip("Nhặt lồng đèn · kéo đồng đội về")
+        .child(div().id(`lantern-glow-${shot.id}`).absolute().left(-3).top(-2).w(w + 6).h(h + 4)
+          .border(1).border_color("#9bffc8").bg("#44ff9a28")
+          .loop("opacity", { from: 0.35, to: 1, period: 610, easing: "ease-in-out" }))
+        .on_mouse_down("left", (_e, cx) => {
+          cx.stop_propagation();
+          if (M.claimLantern(this.s, Date.now())) { this.schedule(cx); cx.notify(); }
+        }));
+    return [chain, lantern];
   }
 
   /** @param {*} shot */
@@ -957,8 +991,18 @@ export default class Mascots extends View {
     for (const e of this.s.encounters ?? (this.s.encounter ? [this.s.encounter] : [])) {
       const a = e?.air;
       if (a?.shot) {
-        out.push(...bossSpellEffect(`volley-${e.id ?? 0}-${a.index}`, a.shot,
+        const key = `volley-${e.id ?? 0}-${a.index}`;
+        out.push(...bossSpellEffect(key, a.shot,
           a.step === "hit" ? "hit" : a.go ? "flight" : "ready", !a.shot.blocked));
+        if (a.guard && (a.step === "flight" || a.shot.blocked)) {
+          const { x, y } = a.guard.at;
+          const hit = a.step === "hit";
+          out.push(div().id(`${key}-ice-shield`).absolute().left(x - 13).top(y - 23).w(26).h(42)
+            .child(image(`${DIR}/glacier-shield.svg`).w(26).h(42))
+            .when(hit, (el) => el.children([[3, 7], [0, 20], [4, 31], [-6, 4], [-10, 15], [-6, 30]]
+              .map(([offset, top], i) => div().absolute().left(a.guard.dir > 0 ? offset : 23 - offset).top(top)
+                .size(i % 2 ? 3 : 5).bg(i % 2 ? "#73f0ff" : "#f3fffa")))));
+        }
       } else if (e?.phase === "spar") {
         const runner = this.s.list.find((m) => m.kind === e.runner);
         if (runner && !M.shielding(this.s, runner)) {
@@ -1058,7 +1102,7 @@ export default class Mascots extends View {
       .top(Math.round(top * 2) / 2).transition("top", up)
       // A new id each clip, so it plays from its first frame; idle is a still.
       .child(this.mascotArt(m, centre, h, sc))
-      .when(effects && M.shielding(this.s, m), (el) => el.child(div().id(`mascot-${m.kind}-shield`)
+      .when(effects && M.encounterRole(this.s, m) !== "air" && M.shielding(this.s, m), (el) => el.child(div().id(`mascot-${m.kind}-shield`)
         .absolute().left(b.x * sc - 4).top(b.y * sc - 4).w(b.w * sc + 8).h(b.h * sc + 8)
         .rounded(Math.min(b.w, b.h) * sc / 2 + 4).border(2).border_color("#83e4ed").bg("#83e4ed22")))
       .when(charged, (el) => el.child(div().id(`charge-${m.kind}`).absolute()

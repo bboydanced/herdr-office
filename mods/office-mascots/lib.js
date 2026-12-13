@@ -39,7 +39,8 @@ export const BOSS_MOVES = /** @type {const} */ (["dash", "shield", "stun", "voll
 const VOLLEY_SHOTS = 4;
 export const CAST_READY = 140;                // paint the cast at the hand before it flies
 const HIT_SETTLE = 300;                       // the target's reaction before the next shot
-const BOSS_PAUSE = /** @type {[number, number]} */ ([7000, 12000]);
+const GUARD_DASH = 270;
+const BOSS_PAUSE = /** @type {[number, number]} */ ([5000, 8500]);
 // Shelves left to right, each a stretch of the strip at its own height: a
 // staircase they walk to, spring onto, and drop back from.
 export const SHELVES = [
@@ -81,7 +82,10 @@ export const UNLEASH_GATHER_MS = 350;
 export const UNLEASH_STEP_MS = 105;
 export const UNLEASH_FLIGHT_MS = 590;
 export const UNLEASH_FADE_MS = 320;
-export const MUSHROOM_SPELLS = /** @type {const} */ (["wave", "portal", "kiss", "unleash", "spark", "polymorph", "grab", "arc", ...SPELL_NAMES]);
+export const LANTERN_FLIGHT = 930;
+export const LANTERN_PULL = 660;
+const LANTERN_WAIT = 950;
+export const MUSHROOM_SPELLS = /** @type {const} */ (["wave", "portal", "kiss", "unleash", "spark", "lantern", "polymorph", "grab", "arc", ...SPELL_NAMES]);
 const SPELL_POP_COLOR = /** @type {const} */ ({
   wave: "#50dbff",
   portal: "#ffc64b",
@@ -91,9 +95,10 @@ const SPELL_POP_COLOR = /** @type {const} */ ({
   spark: "#fff090",
   grab: "#ffbe3b",
   arc: "#ffd447",
+  lantern: "#72ffb9",
 });
-export const CHARGE_SHOW_MS = 2200;
-const CHARGE_COOLDOWN_MS = 32_000;
+export const CHARGE_SHOW_MS = 1500;
+const CHARGE_COOLDOWN_MS = 18_000;
 const CHARM_MEET = 96;
 export const POP_MS = 650;                    // sparkle pop-up duration on mushroom/bug eat
 // The Mario bits: a pipe on the floor that grows mushrooms, and stone blocks
@@ -399,7 +404,7 @@ function showSignature(s, actor, now, asked = false) {
 // Start after the last featured species, skipping absent or busy mascots.
 /** @param {*} s @param {number} now @param {number} [start] @returns {string | null} */
 export function ambientSignature(s, now, start = 0) {
-  if (!sceneFree(s)) return null;
+  if (!sceneFree(s) || spellPair(s, now).length) return null;
   for (let n = 0; n < KINDS.length; n++) {
     const kind = KINDS[(start + n) % KINDS.length];
     const actor = s.list.find((/** @type {*} */ m) => m.kind === kind);
@@ -492,12 +497,19 @@ export function castCharm(s, m, now, asked = false) {
   const spell = mushroomSpellOf(m);
   if (spell === "wave") return castWave(s, m, now);
   if (spell === "portal") return castGate(s, m, now);
+  if (spell === "lantern") return castLantern(s, m, now);
   if (spell === "spark") return castSpark(s, m, now, asked);
   if (spell === "grab") return castGrab(s, m, now, asked);
   if (spell === "arc") return castArc(s, m, now, asked);
   if (spell === "unleash") return castUnleash(s, m, now, asked);
   const target = signaturePartner(s, m, SPELL_RANGE, true);
   if (!asked && !target) return false;
+  castAimedCharm(s, m, target, spell, now);
+  return true;
+}
+
+/** @param {*} s @param {*} m @param {*} target @param {typeof MUSHROOM_SPELLS[number]} spell @param {number} now @param {boolean} [reply] */
+function castAimedCharm(s, m, target, spell, now, reply = false) {
   const x = mid(m), y = Math.max(14, floorHeight(s) - 22 * mascotScale(s, m));
   const toward = target ? mid(target) > x : x < s.width / 2;
   m.face = toward ? "r" : "l";
@@ -507,15 +519,14 @@ export function castCharm(s, m, now, asked = false) {
   const aimed = isBossSpell(spell) ? aimSpell(spell, { x: fromX, y },
     { x: toX, y: target ? Math.max(14, floorHeight(s) - 20 * mascotScale(s, target)) : y }) : null;
   startMushroomShot(s, m, now, { spell, fromX, toX, y, aimed, target: target?.kind, targetRef: target,
-    serial: target?.serial, transformed: false });
-  return true;
+    serial: target?.serial, transformed: false }, reply);
 }
 
-/** @param {*} s @param {*} m @param {number} now @param {*} shot */
-function startMushroomShot(s, m, now, shot) {
-  m.charmReady = false;
+/** @param {*} s @param {*} m @param {number} now @param {*} shot @param {boolean} [reply] */
+function startMushroomShot(s, m, now, shot, reply = false) {
+  if (!reply) m.charmReady = false;
   delete m.charmSeeking;
-  play(m, "happy", now);
+  play(m, reply ? "special" : "happy", now);
   s.charm = { id: `${m.kind}-${m.serial}`, phase: "ready", at: now + CHARM_READY,
     caster: m.kind, casterRef: m, ...shot };
 }
@@ -556,6 +567,7 @@ function advanceWave(s, shot, now) {
     if (!s.list.includes(m) || m.serial !== hit.serial || !charmFree(s, m) || Math.abs(mid(m) - hit.x) > 24) continue;
     play(m, "happy", now);
     shot.riders[m.kind] = { serial: m.serial, until: now + SURF_MS };
+    if (m === shot.duelTarget) shot.landed = true;
   }
   if (shot.phase === "flight" && now >= shot.end) {
     shot.phase = "wash";
@@ -614,6 +626,69 @@ function advanceGate(s, shot, now) {
   shot.at = now + CHARM_POP;
 }
 
+/** @param {*} s @param {*} caster @param {*} ally @param {number} now */
+function lanternExit(s, caster, ally, now) {
+  const from = mid(ally), casterX = mid(caster), dir = Math.sign(from - casterX);
+  const gap = (box(caster).w * mascotScale(s, caster) + box(ally).w * mascotScale(s, ally)) / 2 + GAP + 6;
+  const x = clamp(ally.x + casterX + dir * gap - from, lo(ally), hi(s, ally));
+  return (ally.x - x) * dir >= 18
+    && groundPathClear(s, ally, caster, from, from + x - ally.x, now) ? x : null;
+}
+
+/** @param {*} s @param {*} caster @param {number} now */
+function castLantern(s, caster, now) {
+  const candidates = s.list.filter((/** @type {*} */ ally) => ally !== caster && sceneReady(s, ally) && !encounterOf(s, ally)
+    && Math.abs(mid(ally) - mid(caster)) <= SPELL_RANGE && lanternExit(s, caster, ally, now) !== null);
+  const ally = candidates.sort((/** @type {*} */ a, /** @type {*} */ b) => Math.abs(mid(b) - mid(caster)) - Math.abs(mid(a) - mid(caster)))[0];
+  if (!ally) return false;
+  const dir = mid(ally) > mid(caster) ? 1 : -1;
+  caster.face = dir > 0 ? "r" : "l";
+  ally.face = dir > 0 ? "l" : "r";
+  startMushroomShot(s, caster, now, { spell: "lantern", target: ally.kind, targetRef: ally,
+    fromX: mid(caster) + dir * 10, toX: mid(ally) - dir * 19, dir,
+    y: Math.max(20, floorHeight(s) - 25) });
+  return true;
+}
+
+/** The companion can take the lantern, or the user can click it first. */
+export function claimLantern(s, now) {
+  const shot = s.charm;
+  if (shot?.spell !== "lantern" || shot.phase !== "wait") return false;
+  const { casterRef: caster, targetRef: ally } = shot;
+  if (!s.list.includes(caster) || !s.list.includes(ally) || !charmFree(s, caster) || !charmFree(s, ally)
+      || Math.abs(mid(ally) - shot.toX) > 33) return false;
+  const x = lanternExit(s, caster, ally, now);
+  if (x === null) return false;
+  ally.walk = { from: ally.x, t0: now, ms: LANTERN_PULL };
+  ally.x = x;
+  play(ally, "wow", now);
+  shot.pullX = mid(ally);
+  shot.phase = "pull";
+  shot.at = now + LANTERN_PULL;
+  return true;
+}
+
+/** @param {*} s @param {*} shot @param {number} now */
+function advanceLantern(s, shot, now) {
+  if (shot.phase === "ready") { shot.phase = "flight"; shot.at = now + LANTERN_FLIGHT; }
+  else if (shot.phase === "flight") {
+    shot.phase = "wait";
+    shot.at = now + LANTERN_WAIT;
+    const ally = shot.targetRef;
+    if (s.list.includes(ally) && charmFree(s, ally) && Math.abs(mid(ally) - shot.toX) <= 33) play(ally, "ask", now);
+  }
+  else if (shot.phase === "wait") { if (!claimLantern(s, now)) delete s.charm; }
+  else if (shot.phase === "pull") {
+    const ally = shot.targetRef;
+    if (s.list.includes(ally) && !ally.held && !ally.warp) {
+      ally.walk = null;
+      play(ally, "happy", now);
+    }
+    shot.phase = "hit";
+    shot.at = now + CHARM_POP;
+  } else delete s.charm;
+}
+
 /** @param {*} s @param {*} m @param {number} now @param {boolean} asked */
 function castSpark(s, m, now, asked) {
   const partner = signaturePartner(s, m, asked ? s.width : SPELL_RANGE);
@@ -645,6 +720,7 @@ function advanceSpark(s, shot, now) {
       && (toward ? mid(o) >= shot.fromX - 14 : mid(o) <= shot.fromX + 14))
       .map((/** @type {*} */ o) => {
         play(o, "wow", now);
+        if (o === shot.duelTarget) shot.landed = true;
         return { kind: o.kind, serial: o.serial, x: mid(o), y: Math.max(16, floorHeight(s) - 20 * mascotScale(s, o)) };
       });
     shot.phase = "flight";
@@ -698,6 +774,7 @@ function advanceArc(s, shot, now) {
       const target = hit.target;
       if (!s.list.includes(target) || target.serial !== hit.serial || !charmFree(s, target) || Math.abs(mid(target) - hit.x) > 24) continue;
       play(target, "wow", now);
+      if (target === shot.duelTarget) shot.landed = true;
       shot.flashes.push({ kind: target.kind, x: mid(target), y: Math.max(16, floorHeight(s) - 20 * mascotScale(s, target)) });
     }
     if (now >= shot.end) {
@@ -780,6 +857,7 @@ function advanceUnleash(s, shot, now) {
         if (liveTarget && Math.abs(mid(liveTarget) - sp.toX) < 18 && (shot.hits === 1 || shot.hits === shot.spheres.length)) {
           play(liveTarget, "wow", now);
           shot.serial = liveTarget.serial;
+          shot.landed = true;
         }
       }
       if (sp.state === "ready") next = Math.min(next, sp.launchAt);
@@ -837,6 +915,7 @@ function advanceGrab(s, shot, now) {
         shot.pullX = mid(target);
         shot.grabbed = true;
       }
+      shot.landed = true;
       play(target, "wow", now);
     }
     shot.phase = "pull";
@@ -865,18 +944,50 @@ function groundPathClear(s, mover, partner, fromMid, toMid, now) {
 }
 
 /** @param {*} s @param {*} m @param {*} target @param {number} now @param {number} gap */
-function spaceForCast(s, m, target, now, gap) {
+function castPosition(s, m, target, now, gap) {
   const from = mid(m), toward = mid(target) > from ? 1 : -1;
   const x = clamp(m.x + mid(target) - from - toward * gap, lo(m), hi(s, m));
+  return Math.abs(x - m.x) >= 4 && groundPathClear(s, m, target, from, from + x - m.x, now) ? x : null;
+}
+
+/** @param {*} s @param {*} m @param {*} target @param {number} now @param {number} gap */
+function spaceForCast(s, m, target, now, gap) {
+  const x = castPosition(s, m, target, now, gap);
+  if (x === null) return false;
   const step = x - m.x;
-  if (Math.abs(step) < 4) return false;
-  if (!groundPathClear(s, m, target, from, from + step, now)) return false;
   m.walk = { from: m.x, t0: now, ms: Math.max(180, Math.round(Math.abs(step) / APPROACH * 1000)) };
   m.charmSeeking = target.kind;
   m.x = x;
   m.face = step > 0 ? "r" : "l";
   play(m, "walk", now);
   return true;
+}
+
+/** The two actors get first dibs on the stage, not on a ride out of it. @param {*} s @param {number} now */
+function spellPair(s, now) {
+  const shot = s.charm;
+  if (shot) return [shot.casterRef, shot.duelTarget ?? shot.targetRef];
+  if (s.quiet || s.muteMushroomFX || s.signature || s.encounter || s.encounters?.length || s.width < 32) return [];
+  for (const caster of s.list) {
+    if (!charmReady(caster, now)) continue;
+    const seeking = caster.walk && s.list.find((/** @type {*} */ m) => m.kind === caster.charmSeeking && !m.held && !m.warp);
+    if (seeking) return [caster, seeking];
+    if (!(sceneReady(s, caster) || (caster.clip === "happy" && charmFree(s, caster)))) continue;
+    const spell = mushroomSpellOf(caster), range = charmRange(spell);
+    const partner = signaturePartner(s, caster, range, spell !== "arc" && spell !== "spark" && range > CHARM_MEET);
+    if (partner) {
+      if (spell === "portal" && gateLanding(s, caster, now) === undefined) continue;
+      if (spell === "lantern" && lanternExit(s, caster, partner, now) === null
+          && castPosition(s, caster, partner, now, MIN_FLIGHT_GAP) === null) continue;
+      return [caster, partner];
+    }
+    const nearest = signaturePartner(s, caster, s.width);
+    if (nearest && castPosition(s, caster, nearest, now, range - 14) !== null) return [caster, nearest];
+    // A companion already hopping can finish its route, but should not take a pipe.
+    const hopping = s.list.find((/** @type {*} */ m) => m !== caster && m.hop && !m.held && !m.warp && !encounterRole(s, m));
+    if (hopping) return [caster, hopping];
+  }
+  return [];
 }
 
 /** @param {*} s @param {number} now */
@@ -889,9 +1000,12 @@ export function autoCharm(s, now) {
     const partner = signaturePartner(s, m, range, aimed);
     if (partner) {
       // Back up only if there is clear room; a narrow stage can still cast.
-      if (isBossSpell(spell) && Math.abs(mid(partner) - mid(m)) < MIN_FLIGHT_GAP
+      if ((isBossSpell(spell) || spell === "lantern") && Math.abs(mid(partner) - mid(m)) < MIN_FLIGHT_GAP
           && spaceForCast(s, m, partner, now, MIN_FLIGHT_GAP)) return true;
-      if (castCharm(s, m, now)) return true;
+      if (castCharm(s, m, now)) {
+        if (spell !== "kiss" && spell !== "portal" && spell !== "lantern") s.charm.duelTarget = s.charm.targetRef ?? partner;
+        return true;
+      }
     } else {
       const nearest = signaturePartner(s, m, s.width);
       if (nearest && spaceForCast(s, m, nearest, now, range - 14)) return true;
@@ -907,6 +1021,7 @@ function advanceCharm(s, now, visible) {
   if (!visible) { delete s.charm; return true; }
   if (shot.spell === "wave") { advanceWave(s, shot, now); return true; }
   if (shot.spell === "portal") { advanceGate(s, shot, now); return true; }
+  if (shot.spell === "lantern") { advanceLantern(s, shot, now); return true; }
   if (shot.spell === "spark") { advanceSpark(s, shot, now); return true; }
   if (shot.spell === "grab") { advanceGrab(s, shot, now); return true; }
   if (shot.spell === "arc") { advanceArc(s, shot, now); return true; }
@@ -921,12 +1036,12 @@ function advanceCharm(s, now, visible) {
   } else {
     const target = shot.targetRef;
     if (s.list.includes(target) && target.serial === shot.serial && charmFree(s, target) && Math.abs(mid(target) - shot.toX) < 18) {
+      shot.landed = true;
       if (shot.spell === "polymorph") {
         play(target, "wow", now);
         shot.serial = target.serial;
         shot.transformed = true;
       } else {
-        shot.landed = true;
         play(target, shot.aimed ? "wow" : "pet", now);
       }
     }
@@ -1098,10 +1213,11 @@ export function sendThroughPipe(s, target, now, rand = Math.random, opts = {}) {
     return warpPhase(active, "sink", now);
   }
   const force = Boolean(opts?.force);
+  const pair = force ? [] : spellPair(s, now);
   /** @type {*[]} */
   const candidates = s.list.filter((/** @type {*} */ m) =>
     !m.held && !m.asleep && !m.fall && alone(s, m)
-    && (force || (!m.lift && !encounterRole(s, m) && (!m.hop || m.hop === "to"))));
+    && (force || (!pair.includes(m) && !m.lift && !encounterRole(s, m) && (!m.hop || m.hop === "to"))));
   const entrants = candidates.flatMap((/** @type {*} */ m) => GROUND_PORTS.filter((p) => p !== target).map((port) => {
     const x = portStandX(m, ports[port]);
     return { m, port, x, distance: Math.abs(xAt(m, now) - x) };
@@ -1142,11 +1258,12 @@ export function sendToSpot(s, toSpot, toPort, now, rand = Math.random, opts = {}
   if (!port) return false;
   const force = Boolean(opts?.force);
   const trick = activeSignature(s, now);
+  const pair = force ? [] : spellPair(s, now);
   /** @type {*[]} */
   const candidates = s.list.filter((/** @type {*} */ m) =>
     !m.held && !m.asleep && !m.fall && !m.warp && alone(s, m)
-    && (force || (!m.lift && !encounterRole(s, m) && !performingSignature(m, trick)
-      && m.kind !== s.fieldMushroom?.kind && !(Number.isFinite(s.fieldMushroomAt) && charmReady(m, now))
+    && (force || (!pair.includes(m) && !m.lift && !encounterRole(s, m) && !performingSignature(m, trick)
+      && m.kind !== s.fieldMushroom?.kind
       && (!m.hop || m.hop === "to"))));
   const pick = candidates.map((/** @type {*} */ m) => {
     const x = portStandX(m, port);
@@ -1337,7 +1454,7 @@ export function cycleBossMove(s, m) {
 /** @param {*} s @param {*} m */
 function encounterOf(s, m) {
   const list = s.encounters ?? (s.encounter ? [s.encounter] : []);
-  return list.find((/** @type {*} */ e) => e && (e.chaser === m.kind || e.runner === m.kind)) ?? null;
+  return list.find((/** @type {*} */ e) => e && (e.chaser === m.kind || e.runner === m.kind || e.air?.guard?.kind === m.kind)) ?? null;
 }
 
 /** @param {*} s */
@@ -1358,7 +1475,7 @@ export function usedBossMove(s, m) {
 export function shielding(s, m) {
   const e = encounterOf(s, m);
   if (e?.phase === "spar") return e.used?.[m.kind] === "shield";
-  return e?.phase === "air" && e.air?.step === "hit" && e.air.shot?.blocked === true && e.air.turn !== m.kind;
+  return e?.phase === "air" && e.air?.step === "hit" && e.air.shot?.blocked === true && e.air.guard?.kind === m.kind;
 }
 
 /** @param {*} s @param {number} now @param {() => number} rand @param {boolean} visible */
@@ -1397,7 +1514,7 @@ function finishEncounter(s, now, rand = Math.random, target = null) {
   if (!Array.isArray(s.encounters)) s.encounters = s.encounter ? [s.encounter] : [];
   const removing = target ? s.encounters.filter((/** @type {*} */ e) => e === target) : [...s.encounters];
   if (!removing.length) return;
-  const kinds = new Set(removing.flatMap((/** @type {*} */ e) => [e.chaser, e.runner]));
+  const kinds = new Set(removing.flatMap((/** @type {*} */ e) => [e.chaser, e.runner, e.air?.guard?.kind]));
   s.encounters = target ? s.encounters.filter((/** @type {*} */ e) => e !== target) : [];
   const actors = s.list.filter((/** @type {*} */ m) => kinds.has(m.kind));
   const next = now + between(PLAY_PAUSE, rand());
@@ -1416,9 +1533,10 @@ function finishEncounter(s, now, rand = Math.random, target = null) {
 function startEncounter(s, now, rand) {
   if (!Array.isArray(s.encounters)) s.encounters = s.encounter ? [s.encounter] : [];
   let started = false;
+  const pairForSpell = spellPair(s, now);
   while (!started) {
     const candidates = s.list.filter((/** @type {*} */ m) =>
-      !m.held && !m.asleep && !m.lift && !m.fall && !m.slide && !m.warp && !encounterRole(s, m)
+      !pairForSpell.includes(m) && !m.held && !m.asleep && !m.lift && !m.fall && !m.slide && !m.warp && !encounterRole(s, m)
       && alone(s, m) && (m.clip === "idle" || m.clip === "walk"));
     const ready = candidates.map((/** @type {*} */ m) => ({ m, c: xAt(m, now) + mid(m) - m.x }))
       .sort((/** @type {{c: number}} */ a, /** @type {{c: number}} */ b) => a.c - b.c);
@@ -1519,6 +1637,30 @@ export function forceVolley(s, now) {
   return true;
 }
 
+/** @param {*} s @param {*} caster @param {*} target @param {number} now */
+function volleyGuard(s, caster, target, now) {
+  const dir = Math.sign(mid(target) - mid(caster)) || 1;
+  const pose = (/** @type {*} */ m, /** @type {number} */ x) => ({ kind: m.kind, dir,
+    at: { x: x - dir * (box(m).w * mascotScale(s, m) / 2 + 3), y: floorHeight(s) - 23 } });
+  if (target.bossMove === "shield") return pose(target, mid(target));
+  for (const m of s.list) {
+    if (m.bossMove !== "shield" || !sceneReady(s, m) || encounterOf(s, m)) continue;
+    const from = mid(m);
+    if ((from - mid(caster)) * dir <= 0 || (mid(target) - from) * dir <= 0) continue;
+    const gap = (box(m).w * mascotScale(s, m) + box(target).w * mascotScale(s, target)) / 2 + GAP + 4;
+    const to = mid(target) - dir * gap, x = m.x + to - from;
+    const guard = pose(m, to);
+    if ((guard.at.x - mid(caster)) * dir < 24 || x < lo(m) || x > hi(s, m)
+        || Math.abs(x - m.x) > 124 || !groundPathClear(s, m, target, from, to, now)) continue;
+    m.walk = { from: m.x, t0: now, ms: GUARD_DASH };
+    m.x = x;
+    m.face = dir > 0 ? "l" : "r";
+    play(m, "land", now);
+    return { ...guard, assist: true };
+  }
+  return null;
+}
+
 /** @param {*} s @param {*} e @param {number} now @param {() => number} rand */
 function advanceVolley(s, e, now, rand) {
   const a = e.air;
@@ -1530,9 +1672,13 @@ function advanceVolley(s, e, now, rand) {
     a.step = "flight";
     e.at = now + a.shot.flight;
   } else if (a.step === "flight") {
-    const shield = to.bossMove === "shield";
-    if (shield) { to.bossMove = null; e.used[to.kind] = "shield"; }
-    play(to, shield ? "happy" : "wow", now);
+    const guard = a.guard && s.list.find((/** @type {*} */ m) => m.kind === a.guard.kind);
+    const shield = Boolean(guard && guard.bossMove === "shield" && !guard.held && !guard.warp);
+    if (shield) {
+      guard.bossMove = null;
+      e.used[guard.kind] = "shield";
+      play(guard, "happy", now);
+    } else if (!a.guard) play(to, "wow", now);
     a.step = "hit";
     a.shot.blocked = shield;
     e.at = now + HIT_SETTLE;
@@ -1550,11 +1696,13 @@ function advanceVolley(s, e, now, rand) {
     const floor = floorHeight(s);
     const casterY = floor - caster.lift - Math.round(22 * mascotScale(s, caster));
     const targetY = floor - target.lift - Math.round(22 * mascotScale(s, target));
-    a.shot = { ...aimSpell(skill, { x: mid(caster) + 9 * dir, y: casterY }, { x: mid(target), y: targetY }), blocked: false };
+    a.guard = null;
+    a.guard = volleyGuard(s, caster, target, now);
+    a.shot = { ...aimSpell(skill, { x: mid(caster) + 9 * dir, y: casterY }, a.guard?.at ?? { x: mid(target), y: targetY }), blocked: false };
     a.step = "charge";
     a.go = false;
     play(caster, "special", now);
-    e.at = now + CAST_READY;
+    e.at = now + (a.guard?.assist ? GUARD_DASH : CAST_READY);
   }
   syncEncounters(s);
 }
@@ -1607,14 +1755,13 @@ function advanceEncounter(s, now, rand, visible) {
 
 // The terminal strip has no scenery: walk toward an edge, hop forward,
 // and turn around when there is little room left in that direction.
-/** @param {*} s @param {*} m */
-const patrolReady = (s, m) => !m.held && !m.asleep && !m.walk && !m.warp && m.clip === "idle" && alone(s, m)
-  && !(m.charmReady && s.list.length > 1)
-  && !s.list.some((/** @type {*} */ other) => other.charmReady && other.walk && other.charmSeeking === m.kind);
+/** @param {*} s @param {*} m @param {*[]} pair */
+const patrolReady = (s, m, pair) => !pair.includes(m) && !m.held && !m.asleep && !m.walk && !m.warp && m.clip === "idle" && alone(s, m);
 
 /** @param {*} s @param {number} now @param {() => number} rand @param {boolean} visible */
 function patrol(s, now, rand, visible) {
   let changed = false;
+  const pair = spellPair(s, now);
   for (const m of s.list) {
     if (m.held || m.warp || encounterRole(s, m) || now < m.hopAt) continue;
     if (m.hop === "fall") {
@@ -1631,7 +1778,7 @@ function patrol(s, now, rand, visible) {
         m.hop = "fall";
         m.lift = 0;
       } else {
-        if (!visible || !patrolReady(s, m)) continue;
+        if (!visible || !patrolReady(s, m, pair)) continue;
         if (available() < PATROL_LIFT) m.face = m.face === "r" ? "l" : "r";
         distance = Math.min(between([72, 140], rand()), available() / 2);
         ms = Math.max(220, Math.round(distance / APPROACH * 1000));
@@ -1697,7 +1844,7 @@ function tickFieldMushroom(s, now, visible, rand) {
     }
     growFromMushroom(m, now, rand);
     play(m, "happy", now);
-    s.fieldMushroomAt = now + between([22_000, 36_000], rand());
+    s.fieldMushroomAt = now + between([13_000, 21_000], rand());
     return true;
   }
   const caster = visible && !s.charm && !s.signature && s.width > 0
@@ -1803,8 +1950,10 @@ function tickGarden(s, now, rand, visible) {
   if (now < g.next) return changed;
   g.next = now + 1600;
   const trick = activeSignature(s, now);
-  const free = s.list.filter((/** @type {*} */ m) => !m.held && !m.fall && !m.asleep && !m.walk && !charmReady(m, now) && alone(s, m)
-    && !performingSignature(m, trick) && !surfing(s, m, now) && m.kind !== s.charm?.caster && m.kind !== s.charm?.target);
+  const pair = spellPair(s, now);
+  // A charged mascot stays on the floor for its cast, even before a partner is ready.
+  const free = s.list.filter((/** @type {*} */ m) => !pair.includes(m) && !charmReady(m, now)
+    && !m.held && !m.fall && !m.asleep && !m.walk && alone(s, m) && !performingSignature(m, trick) && !surfing(s, m, now));
   if (!visible || !free.length || s.width < PIPE_MIN_W) return changed;
   const eligible = g.mushroomAt === -1 ? free.filter((/** @type {*} */ m) => canCharge(m, now)) : free;
   if (!eligible.length) return changed;
@@ -1890,7 +2039,16 @@ function tickTaskMarch(s, now, rand, visible) {
 // (only for one standing alone: a tower stays awake), a stroll. `visible`:
 // the window shows, else nobody sets off. True if anything changed.
 export function tick(s, now, rand = Math.random, visible = true) {
+  const opener = s.charm;
   let changed = advanceCharm(s, now, visible);
+  if (opener?.duelTarget && opener.landed && !s.charm && visible && !s.quiet && !s.muteMushroomFX) {
+    const { casterRef: caster, duelTarget: target } = opener;
+    // The reply is one decorative cast; it neither spends nor invents a charge.
+    if (s.list.includes(caster) && s.list.includes(target) && charmFree(s, caster) && charmFree(s, target)) {
+      const reply = pickSpell(isBossSpell(opener.spell) ? opener.spell : null, rand);
+      castAimedCharm(s, target, caster, reply, now, true);
+    }
+  }
   changed = advanceSignature(s, now, visible) || changed;
   if (Array.isArray(s.pops) && s.pops.length) {
     const before = s.pops.length;
@@ -2108,7 +2266,7 @@ function nextGardenAt(s, at) {
 }
 
 // When tick has something to do next.
-export function nextAt(s) {
+export function nextAt(s, now = Date.now()) {
   if (!s.list.length) {
     let at = Infinity;
     for (const p of s.pops ?? []) at = Math.min(at, p.at + POP_MS);
@@ -2136,6 +2294,7 @@ export function nextAt(s) {
     at = Math.min(at, s.crossWarpAt);
   }
   for (const p of s.pops ?? []) at = Math.min(at, p.at + POP_MS);
+  const pair = s.patrol ? spellPair(s, now) : [];
   for (const m of s.list) {
     if (m.charmShowUntil > 0) at = Math.min(at, m.charmShowUntil);
     if (m.held) continue;
@@ -2145,13 +2304,12 @@ export function nextAt(s) {
     else if (m.asleep && m.clip === "sleep") at = Math.min(at, m.wakeAt);
     else if (!s.bounce && !s.patrol && !m.asleep && !m.walk && m.clip === "idle" && alone(s, m)) at = Math.min(at, m.napAt);
     if (s.panePipe && m.warp) at = Math.min(at, m.warp.at);
-    if (s.patrol && !m.warp && !encounterRole(s, m) && (m.hop || patrolReady(s, m))) at = Math.min(at, m.hopAt);
+    if (s.patrol && !m.warp && !encounterRole(s, m) && (m.hop || patrolReady(s, m, pair))) at = Math.min(at, m.hopAt);
   }
   if (s.garden) return nextGardenAt(s, at);
   // A bounce in progress or a rest between two: `hopAt` is the next one. A
   // knocked item needs a look when it hits the floor, and another when it is back.
   if (s.bounce) {
-    const now = Date.now();
     if (s.warpPipes) at = Math.min(at, s.warpAt);
     for (const m of s.list) {
       if (m.warp) { at = Math.min(at, m.warp.at); continue; }
