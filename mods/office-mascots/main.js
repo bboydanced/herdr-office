@@ -1,5 +1,5 @@
-// The mascots: a crab (Claude), a cat (Gemini), a dragon (Codex), a whale
-// (DeepSeek), a llama (Meta) and a penguin (Grok), STAGE_H high, by a prompt:
+// The mascots: a crab (Claude), a cat (Gemini), a robot (Codex), a whale
+// (DeepSeek), a white llama (local LLM), a red octopus (MiniMax Code) and a mint sprout (Muse):
 // on a strip under the terminal of the Office's desk window (office-agents puts
 // this mod there), and in frameless windows over the bottom right of the tab's
 // panes and of the sidebar's Office Agent list, which the copy the Office
@@ -87,7 +87,7 @@ const ACTIVE_SPOTS = "office-mascots.activeSpots";
 const ROSTER = "office-mascots.roster";
 const TRANSIT = (spot) => `office-mascots.transit.${spot}`;
 const SUMMON = "office-mascots.summon";
-const DEFAULT_ROSTER = { crab: "agents", cat: "agents", dragon: "pane", whale: "pane", llama: "agents", grok: "pane" };
+const DEFAULT_ROSTER = { crab: "agents", cat: "agents", dragon: "pane", whale: "pane", llama: "agents", minimax: "pane", muse: "agents" };
 const readShared = (key, fallback) => { try { return JSON.parse(shared(key) ?? "null") ?? fallback; } catch { return fallback; } };
 const normalizeRoster = (raw, active = []) => {
   const out = {};

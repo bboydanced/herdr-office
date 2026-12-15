@@ -1,6 +1,7 @@
 // The mascots under the Office's desk window terminal (mods/office-mascots):
-// a crab (Claude), a cat (Gemini), a dragon (Codex), a whale (DeepSeek), a
-// llama (Meta) and a penguin (Grok), drawn here cell by cell; each keeps its
+// a crab (Claude), a cat (Gemini), a robot (Codex), a whale (DeepSeek), a
+// white llama (local LLM), a red octopus (MiniMax Code) and a mint sprout
+// (Muse), drawn here cell by cell; each keeps its
 // model's colours, so it reads at a glance. tools/build-mascots.mjs plays each
 // clip into an animated WebP. After obsidian-prism's "All Four" companions
 // (github.com/RMvdesi/obsidian-prism, GPL-3.0): the idea and the reactions
@@ -13,15 +14,17 @@
 export const W = 20, H = 14, GROUND = 12, TICK = 120;
 const X0 = 3;
 
-// Colours every mascot shares: eyes, mouth, symbols, flame, water.
+// Colours every mascot shares: eyes, mouth, symbols and water.
 const SHARED = {
   o: "#1a1526", m: "#d94f6f",
   Y: "#ffd75e", W: "#ffffff", P: "#ff6f91", N: "#8fd0ff", Q: "#ffd25e", R: "#ff5c5c", Z: "#cfd8ff",
-  F: "#ff8a3c", f: "#ffd25e", G: "#8d93a8", a: "#7fc8ff", A: "#e3f6ff",
+  a: "#7fc8ff", A: "#e3f6ff",
 };
 
 const SYMBOLS = {
   spark: [".Y.", "YWY", ".Y."],
+  prompt: ["o...", ".o..", "o.oo"],
+  check: ["...o", "o.o.", ".o.."],
   twinkle: ["...", ".Y.", "..."],
   heart: ["P.P", "PPP", ".P."],
   note: [".NN", ".N.", "NN."],
@@ -31,131 +34,146 @@ const SYMBOLS = {
   z: ["ZZZ", ".Z.", "ZZZ"],
 };
 
+// Shared glossy pupils, drawn inward from the two eye anchors. Each tile
+// describes a 2x2 patch, so the glint survives at two points per cell.
+const gloss = {
+  L: "#ooW", l: "oo#o", H: "#o#o",
+  B: "o#o#", D: "o#Wo", d: "ooo#",
+  C: "pp##", U: "o##o", V: "#oo#",
+};
+
 export const SPECIES = {
   crab: {
     label: "Crab",
     // Claude (Clawd): Anthropic's clay orange.
-    pal: { "#": "#d97757", s: "#b85c38", h: "#f2a88c", c: "#e08a6a", p: "#f7c9b4" },
+    pal: { "#": "#f88755", s: "#c54b31", h: "#ffb470", c: "#ffdc9b", p: "#ffbec1", k: "#973833" },
+    tiles: { ...gloss, a: ".cch", z: "c.h#", e: "h##s", f: "##ss", t: "ss.k", j: "ssk.", q: "hh##" },
     body: [
-      "c.c........c.c",
-      "ccc........ccc",
-      ".c..hhhhhh..c.",
-      ".c.########.c.",
-      "..##########..",
-      "..##########..",
-      "..#p######p#..",
-      "..ssssssssss..",
+      "a.z........a.z",
+      "h#e........h#e",
+      ".s..hccchh..s.",
+      ".#.hqqqqq##.#.",
+      "..h########s..",
+      "..#########s..",
+      "..#C######Cs..",
+      "..sffffffffk..",
     ],
     variants: {
       // Claws shut (snapping).
       flourish: [
-        ".cc........cc.",
-        "ccc........ccc",
+        ".az........az.",
+        "h#e........h#e",
       ],
     },
     legs: {
-      stand: ["..s.s....s.s..", ".s..s....s..s."],
-      a: ["..s.s....s.s..", "..s.s....s.s.."],
-      b: [".s.s......s.s.", ".s...s..s...s."],
-      dangle: ["..s.s....s.s..", "..s.s....s.s..", ".s..s....s..s."],
+      stand: ["..e.#....#.e..", ".t..j....t..j."],
+      a: ["..e.#....#.e..", "..t.j....t.j.."],
+      b: [".e.#......#.e.", ".t...j..t...j."],
+      dangle: ["..e.#....#.e..", "..s.s....s.s..", ".t..j....t..j."],
     },
-    eyes: { x: [4, 9], y: 4 }, squash: 5,
+    eyes: { x: [4, 9], y: 4 }, squash: 3,
     idle: { len: 44, blink: [30, 31], flourish: [12, 13, 16, 17] },
   },
   cat: {
     label: "Cat",
     // Gemini: the blue-violet spark, with its pink cheek.
-    pal: { "#": "#7c86f2", s: "#5457c9", h: "#c3c8ff", i: "#f2a6c8", p: "#e9a6c9", w: "#eef0ff", t: "#8b6cf0", T: "#b9a6ff" },
+    pal: { "#": "#8891ff", s: "#5551c4", h: "#b4d8ff", i: "#ffb8de", p: "#ffaad0", w: "#fff5ff", t: "#a774ff", T: "#ecc8ff" },
+    tiles: { ...gloss, a: "h.h#", z: ".hh#", e: "hii#", f: "ih#i", q: "#WwW", u: "##w#", v: "####", x: "#W##", y: "Tttt", g: "##ss", n: "wwss" },
     body: [
-      ".#........#...",
-      ".##......##..T",
-      ".#i#hhhh#i#.t.",
-      ".##########.t.",
-      ".##########.t.",
-      ".##########.t.",
-      ".#p##ww##p#.t.",
-      ".##########tt.",
-      ".ssssssssss...",
+      ".a........z...",
+      ".he......fh..T",
+      ".hi#hquh#i#.y.",
+      ".h###xv###t.t.",
+      ".h########t.t.",
+      ".#########t.t.",
+      ".#C##ww##Ct.t.",
+      ".s##wwww##sty.",
+      "..gggnnggg....",
     ],
     variants: {
       // The tail swishes.
       flourish: [
-        ".#........#...",
-        ".##......##...",
-        ".#i#hhhh#i#..T",
-        ".##########.t.",
+        ".a........z...",
+        ".he......fh...",
+        ".hi#hquh#i#..T",
+        ".h###xv###t.y.",
       ],
       // A paw up to the face, grooming.
       groom: [
         null, null, null, null, null,
-        ".#ww#######.t.",
-        ".#ww#ww##p#.t.",
+        ".#ww######t.t.",
+        ".#ww#ww##Ct.t.",
       ],
     },
     legs: {
-      stand: ["..s.s..s.s...."],
-      a: [".s..s..s..s..."],
-      b: ["...ss..ss....."],
-      dangle: ["..s.s..s.s....", "..s.s..s.s...."],
+      stand: ["..n.g..g.n...."],
+      a: [".n..g..g..n..."],
+      b: ["...ng..gn....."],
+      dangle: ["..s.s..s.s....", "..n.g..g.n...."],
     },
     eyes: { x: [3, 8], y: 4 }, squash: 3,
     idle: { len: 52, blink: [40, 41], flourish: [16, 17, 18, 19, 24, 25] },
   },
   dragon: {
-    label: "Dragon",
-    // Codex: OpenAI's white-and-grey, no colour to compete with the knot.
-    pal: { "#": "#f2f2f2", s: "#c9c9c9", h: "#ffffff", g: "#b9b9be", b: "#e2e2e2", v: "#c2c6cf", k: "#9aa0aa", p: "#e2c9cf" },
+    // Keep the persisted roster key for Codex.
+    label: "Robot",
+    pal: { "#": "#10192c", o: "#56f5ff", w: "#ffffff", s: "#b2c8df", k: "#536883", h: "#34465e" },
+    tiles: {
+      a: ".www", z: "w.ww", e: "w###", f: "#w##", g: "hh#h", t: "##ss",
+      j: "wwss", n: "ooss", u: "o##o", v: "#oo#",
+      1: "o##o", 2: "####", 3: "####", 4: "o###", 5: "#o##", 6: "oo##",
+    },
+    // Keep the chest's >_ legible in both directions.
+    mirroredTiles: { 1: 3, 2: 2, 3: 1, 4: 6, 5: 5, 6: 4 },
+    faceRows: 3,
+    face(body, x, y, o) {
+      if (o.mouth === "smile") body[y + 2].splice(x + 2, 2, "u", "v");
+      if (o.mouth === "o") body[y + 2].splice(x + 2, 2, "o", "o");
+    },
     body: [
-      "...g..kk..g...",
-      "...g#hhhh#g...",
-      "..##########..",
-      "v.##########.v",
-      "vv##########vv",
-      "vv##########vv",
-      ".v#p######p#v.",
-      "..##b#b#b###.k",
-      "..sssssssssss.",
+      ".....nn.......",
+      "..awwwwwwwwz..",
+      ".wwegg#####fs.",
+      "nsw########wsn",
+      "ksw########wsk",
+      ".sw########ws.",
+      "..sjttttttjs..",
+      "..wksw123skw..",
+      "..sksw456sks..",
     ],
     variants: {
-      // Wings up.
-      flourish: [
-        null, null,
-        "v.##########.v",
-        "vv##########vv",
-        "vv##########vv",
-        ".v##########v.",
-        "..#p######p#..",
-      ],
+      flourish: [".....oo......."],
     },
     legs: {
-      stand: ["..ss......ss.."],
-      a: ["..s.......ss.."],
-      b: ["..ss.......s.."],
-      dangle: ["..s........s..", "..s........s.."],
+      stand: ["....jj..jj...."],
+      a: ["...jj...jj...."],
+      b: ["....jj...jj..."],
+      dangle: ["....kk..kk....", "....jj..jj...."],
     },
-    eyes: { x: [4, 9], y: 4 }, squash: 2,
+    eyes: { x: [4, 9], y: 3 }, squash: 2,
     idle: { len: 48, blink: [20, 21], flourish: [34, 35, 38, 39] },
   },
   whale: {
     label: "Whale",
     // DeepSeek: its blue whale, white belly.
-    pal: { "#": "#4d6bfe", s: "#2f49c9", h: "#93a4ff", w: "#eef1ff", p: "#ff9fc2", f: "#3d57e6" },
+    pal: { "#": "#486aff", s: "#2f49c9", h: "#93b6ff", w: "#f3f7ff", p: "#ff9fc2", f: "#3d57e6" },
+    tiles: { ...gloss, K: "hh.f", z: "hhf.", e: "hh##", t: "hw##", n: "##ww" },
     body: [
-      "f.f..######...",
-      ".f..##hhh###..",
+      "K..z.######...",
+      "#ff.##ett###..",
       ".f.##########.",
       "..f##########.",
       "..f##########.",
       "...#p######p#.",
-      "...##wwwwww##.",
+      "...##nnnnnn##.",
       "....wwwwwwww..",
       ".....ssssss...",
     ],
     variants: {
       // The tail flicks.
       flourish: [
-        ".ff..######...",
-        "ff..##hhh###..",
+        ".Kz..######...",
+        "ff..##ett###..",
         "..f##########.",
       ],
     },
@@ -165,65 +183,132 @@ export const SPECIES = {
   },
   llama: {
     label: "Llama",
-    // Meta: a cream llama under its blue blanket.
-    pal: { "#": "#f4f0e6", s: "#0064e0", h: "#ffffff", e: "#d8cfbd", p: "#f6c6cf", m: "#8a6f57", b: "#0081fb" },
+    // Local LLM (Ollama): tall ears, a scalloped fringe and a woolly ruff.
+    pal: { "#": "#fffaf1", s: "#a3c9d6", b: "#dfedf0", e: "#f59f91", p: "#ffab94", n: "#c36f61", k: "#382839" },
+    // Four quadrants per cell keep highlights and the split lip legible.
+    tiles: {
+      L: "#ooW", D: "oo#o", T: "o#oo", B: "ooo#", U: "oooW",
+      u: "nn#k", v: "nnk#", j: "#kk#", l: "k##k", c: "pp##", E: "###e", I: "##e#",
+    },
+    faceRows: 3,
+    face(body, x, y, o) {
+      const open = !o.eyes || o.eyes === "open";
+      if (open || o.eyes === "wide") {
+        for (const i of [x - 1, x + 5]) {
+          body[y][i] = open ? "L" : "U";
+          body[y][i + 1] = open ? "T" : "o";
+          body[y + 1][i] = "D";
+          body[y + 1][i + 1] = "B";
+        }
+      }
+      body[y + 2][x - 1] = body[y + 2][x + 6] = "c";
+      body[y + 1].splice(x + 2, 2, "u", "v");
+      if (o.mouth === "o") body[y + 2].splice(x + 2, 2, "o", "o");
+      else body[y + 2].splice(x + 1, 4, "l", "j", "l", "j");
+    },
     body: [
-      "...#..#.......",
-      "...#e.#e......",
-      "..######......",
-      "..######......",
-      "..#m##m#......",
-      "...####.......",
-      "...####.......",
-      "..##bbbbb##...",
-      ".###########..",
+      "...k......k...",
+      "..kEk....kIk..",
+      "..ke#kkkk#ek..",
+      ".ks#########k.",
+      "kbb##b##b####k",
+      ".ks##########k",
+      "ksb##########k",
+      ".kbb########bk",
+      "..kssbb#bbssk.",
+      ".kb###sss###k.",
     ],
     variants: {
-      // Ears prick up.
+      // Ears perk up wider.
       flourish: [
-        "...#..#.......",
-        "..#e#.#e#.....",
+        "..k........k..",
+        ".k#k......k#k.",
+        ".k#ekkkkkke#k.",
       ],
     },
     legs: {
-      stand: ["..s....s......", "..s....s......"],
-      a: ["..s....s......", ".s.....s......"],
-      b: [".s.....s......", "..s....s......"],
-      dangle: ["..s....s......", "..s....s......"],
+      stand: ["..ks##bbb##sk.", "...kkk...kkk.."],
+      a: ["..ks##bbb#sk..", "..kkk.....kkk."],
+      b: ["...ks#bbb##sk.", "....kkk.kkk..."],
+      dangle: ["..ks#sk.k##sk.", "..kkkk...kkkk."],
     },
-    eyes: { x: [3, 6], y: 3 }, squash: 5,
+    eyes: { x: [5, 10], y: 5 }, squash: 9,
     idle: { len: 48, blink: [20, 21], flourish: [32, 33, 36, 37] },
   },
-  grok: {
-    label: "Penguin",
-    // Grok: xAI's black and white, a penguin in its tuxedo.
-    pal: { "#": "#4a4a58", s: "#26262f", h: "#f2f2f5", k: "#a6a6b2", g: "#62627a", p: "#d8d8e0" },
+  minimax: {
+    label: "Octopus",
+    // MiniMax Code: cherry-red dome, curled feelers and stubby arms.
+    pal: { "#": "#f62e40", h: "#ff6470", p: "#ff9a96", r: "#dc172d", s: "#a60e28", b: "#780f27", w: "#fff9ed", o: "#211923", m: "#650f26" },
+    tiles: {
+      A: "#www", B: "wwoo", C: "w#ww", D: "wowo", E: "Wooo", F: "owow",
+      G: "wwrw", H: "ooww", I: "wwwr", J: "oooo",
+      a: ".hh#", d: "h.#r", e: "hh#r", f: "#rss", g: "rs.s", i: "rsb.",
+      q: ".r##", t: "r.#r", u: "m##m", v: "#mm#",
+    },
+    faceRows: 4,
+    face(body, x, y, o) {
+      if (!o.eyes || o.eyes === "open" || o.eyes === "wide") {
+        const eye = ["ABC", "DEF", "DJF", "GHI"];
+        for (const left of [x - 1, x + 5]) stamp(body, eye, left, y);
+      }
+      if (o.mouth === "o") body[y + 2].splice(x + 2, 2, "o", "o");
+      if (o.mouth === "smile") body[y + 2].splice(x + 2, 2, "u", "v");
+    },
     body: [
-      "....#####.....",
-      "...#######....",
-      "..##hhhhh##...",
-      "..#hhhhhhh#...",
-      "..#hhhhhhhkk..",
-      "..#########...",
-      "..###hhhh##...",
-      ".####hhhh###..",
-      ".###########..",
+      "..ad......ad..",
+      "...rhhhhhh#...",
+      "..hhpphh####..",
+      ".hhhhh######r.",
+      ".hh#########r.",
+      ".h##########r.",
+      ".r##########r.",
+      ".sr########rs.",
+      "..srr####rrs..",
+      "..rssssssssr..",
     ],
     variants: {
-      // The flippers spread, the head wider.
+      // The antennae nubs wiggle wider.
       flourish: [
-        "....#####.....",
-        ".###########..",
+        ".ad........ad.",
+        "..#rhhhhhh#r..",
       ],
     },
     legs: {
-      stand: ["..ss...ss.....", "..ss...ss....."],
-      a: ["..ss...ss.....", ".ss.....ss...."],
-      b: [".ss.....ss....", "..ss...ss....."],
-      dangle: ["..ss...ss.....", "..ss...ss....."],
+      stand: [".qt.qetqet.qt.", ".gi.gfigfi.gi."],
+      a: ["..qtqet.qetqt.", "..gigfi.gfigi."],
+      b: [".qtqet.qetqt..", ".gigfi.gfigi.."],
+      dangle: [".qt.qet.qetqt.", ".gi.gfi.gfigi."],
     },
-    eyes: { x: [4, 7], y: 3 }, squash: 5,
+    eyes: { x: [4, 10], y: 4 }, squash: 8,
     idle: { len: 48, blink: [20, 21], flourish: [32, 33, 36, 37] },
+  },
+  muse: {
+    label: "Sprout",
+    pal: { "#": "#87f3cf", h: "#d3fff1", s: "#35c5ad", k: "#18887e", p: "#ff94a5", w: "#fff7d9", y: "#ffce50", t: "#a7e655" },
+    tiles: { ...gloss, e: "hh##", j: "##ss", q: "ssk.", z: "ss.k", i: "ytts", n: "tyss" },
+    body: [
+      ".......itt....",
+      "....ttsnt.....",
+      ".....nsk......",
+      "....heeee#....",
+      "..hh#######s..",
+      "..h########s..",
+      ".h##########s.",
+      ".s#C######C#s.",
+      "..s##wwww##s..",
+      "...sjjyyjjs...",
+    ],
+    variants: {
+      flourish: ["......YY......", "....itYYtn....", ".....nsk......"],
+    },
+    legs: {
+      stand: ["....zq..zq...."],
+      a: ["...zq...zq...."],
+      b: ["....zq...zq..."],
+      dangle: ["....ss..ss....", "....zq..zq...."],
+    },
+    eyes: { x: [4, 9], y: 5 }, squash: 4,
+    idle: { len: 48, blink: [16, 17], flourish: [32, 33, 34, 35] },
   },
 };
 
@@ -250,7 +335,7 @@ const EYES = {
 //   eyes     a key of EYES; look: shift the eyes a cell either way
 //   mouth    smile | o
 //   dy, dx   lift and shift, in cells; tilt: shift the head a cell
-//   fx       (g, x, top) => draws over the body (flame, spout), facing right
+//   fx       (g, x, top) => draws over the body (spout), facing right
 //   sym      { k, y }: a symbol beside the head, `y` rows from the top
 //   face     r | l
 export function pose(sp, o = {}) {
@@ -259,24 +344,32 @@ export function pose(sp, o = {}) {
   let ey = sp.eyes.y;
   if (o.squash) { body.splice(sp.squash, 1); if (sp.squash < ey) ey--; }
   const dot = (x, y, c) => { if (body[y]?.[x] !== undefined) body[y][x] = c; };
-  const look = o.look ?? 0;
+  const look = sp.face && o.tilt ? 0 : o.look ?? 0;
   sp.eyes.x.forEach((x, i) => {
     const d = i ? 1 : -1;
     for (const [ex, ey2] of EYES[o.eyes ?? "open"](d)) dot(x + look + ex, ey + ey2, "o");
   });
-  if (o.mouth) {
-    const mx = (sp.eyes.x[0] + sp.eyes.x[1] - 1) / 2 + look;
-    dot(mx, ey + 2, o.mouth === "o" ? "o" : "m");
-    dot(mx + 1, ey + 2, o.mouth === "o" ? "o" : "m");
+  if (sp.face) sp.face(body, sp.eyes.x[0] + look, ey, o);
+  else if (!o.eyes || o.eyes === "open") {
+    stamp(body, ["LB", "lB"], sp.eyes.x[0] + look, ey);
+    stamp(body, ["HD", "Hd"], sp.eyes.x[1] + look - 1, ey);
   }
-  if (o.tilt) for (let j = 0; j <= ey + 1; j++) body[j] = o.tilt > 0 ? [".", ...body[j].slice(0, -1)] : [...body[j].slice(1), "."];
+  if (!sp.face && o.mouth) {
+    const mx = (sp.eyes.x[0] + sp.eyes.x[1] - 1) / 2 + look;
+    dot(mx, ey + 2, o.mouth === "o" ? "o" : "U");
+    dot(mx + 1, ey + 2, o.mouth === "o" ? "o" : "V");
+  }
+  if (o.tilt) for (let j = 0; j < ey + (sp.faceRows ?? 2); j++) body[j] = o.tilt > 0 ? [".", ...body[j].slice(0, -1)] : [...body[j].slice(1), "."];
   const legs = o.legs === "tuck" ? [] : (sp.legs[o.legs ?? "stand"] ?? sp.legs.stand).map((r) => [...r]);
   const rows = [...body, ...legs];
   const g = blank();
   const dy = o.dy ?? 0, x = X0 + (o.dx ?? 0), top = GROUND - rows.length + 1 - dy;
   rows.forEach((r, j) => r.forEach((c, i) => put(g, x + i, top + j, c)));
   o.fx?.(g, x, top);
-  if (o.face === "l") g.forEach((r) => r.reverse());
+  if (o.face === "l") {
+    g.forEach((r) => r.reverse());
+    g.mirrored = true;
+  }
   if (o.sym) {
     const s = SYMBOLS[o.sym.k], w = s[0].length;
     stamp(g, s, o.face === "l" ? 1 : W - 1 - w, o.sym.y ?? 0);
@@ -289,14 +382,14 @@ export function pose(sp, o = {}) {
 const range = (n) => Array.from({ length: n }, (_, i) => i);
 const twinkle = (t, y = 1) => ({ k: t % 4 < 2 ? "spark" : "twinkle", y });
 
-// Each species' special: the crab snaps its claws, the cat grooms, the dragon
-// breathes fire, the whale blows a spout.
+// Each species' special.
 const SPECIAL = {
   crab: () => range(12).map((t) => ({ variant: t % 4 < 2 ? "flourish" : undefined, eyes: "happy", mouth: "smile", squash: t % 4 === 1, sym: twinkle(t) })),
   cat: () => range(12).map((t) => ({ variant: "groom", eyes: "closed", mouth: t % 4 < 2 ? "smile" : undefined, squash: t % 6 >= 4, sym: t >= 2 ? { k: "note", y: t % 4 < 2 ? 1 : 0 } : undefined })),
   dragon: () => range(14).map((t) => ({
-    squash: t < 2, eyes: t < 2 ? "closed" : "happy", mouth: t >= 2 && t < 12 ? "o" : undefined,
-    fx: t >= 2 ? (g, x, top) => flame(g, x + 14, top + 5, t) : undefined,
+    squash: t < 2, eyes: t < 2 ? "closed" : t < 9 ? "open" : "happy",
+    variant: t % 4 < 2 ? "flourish" : undefined,
+    sym: t < 2 ? undefined : { k: t < 9 ? "prompt" : "check", y: 0 },
   })),
   whale: () => range(14).map((t) => ({
     squash: t < 2, eyes: t < 2 ? "closed" : "happy", mouth: t >= 2 ? "smile" : undefined,
@@ -307,26 +400,17 @@ const SPECIAL = {
     eyes: t < 2 ? "closed" : "happy", mouth: t >= 2 ? "smile" : undefined,
     sym: t >= 2 ? { k: "note", y: t % 4 < 2 ? 1 : 0 } : undefined,
   })),
-  grok: () => range(12).map((t) => ({
+  muse: () => range(12).map((t) => ({
+    squash: t < 3, eyes: t < 3 ? "closed" : "happy",
+    variant: t >= 3 ? "flourish" : undefined, dy: t >= 3 && t < 7 ? 2 : 0,
+    mouth: t >= 3 ? "smile" : undefined, sym: t >= 3 ? twinkle(t, 0) : undefined,
+  })),
+  minimax: () => range(12).map((t) => ({
     variant: t % 6 >= 3 ? "flourish" : undefined, squash: t % 6 === 1,
     eyes: t < 2 ? "closed" : "happy", mouth: t >= 2 ? "smile" : undefined,
     sym: t >= 2 ? twinkle(t) : undefined,
   })),
 };
-
-// Fire from the right of the mouth (x, y): it grows, flickers, then puffs out as smoke.
-function flame(g, x, y, t) {
-  const F = [
-    ["f..", "...", "..."],
-    ["Ff.", "f..", "..."],
-    ["FFf", "Ff.", "f.."],
-    ["FFf", "FFf", "Ff."],
-    ["fFF", "FFf", "fF."],
-  ];
-  const k = t < 6 ? Math.min(t - 2, 3) : t < 12 ? 3 + (t % 2) : -1;
-  if (k >= 0) return stamp(g, F[k], x, y - 1);
-  stamp(g, t === 12 ? [".G.", "G.G", ".G."] : ["G..", "...", "..G"], x, y - 2);
-}
 
 // A spout from the top of the head (x, y up): it rises, fans out and falls back as drops.
 function spout(g, x, y, t) {
@@ -389,8 +473,13 @@ export function rgba(g, name, px) {
   const out = new Uint8ClampedArray(W * px * H * px * 4);
   g.forEach((r, y) => r.forEach((c, x) => {
     if (c === ".") return;
-    const v = color(pal[c] ?? "#ff00ff");
-    for (let j = 0; j < px; j++) for (let i = 0; i < px; i++) out.set(v, (((y * px + j) * W * px) + x * px + i) * 4);
+    const fixed = g.mirrored && SPECIES[name].mirroredTiles?.[c];
+    const tile = SPECIES[name].tiles?.[fixed || c] ?? c;
+    const colors = [...tile].map((key) => key === "." ? [0, 0, 0, 0] : color(pal[key] ?? "#ff00ff"));
+    for (let j = 0; j < px; j++) for (let i = 0; i < px; i++) {
+      const quadrant = (j * 2 >= px ? 2 : 0) + (i * 2 >= px ? 1 : 0);
+      out.set(colors[g.mirrored && !fixed ? quadrant ^ 1 : quadrant] ?? colors[0], (((y * px + j) * W * px) + x * px + i) * 4);
+    }
   }));
   return out;
 }
