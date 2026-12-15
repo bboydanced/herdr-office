@@ -259,10 +259,14 @@ def door(im, x, y, n, s, status) -> None:
     if status == "working":
         rfill(im, [x + 7, y, x + 22, y + 5], hexa("working", 0x50), 3)
     rfill(im, [x + 10, y, x + 19, y + 2], hexa(status) if status else hexa("#3a4250"), 1)
-    rfill(im, [x, y + 4, x + 29, y + 33], darken(s["color"], 0.45), 2)
-    rfill(im, [x + 2, y + 5, x + 27, y + 33], hexa(s["color"]), 2)
+    rfill(im, [x, y + 4, x + 29, y + 33], hexa("#0e1124"), 2)
+    rfill(im, [x + 2, y + 5, x + 27, y + 33], darken(s["color"], 0.53), 2)
+    rfill(im, [x + 3, y + 8, x + 4, y + 30], hexa(s["color"]), 1)
     sg = sign(number(n), s["color"], occupied(s))
     im.alpha_composite(sg, (x + round(15 - sg.width / 2), y + 8))
+    rfill(im, [x + 7, y + 25, x + 20, y + 31], darken(s["color"], 0.73), 1)
+    rfill(im, [x + 8, y + 26, x + 19, y + 26], darken(s["color"], 0.26), 0)
+    rfill(im, [x + 23, y + 25, x + 27, y + 29], hexa("#0e1124"), 1)
     rfill(im, [x + 24, y + 26, x + 26, y + 28], hexa("#e8ba62"), 1)
 
 

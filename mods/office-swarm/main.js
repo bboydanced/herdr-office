@@ -35,7 +35,6 @@ import {
   nextCommand,
   watchFolder,
   settings,
-  shared,
 } from "herdr";
 import { BOARD, neonColor, neonFrame, neonSign } from "./neon.js";
 
@@ -100,42 +99,9 @@ function workerArt(member) {
   return WORKER_TONES[hashString(member.name) % WORKER_TONES.length];
 }
 
-// The face a bee wears as its head: the one the Office gave this member's
-// terminal (office-agents shares them as office.faces, { address: role }), so one
-// person looks the same at its desk and here; without a desk, one from its role,
-// a worker's picked by its name.
-const SPARE_FACES = ["developer", "designer", "tester", "analyst", "writer", "support", "intern"];
-const OFFICE_FACES = new Set(["manager", ...SPARE_FACES]);
-function memberFace(member) {
-  const faces = shared("office.faces");
-  const seated = member?.terminal_address && faces && typeof faces === "object" ? faces[member.terminal_address] : null;
-  const job = OFFICE_FACES.has(seated) ? seated
-    : member?.role === "coordinator" || member?.name === "coordinator" ? "manager"
-    : member?.role === "verifier" ? "tester"
-    : member?.role === "monitor" ? "support"
-    : member?.name ? SPARE_FACES[hashString(member.name) % SPARE_FACES.length] : null;
-  return job ? `mods/office-agents/art/${job}.png` : null;
-}
-
-// The bee's head in bee-*.svg (64 units); avatar-*.svg has the same bee at 3/4, 8 in.
-const BEE_HEAD = { x: 0, y: 20, w: 34 };
-// A portrait's head (88 px): hair to chin, without the shoulders.
-const PORTRAIT = { size: 88, x: 8, y: 2, w: 72, h: 62 };
-
-// `path` (a bee, or an avatar when `avatar`) `size` points square, with the
-// member's face over the bee's head while it is alive.
-function beeFace(member, path, size, { muted = false, round = 0, avatar = false } = {}) {
-  const bee = image(path).w(size).h(size).flex_none().rounded(round);
-  const face = muted || member?.lifecycle === "killed" ? null : memberFace(member);
-  if (!face) return bee;
-  const scale = avatar ? 0.75 : 1, shift = avatar ? 8 : 0;
-  const at = (v) => Math.round(((v * scale + shift) * size) / 64);
-  const w = Math.max(1, Math.round((BEE_HEAD.w * scale * size) / 64));
-  const k = w / PORTRAIT.w;
-  return div().relative().w(size).h(size).flex_none()
-    .child(bee)
-    .child(div().absolute().left(at(BEE_HEAD.x)).top(at(BEE_HEAD.y)).w(w).h(Math.round(PORTRAIT.h * k)).overflow_hidden()
-      .child(image(face).absolute().left(-Math.round(PORTRAIT.x * k)).top(-Math.round(PORTRAIT.y * k)).size(Math.round(PORTRAIT.size * k))));
+// Keep the sprite intact in both the Hive graph and member tiles.
+function beeSprite(path, size, round = 0) {
+  return image(path).w(size).h(size).flex_none().rounded(round);
 }
 
 function memberAvatarPath(member, muted = false) {
@@ -2113,7 +2079,7 @@ export default class SwarmPanel extends View {
                               h_flex()
                                 .gap(8)
                                 .items_center()
-                                .child(beeFace(m, memberAvatarPath(m, false), 22, { round: 5, avatar: true }))
+                                .child(beeSprite(memberAvatarPath(m), 22, 5))
                                 .child(div().text_size(12).font_medium().text_color(c.fg).child(`@${m.name}`))
                                 .child(div().text_size(11).text_color(c.dim).child(m.agent_label))
                                 .when(Boolean(m.branch), b =>
@@ -2204,7 +2170,7 @@ export default class SwarmPanel extends View {
                     cx.notify();
                   }
                 })
-                .child(beeFace(m, memberAvatarPath(m, false), 52, { round: 10, avatar: true }))
+                .child(beeSprite(memberAvatarPath(m), 52, 10))
                 .child(
                   v_flex()
                     .flex_1()
@@ -2278,7 +2244,7 @@ export default class SwarmPanel extends View {
             .pt(1)
             .flex_none()
             .tooltip(senderMeta ? `@${senderMeta.name} (${senderMeta.agent_label})` : `@${p.sender}`)
-            .child(beeFace(sender, memberAvatarPath(sender, false), 28, { round: 7, avatar: true }))
+            .child(beeSprite(memberAvatarPath(sender), 28, 7))
         )
         // Right Message Header + Rich Markdown Content
         .child(
@@ -2660,7 +2626,7 @@ export default class SwarmPanel extends View {
         h_flex()
           .gap(10)
           .items_center()
-          .child(beeFace(m, memberAvatarPath(m, isKilled), 34, { muted: isKilled, round: 8, avatar: true }))
+          .child(beeSprite(memberAvatarPath(m, isKilled), 34, 8))
           .child(
             v_flex()
               .flex_1()
@@ -3348,7 +3314,7 @@ export default class SwarmPanel extends View {
             this.selectedHexId = this.selectedHexId === "coordinator" ? "" : "coordinator";
             cx.notify();
           })
-          .child(beeFace(memberMap.get("coordinator") ?? members.find(m => m.role === "coordinator"), "mods/office-swarm/bee-queen.svg", queenSize))
+          .child(beeSprite("mods/office-swarm/bee-queen.svg", queenSize))
           .child(
             div()
               .text_size(compactHex ? 11.5 : 13.5)
@@ -3379,7 +3345,7 @@ export default class SwarmPanel extends View {
           .items_center()
           .gap(2)
           .w(shown.length === 1 ? boxW - 14 : Math.floor((boxW - 14) / Math.min(3, Math.max(1, row1.length))))
-          .child(beeFace(m, memberBeePath(m, isMutedBee), beeSz, { muted: isMutedBee }))
+          .child(beeSprite(memberBeePath(m, isMutedBee), beeSz))
           .child(
             div()
               .w_full()
@@ -3563,7 +3529,7 @@ export default class SwarmPanel extends View {
           this.tab = "board";
           cx.notify();
         })
-        .child(beeFace(m, memberAvatarPath(m, m.lifecycle === "killed"), isCoord ? 34 : 28, { round: 8, avatar: true }))
+        .child(beeSprite(memberAvatarPath(m), isCoord ? 34 : 28, 8))
         .child(
           div()
             .px(5)
@@ -3621,10 +3587,10 @@ export default class SwarmPanel extends View {
                   this.tab = "board";
                   cx.notify();
                 })
-                .child(beeFace(fromMeta, memberAvatarPath(fromMeta, false), 18, { round: 4, avatar: true }))
+                .child(beeSprite(memberAvatarPath(fromMeta), 18, 4))
                 .child(div().text_size(12).font_medium().text_color(c.fg).child(`@${edge.from}`))
                 .child(div().text_size(11).text_color(fresh ? c.blue : c.dim).child("→"))
-                .child(beeFace(toMeta, memberAvatarPath(toMeta, false), 18, { round: 4, avatar: true }))
+                .child(beeSprite(memberAvatarPath(toMeta), 18, 4))
                 .child(div().text_size(12).font_medium().text_color(c.fg).child(`@${edge.to}`))
                 .child(div().flex_1())
                 .child(div().text_size(11.5).text_color(fresh ? c.blue : c.muted).child(`${edge.count}× · #${edge.lastSeq}`));

@@ -71,9 +71,13 @@ function door(id, number, color, status, occupied, t) {
     .when(status === "working", (el) => el.child(box(0, 7, 16, 6, alpha(t.working, "50"), 3).id(`${id}-halo`)))
     .child(box(0, 10, 10, 3, lamp, 1.5).id(`${id}-lamp`)
       .when(status === "blocked", (el) => el.loop("opacity", { from: 0.2, to: 1, period: 600, easing: "linear" })))
-    .child(box(4, 0, 30, 30, darken(color, 0.45), 0).rounded_t(5).rounded_b(2))
-    .child(box(5, 2, 26, 29, color, 0).rounded_t(4).rounded_b(1))
+    .child(box(4, 0, 30, 30, "#0e1124").rounded_t(5).rounded_b(2))
+    .child(box(5, 2, 26, 29, darken(color, 0.53)).rounded_t(4).rounded_b(1))
+    .child(box(8, 3, 2, 23, color, 1))
     .child(div().absolute().top(8).left(Math.round(15 - signSize(number).w / 2)).child(neonSign(`${id}-no`, number, color, 2, { lit: occupied })))
+    .child(box(25, 7, 14, 7, darken(color, 0.73), 1))
+    .child(box(26, 8, 12, 1, darken(color, 0.26)))
+    .child(box(25, 23, 5, 5, "#0e1124", 1))
     .child(box(26, 24, 3, 3, "#e8ba62", 1.5));
 }
 

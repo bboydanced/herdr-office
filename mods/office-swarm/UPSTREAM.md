@@ -115,3 +115,6 @@ asset names, view boxes, avatar tiles, and portrait alignment.
 Local role artwork: the verifier and monitor have dedicated pixel-badge bees
 and member tiles derived from the blue and amber workers, respectively.
 These variants retain the upstream MIT license and portrait alignment.
+
+Swarm now renders the bee and avatar sprites directly, without compositing
+Office portraits. The Office layout continues to use its own staff portraits.

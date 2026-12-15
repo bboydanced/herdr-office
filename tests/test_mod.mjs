@@ -12,7 +12,6 @@ const transformed =
 
 let elements = [];
 let paintedPaths = [];
-let officeFaces = null;
 
 function element(tag = "div") {
   const state = { tag, children: [], id: null };
@@ -99,7 +98,10 @@ const sandbox = {
   View: class {},
   div: () => element("div"),
   svg: () => element("svg"),
-  image: path => { const el = element("image"); el.path = path; return el; },
+  image: path => {
+    assert(!path.startsWith("mods/office-agents/art/"), "Swarm uses bee sprites, never Office portraits");
+    const el = element("image"); el.path = path; return el;
+  },
   PathBuilder: {
     fill: () => makePathBuilder("fill"),
     stroke: w => makePathBuilder("stroke", w),
@@ -122,7 +124,6 @@ const sandbox = {
   neonColor: color => color,
   neonFrame: () => [],
   neonSign: () => element("neon"),
-  shared: key => (key === "office.faces" ? officeFaces : null),
   checking: () => inCheck,
   spaces: () => [{ id: "sp-1", active: true, folder: "/repo", tabs: [{ id: "tb-1", active: true }] }],
   liveAgents: () => [{ address: "t10", space: "sp-1", app: "claude-code", status: "idle", focused: true, program: { name: "Claude Code", icon: "icons/claude.svg" } }],
@@ -262,23 +263,15 @@ assert(elements.some(e => e.id === "hive-hex-coordinator"), "Coordinator Queen B
 assert(elements.some(e => e.id === "hive-hex-e2e-slice"), "Thread hex rendered");
 assert(paintedPaths.length >= 6, `Hive vector hexagons painted via PathBuilder (got ${paintedPaths.length})`);
 
-// Faces: every live bee wears one over its head (the bee stays): the Office's
-// when the member has a desk there, else one from its role.
+// The Hive and member tiles render the unmodified role sprites.
 const painted = () => elements.filter(e => e.tag === "image").map(e => e.path);
-const faceArt = () => painted().filter(p => p.startsWith("mods/office-agents/art/")).map(p => p.slice(23, -4));
-assert(faceArt().includes("manager") && painted().includes("mods/office-swarm/bee-queen.svg"), "the queen bee wears the manager's face");
-assert(faceArt().includes("tester") && painted().includes("mods/office-swarm/bee-worker-verifier.svg"), "the verifier badge stays visible with the tester's face");
-const unseated = new Set(faceArt());
-const desk = ["developer", "designer", "analyst", "writer", "support", "intern"].find(j => !unseated.has(j));
-officeFaces = { t10: "manager", t11: desk };
-elements = [];
-assert.doesNotThrow(() => view.render());
-assert(faceArt().includes(desk), "a member with an Office desk wears the Office's face");
+assert(painted().includes("mods/office-swarm/bee-queen.svg"), "Hive keeps the coordinator sprite");
+assert(painted().includes("mods/office-swarm/bee-worker-verifier.svg"), "Hive keeps the verifier badge");
 view.tab = "members";
 elements = [];
 assert.doesNotThrow(() => view.render());
-assert(faceArt().includes(desk) && painted().some(p => /avatar-worker-\w+\.svg$/.test(p)), "member avatars keep the bee under the face");
-officeFaces = null;
+assert(painted().includes("mods/office-swarm/avatar-queen.svg"), "member tiles keep the queen art");
+assert(painted().includes("mods/office-swarm/avatar-worker-verifier.svg"), "member tiles keep the verifier badge");
 view.tab = "graph";
 
 // Graph tab: Mentions mode + Replay scrubbing (#1 hides future edge #2)

@@ -48,11 +48,14 @@ from `keys.json`). Running `./install.sh` from the repo needs `bash`.
 
 All eight Office roles have distinct pixel-art cues, from the developer's mint
 headphones to the writer's plum glasses. The Boss shares the manager's look,
-with a gold-clipped checklist at work.
+with a gold-clipped checklist at work. The skyline behind the Boss is dimmer
+so the OA sign and plan stand out. Spaces doors use dark inset panels with
+room-color trim, keeping the neon numbers and status lamps.
 
 The Office sidebar has a moonlit mint sprout. In Swarm, stepped queen and
 worker sprites carry their own silhouettes and stripes into the Hive graph
-and member tiles, including when a live portrait is shown over the bee.
+and member tiles without the Office portrait overlay. Office itself keeps the
+role portraits.
 The coordinator wears a crown, the verifier has a check badge, and the
 monitor has an eye badge. Workers keep their color variants; muted sprites
 keep the plain gray art.
