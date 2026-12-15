@@ -11,7 +11,7 @@ import { ART } from "./art/assets.js";
 import { FIELD_H, GROUND_DEPTH, GROUND_PORTS, PANE_PORTAL_PORT, PIPE_MIN_W, SIDEBAR_PORTAL_PORT, WARP_MS, portalPort, portsAt, stagePorts } from "./pipes.js";
 import { aimSpell, isBossSpell, pickSpell, SPELL_NAMES, SPELLS } from "./spells.js";
 
-export const KINDS = ["crab", "cat", "dragon", "whale", "llama", "minimax", "muse"];
+export const KINDS = ["crab", "cat", "dragon", "whale", "llama", "minimax", "muse", "kiro", "openclaw"];
 export const SIGNATURES = /** @type {const} */ ({
   crab: { name: "High Five", color: "#ff9a73", reply: "happy", delay: 0 },
   cat: { name: "Catwalk", color: "#fface8", reply: "pet", delay: 240 },
@@ -19,7 +19,9 @@ export const SIGNATURES = /** @type {const} */ ({
   whale: { name: "Bubble Wash", color: "#8deeff", reply: "jiggle", delay: 360 },
   llama: { name: "Llama Radio", color: "#dfadff", reply: "jiggle", delay: 240 },
   minimax: { name: "Octo Wave", color: "#ef3e4a", reply: "wow", delay: 240 },
-  muse: { name: "Idea Bloom", color: "#87f3cf", reply: "happy", delay: 360 },
+  muse: { name: "Jolly Hello", color: "#f1d2aa", reply: "happy", delay: 360 },
+  kiro: { name: "Peek-a-Boo", color: "#bc9aff", reply: "wow", delay: 720 },
+  openclaw: { name: "Shell Swap", color: "#ff755d", reply: "happy", delay: 360 },
 });
 export const GAP = 6;                         // points between two towers
 export const HOLD = 380;                      // a press held this long, still, is a pet
@@ -143,11 +145,11 @@ const mid = (m) => m.x + box(m).x + box(m).w / 2;
 /** @param {{warpPipes?: boolean}} s @param {*} m */
 const height = (s, m) => (ART.h - 2 - box(m).y) * mascotScale(s, m);
 
-// The stage needs this much height for all four in one tower.
+// The desk stage fits the entire roster in one tower.
 const HEIGHTS = KINDS.map((kind) => ART.h - 2 - ART.species[kind].box.y);
 export const STAGE_H = ART.h + HEIGHTS.reduce((a, b) => a + b, 0) - Math.min(...HEIGHTS);
 // The terminal and panel strips keep room for four in a tower (the original
-// roster) so two more mascots don't make them cover more of what is behind.
+// roster) so new mascots don't make them cover more of what is behind.
 export const STRIP_H = ART.h + HEIGHTS.slice(0, 4).reduce((a, b) => a + b, 0) - Math.min(...HEIGHTS.slice(0, 4));
 
 function makeMascot(kind, now, rand) {
@@ -314,7 +316,7 @@ export function resize(s, width, h, now) {
   s.h = h;
   delete s.charm; // its native flight uses the old stage coordinates
   s.list.forEach((m) => { stop(s, m, now); m.slide = m.fall = false; });
-  if (was < room(s)) { spread(s); return true; }
+  if (was < room(s) || width < room(s)) { spread(s); return true; }
   for (const m of grounded(s)) m.x = clamp((mid(m) * width) / was - box(m).x - box(m).w / 2, lo(m), hi(s, m));
   separate(s, null);
   return true;

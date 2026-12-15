@@ -1,5 +1,6 @@
 // The mascots: a crab (Claude), a cat (Gemini), a robot (Codex), a whale
-// (DeepSeek), a white llama (local LLM), a red octopus (MiniMax Code) and a mint sprout (Muse):
+// (DeepSeek), a white llama (local LLM), a red octopus (MiniMax Code) Jolly (Muse),
+// a moon ghost (Kiro) and a lobster (OpenClaw):
 // on a strip under the terminal of the Office's desk window (office-agents puts
 // this mod there), and in frameless windows over the bottom right of the tab's
 // panes and of the sidebar's Office Agent list, which the copy the Office
@@ -87,7 +88,10 @@ const ACTIVE_SPOTS = "office-mascots.activeSpots";
 const ROSTER = "office-mascots.roster";
 const TRANSIT = (spot) => `office-mascots.transit.${spot}`;
 const SUMMON = "office-mascots.summon";
-const DEFAULT_ROSTER = { crab: "agents", cat: "agents", dragon: "pane", whale: "pane", llama: "agents", minimax: "pane", muse: "agents" };
+const DEFAULT_ROSTER = {
+  crab: "agents", cat: "agents", dragon: "pane", whale: "pane", llama: "agents",
+  minimax: "pane", muse: "agents", kiro: "pane", openclaw: "pane",
+};
 const readShared = (key, fallback) => { try { return JSON.parse(shared(key) ?? "null") ?? fallback; } catch { return fallback; } };
 const normalizeRoster = (raw, active = []) => {
   const out = {};
@@ -654,11 +658,12 @@ export default class Mascots extends View {
     const burst = !shot.transformed || shot.phase === "poof";
     const frogAura = shot.spell === "polymorph" && shot.transformed && shot.phase === "hit";
     const isKiss = shot.spell === "kiss";
+    // Ease the beating heart into its target; the rotating star keeps a steady speed.
+    if (isKiss) flight.easing = "ease-out";
     return [div().id(`mushroom-shot-${shot.id}`).absolute().left(x - 12).top(shot.y - 12).size(24)
       .transition("left", flight)
       .when(!impact, (el) => el
-        .child(div().absolute().left(-6).top(-6).size(36).rounded(18)
-          .bg(fx.glow).border(1).border_color(fx.edge))
+        .child(div().absolute().left(-2).top(-2).size(28).rounded(14).bg(fx.glow))
         .when(isKiss, (e) => e.child(div().absolute().left(trail > 0 ? 15 : -19).top(10).w(26).h(4)
           .rounded(2).bg("#ff75ca66")))
         .child(svg(icon).absolute().left(10 + trail * 18).top(8).size(10).text_color(fx.edge).opacity(0.8))
@@ -691,8 +696,8 @@ export default class Mascots extends View {
         .child(svg(icon).id(`poly-star-c-${shot.id}`).absolute().left(23).top(20).size(7).text_color("#c699ff")
           .loop("opacity", { from: 0.4, to: 1, period: 420 })))
       .when(!impact || burst, (el) => {
-        const s = svg(icon).absolute().left(0).top(0).size(24).text_color(impact ? fx.edge : fx.tint);
-        return el.child(!impact && shot.spell === "polymorph" ? s.spin(600) : s);
+        return el.child(impact ? svg(icon).absolute().left(0).top(0).size(24).text_color(fx.edge)
+          : image(`${DIR}/signature-${isKiss ? "kiss" : "poly"}.webp`).id(`charm-core-${shot.id}`).size(24));
       })];
   }
 
@@ -706,7 +711,7 @@ export default class Mascots extends View {
     const chain = div().id(`lantern-chain-${shot.id}`).absolute().top(shot.y + 1).h(4)
       .w(Math.abs(x - shot.fromX)).transition("width", transfer).opacity(hit ? 0.18 : 1)
       .bg("#297f65").border_t(1).border_color("#8afbc0").overflow_hidden()
-      .children(Array.from({ length: 28 }, (_, i) => div().absolute().left(i * 12).top(2).w(5).h(2).bg("#d6ffdc")));
+      .children(Array.from({ length: Math.min(28, Math.ceil(Math.abs(shot.toX - shot.fromX) / 12)) }, (_, i) => div().absolute().left(i * 12).top(2).w(5).h(2).bg("#d6ffdc")));
     if (shot.dir > 0) chain.left(shot.fromX); else chain.right(this.s.width - shot.fromX);
     const arch = Math.min(56, Math.round(Math.abs(shot.toX - shot.fromX) / 4), Math.max(0, shot.y - 20));
     const up = div().id(`lantern-up-${shot.id}`).absolute().left(0).top(ready ? 0 : -arch).size(w)
@@ -715,7 +720,7 @@ export default class Mascots extends View {
       .transition("top", { duration: M.LANTERN_FLIGHT, easing: "ease-in" });
     const lantern = div().id(`lantern-${shot.id}`).absolute().left(x - w / 2).top(shot.y - h / 2).w(w).h(h)
       .transition("left", transfer).opacity(hit ? 0.45 : 1)
-      .child(up.child(down.child(image(`${DIR}/soul-lantern.svg`).w(w).h(h))))
+      .child(up.child(down.child(image(`${DIR}/signature-lantern.webp`).id(`lantern-fire-${shot.id}`).w(w).h(h))))
       .when(waiting, (el) => el.cursor_pointer().tooltip("Nhặt lồng đèn · kéo đồng đội về")
         .child(div().id(`lantern-glow-${shot.id}`).absolute().left(-3).top(-2).w(w + 6).h(h + 4)
           .border(1).border_color("#9bffc8").bg("#44ff9a28")
@@ -746,7 +751,8 @@ export default class Mascots extends View {
       .transition("left", move)
       .when(pull && shot.grabbed, (el) => el.child(div().absolute().left(1).top(-4).size(30).rounded(15)
         .border(2).border_color("#7cf8ff").bg("#35d6ff33")))
-      .when(!impact, (el) => el.child(image(`${DIR}/rocket-fist-${dirRight ? "r" : "l"}.svg`).w(32).h(24)))
+      .when(!impact, (el) => el.child(image(flight ? `${DIR}/signature-jet-${dirRight ? "r" : "l"}.webp`
+        : `${DIR}/rocket-fist-${dirRight ? "r" : "l"}.svg`).id(`grab-art-${shot.id}`).w(32).h(24)))
       .when(impact, (el) => el
         .child(div().absolute().left(-3).top(-7).size(38).rounded(19)
           .border(2).border_color("#fff09c").bg("#ffbe3b44"))
@@ -766,9 +772,7 @@ export default class Mascots extends View {
     return (shot.hits ?? []).map((/** @type {*} */ hit) => div().id(`spark-hit-${shot.id}-${hit.kind}`).absolute()
       .left(hit.x - 18).top(hit.y - 18).size(36)
       .opacity(fade ? 0 : 1).transition("opacity", { duration: M.SPARK_FADE_MS, easing: "ease-out" })
-      .child(div().absolute().left(0).top(0).size(36).rounded(18).border(2).border_color("#fff4a8").bg("#ffe26a33"))
-      .child(div().absolute().left(6).top(6).size(24).rounded(12).border(1).border_color("#7ff6ff"))
-      .child(svg(`${ICONS}/final-spark.svg`).absolute().left(10).top(10).size(16).text_color("#ffffff")));
+      .child(image(`${DIR}/signature-lux.webp`).id(`spark-flare-${shot.id}-${hit.kind}`).size(36)));
   }
 
   /** @param {*} shot */
@@ -776,11 +780,10 @@ export default class Mascots extends View {
     if (shot.phase !== "flight" && shot.phase !== "hit") return [];
     const fade = shot.phase === "hit";
     return (shot.flashes ?? []).map((/** @type {*} */ hit) => div().id(`arc-hit-${shot.id}-${hit.kind}`).absolute()
-      .left(hit.x - 16).top(hit.y - 16).size(32)
+      .left(hit.x - (shot.toX >= shot.fromX ? 16 : 23)).top(hit.y - 20).size(40)
       .opacity(fade ? 0 : 1).transition("opacity", { duration: M.ARC_FADE_MS, easing: "ease-out" })
-      .child(div().absolute().left(0).top(0).size(32).rounded(16).border(2).border_color("#fff7b8").bg("#ffd44738"))
-      .child(div().absolute().left(5).top(5).size(22).rounded(11).border(1).border_color("#7cf6ff"))
-      .child(svg(`${ICONS}/light-bow.svg`).absolute().left(8).top(8).size(16).text_color("#ffffff")));
+      .child(image(`${DIR}/light-arc-strike-${shot.toX >= shot.fromX ? "r" : "l"}.webp`)
+        .id(`arc-strike-${shot.id}-${hit.kind}`).size(40)));
   }
 
   /** @param {*} shot */
@@ -800,9 +803,10 @@ export default class Mascots extends View {
       const y = flying ? sp.toY : sp.fromY;
       return div().id(`unleash-orb-${shot.id}-${sp.id}`).absolute()
         .left(x - 10).top(y - 10).size(20)
-        .transition("left", flight).transition("top", flight)
+        // Move out horizontally first, then dive into the target as vertical speed builds.
+        .transition("left", { duration: M.UNLEASH_FLIGHT_MS, easing: "ease-out" }).transition("top", flight)
         .opacity(sp.state === "hit" ? 0 : 1).transition("opacity", { duration: 110, easing: "ease-out" })
-        .child(image(`${DIR}/dark-sphere.svg`).w(20).h(20));
+        .child(image(`${DIR}/signature-sphere.webp`).id(`sphere-core-${shot.id}-${sp.id}`).size(20));
     });
     const hits = shot.hits ?? 0;
     const burst = hits > 0 ? [div().id(`unleash-burst-${shot.id}`).absolute()
@@ -833,25 +837,26 @@ export default class Mascots extends View {
 
   /** @param {*} shot */
   lightArc(shot) {
-    const { width } = this.s;
     const ready = shot.phase === "ready", fade = shot.phase === "hit";
     const dirRight = shot.toX >= shot.fromX;
     /** @type {Movement} */
     const glide = { duration: shot.ms, easing: "linear" };
     /** @type {Movement} */
     const alpha = { duration: M.ARC_FADE_MS, easing: "ease-out" };
-    const trail = div().id(`arc-trail-${shot.id}`).absolute().top(shot.y - 7).h(14)
-      .w(ready ? 0 : shot.span).transition("width", glide).rounded(7)
-      .bg("#ffd44733").opacity(fade ? 0 : 0.9).transition("opacity", alpha)
-      .child(div().absolute().left(0).right(0).top(5).h(4).bg("#7cf6ff88"));
-    if (dirRight) trail.left(shot.fromX); else trail.right(width - shot.fromX);
-    const charge = ready ? [div().id(`arc-charge-${shot.id}`).absolute().left(shot.fromX - 13).top(shot.y - 13).size(26)
-      .rounded(13).border(2).border_color("#fff7b8").bg("#ffd44744")
-      .child(svg(`${ICONS}/light-bow.svg`).absolute().left(4).top(4).size(18).text_color("#ffffff"))] : [];
+    // Anchor a short wake to the moving crescent instead of painting across the stage.
+    const tail = Math.min(46, shot.span);
+    const trail = div().id(`arc-trail-${shot.id}`).absolute().top(shot.y - 3).h(6)
+      .left((ready ? shot.fromX : shot.toX) - (dirRight ? tail : 0)).w(tail)
+      .transition("left", glide).rounded(3).bg("#ffd44733")
+      .opacity(ready || fade ? 0 : 0.9).transition("opacity", alpha)
+      .child(div().absolute().left(0).right(0).top(2).h(2).bg("#7cf6ff88"));
+    const charge = ready ? [image(`${DIR}/light-arc-charge.webp`).id(`arc-charge-${shot.id}`).absolute()
+      .left(shot.fromX - 17).top(shot.y - 17).size(34)] : [];
     const crescent = div().id(`arc-crescent-${shot.id}`).absolute()
-      .left((ready ? shot.fromX : shot.toX) - 23).top(shot.y - 27).w(46).h(54)
+      .left((ready ? shot.fromX : shot.toX) - 20).top(shot.y - 24).w(40).h(48)
       .transition("left", glide).opacity(fade ? 0 : 1).transition("opacity", alpha)
-      .child(image(`${DIR}/${dirRight ? "light-arc-r.svg" : "light-arc-l.svg"}`).w(46).h(54));
+      .when(!ready, (el) => el.child(image(`${DIR}/light-arc-flight-${dirRight ? "r" : "l"}.webp`)
+        .id(`arc-blade-${shot.id}`).w(40).h(48)));
     return [trail, ...charge, crescent];
   }
 
@@ -860,11 +865,11 @@ export default class Mascots extends View {
     const aim = shot.phase === "ready", beam = shot.phase === "flight", fade = shot.phase === "hit";
     const dirRight = shot.toX >= shot.fromX;
     const len = Math.max(8, Math.abs(shot.toX - shot.fromX));
-    const glints = Math.min(12, Math.floor(len / 28));
+    const glints = Math.min(6, Math.floor(len / 36));
     const beamLeft = dirRight ? shot.fromX : shot.toX;
-    const outerH = aim ? 6 : beam ? 30 : 6;
-    const midH = aim ? 2 : beam ? 18 : 3;
-    const coreH = aim ? 2 : beam ? 8 : 2;
+    const outerH = beam ? 20 : 4;
+    const midH = beam ? 10 : 2;
+    const coreH = beam ? 4 : 2;
     /** @type {Movement} */
     const shape = { duration: beam ? 100 : 240, easing: beam ? "ease-out" : "ease-in" };
     /** @type {Movement} */
@@ -877,7 +882,7 @@ export default class Mascots extends View {
       .child(div().absolute().left(0).right(0).bottom(0).h(beam ? 2 : 1).bg("#ff7ce0cc"))
       .when(beam && glints > 0, (el) => el.children(Array.from({ length: glints }, (_, i) => {
         const x = (i + 0.5) * len / glints;
-        return div().absolute().left(x).top(i % 2 ? 3 : 24).w(8).h(3).bg(i % 2 ? "#c8ffff" : "#ffbbef");
+        return div().absolute().left(x).top(i % 2 ? 3 : outerH - 5).w(6).h(2).bg(i % 2 ? "#c8ffff" : "#ffbbef");
       })));
     const mid = div().id(`spark-mid-${shot.id}`).absolute().left(beamLeft).top(shot.y - midH / 2).w(len).h(midH)
       .transition("top", shape).transition("height", shape)
@@ -902,7 +907,8 @@ export default class Mascots extends View {
   /** @param {*} shot */
   tidalWave(shot) {
     const { width } = this.s, floor = M.floorHeight(this.s);
-    const h = Math.min(116, floor * 0.85), w = Math.min(230, Math.max(84, width * 0.4));
+    const w = Math.min(184, width, Math.max(68, width * 0.34));
+    const h = Math.round(Math.min(92, floor * 0.75, w * 0.63));
     const ready = shot.phase === "ready", wash = shot.phase === "wash";
     const branches = shot.otherX == null ? [shot.toX] : [shot.toX, shot.otherX];
     return branches.flatMap((toX, index) => {
@@ -918,7 +924,7 @@ export default class Mascots extends View {
       const crest = div().id(`tidal-crest-${shot.id}-${index}`).absolute().top(floor - h)
         .left((ready ? shot.fromX : toX) - w / 2).w(w).h(h).transition("left", glide)
         .opacity(wash ? 0 : 1).transition("opacity", { duration: 250, easing: "ease-out" })
-        .child(image(`${DIR}/${dirRight ? "tidal-crest.svg" : "tidal-crest-l.svg"}`).w(w).h(h));
+        .child(image(`${DIR}/signature-tidal-${dirRight ? "r" : "l"}.webp`).id(`tidal-roll-${shot.id}-${index}`).w(w).h(h));
       return [wake, crest];
     });
   }
@@ -935,7 +941,7 @@ export default class Mascots extends View {
       .child(div().absolute().left(0).right(0).top(8).h(6).rounded(3).bg("#fff3ba66"));
     const gates = [shot.fromX, shot.toX].map((x, i) => div().id(`magic-gate-${shot.id}-${i}`).absolute()
       .left(x - 20).top(floor - 56).w(40).h(58)
-      .child(image(`${DIR}/magic-gate.svg`).absolute().left(0).top(0).w(40).h(58))
+      .child(image(`${DIR}/signature-gate.webp`).id(`gate-orbit-${shot.id}-${i}`).absolute().left(0).top(0).w(40).h(58))
       .child(div().id(`magic-gate-glow-${shot.id}-${i}`).absolute().left(14).top(18).w(12).h(24)
         .bg("#ffdb7738").loop("opacity", { from: 0.25, to: 1, period: 630 })));
     /** @type {Movement} */
@@ -1254,13 +1260,8 @@ export default class Mascots extends View {
           ["r", "l"].map((face) => image(src(kind, clip, face)).w(1).h(1)))),
         ...Object.values(SPELLS).map(({ sprite }) => image(`${DIR}/${sprite}.svg`).w(1).h(1)),
         image(`${ICONS}/polymorph-frog.svg`).w(1).h(1),
-        image(`${DIR}/tidal-crest.svg`).w(1).h(1),
-        image(`${DIR}/tidal-crest-l.svg`).w(1).h(1),
         image(`${DIR}/rocket-fist-r.svg`).w(1).h(1),
         image(`${DIR}/rocket-fist-l.svg`).w(1).h(1),
-        image(`${DIR}/light-arc-r.svg`).w(1).h(1),
-        image(`${DIR}/light-arc-l.svg`).w(1).h(1),
-        image(`${DIR}/dark-sphere.svg`).w(1).h(1),
         ...((this.s.garden || this.s.patrol) ? [image(`${DIR}/item-mushroom.png`).w(1).h(1)] : []),
       ])
       : null;

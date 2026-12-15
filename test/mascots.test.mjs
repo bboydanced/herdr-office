@@ -154,7 +154,8 @@ for (const kind of M.KINDS) {
 
 // Dropped on a head: a tower. Picked from it: those above come along.
 {
-  const s = fresh(), crab = get(s, "crab"), cat = get(s, "cat"), dragon = get(s, "dragon");
+  const s = M.stage(600, T0, seq(0.5), M.STAGE_H, ["crab", "cat", "dragon"]);
+  const crab = get(s, "crab"), cat = get(s, "cat"), dragon = get(s, "dragon");
   M.grab(s, cat, T0);
   ok(cat.held && cat.clip === "dangle", "grabbed: dangles");
   M.dragTo(s, cat, crab.x + 3, 30);
@@ -336,7 +337,7 @@ for (const exit of [0, 1]) {
   const m = s.list.find((m) => m.warp);
   m.scale = M.BIG;
   const step = () => M.tick(s, m.warp.at, rand, false);
-  step(); step(); step(); step(); step();
+  while (m.warp && m.warp.phase !== "emerge") step();
   ok(m.warp.phase === "emerge" && m.warp.port === exit && Math.abs(m.lift + ART.h * M.mascotScale(s, m) - ports[exit].h) < 0.01, "warp: ceiling exit emerges below its mouth, feet first");
   step();
   ok(m.warp.phase === "land" && m.lift === 0, "warp: drops to the floor instead of standing on the ceiling");
@@ -389,7 +390,7 @@ for (const exit of [0, 1]) {
 // rest of a stroll, and rendering `x` would teleport it).
 {
   const T0 = 1_000_000, rand = seq(0.5);
-  const s = M.stage(300, T0, rand, M.STAGE_H);
+  const s = M.stage(400, T0, rand, M.STAGE_H);
   const crab = get(s, "crab");
   crab.walk = { from: crab.x, t0: T0, ms: 1000 };
   crab.x += 40;

@@ -1,8 +1,7 @@
 // The mascots under the Office's desk window terminal (mods/office-mascots):
 // a crab (Claude), a cat (Gemini), a robot (Codex), a whale (DeepSeek), a
-// white llama (local LLM), a red octopus (MiniMax Code) and a mint sprout
-// (Muse), drawn here cell by cell; each keeps its
-// model's colours, so it reads at a glance. tools/build-mascots.mjs plays each
+// white llama (local LLM), a red octopus (MiniMax Code), Jolly (Muse), a
+// moon ghost (Kiro) and a lobster (OpenClaw). tools/build-mascots.mjs plays each
 // clip into an animated WebP. After obsidian-prism's "All Four" companions
 // (github.com/RMvdesi/obsidian-prism, GPL-3.0): the idea and the reactions
 // only, none of its code or art is copied.
@@ -283,32 +282,118 @@ export const SPECIES = {
     idle: { len: 48, blink: [20, 21], flourish: [32, 33, 36, 37] },
   },
   muse: {
-    label: "Sprout",
-    pal: { "#": "#87f3cf", h: "#d3fff1", s: "#35c5ad", k: "#18887e", p: "#ff94a5", w: "#fff7d9", y: "#ffce50", t: "#a7e655" },
-    tiles: { ...gloss, e: "hh##", j: "##ss", q: "ssk.", z: "ss.k", i: "ytts", n: "tyss" },
+    label: "Jolly",
+    // Muse: a cream plush hood, inset face and a long waving arm.
+    pal: { "#": "#f1d2aa", h: "#ffe8c7", s: "#dcb68f", k: "#b78560", w: "#fff0d9", p: "#f7d6bb", o: "#391e18", m: "#885338" },
+    tiles: {
+      a: ".hh#", z: "h.#h", e: "h###", f: "##ss", g: "s#ss", q: "ss.k", j: "ssk.",
+      l: "kpww", r: "pkww", b: "skkw", d: "kswk", n: "wpks", i: "pwsk", t: "ppkk",
+      B: "kwkw", T: "wkwk", H: "##kk", E: "wwoW", D: "oopp", u: "mwwm", v: "wmmw",
+    },
+    faceRows: 3,
+    face(body, x, y, o) {
+      if (!o.eyes || o.eyes === "open") {
+        for (const eye of [x, x + 5]) {
+          body[y][eye] = "E";
+          body[y + 1][eye] = "D";
+        }
+      }
+      if (o.mouth === "o") body[y + 1].splice(x + 2, 2, "o", "o");
+      else body[y + 1].splice(x + 2, 2, "u", "v");
+    },
     body: [
-      ".......itt....",
-      "....ttsnt.....",
-      ".....nsk......",
-      "....heeee#....",
-      "..hh#######s..",
-      "..h########s..",
-      ".h##########s.",
-      ".s#C######C#s.",
-      "..s##wwww##s..",
-      "...sjjyyjjs...",
+      ".....aheehz...",
+      "....a#HHHH#z..",
+      "...hblwwwwrd#.",
+      "...#BwwwwwwT#.",
+      "...s#ntttti##.",
+      "..a#s######e#.",
+      ".a#s####e###kz",
+      ".#ks######h#k#",
+      ".qjq#######jqj",
+      "....qgffffj...",
     ],
     variants: {
-      flourish: ["......YY......", "....itYYtn....", ".....nsk......"],
+      flourish: [
+        null, null, "az.hblwwwwrd#.", "##.#BwwwwwwT#.", "s##s#ntttti##.",
+        ".ss########e#.", "...s####e###kz", "...s######h#k#", "...q#######jqj",
+      ],
+      wave: [
+        null, ".az.a#HHHH#z..", ".##hblwwwwrd#.", ".###BwwwwwwT#.", ".s##sntttti##.",
+        "..s########e#.", "...s####e###kz", "...s######h#k#", "...q#######jqj",
+      ],
     },
     legs: {
-      stand: ["....zq..zq...."],
-      a: ["...zq...zq...."],
-      b: ["....zq...zq..."],
-      dangle: ["....ss..ss....", "....zq..zq...."],
+      stand: ["....s##.s##...", "....qfj.qfj..."],
+      a: ["....s##.s##...", "...qfj..qfj..."],
+      b: ["....s##.s##...", "....qfj..qfj.."],
+      dangle: ["....s##.s##...", "...qfj...qfj.."],
     },
-    eyes: { x: [4, 9], y: 5 }, squash: 4,
+    eyes: { x: [5, 10], y: 2 }, squash: 7,
     idle: { len: 48, blink: [16, 17], flourish: [32, 33, 34, 35] },
+  },
+  kiro: {
+    label: "Moon Ghost",
+    pal: { "#": "#e9dcff", h: "#fffaff", s: "#bc9aff", k: "#8460db", p: "#ff98cd", y: "#ffce55" },
+    tiles: {
+      ...gloss, e: ".hhh", f: "h.hh", g: "hh##", t: "##ss", j: "ssk.", u: "ss.k",
+      x: "#yyy", v: "y###", n: "yy#y", i: "#yy#",
+    },
+    body: [
+      ".....ehhhf....",
+      "....hg#xvgh...",
+      "...h###ni##s..",
+      "..h#########s.",
+      "..h#########s.",
+      "..#C######C#s.",
+      ".eh#########sf",
+      ".ss#########sk",
+      "..sttttttttts.",
+      ".sujsujsujsuj.",
+    ],
+    variants: {
+      flourish: [null, null, null, null, null, ".e#C######C#sf", ".sh#########sk", "..s#########s.", null, "..ujssujssuj.."],
+    },
+    legs: { stand: [], a: [], b: [], dangle: [] },
+    eyes: { x: [5, 10], y: 3 }, squash: 7,
+    idle: { len: 48, blink: [14, 15], flourish: [30, 31, 32, 33] },
+  },
+  openclaw: {
+    label: "Lobster",
+    // Curved feelers, separated pincers and a three-lobed tail fan.
+    pal: { "#": "#ff4139", s: "#d82332", k: "#981531", h: "#ff8272", p: "#ffb49a", y: "#ffcd58", o: "#131827", c: "#58f5de" },
+    tiles: {
+      ...gloss, L: "#ooc", D: "o#co", e: ".ph#", f: "p.h#", j: "##ss", t: "sskk",
+      x: "..##", v: "#..#", u: ".##.", q: "#.#.", z: ".#.#", n: "hh##", g: "##s.", i: "##.s",
+      m: ".h.#", w: "h.#.", r: "..ss", b: "ss..",
+    },
+    body: [
+      "...xv....ux...",
+      ".....q..z.....",
+      "....ehnnnf....",
+      "e..eh#####f..f",
+      "#.w########m.#",
+      "###s######s###",
+      "sjjs######sjjs",
+      ".ks.sjjjjs.sk.",
+      "...rbs##sbr...",
+      "....rtjjtr....",
+    ],
+    variants: {
+      flourish: [
+        "..xv......ux..", "....v....u....", "e...ehnnnf...f", "#.weh#####fm.#",
+        "###s######s###", "sjj########jjs", ".kss######ssk.", "....sjjjjs....",
+      ],
+      gold: [null, null, "....eyyyyf....", "e..eyyyyyyf..f", null, null, "sjjsyyyyyysjjs", ".ks.syyyys.sk."],
+    },
+    legs: {
+      stand: ["....en##nf....", "....igttig...."],
+      a: ["...en##nf.....", "...igttig....."],
+      b: [".....en##nf...", ".....igttig..."],
+      dangle: [".....s##s.....", "....igjjig...."],
+    },
+    eyes: { x: [4, 9], y: 4 }, squash: 8,
+    idle: { len: 48, blink: [18, 19], flourish: [30, 31, 34, 35] },
   },
 };
 
@@ -400,10 +485,20 @@ const SPECIAL = {
     eyes: t < 2 ? "closed" : "happy", mouth: t >= 2 ? "smile" : undefined,
     sym: t >= 2 ? { k: "note", y: t % 4 < 2 ? 1 : 0 } : undefined,
   })),
+  kiro: () => range(12).map((t) => ({
+    dy: [0, 1, 2, 3, 3, 3, 3, 3, 2, 1, 0, 0][t],
+    variant: "flourish", eyes: t < 3 ? "closed" : "happy", mouth: "smile",
+    fx: t >= 3 && t < 6 ? (g) => g.forEach((row) => row.fill(".")) : undefined,
+    sym: t >= 3 && t < 9 ? twinkle(t, 2) : undefined,
+  })),
+  openclaw: () => range(12).map((t) => ({
+    squash: t < 2, dy: t >= 2 && t < 8 ? 1 : 0, eyes: t < 2 ? "closed" : "happy",
+    variant: t >= 3 && t < 9 ? "gold" : "flourish", sym: t >= 3 ? twinkle(t, 0) : undefined,
+  })),
   muse: () => range(12).map((t) => ({
-    squash: t < 3, eyes: t < 3 ? "closed" : "happy",
-    variant: t >= 3 ? "flourish" : undefined, dy: t >= 3 && t < 7 ? 2 : 0,
-    mouth: t >= 3 ? "smile" : undefined, sym: t >= 3 ? twinkle(t, 0) : undefined,
+    squash: t === 0 || t === 11, eyes: t === 10 ? "blink" : "open",
+    variant: t > 0 && t < 11 ? (t % 4 < 2 ? "flourish" : "wave") : undefined,
+    sym: t >= 2 && t < 10 ? { k: "heart", y: t < 6 ? 1 : 0 } : undefined,
   })),
   minimax: () => range(12).map((t) => ({
     variant: t % 6 >= 3 ? "flourish" : undefined, squash: t % 6 === 1,
