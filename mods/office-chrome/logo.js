@@ -13,22 +13,31 @@ export function logo(size = 32) {
     const el = div().absolute().left(L).top(T).w(Math.max(1, q(x + w) - L)).h(Math.max(1, q(y + h) - T)).bg(c).rounded(q(rad));
     return line ? el.border(1).border_color(line) : el;
   };
+  const CYAN = "#7fe3f0", NIGHT = "#121633";
   const parts = [
     r(0, 0, 16, 16, "#1d2245", 4, "#9d8cf0"),
-    // The window, its moon and a lit city; a plant on the left.
-    r(9, 1.5, 5.5, 5.5, "#121633", 0.5, "#3a4170"), r(12, 2.25, 1.5, 1.5, "#f3e8c0", 0.75),
-    r(9.5, 4, 2, 2.5, "#2a3262"), r(11.5, 4.75, 2.5, 1.75, "#2a3262"),
-    ...[[10, 4.5], [10.5, 5.5], [12, 5.25], [13, 5.75]].map(([x, y]) => r(x, y, 0.5, 0.5, "#e9c45a")),
-    r(1, 8.5, 3, 3, "#5fb565", 1.25, "#3c8a4c"), r(1.5, 11.25, 2, 2.25, "#d9844f", 0.4),
-    // The chibi: hair, face, suit.
-    r(4.25, 4.5, 7.5, 7, SKIN, 2.25, "#b07f66"),
-    r(4, 3.75, 8, 3, HAIR, 1.5), r(4, 5, 1.5, 3, HAIR, 0.6), r(10.5, 5, 1.5, 3, HAIR, 0.6), r(6, 5.5, 3, 1.25, HAIR, 0.5),
-    r(6, 8, 1, 1.5, INK, 0.5), r(9, 8, 1, 1.5, INK, 0.5), r(6, 8, 0.5, 0.5, "#ffffff"), r(9, 8, 0.5, 0.5, "#ffffff"),
-    r(5, 9.75, 1.25, 0.75, "#f29a9a"), r(9.75, 9.75, 1.25, 0.75, "#f29a9a"), r(7.5, 10, 1, 0.5, "#7a3b3b"),
-    r(4, 11.25, 8, 4, SUIT, 1.5), r(7, 11.25, 2, 1, "#fbf7ef", 0.4), r(7.75, 11.75, 0.5, 2, "#e6b94e"),
-    // The laptop in front, its lid lit, on the desk's edge.
-    r(4, 12.25, 8, 2.75, "#c9cfe0", 0.5, "#7d86a6"), r(7.5, 13.25, 1, 1, "#8aadf4", 0.5),
-    r(3, 14.25, 10, 0.75, "#e0b07a", 0.3),
+    // Night shift: a crescent above the skyline and a sprout by the desk.
+    r(9, 1.5, 5.5, 5.5, NIGHT, 0.5, "#3a4170"),
+    r(12, 2.5, 2, 2, "#f3e8c0", 1), r(11.5, 2, 2, 2, NIGHT, 1),
+    r(12, 4.5, 2, 2, "#353e72"),
+    r(12.5, 5, 0.5, 0.5, "#e9c45a"), r(13.5, 5.5, 0.5, 0.5, "#e9c45a"),
+    r(1, 9.5, 1.5, 1.5, "#a6da95", 0.5), r(2, 10.5, 1.5, 1, "#65bea6", 0.5),
+    r(2, 11, 0.5, 1, "#65bea6"),
+    r(1.5, 12, 2, 2, "#d9844f", 0.5),
+    // A cyan headset around the chibi's chestnut fringe.
+    r(3.5, 2.5, 9, 7, CYAN, 3), r(4, 3, 8, 7.5, HAIR, 2.5),
+    r(4.5, 5.5, 7, 6.5, SKIN, 2),
+    r(4, 4.5, 4, 2, HAIR, 0.5), r(5, 6, 1.5, 1, HAIR),
+    r(7, 4, 2, 2, HAIR), r(9, 4.5, 2.5, 2.5, HAIR, 0.5),
+    r(5.5, 4, 2, 0.5, "#b97a50"),
+    ...[3, 11.5].map((x) => r(x, 7, 1.5, 3, CYAN, 0.5, "#4594b7")),
+    ...[6, 9].flatMap((x) => [r(x, 7.5, 1, 2, INK), r(x, 7.5, 0.5, 0.5, "#ffffff")]),
+    r(5, 9.5, 1.5, 0.5, "#f29a9a"), r(9.5, 9.5, 1.5, 0.5, "#f29a9a"),
+    r(7.5, 10, 1, 0.5, "#7a3b3b"), r(3.5, 11.5, 9, 3, SUIT, 1),
+    // A tiny >_ prompt on the laptop lid.
+    r(4, 11, 8, 4, "#353e72", 0.5, "#8aadf4"),
+    ...[[6, 12], [6.5, 12.5], [6, 13]].map(([x, y]) => r(x, y, 0.5, 0.5, CYAN)),
+    r(7.5, 13, 2, 0.5, CYAN), r(3, 14, 10, 1, "#e0b07a", 0.5),
   ];
   return div().relative().size(size).flex_none().children(parts);
 }

@@ -8,11 +8,10 @@ const source = readFileSync(sourcePath, "utf8");
 const transformed =
   source
     .replace(/^import[\s\S]*?from\s+["'][^"']+["'];\n/gm, "")
-    .replace("export default class SwarmPanel", "class SwarmPanel") + "\nSwarmPanel;";
+    .replace("export default class SwarmPanel", "class SwarmPanel") + "\n({ SwarmPanel, memberAvatarPath, memberBeePath });";
 
 let elements = [];
 let paintedPaths = [];
-let officeFaces = null;
 
 function element(tag = "div") {
   const state = { tag, children: [], id: null };
@@ -23,6 +22,7 @@ function element(tag = "div") {
       if (prop === "children") return list => { if (Array.isArray(list)) target.children.push(...list.filter(x => x != null)); return proxy; };
       if (prop === "id") return id => { target.id = id; return proxy; };
       if (prop === "range_style") return fn => { fn(element("range")); return proxy; };
+      if (prop === "on_click") return fn => { target.click = fn; return proxy; };
       return () => proxy;
     },
   });
@@ -77,6 +77,7 @@ let inCheck = true;
 const executions = [];
 let mockTerminals = [];
 let mockPanes = [];
+let mockLiveAgents = [{ address: "t10", space: "sp-1", app: "claude-code", status: "idle", focused: true, program: { name: "Claude Code", icon: "icons/claude.svg" } }];
 let mockResponse = {
   code: 0,
   stdout: JSON.stringify({ ok: true, data: { swarms: [], active: null, installed_agents: [] } }),
@@ -99,7 +100,10 @@ const sandbox = {
   View: class {},
   div: () => element("div"),
   svg: () => element("svg"),
-  image: path => { const el = element("image"); el.path = path; return el; },
+  image: path => {
+    assert(!path.startsWith("mods/office-agents/art/"), "Swarm uses bee sprites, never Office portraits");
+    const el = element("image"); el.path = path; return el;
+  },
   PathBuilder: {
     fill: () => makePathBuilder("fill"),
     stroke: w => makePathBuilder("stroke", w),
@@ -122,10 +126,9 @@ const sandbox = {
   neonColor: color => color,
   neonFrame: () => [],
   neonSign: () => element("neon"),
-  shared: key => (key === "office.faces" ? officeFaces : null),
   checking: () => inCheck,
   spaces: () => [{ id: "sp-1", active: true, folder: "/repo", tabs: [{ id: "tb-1", active: true }] }],
-  liveAgents: () => [{ address: "t10", space: "sp-1", app: "claude-code", status: "idle", focused: true, program: { name: "Claude Code", icon: "icons/claude.svg" } }],
+  liveAgents: () => mockLiveAgents,
   panes: () => mockPanes,
   terminals: () => mockTerminals,
   theme: () => new Proxy({}, { get: (_t, prop) => (prop === "background" || prop === "surface" ? "#0e1013" : "#223344") }),
@@ -147,7 +150,19 @@ const sandbox = {
 };
 sandbox.globalThis = sandbox;
 
-const SwarmPanel = vm.runInNewContext(transformed, sandbox, { filename: sourcePath });
+const { SwarmPanel, memberAvatarPath, memberBeePath } = vm.runInNewContext(transformed, sandbox, { filename: sourcePath });
+
+for (const role of ["verifier", "monitor"]) {
+  const member = { name: role, role, lifecycle: "active" };
+  for (const [pick, kind] of [[memberBeePath, "bee"], [memberAvatarPath, "avatar"]]) {
+    const path = pick(member);
+    assert.equal(path, `mods/office-swarm/${kind}-worker-${role}.svg`, `${role} uses its pixel badge`);
+    assert.match(readFileSync(new URL(`../${path}`, import.meta.url), "utf8"), /shape-rendering="crispEdges"/);
+    assert.equal(pick(member, true), `mods/office-swarm/${kind}-worker-muted.svg`, "muted art falls back without a badge");
+    assert.equal(pick({ name: "coordinator", role: "coordinator" }), `mods/office-swarm/${kind}-queen.svg`);
+    assert.match(pick({ name: "test-worker", role: "worker" }), /worker-(amber|blue|emerald|violet)\.svg$/);
+  }
+}
 
 // 1. Check mode MUST produce zero exec calls, zero timers, zero background spawns
 const checkCx = {
@@ -250,23 +265,15 @@ assert(elements.some(e => e.id === "hive-hex-coordinator"), "Coordinator Queen B
 assert(elements.some(e => e.id === "hive-hex-e2e-slice"), "Thread hex rendered");
 assert(paintedPaths.length >= 6, `Hive vector hexagons painted via PathBuilder (got ${paintedPaths.length})`);
 
-// Faces: every live bee wears one over its head (the bee stays): the Office's
-// when the member has a desk there, else one from its role.
+// The Hive and member tiles render the unmodified role sprites.
 const painted = () => elements.filter(e => e.tag === "image").map(e => e.path);
-const faceArt = () => painted().filter(p => p.startsWith("mods/office-agents/art/")).map(p => p.slice(23, -4));
-assert(faceArt().includes("manager") && painted().includes("mods/office-swarm/bee-queen.svg"), "the queen bee wears the manager's face");
-assert(faceArt().includes("tester") && painted().some(p => /bee-worker-\w+\.svg$/.test(p)), "the verifier bee wears the tester's face");
-const unseated = new Set(faceArt());
-const desk = ["developer", "designer", "analyst", "writer", "support", "intern"].find(j => !unseated.has(j));
-officeFaces = { t10: "manager", t11: desk };
-elements = [];
-assert.doesNotThrow(() => view.render());
-assert(faceArt().includes(desk), "a member with an Office desk wears the Office's face");
+assert(painted().includes("mods/office-swarm/bee-queen.svg"), "Hive keeps the coordinator sprite");
+assert(painted().includes("mods/office-swarm/bee-worker-verifier.svg"), "Hive keeps the verifier badge");
 view.tab = "members";
 elements = [];
 assert.doesNotThrow(() => view.render());
-assert(faceArt().includes(desk) && painted().some(p => /avatar-worker-\w+\.svg$/.test(p)), "member avatars keep the bee under the face");
-officeFaces = null;
+assert(painted().includes("mods/office-swarm/avatar-queen.svg"), "member tiles keep the queen art");
+assert(painted().includes("mods/office-swarm/avatar-worker-verifier.svg"), "member tiles keep the verifier badge");
 view.tab = "graph";
 
 // Graph tab: Mentions mode + Replay scrubbing (#1 hides future edge #2)
@@ -293,7 +300,171 @@ view.drawer = null;
 view.replaySeq = null;
 view.tab = "overview";
 
-// 3. Hidden embedded side-panel skips timer polling while visible overlay polls
+// 3. Managed engine presets guard both visible choices and command submission.
+const preset = new SwarmPanel();
+preset.init({}, checkCx);
+const fixture = structuredClone(view.detail);
+const installed = Object.fromEntries(["codex", "pi", "claude", "antigravity", "grok"].map(key => [key, { key, installed: true }]));
+const presetJobs = [];
+const presetCx = { notify() {}, stop_propagation() {}, timer: { after() {} }, spawn(fn) { presetJobs.push(fn); } };
+const inspect = () => { elements = []; preset.render(); };
+const find = id => elements.find(e => e.id === id);
+const choices = prefix => elements.filter(e => e.id?.startsWith(prefix) && !e.id.endsWith("-availability")).map(e => e.id);
+const click = id => {
+  assert.equal(typeof find(id)?.click, "function", `${id} is clickable`);
+  find(id).click(null, presetCx);
+};
+const assertNoCommand = message => assert.equal(presetJobs.length, 0, message);
+const submit = async () => {
+  assert.equal(presetJobs.length, 1);
+  await presetJobs.shift()(presetCx);
+  return Array.from(executions.at(-1).args.slice(1));
+};
+const option = (args, key) => args[args.indexOf(key) + 1];
+preset.refresh = () => {};
+preset.detail = fixture;
+mockResponse = {
+  code: 0, stderr: "",
+  stdout: JSON.stringify({ ok: true, data: { ...fixture, added: [{ name: "new-worker" }] } }),
+};
+
+Object.assign(mockLiveAgents[0].program, { key: "claude", name: "Claude (Work)" });
+mockLiveAgents.push(
+  { address: "t-pi", space: "sp-1", app: "pi", program: { key: "pi", name: "Pi" }, focused: true },
+  { address: "t-pi-label", space: "sp-1", app: null, program: { key: "pi", name: "Codex" } },
+  { address: "t-unknown", space: "sp-1", program: { name: "Unknown agent" } },
+  { address: "t-antigravity", space: "sp-1", app: "antigravity", program: { key: "antigravity", name: "Codex" } },
+  { address: "t-conflict", space: "sp-1", app: "claude-code", program: { key: "codex", name: "Claude Code" } },
+  { address: "t-away", space: "different-space", app: "claude" },
+  { address: "t-codex", space: "sp-1", app: "openai-codex", program: { key: "agent", name: "openai-codex" } },
+  { address: "t-codex-key", space: "sp-1", app: null, program: { key: "codex", name: "Codex (Review)" } },
+  { address: "t-legacy", space: "sp-1", program: { name: "Claude Code" } },
+);
+preset.knownAgents = Object.values(installed);
+preset.openNewSwarmDrawer(presetCx);
+assert.equal(preset.coordMode, "spawn", "the default is a managed coordinator, not a focused terminal");
+inspect();
+assert.deepEqual(choices("coord-ag-"), ["coord-ag-claude", "coord-ag-codex"]);
+preset.swarmTitleInput.set_value("Policy Test");
+click("btn-create-swarm");
+let args = await submit();
+assert.equal(option(args, "--coordinator-agent"), "claude", "Claude Code wins even when detected after Codex");
+assert(!args.includes("--coordinator-address"));
+
+preset.knownAgents = [installed.pi, installed.codex, installed.antigravity];
+preset.openNewSwarmDrawer(presetCx);
+preset.swarmTitleInput.set_value("Codex fallback");
+inspect();
+assert(!find("coord-ag-claude").click, "an absent allowed engine cannot be picked");
+click("btn-create-swarm");
+assert.equal(option(await submit(), "--coordinator-agent"), "codex");
+
+preset.knownAgents = [installed.pi, installed.antigravity];
+preset.openNewSwarmDrawer(presetCx);
+preset.swarmTitleInput.set_value("No managed coordinator");
+inspect();
+assert(find("coord-ag-availability").children.some(t => /Install Claude Code or Codex/.test(t)));
+assert(!find("btn-create-swarm").click);
+preset.submitCreateSwarm(presetCx);
+assertNoCommand("must not launch Pi or Antigravity as coordinator, nor silently fall back to manual");
+click("coord-mode-existing");
+inspect();
+assert.deepEqual(choices("pick-existing-"), ["pick-existing-t10", "pick-existing-t-codex", "pick-existing-t-codex-key", "pick-existing-t-legacy"]);
+for (const invalid of ["t-pi", "t-pi-label", "t-unknown", "t-away", "t-antigravity", "t-conflict", "retired-terminal"]) {
+  preset.coordAddress = invalid;
+  preset.submitCreateSwarm(presetCx);
+  assertNoCommand(`binding ${invalid} must fail at submission`);
+}
+click("pick-existing-t-codex");
+inspect();
+click("btn-create-swarm");
+args = await submit();
+assert.equal(option(args, "--coordinator-address"), "t-codex");
+assert.equal(option(args, "--coordinator-agent"), "codex");
+assert(args.includes("--wake-coordinator"), "explicit binding still wakes its coordinator");
+
+preset.openNewSwarmDrawer(presetCx);
+preset.swarmTitleInput.set_value("Claude with a custom program label");
+inspect();
+click("coord-mode-existing");
+inspect();
+click("pick-existing-t10");
+inspect();
+click("btn-create-swarm");
+args = await submit();
+assert.equal(option(args, "--coordinator-address"), "t10");
+assert.equal(option(args, "--coordinator-agent"), "claude");
+assert(args.includes("--wake-coordinator"));
+
+preset.openNewSwarmDrawer(presetCx);
+preset.swarmTitleInput.set_value("Explicit manual mode");
+inspect();
+click("coord-mode-human");
+inspect();
+click("btn-create-swarm");
+assert.equal(option(await submit(), "--coordinator-agent"), "human");
+
+preset.knownAgents = [installed.codex, installed.pi, installed.antigravity];
+for (const role of ["worker", "verifier", "monitor"]) {
+  preset.openAddMemberDrawer(role, presetCx);
+  preset.memberNameInput.set_value(`new-${role}`);
+  preset.memberBriefInput.set_value("Work on this slice.");
+  inspect();
+  assert.deepEqual(choices("mem-ag-"), ["mem-ag-claude", "mem-ag-pi"]);
+  assert(!find("mem-ag-claude").click);
+  preset.newMemberAgent = "codex";
+  preset.submitAddMember(presetCx);
+  assertNoCommand(`${role} cannot start with Codex`);
+  click("mem-ag-pi");
+  click("btn-spawn-member");
+  args = await submit();
+  assert.equal(option(args, "--agent"), "pi");
+  assert.equal(option(args, "--role"), role);
+}
+
+preset.knownAgents = Object.values(installed);
+const legacy = fixture.members.find(m => m.name === "verifier");
+Object.assign(legacy, { state: "stopped", terminal_address: null });
+const activeWorker = fixture.members.find(m => m.name === "api-worker");
+Object.assign(activeWorker, { state: "stopped", terminal_address: null });
+preset.detail = fixture;
+preset.tab = "members";
+preset.foldedRetired = false;
+inspect();
+assert(find("mem-card-verifier"), "legacy Antigravity member remains visible");
+assert(find("act-revive-unavailable-verifier"));
+assert(!find("act-revive-verifier"), "legacy engine is not revived");
+preset.memberAction("revive", legacy, presetCx);
+assertNoCommand("cannot revive an unsupported stored engine");
+click("act-revive-api-worker");
+assert.deepEqual(await submit(), ["revive", "--swarm", fixture.swarm.swarm_id, "--member", "api-worker"]);
+
+preset.detail = fixture;
+inspect();
+click("act-switch-verifier");
+inspect();
+assert.deepEqual(choices("sw-ag-"), ["sw-ag-claude", "sw-ag-pi"]);
+preset.switchAgent = "antigravity";
+preset.submitSwitchEngine(presetCx);
+assertNoCommand("cannot switch to Antigravity");
+click("sw-ag-claude");
+click("btn-confirm-switch");
+assert.equal(option(await submit(), "--agent"), "claude");
+assert.equal(legacy.agent_key, "antigravity", "opening and submitting does not mutate the legacy snapshot");
+
+preset.detail = fixture;
+const coordinator = fixture.members.find(m => m.role === "coordinator");
+preset.memberAction("switch", coordinator, presetCx);
+inspect();
+assert.deepEqual(choices("sw-ag-"), ["sw-ag-claude", "sw-ag-codex"]);
+preset.switchAgent = "pi";
+preset.submitSwitchEngine(presetCx);
+assertNoCommand("cannot switch a coordinator to Pi");
+click("sw-ag-codex");
+click("btn-confirm-switch");
+assert.equal(option(await submit(), "--agent"), "codex");
+
+// 4. Hidden embedded side-panel skips timer polling while visible overlay polls
 inCheck = false;
 const spawned = [];
 const timers = [];
@@ -317,4 +488,4 @@ const beforeOverlay = spawned.length;
 timers[1](liveCx);
 assert.equal(spawned.length, beforeOverlay + 1, "visible overlay refreshes on timer");
 
-console.log("GPUI Swarm mod tests passed: zero-side-effect check, Overview/Board/Members/Hive+Mentions+Replay, PathBuilder vector painting, Docs/Switch/Diff drawers, and poll gating.");
+console.log("GPUI Swarm mod tests passed: zero-side-effect check, Overview/Board/Members/Hive+Mentions+Replay, PathBuilder vector painting, drawers, managed engine presets, and poll gating.");

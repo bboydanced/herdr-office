@@ -44,7 +44,35 @@ terminal-browser for in-pane links, and Python 3 for the Swarm panel (without
 it the Swarm tab is hidden and the installer skips merging the Swarm shortcuts
 from `keys.json`). Running `./install.sh` from the repo needs `bash`.
 
+## Office Swarm roles
+
+Start new Office Swarms in Herdr with **Claude Code** (the preferred
+coordinator) or **Codex**. Choose **Claude Code** or **Pi** for workers and the
+verifier. Give the verifier its own terminal and the verifier role; naming a
+worker `verifier` does not make it one.
+
+Pi can participate in a swarm started by a coordinator. Its Office companion
+can open the Swarm board, but it does not start a new swarm from Pi.
+Antigravity can continue using its own Swarm; Office does not change that setup.
+Existing Office Swarms remain visible, including those created with other
+agent engines.
+
 ## What you see
+
+All eight Office roles have distinct pixel-art cues, from the developer's mint
+headphones to the writer's plum glasses. The Boss shares the manager's look,
+with a gold-clipped checklist at work. The skyline behind the Boss is dimmer
+so the OA sign and plan stand out. Spaces doors use dark inset panels with
+room-color trim, keeping the neon numbers and status lamps.
+
+The Office sidebar has a moonlit mint sprout. In Swarm, stepped queen and
+worker sprites carry their own silhouettes and stripes into the Hive graph
+and member tiles without the Office portrait overlay. Office itself keeps the
+role portraits.
+The coordinator wears a crown, the verifier has a check badge, and the
+monitor has an eye badge. Workers keep their color variants; muted sprites
+keep the plain gray art.
+[See the Swarm role art at a glance](art-preview/swarm-roles.png).
 
 - **Theme `office-night`** (`themes/office-night.json`): a pastel night with
   rounded corners and thin steel frames. Amber is kept for what is yours right
@@ -60,7 +88,7 @@ from `keys.json`). Running `./install.sh` from the repo needs `bash`.
   hidden. Regenerate
   its art with `python3 tools/build-aurora.py` (`--stills` for just the PNGs).
 - **Sidebar:** on top the **Office Agent** logo (`mods/office-chrome/logo.js`,
-  a chibi at a laptop in a night office, drawn in blocks), then two parts:
+  a chibi in cyan headphones at a laptop in a night office, drawn in blocks), then two parts:
   - **Spaces, the room directory:** a row per space. Its door in the
     space's colour with the room number (`01`, `02`… in Spaces order; a
     worktree's room has none, and Spaces keeps those last in Herdr's order so

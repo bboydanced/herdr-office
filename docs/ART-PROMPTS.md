@@ -42,14 +42,14 @@ Cute pastel chibi character bust in the style of a voxel / pixel art office game
 ## Portraits: one per role
 
 ```
-manager: neat brown hair with a side part, slate-blue suit, white collar, gold tie.
+manager: copper-highlighted side part, slate-blue lapels, white collar, and gold tie.
 developer: messy dark-brown hair, mint over-ear headphones, peach and cream striped tee.
-designer: long pastel-pink hair with a small yellow clip, lilac sweater, a gold necklace.
-analyst: blonde ponytail with a pink scrunchie, light blue half-rim glasses, sky-blue button shirt.
-writer: short silver-grey hair, light half-rim glasses, cream cardigan over a brown shirt.
-tester: big curly brown afro, warm brown skin, pastel mustard tee with a tiny bug print.
-support: long auburn hair, a grey headset with a short mic, coral polo.
-intern: brown hair under a light blue cap, freckles, yellow polo.
+designer: long pastel-pink hair with a golden cross-shaped clip, lilac sweater, and gold pendant.
+analyst: blonde ponytail with a pink scrunchie, rounded blue glasses, sky-blue button shirt.
+writer: short silver-grey hair, rectangular plum glasses and a cream cardigan.
+tester: big curly brown afro, warm brown skin, caramel curl highlights and a mustard tee with a small badge.
+support: long auburn hair, a one-sided slate headset with a blue ear pad and short mic, coral polo.
+intern: brown hair under a light-blue cap with a stepped brim, freckles, yellow polo.
 ```
 
 ## Tab icons

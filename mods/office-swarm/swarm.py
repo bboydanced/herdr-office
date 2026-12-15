@@ -272,6 +272,7 @@ CREATE TABLE IF NOT EXISTS swarms (
     repo_main TEXT,
     status TEXT NOT NULL DEFAULT 'active',
     coordinator_address TEXT,
+    verification_after_seq INTEGER NOT NULL DEFAULT 0,
     created_at REAL NOT NULL,
     updated_at REAL NOT NULL
 );
@@ -366,6 +367,14 @@ def connect_db():
         cols = {r["name"] for r in conn.execute("PRAGMA table_info(members)").fetchall()}
         if "thread_id" not in cols:
             conn.execute("ALTER TABLE members ADD COLUMN thread_id TEXT NOT NULL DEFAULT ''")
+        cols = {r["name"] for r in conn.execute("PRAGMA table_info(swarms)")}
+        if "verification_after_seq" not in cols:
+            # Recheck under the write lock so concurrent CLI opens can migrate safely.
+            conn.execute("BEGIN IMMEDIATE")
+            cols = {r["name"] for r in conn.execute("PRAGMA table_info(swarms)")}
+            if "verification_after_seq" not in cols:
+                conn.execute("ALTER TABLE swarms ADD COLUMN verification_after_seq INTEGER NOT NULL DEFAULT 0")
+            conn.commit()
         yield conn
         conn.commit()
     except Exception:
@@ -1023,9 +1032,8 @@ def build_worker_bootstrap_prompt(
     role_guide = {
         "verifier": (
             "You are a VERIFIER. Read `.office-swarm/CONTEXT.md` and worker handoffs in `.office-swarm/handoffs/*.md`, inspect diffs/branches, run tests, and do NOT rubber-stamp. "
-            "Report issues on the board mentioning the responsible `@worker`, mark your verification task done with "
-            f"`{cli} task --swarm {swarm_id} --member {member_name} --status done`, "
-            "or report `[verified]` sign-off to `@coordinator`."
+            "Report issues on the board mentioning the responsible `@worker`. Close your assigned task by ID, "
+            "then post `[verified]` to `@coordinator` after checking the current work. Recheck and sign off again after any reopening."
         ),
         "monitor": (
             "You are the MONITOR. Stay quiet unless woken for a stall check; inspect `board` and `status`, "
@@ -1033,16 +1041,17 @@ def build_worker_bootstrap_prompt(
         ),
         "coordinator": (
             "You are the COORDINATOR. Write shared architecture/contracts into `.office-swarm/CONTEXT.md` (`swarm.py context`), split the goal into non-overlapping worktree slices "
-            f"(`{cli} add --swarm {swarm_id} --name <worker> --agent <claude|codex|pi|agy|grok> --workspace worktree --thread \"<Group>\" --brief \"...\"`), "
-            "and end your turn to wait for `@coordinator` reports. Workers mark tasks done with "
-            f"`{cli} task --swarm {swarm_id} --member <member-name> --status done`; "
+            f"(`{cli} add --swarm {swarm_id} --name <worker> --agent <claude|pi> --workspace worktree --thread \"<Group>\" --brief \"...\"`), "
+            f"Add a separate verifier with `{cli} add --swarm {swarm_id} --name verifier --role verifier --agent claude --workspace inherit --brief \"Review the current work\"` (Pi is also supported). "
+            "Workers close explicit assignments by task ID; for a generated member task only, use "
+            f"`{cli} task --swarm {swarm_id} --member <member-name> --status done`. "
             f"once every task is done and @verifier has posted `[verified]`, run `{cli} complete --swarm {swarm_id}`. "
             "Completion is gated on done tasks + verifier sign-off; `--force` bypasses the gate only when intentional."
         ),
     }.get(
         role,
         f"You are a WORKER. Read `{docs_ref}/CONTEXT.md` for shared context, focus strictly on your slice, keep `{handoff_ref}` updated with progress/decisions for zero-loss handoff, "
-        f"mark your task done with `{cli} task --swarm {swarm_id} --member {member_name} --status done` when finished, and post your summary on the board.",
+        "close the assigned task by ID when finished, and post your summary on the board.",
     )
     return (
         f"[Herdr Swarm: {swarm['title']} ({swarm_id})]\n"
@@ -1057,7 +1066,8 @@ def build_worker_bootstrap_prompt(
         f"Role Instructions:\n{role_guide}\n\n"
         f"Shared Board Commands:\n"
         f"- Post update / completion (wakes @mentioned members): {cli} post --swarm {swarm_id} --from {member_name} --body \"@coordinator ...\"\n"
-        f"- Mark your task done (required before swarm completion): {cli} task --swarm {swarm_id} --member {member_name} --status done\n"
+        f"- Close an explicit task: {cli} task --swarm {swarm_id} --id <task-id> --status done\n"
+        f"- If only a generated member task exists: {cli} task --swarm {swarm_id} --member {member_name} --status done\n"
         f"- Verifier sign-off (verifier only): {cli} post --swarm {swarm_id} --from {member_name} --body \"@coordinator [verified] ...\"\n"
         f"- Update handoff checkpoint via CLI (or edit `{handoff_ref}` directly): {cli} handoff --swarm {swarm_id} --member {member_name} --done \"...\" --next \"...\"\n\n"
         f"CRITICAL RULE: Always update `{handoff_ref}` with key findings/files changed and post to the board with an `@mention` (`@verifier` or `@coordinator`) before ending your turn.\n\n"
@@ -1607,16 +1617,41 @@ _CLAUSE_BOUNDARY_RE = re.compile(r"[.;!?\n]+")
 _NEGATION_RE = re.compile(r"\bnot\b", re.I)
 
 
-def has_verified_tag(body: str) -> bool:
+def verification_decision(body: str) -> bool | None:
+    """Return the last explicit approval or withdrawal; plain replies have no decision."""
     text = body or ""
+    decision = None
     previous_end = 0
     for match in VERIFIED_TAG_RE.finditer(text):
         before = text[previous_end : match.start()]
         clause = _CLAUSE_BOUNDARY_RE.split(before)[-1]
-        if not _NEGATION_RE.search(clause):
-            return True
+        decision = not _NEGATION_RE.search(clause)
         previous_end = match.end()
-    return False
+    return decision
+
+
+def has_verified_tag(body: str) -> bool:
+    return verification_decision(body) is True
+
+
+def latest_verifier_reviews(posts: list[dict[str, Any]], after_seq: int) -> dict[str, tuple[int, bool]]:
+    latest: dict[str, tuple[int, bool]] = {}
+    for p in posts:
+        sender, seq = p["sender"], p["seq"]
+        if p["kind"] == "brief" or seq <= after_seq or (sender in latest and latest[sender][0] >= seq):
+            continue
+        decision = verification_decision(p["body"])
+        if decision is not None:
+            latest[sender] = (seq, decision)
+    return latest
+
+
+def invalidate_verification(conn: sqlite3.Connection, swarm_id: str, seq: int) -> None:
+    """Record which board posts predate a work change; called with the write lock held."""
+    conn.execute(
+        "UPDATE swarms SET verification_after_seq = MAX(verification_after_seq, ?) WHERE swarm_id = ?",
+        (seq, swarm_id),
+    )
 
 
 def slugify_id(text: str, fallback: str = "group") -> str:
@@ -1633,6 +1668,8 @@ def build_threads_and_tasks(
 ) -> tuple[list[dict[str, Any]], list[dict[str, Any]], dict[str, int]]:
     swarm_id = swarm["swarm_id"]
     swarm_done = swarm["status"] == "completed"
+    verification_after_seq = int(swarm["verification_after_seq"])
+    reviews = latest_verifier_reviews(posts_out, verification_after_seq)
     thread_rows = conn.execute(
         "SELECT * FROM threads WHERE swarm_id = ? ORDER BY sort_order ASC, created_at ASC",
         (swarm_id,),
@@ -1667,9 +1704,15 @@ def build_threads_and_tasks(
         name = m["name"]
         own_posts = [p for p in posts_by_sender.get(name, []) if p["kind"] != "brief"]
         if m["role"] == "verifier":
-            for p in own_posts:
-                if p["kind"] == "done" or has_verified_tag(p["body"]):
-                    return "done", p["seq"]
+            review = reviews.get(name)
+            if review and review[1]:
+                return "done", review[0]
+            if review is None:
+                # A plain done post can close a synthetic task, but is not sign-off.
+                # It must not mask an explicit withdrawal.
+                for p in reversed(own_posts):
+                    if p["seq"] > verification_after_seq and p["kind"] == "done":
+                        return "done", p["seq"]
         if swarm_done:
             seq = own_posts[-1]["seq"] if own_posts else (done_post_seq or max_seq or 1)
             return "done", seq
@@ -1688,13 +1731,9 @@ def build_threads_and_tasks(
             covered_members.add(m_name)
         st = tk["status"]
         c_seq = int(tk["completed_seq"] or 0)
-        if st != "done" and m_name and m_name in member_by_name:
-            inf_st, inf_seq = infer_member_completion(member_by_name[m_name])
-            if inf_st == "done":
-                st, c_seq = "done", inf_seq
-            elif st == "pending":
-                st = inf_st
-        elif st == "done" and not c_seq:
+        # Only synthetic tasks are inferred from the board or terminal state.
+        # An explicit blocked/in-progress task cannot be closed implicitly by a verifier post.
+        if st == "done" and not c_seq:
             c_seq = max_seq or 1
         tasks_out.append({
             "id": tk["task_id"],
@@ -2123,8 +2162,9 @@ def cmd_init(args: argparse.Namespace) -> dict[str, Any]:
             if wake_existing:
                 goal_body += (
                     f"\n\nYou are designated as @coordinator for Swarm `{swarm_id}`. "
-                    f"Split the goal across workers with `{cli_invocation()} add --swarm {swarm_id} --name <worker> --agent <claude|codex|pi|agy> --brief \"...\"` "
-                    f"and coordinate via `{cli_invocation()} post --swarm {swarm_id} --from coordinator --body \"...\"`."
+                    f"Split the goal across workers with `{cli_invocation()} add --swarm {swarm_id} --name <worker> --agent <claude|pi> --brief \"...\"` "
+                    "and give the verifier its own terminal using `--role verifier` with Claude Code or Pi. "
+                    f"Coordinate via `{cli_invocation()} post --swarm {swarm_id} --from coordinator --body \"...\"`."
                 )
             goal_post = insert_post(
                 conn,
@@ -2291,6 +2331,8 @@ def _add_single_member(
     if f"@{member_name}" not in brief_body.lower():
         brief_body = f"@{member_name} {brief_body}"
     post = insert_post(conn, swarm_id=swarm_id, sender=sender, body=brief_body, kind="brief", explicit_to=[member_name])
+    if role not in ("coordinator", "monitor", "verifier"):
+        invalidate_verification(conn, swarm_id, post["seq"])
     # Commit before the slow git/hc work so other members can keep posting meanwhile
     conn.commit()
     sync_swarm_docs(conn, swarm_id)
@@ -3142,29 +3184,41 @@ def cmd_thread(args: argparse.Namespace) -> dict[str, Any]:
 def cmd_task(args: argparse.Namespace) -> dict[str, Any]:
     title = (args.title or "").strip()
     task_id = slugify_id(args.id or title or args.member or uuid.uuid4().hex[:6], "task")
-    status = (args.status or "in_progress").strip().lower()
-    if status not in ("pending", "in_progress", "done", "blocked"):
+    status = (args.status or "").strip().lower()
+    if status and status not in ("pending", "in_progress", "done", "blocked"):
         raise SwarmError(f"Invalid task status: {status}", "invalid_task_status")
     with connect_db() as conn:
         swarm, _ = resolve_context_swarm_and_sender(conn, args.swarm, None, args.space)
         sender, caller_role = resolve_caller(conn, swarm, None, "user")
         sid = swarm["swarm_id"]
+        conn.execute("BEGIN IMMEDIATE")
         existing = conn.execute("SELECT * FROM tasks WHERE swarm_id = ? AND task_id = ?", (sid, task_id)).fetchone()
+        status = status or (existing["status"] if existing else "in_progress")
         final_title = title or (existing["title"] if existing else task_id)
         thread_id = slugify_id(args.thread, "") if args.thread else (existing["thread_id"] if existing else "")
         member_name = (args.member or "").strip()
         if member_name:
             member_name = validate_member_name(member_name, allow_coordinator=True)
+        elif existing:
+            member_name = existing["member_name"]
+        member_row = None
+        if member_name:
             member_row = conn.execute(
-                "SELECT lifecycle FROM members WHERE swarm_id = ? AND name = ?", (sid, member_name)
+                "SELECT lifecycle, role FROM members WHERE swarm_id = ? AND name = ?", (sid, member_name)
             ).fetchone()
             if not member_row:
                 raise SwarmError(f"Member @{member_name} not found.", "not_found")
-        elif existing:
-            member_name = existing["member_name"]
         if member_name and caller_role not in ADMIN_ROLES and sender != member_name:
             raise SwarmError(f"Only coordinator or user may update another member's task (@{member_name}).", "forbidden")
         max_seq = int(conn.execute("SELECT COALESCE(MAX(seq), 0) FROM posts WHERE swarm_id = ?", (sid,)).fetchone()[0])
+        if not member_row or member_row["lifecycle"] != "killed":
+            # Do not invalidate on metadata edits or duplicate statuses. Closing a verifier's own
+            # task can happen before or after posting its sign-off.
+            reassigned = existing is not None and existing["member_name"] != member_name
+            status_changed = existing is None or existing["status"] != status
+            verifier_closed = status == "done" and member_row and member_row["role"] == "verifier"
+            if reassigned or (status_changed and not verifier_closed):
+                invalidate_verification(conn, sid, max_seq)
         c_seq = max_seq if status == "done" else 0
         order_idx = existing["sort_order"] if existing else int(
             conn.execute("SELECT COUNT(*) FROM tasks WHERE swarm_id = ?", (sid,)).fetchone()[0]
@@ -3277,7 +3331,12 @@ def cmd_set_swarm_state(args: argparse.Namespace, new_status: str | None = None)
             if target_status not in ("active", "paused", "completed", "archived"):
                 raise SwarmError(f"Invalid swarm status: {target_status}", "invalid_status")
             if target_status == "completed":
-                detail = serialize_swarm_detail(conn, swarm, list_hc_terminals(), sync_docs=False)
+                live_map = list_hc_terminals()
+                # Check the gate and record completion under a single write lock, so a task
+                # cannot be reopened between checking the gate and committing completion.
+                conn.execute("BEGIN IMMEDIATE")
+                swarm = conn.execute("SELECT * FROM swarms WHERE swarm_id = ?", (swarm["swarm_id"],)).fetchone()
+                detail = serialize_swarm_detail(conn, swarm, live_map, sync_docs=False)
                 killed_names = {m["name"] for m in detail["members"] if m["lifecycle"] == "killed"}
                 incomplete = [
                     t for t in detail["tasks"]
@@ -3288,25 +3347,38 @@ def cmd_set_swarm_state(args: argparse.Namespace, new_status: str | None = None)
                     for m in detail["members"]
                     if m["lifecycle"] != "killed" and m["role"] == "verifier"
                 ]
-                signed_off = any(
-                    p["sender"] in verifiers and has_verified_tag(p["body"])
-                    for p in detail["posts"]
-                )
+                reviews = latest_verifier_reviews(detail["posts"], int(swarm["verification_after_seq"]))
+                signed_off = any(verifier in reviews and reviews[verifier][1] for verifier in verifiers)
                 if not force:
                     if incomplete:
                         listed = ", ".join(
                             f"@{t['member']} ({t['title']})" if t.get("member") else f"({t['title']})"
                             for t in incomplete
                         )
+                        explicit_tasks = {
+                            (r["task_id"], r["member_name"])
+                            for r in conn.execute(
+                                "SELECT task_id, member_name FROM tasks WHERE swarm_id = ?", (swarm["swarm_id"],)
+                            )
+                        }
+                        fixes = []
+                        for task in incomplete:
+                            member = task["member"]
+                            target = (
+                                ["--id", task["id"]] if (task["id"], member) in explicit_tasks
+                                else ["--member", member]
+                            )
+                            fix = shlex.join(["task", "--swarm", swarm["swarm_id"], *target, "--status", "done"])
+                            fixes.append(f"`{cli_invocation()} {fix}`")
                         raise SwarmError(
                             f"Cannot complete swarm: tasks not done: {listed}. Mark each done with "
-                            f"`{cli_invocation()} task --swarm {swarm['swarm_id']} --member <name> --status done`, "
-                            "or pass --force to bypass.",
+                            + "; ".join(fixes)
+                            + ", or pass --force to bypass.",
                             "tasks_incomplete",
                         )
                     if verifiers and not signed_off:
                         raise SwarmError(
-                            "Cannot complete swarm: verifier sign-off is required — have "
+                            "Cannot complete swarm: a verifier sign-off after the latest work changes is required — have "
                             + ", ".join(f"@{v}" for v in verifiers)
                             + " post `[verified]` to @coordinator ("
                             f"`{cli_invocation()} post --swarm {swarm['swarm_id']} --from <verifier> --body \"@coordinator [verified] ...\"`), "
@@ -3326,6 +3398,14 @@ def cmd_set_swarm_state(args: argparse.Namespace, new_status: str | None = None)
                     "signed_off": signed_off,
                     "unverified_members": unverified_members,
                 }
+        if target_status == "active":
+            conn.execute("BEGIN IMMEDIATE")
+            swarm = conn.execute("SELECT * FROM swarms WHERE swarm_id = ?", (swarm["swarm_id"],)).fetchone()
+            if swarm["status"] == "completed":
+                last_seq = conn.execute(
+                    "SELECT COALESCE(MAX(seq), 0) FROM posts WHERE swarm_id = ?", (swarm["swarm_id"],)
+                ).fetchone()[0]
+                invalidate_verification(conn, swarm["swarm_id"], int(last_seq))
         if title:
             conn.execute("UPDATE swarms SET title = ?, updated_at = ? WHERE swarm_id = ?", (title.strip(), now, swarm["swarm_id"]))
         if target_status:
@@ -3599,7 +3679,7 @@ def build_parser() -> argparse.ArgumentParser:
     p_task.add_argument("--title", default="")
     p_task.add_argument("--thread", default="")
     p_task.add_argument("--member", default="")
-    p_task.add_argument("--status", default="in_progress")
+    p_task.add_argument("--status", help="Task status (defaults to current status, or in_progress for a new task)")
 
     p_ctx = sub.add_parser("context", help="Read or update shared worktree CONTEXT.md / DECISIONS.md")
     p_ctx.add_argument("--swarm", default="")

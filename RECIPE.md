@@ -58,6 +58,9 @@ office shows and does.
   `qwencloud.com`; `OFFICE_USAGE_QUOTA=0` turns both off. No other mod opens a
   network connection of its own.
 
+For new Office Swarms, coordinate with Claude Code or Codex. Use Claude Code
+or Pi for workers and the verifier. Antigravity uses its own Swarm.
+
 ## Requirements
 
 Herdr (app + herdr-core `hc`) and at least one agent CLI where your spaces
