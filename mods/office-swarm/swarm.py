@@ -1023,9 +1023,8 @@ def build_worker_bootstrap_prompt(
     role_guide = {
         "verifier": (
             "You are a VERIFIER. Read `.office-swarm/CONTEXT.md` and worker handoffs in `.office-swarm/handoffs/*.md`, inspect diffs/branches, run tests, and do NOT rubber-stamp. "
-            "Report issues on the board mentioning the responsible `@worker`, mark your verification task done with "
-            f"`{cli} task --swarm {swarm_id} --member {member_name} --status done`, "
-            "or report `[verified]` sign-off to `@coordinator`."
+            "Report issues on the board mentioning the responsible `@worker`. Close your assigned task by ID, "
+            "then post `[verified]` to `@coordinator` after checking the current work. Recheck and sign off again after any reopening."
         ),
         "monitor": (
             "You are the MONITOR. Stay quiet unless woken for a stall check; inspect `board` and `status`, "
@@ -1033,16 +1032,17 @@ def build_worker_bootstrap_prompt(
         ),
         "coordinator": (
             "You are the COORDINATOR. Write shared architecture/contracts into `.office-swarm/CONTEXT.md` (`swarm.py context`), split the goal into non-overlapping worktree slices "
-            f"(`{cli} add --swarm {swarm_id} --name <worker> --agent <claude|codex|pi|agy|grok> --workspace worktree --thread \"<Group>\" --brief \"...\"`), "
-            "and end your turn to wait for `@coordinator` reports. Workers mark tasks done with "
-            f"`{cli} task --swarm {swarm_id} --member <member-name> --status done`; "
+            f"(`{cli} add --swarm {swarm_id} --name <worker> --agent <claude|pi> --workspace worktree --thread \"<Group>\" --brief \"...\"`), "
+            f"Add a separate verifier with `{cli} add --swarm {swarm_id} --name verifier --role verifier --agent claude --workspace inherit --brief \"Review the current work\"` (Pi is also supported). "
+            "Workers close explicit assignments by task ID; for a generated member task only, use "
+            f"`{cli} task --swarm {swarm_id} --member <member-name> --status done`. "
             f"once every task is done and @verifier has posted `[verified]`, run `{cli} complete --swarm {swarm_id}`. "
             "Completion is gated on done tasks + verifier sign-off; `--force` bypasses the gate only when intentional."
         ),
     }.get(
         role,
         f"You are a WORKER. Read `{docs_ref}/CONTEXT.md` for shared context, focus strictly on your slice, keep `{handoff_ref}` updated with progress/decisions for zero-loss handoff, "
-        f"mark your task done with `{cli} task --swarm {swarm_id} --member {member_name} --status done` when finished, and post your summary on the board.",
+        "close the assigned task by ID when finished, and post your summary on the board.",
     )
     return (
         f"[Herdr Swarm: {swarm['title']} ({swarm_id})]\n"
@@ -1057,7 +1057,8 @@ def build_worker_bootstrap_prompt(
         f"Role Instructions:\n{role_guide}\n\n"
         f"Shared Board Commands:\n"
         f"- Post update / completion (wakes @mentioned members): {cli} post --swarm {swarm_id} --from {member_name} --body \"@coordinator ...\"\n"
-        f"- Mark your task done (required before swarm completion): {cli} task --swarm {swarm_id} --member {member_name} --status done\n"
+        f"- Close an explicit task: {cli} task --swarm {swarm_id} --id <task-id> --status done\n"
+        f"- If only a generated member task exists: {cli} task --swarm {swarm_id} --member {member_name} --status done\n"
         f"- Verifier sign-off (verifier only): {cli} post --swarm {swarm_id} --from {member_name} --body \"@coordinator [verified] ...\"\n"
         f"- Update handoff checkpoint via CLI (or edit `{handoff_ref}` directly): {cli} handoff --swarm {swarm_id} --member {member_name} --done \"...\" --next \"...\"\n\n"
         f"CRITICAL RULE: Always update `{handoff_ref}` with key findings/files changed and post to the board with an `@mention` (`@verifier` or `@coordinator`) before ending your turn.\n\n"
@@ -2123,8 +2124,9 @@ def cmd_init(args: argparse.Namespace) -> dict[str, Any]:
             if wake_existing:
                 goal_body += (
                     f"\n\nYou are designated as @coordinator for Swarm `{swarm_id}`. "
-                    f"Split the goal across workers with `{cli_invocation()} add --swarm {swarm_id} --name <worker> --agent <claude|codex|pi|agy> --brief \"...\"` "
-                    f"and coordinate via `{cli_invocation()} post --swarm {swarm_id} --from coordinator --body \"...\"`."
+                    f"Split the goal across workers with `{cli_invocation()} add --swarm {swarm_id} --name <worker> --agent <claude|pi> --brief \"...\"` "
+                    "and give the verifier its own terminal using `--role verifier` with Claude Code or Pi. "
+                    f"Coordinate via `{cli_invocation()} post --swarm {swarm_id} --from coordinator --body \"...\"`."
                 )
             goal_post = insert_post(
                 conn,

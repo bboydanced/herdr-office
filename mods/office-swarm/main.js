@@ -63,15 +63,19 @@ function findNode(node, id) {
   return null;
 }
 
-const DEFAULT_AGENTS = [
-  { key: "claude", label: "Claude Code", icon: "icons/claude.svg", tint: false, installed: true },
-  { key: "antigravity", label: "Antigravity", icon: "icons/antigravity.svg", tint: false, installed: true },
-  { key: "pi", label: "Pi", icon: "icons/pi.svg", tint: true, installed: true },
-  { key: "codex", label: "Codex", icon: "icons/codex.svg", tint: false, installed: false },
-  { key: "cursor", label: "Cursor", icon: "icons/cursor.svg", tint: true, installed: false },
-  { key: "omp", label: "oh-my-pi", icon: "icons/omp.svg", tint: true, installed: false },
-  { key: "grok", label: "Grok", icon: "icons/grok.svg", tint: true, installed: false },
-];
+const MANAGED_ENGINES = {
+  claude: { key: "claude", label: "Claude Code", icon: "icons/claude.svg", tint: false },
+  codex: { key: "codex", label: "Codex", icon: "icons/codex.svg", tint: false },
+  pi: { key: "pi", label: "Pi", icon: "icons/pi.svg", tint: true },
+};
+
+// UI presets for new launches only. Never rewrite an existing member's engine.
+const ROLE_ENGINES = new Map([
+  ["coordinator", ["claude", "codex"]],
+  ["worker", ["claude", "pi"]],
+  ["verifier", ["claude", "pi"]],
+  ["monitor", ["claude", "pi"]],
+]);
 
 const ROLE_LABELS = {
   coordinator: "Coordinator",
@@ -79,6 +83,19 @@ const ROLE_LABELS = {
   verifier: "Verifier",
   monitor: "Monitor",
 };
+
+function liveCoordinatorEngine(agent) {
+  const engine = value => {
+    const name = String(value || "").trim().toLowerCase().replace(/\s+/g, "-");
+    if (["claude", "claude-code", "cc"].includes(name)) return "claude";
+    if (["codex", "openai-codex"].includes(name)) return "codex";
+    return "";
+  };
+  const app = engine(agent.app);
+  const program = engine(agent.program?.name);
+  if (agent.app && (!app || (agent.program?.name && program !== app))) return "";
+  return app || program;
+}
 
 const WORKER_TONES = ["blue", "emerald", "violet", "amber"];
 
@@ -338,7 +355,7 @@ export default class SwarmPanel extends View {
     this.swarms = [];
     this.selectedSwarmId = p.swarm || "";
     this.detail = null;
-    this.knownAgents = DEFAULT_AGENTS;
+    this.knownAgents = null; // Set from the CLI snapshot, not inferred from local defaults.
     this.spaceId = "";
     this.busy = false;
     this.error = "";
@@ -362,7 +379,7 @@ export default class SwarmPanel extends View {
     this.hoveredMember = null;
     this.steerTarget = "";
     this.switchTarget = "";
-    this.switchAgent = "antigravity";
+    this.switchAgent = "";
 
     // Graph & Replay state
     this.replaySeq = null; // null = Live
@@ -376,11 +393,11 @@ export default class SwarmPanel extends View {
     this.activeDocTab = "CONTEXT.md";
 
     // Form fields
-    this.coordMode = "existing"; // "existing" | "spawn" | "human"
+    this.coordMode = "spawn"; // "existing" | "spawn" | "human"
     this.coordAddress = "";
-    this.coordAgent = "claude";
+    this.coordAgent = "";
     this.newMemberRole = "worker";
-    this.newMemberAgent = "claude";
+    this.newMemberAgent = "";
     this.newMemberWorkspace = "worktree";
     this.newMemberCount = 1;
     this.cleanupWorktreeOnKill = true;
@@ -694,7 +711,7 @@ export default class SwarmPanel extends View {
         const snap = await this.command(cliArgs);
         this.swarms = snap.swarms || [];
         this.detail = snap.active || null;
-        if (Array.isArray(snap.installed_agents) && snap.installed_agents.length > 0) {
+        if (Array.isArray(snap.installed_agents)) {
           this.knownAgents = snap.installed_agents;
         }
         if (this.detail?.swarm?.swarm_id) {
@@ -988,18 +1005,41 @@ export default class SwarmPanel extends View {
     cx.notify();
   }
 
+  engineChoices(role) {
+    return (ROLE_ENGINES.get(role) || []).map(key => {
+      const detected = this.knownAgents?.find(a => a.key === key);
+      return { ...MANAGED_ENGINES[key], ...detected, installed: detected?.installed === true };
+    });
+  }
+
+  selectedEngine(role, preferred) {
+    return preferred || this.engineChoices(role).find(a => a.installed)?.key || "";
+  }
+
+  launchEngineError(role, key) {
+    const choices = this.engineChoices(role);
+    const label = ROLE_LABELS[role] || "this role";
+    const allowed = choices.map(a => a.label).join(" or ");
+    const choice = choices.find(a => a.key === key);
+    if (!choices.length) return "This role has no managed engine preset.";
+    if (key && !choice) return `${label} supports ${allowed} in Office Swarm.`;
+    if (!this.knownAgents) return "Checking installed agent engines…";
+    if (!choices.some(a => a.installed)) return `Install ${allowed} to launch a ${label.toLowerCase()}.`;
+    if (!choice?.installed) return choice ? `${choice.label} is not installed. Pick an installed engine.` : "Pick an installed engine.";
+    return "";
+  }
+
+  coordinatorBindings(space) {
+    if (!space?.id) return [];
+    return liveAgents().filter(a => a.space === space.id && a.address && liveCoordinatorEngine(a));
+  }
+
   openNewSwarmDrawer(cx) {
     const space = spaces().find(s => s.active);
-    const spaceAgents = liveAgents().filter(a => a.space === space?.id);
-    if (spaceAgents.length > 0) {
-      const focusedAgent = spaceAgents.find(a => a.focused) || spaceAgents[0];
-      this.coordMode = "existing";
-      this.coordAddress = focusedAgent.address;
-    } else {
-      this.coordMode = "spawn";
-      const firstInstalled = this.knownAgents.find(a => a.installed) || this.knownAgents[0];
-      this.coordAgent = firstInstalled?.key || "claude";
-    }
+    const bindings = this.coordinatorBindings(space);
+    this.coordMode = "spawn";
+    this.coordAgent = "";
+    this.coordAddress = (bindings.find(a => a.focused) || bindings[0])?.address || "";
     this.drawer = this.drawer === "new-swarm" ? null : "new-swarm";
     this.error = "";
     cx.notify();
@@ -1020,8 +1060,7 @@ export default class SwarmPanel extends View {
     } else {
       this.newMemberWorkspace = "worktree";
     }
-    const firstInstalled = this.knownAgents.find(a => a.installed) || this.knownAgents[0];
-    if (!this.newMemberAgent && firstInstalled) this.newMemberAgent = firstInstalled.key;
+    this.newMemberAgent = "";
     this.drawer = this.drawer === "add-member" ? null : "add-member";
     this.error = "";
     cx.notify();
@@ -1041,6 +1080,22 @@ export default class SwarmPanel extends View {
       cx.notify();
       return;
     }
+    const mode = this.coordMode;
+    const coordAddress = this.coordAddress;
+    let coordAgent = "human";
+    if (mode === "existing") {
+      const bound = this.coordinatorBindings(space).find(a => a.address === coordAddress);
+      if (!bound) {
+        this.error = "Bind a live Claude Code or Codex terminal in the current space.";
+        cx.notify();
+        return;
+      }
+      coordAgent = liveCoordinatorEngine(bound);
+    } else if (mode === "spawn") {
+      coordAgent = this.selectedEngine("coordinator", this.coordAgent);
+      this.error = this.launchEngineError("coordinator", coordAgent);
+      if (this.error) { cx.notify(); return; }
+    }
     this.busy = true;
     this.error = "";
     cx.spawn(async cx => {
@@ -1049,13 +1104,8 @@ export default class SwarmPanel extends View {
         if (space?.id) args.push("--space", space.id);
         if (title) args.push("--title", title);
         if (goal) args.push("--goal", goal);
-        if (this.coordMode === "existing" && this.coordAddress) {
-          args.push("--coordinator-address", this.coordAddress, "--wake-coordinator");
-        } else if (this.coordMode === "spawn") {
-          args.push("--coordinator-agent", this.coordAgent);
-        } else {
-          args.push("--coordinator-agent", "human");
-        }
+        args.push("--coordinator-agent", coordAgent);
+        if (mode === "existing") args.push("--coordinator-address", coordAddress, "--wake-coordinator");
         const created = await this.command(args);
         this.selectedSwarmId = created.swarm?.swarm_id || "";
         this.detail = created;
@@ -1090,6 +1140,15 @@ export default class SwarmPanel extends View {
       cx.notify();
       return;
     }
+    const role = this.newMemberRole;
+    if (role === "coordinator") {
+      this.error = "The coordinator is selected when creating a swarm.";
+      cx.notify();
+      return;
+    }
+    const agent = this.selectedEngine(role, this.newMemberAgent);
+    this.error = this.launchEngineError(role, agent);
+    if (this.error) { cx.notify(); return; }
     const swarmId = this.detail.swarm.swarm_id;
     this.busy = true;
     this.error = "";
@@ -1102,9 +1161,9 @@ export default class SwarmPanel extends View {
           "--name",
           name,
           "--agent",
-          this.newMemberAgent,
+          agent,
           "--role",
-          this.newMemberRole,
+          role,
           "--workspace",
           this.newMemberWorkspace,
           "--brief",
@@ -1180,9 +1239,12 @@ export default class SwarmPanel extends View {
   submitSwitchEngine(cx) {
     const swarmId = this.detail?.swarm?.swarm_id;
     const target = this.switchTarget;
-    const agent = this.switchAgent;
+    const member = this.detail?.members?.find(m => m.name === target);
+    const agent = this.selectedEngine(member?.role, this.switchAgent);
     const model = this.switchModelInput.value().trim();
-    if (!swarmId || !target || !agent || this.busy) return;
+    if (!swarmId || !member || member.agent_key === "human" || member.lifecycle === "killed" || this.busy) return;
+    this.error = this.launchEngineError(member.role, agent);
+    if (this.error) { cx.notify(); return; }
     this.busy = true;
     this.error = "";
     cx.spawn(async cx => {
@@ -1262,14 +1324,19 @@ export default class SwarmPanel extends View {
       return;
     }
     if (action === "switch") {
+      if (member.agent_key === "human" || member.lifecycle === "killed") return;
       this.switchTarget = member.name;
-      const alt = this.knownAgents.find(a => a.installed && a.key !== member.agent_key) || this.knownAgents[0];
-      this.switchAgent = alt?.key || "antigravity";
+      const alt = this.engineChoices(member.role).find(a => a.installed && a.key !== member.agent_key);
+      this.switchAgent = alt?.key || "";
       this.switchModelInput.set_value("");
       this.drawer = "switch";
       this.error = "";
       cx.notify();
       return;
+    }
+    if (action === "revive") {
+      this.error = this.launchEngineError(member.role, member.agent_key);
+      if (this.error) { cx.notify(); return; }
     }
     this.busy = true;
     this.error = "";
@@ -2718,9 +2785,12 @@ export default class SwarmPanel extends View {
               x.child(actionChip(`act-switch-${m.name}`, "Switch Engine", "Hot-swap CLI agent (auto-snapshots git checkpoint into handoff doc)", (_e, cx) => this.memberAction("switch", m, cx)))
             )
             .child(actionChip(`act-diff-${m.name}`, "Diff", "Inspect workspace git diff", (_e, cx) => this.memberAction("diff", m, cx)))
-            .when(m.state === "stopped" && m.agent_key !== "human", x =>
-              x.child(actionChip(`act-revive-${m.name}`, "Revive", "Respawn in same worktree with handoff doc", (_e, cx) => this.memberAction("revive", m, cx)))
-            )
+            .when(m.state === "stopped" && m.agent_key !== "human", x => {
+              const issue = this.launchEngineError(m.role, m.agent_key);
+              return x.child(issue
+                ? div().id(`act-revive-unavailable-${m.name}`).text_size(11).text_color(c.dim).tooltip(issue).child("Revive unavailable")
+                : actionChip(`act-revive-${m.name}`, "Revive", "Respawn in same worktree with handoff doc", (_e, cx) => this.memberAction("revive", m, cx)));
+            })
             .when(m.role !== "coordinator", x =>
               x.child(actionChip(`act-kill-${m.name}`, "Retire", "End terminal & clean worktree if clean", (_e, cx) => this.memberAction("kill", m, cx), true))
             )
@@ -3875,12 +3945,12 @@ export default class SwarmPanel extends View {
       );
   }
 
-  renderAgentGrid(c, selectedKey, onPick, prefix) {
-    return h_flex()
-      .gap(6)
-      .flex_wrap()
-      .children(
-        this.knownAgents.map(ag => {
+  renderAgentGrid(c, role, selectedKey, onPick, prefix) {
+    const issue = this.launchEngineError(role, selectedKey);
+    return v_flex()
+      .gap(4)
+      .child(h_flex().gap(6).flex_wrap().children(
+        this.engineChoices(role).map(ag => {
           const on = selectedKey === ag.key;
           return h_flex()
             .id(`${prefix}-${ag.key}`)
@@ -3889,23 +3959,26 @@ export default class SwarmPanel extends View {
             .gap(6)
             .rounded(7)
             .items_center()
-            .cursor_pointer()
             .border(1)
             .border_color(on ? c.blue : c.border)
             .bg(on ? c.blueSoft : c.card)
-            .when(!ag.installed && !on, el => el.opacity(0.55))
-            .hover(s => s.bg(c.cardHover).opacity(1))
-            .on_click((_e, cx) => onPick(ag.key, cx))
+            .when(!ag.installed, el => el.opacity(0.55))
+            .when(ag.installed, el => el.cursor_pointer().hover(s => s.bg(c.cardHover)).on_click((_e, cx) => onPick(ag.key, cx)))
             .when(Boolean(ag.icon), el => el.child(agentIcon(ag, 13, on ? c.fg : c.muted)))
             .child(div().text_size(12).text_color(on ? c.fg : c.muted).child(ag.label))
-            .when(!ag.installed, el => el.child(div().text_size(10).text_color(c.dim).child("not found")));
+            .when(Boolean(this.knownAgents) && !ag.installed, el => el.child(div().text_size(10).text_color(c.dim).child("not found")));
         })
-      );
+      ))
+      .when(Boolean(issue), el => el.child(div().id(`${prefix}-availability`).text_size(11).text_color(c.dim).child(issue)));
   }
 
   renderNewSwarmDrawer(c) {
     const space = spaces().find(s => s.active);
-    const spaceAgents = liveAgents().filter(a => a.space === space?.id);
+    const spaceAgents = this.coordinatorBindings(space);
+    const selected = this.selectedEngine("coordinator", this.coordAgent);
+    const canCreate = this.coordMode === "human"
+      || (this.coordMode === "existing" && spaceAgents.some(a => a.address === this.coordAddress))
+      || (this.coordMode === "spawn" && !this.launchEngineError("coordinator", selected));
     const modeChip = (id, label) => {
       const on = this.coordMode === id;
       return div()
@@ -3949,7 +4022,7 @@ export default class SwarmPanel extends View {
               .child("Back")
           )
       )
-      .child(div().text_size(12).text_color(c.dim).child("Coordinate Claude Code, Codex, Pi, Antigravity & Grok across Herdr git worktrees with .office-swarm/ doc handoffs."))
+      .child(div().text_size(12).text_color(c.dim).child("Claude Code or Codex coordinates. Claude Code or Pi takes worker, verifier, and monitor roles. Use Antigravity’s own swarm for Antigravity agents."))
       .child(
         Input.new(this.swarmTitleInput)
           .h(34)
@@ -4007,7 +4080,10 @@ export default class SwarmPanel extends View {
         )
       )
       .when(this.coordMode === "spawn", el =>
-        el.child(this.renderAgentGrid(c, this.coordAgent, (key, cx) => { this.coordAgent = key; cx.notify(); }, "coord-ag"))
+        el.child(this.renderAgentGrid(c, "coordinator", selected, (key, cx) => { this.coordAgent = key; cx.notify(); }, "coord-ag"))
+      )
+      .when(this.coordMode === "existing" && !canCreate, el =>
+        el.child(div().text_size(11).text_color(c.dim).child("Bind a live Claude Code or Codex terminal in the current space."))
       )
       .child(
         h_flex()
@@ -4025,14 +4101,16 @@ export default class SwarmPanel extends View {
               .font_semibold()
               .flex()
               .items_center()
-              .cursor_pointer()
-              .on_click((_e, cx) => this.submitCreateSwarm(cx))
+              .when(canCreate, el => el.cursor_pointer().on_click((_e, cx) => this.submitCreateSwarm(cx)))
+              .when(!canCreate, el => el.opacity(0.55))
               .child(this.busy ? "Creating…" : "Create Swarm")
           )
       );
   }
 
   renderAddMemberDrawer(c) {
+    const selected = this.selectedEngine(this.newMemberRole, this.newMemberAgent);
+    const canAdd = !this.launchEngineError(this.newMemberRole, selected);
     const chip = (id, label, on, onClick) =>
       div()
         .id(id)
@@ -4099,7 +4177,7 @@ export default class SwarmPanel extends View {
       )
       .child(div().text_size(11.5).font_medium().text_color(c.dim).child("2. CLI Agent Engine"))
       .child(
-        this.renderAgentGrid(c, this.newMemberAgent, (key, cx) => {
+        this.renderAgentGrid(c, this.newMemberRole, selected, (key, cx) => {
           this.newMemberAgent = key;
           cx.notify();
         }, "mem-ag")
@@ -4190,8 +4268,8 @@ export default class SwarmPanel extends View {
               .font_semibold()
               .flex()
               .items_center()
-              .cursor_pointer()
-              .on_click((_e, cx) => this.submitAddMember(cx))
+              .when(canAdd, el => el.cursor_pointer().on_click((_e, cx) => this.submitAddMember(cx)))
+              .when(!canAdd, el => el.opacity(0.55))
               .child(this.busy ? "Spawning…" : "Spawn & Post Brief")
           )
       );
@@ -4294,6 +4372,9 @@ export default class SwarmPanel extends View {
   }
 
   renderSwitchDrawer(c) {
+    const member = this.detail?.members?.find(m => m.name === this.switchTarget);
+    const selected = this.selectedEngine(member?.role, this.switchAgent);
+    const canSwitch = Boolean(member && member.agent_key !== "human" && member.lifecycle !== "killed" && !this.launchEngineError(member.role, selected));
     return v_flex()
       .id("drawer-switch")
       .px(16)
@@ -4324,7 +4405,7 @@ export default class SwarmPanel extends View {
           )
       )
       .child(
-        this.renderAgentGrid(c, this.switchAgent, (key, cx) => {
+        this.renderAgentGrid(c, member?.role, selected, (key, cx) => {
           this.switchAgent = key;
           cx.notify();
         }, "sw-ag")
@@ -4356,8 +4437,8 @@ export default class SwarmPanel extends View {
               .font_semibold()
               .flex()
               .items_center()
-              .cursor_pointer()
-              .on_click((_e, cx) => this.submitSwitchEngine(cx))
+              .when(canSwitch, el => el.cursor_pointer().on_click((_e, cx) => this.submitSwitchEngine(cx)))
+              .when(!canSwitch, el => el.opacity(0.55))
               .child(this.busy ? "Switching…" : "Switch Now")
           )
       );
@@ -4381,7 +4462,7 @@ export default class SwarmPanel extends View {
           .text_size(12.5)
           .line_height(1.5)
           .text_color(c.muted)
-          .child("Orchestrate heterogeneous CLI agents (Claude Code, Codex, Pi, Antigravity, Grok) across isolated Herdr worktrees with Markdown handoffs and a live honeycomb graph.")
+          .child("Coordinate with Claude Code or Codex and delegate to Claude Code or Pi across isolated Herdr worktrees, with Markdown handoffs and a live honeycomb graph.")
       )
       .child(
         div()

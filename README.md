@@ -44,6 +44,19 @@ terminal-browser for in-pane links, and Python 3 for the Swarm panel (without
 it the Swarm tab is hidden and the installer skips merging the Swarm shortcuts
 from `keys.json`). Running `./install.sh` from the repo needs `bash`.
 
+## Office Swarm roles
+
+Start new Office Swarms in Herdr with **Claude Code** (the preferred
+coordinator) or **Codex**. Choose **Claude Code** or **Pi** for workers and the
+verifier. Give the verifier its own terminal and the verifier role; naming a
+worker `verifier` does not make it one.
+
+Pi can participate in a swarm started by a coordinator. Its Office companion
+can open the Swarm board, but it does not start a new swarm from Pi.
+Antigravity can continue using its own Swarm; Office does not change that setup.
+Existing Office Swarms remain visible, including those created with other
+agent engines.
+
 ## What you see
 
 All eight Office roles have distinct pixel-art cues, from the developer's mint
