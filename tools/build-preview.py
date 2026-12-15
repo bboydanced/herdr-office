@@ -5,7 +5,7 @@ reviewed without Herdr. Not part of the mods - nothing reads this file.
     python3 tools/build-preview.py     # writes preview.png and layouts/office.png
 
 The mock follows layouts/office.json and the sizes the mods ask for: a 300 px
-sidebar (46 header, Spaces, the Office Agent list, 69 footer), 58 px tab bar,
+sidebar (54 brand, Spaces, the Office Agent list, 69 footer), 58 px tab bar,
 8 px padding, and the side panel open on the Office tab at its first width,
 640 px. The office's night neon is the mods' own: the walls, the desks, the
 people and every neon sign (door and rug numbers, the panel buttons, PLAN)
@@ -17,7 +17,10 @@ the header with the filters; the boss's office with its neon pickers, its
 flow and its PLAN board, the goal box and Tell; a Needs you card; the floor,
 the group band and each space a rug (its number in neon), each tab a cubicle,
 each pane a desk; and the inspector bar on the picked staff member. A tab
-with a `tree` shows its split; others, rows.
+with a `tree` shows its split; others, rows. The panel reserves 92 px at the
+bottom for the mascot strip. The frameless mascot windows sit over the bottom
+of the pane, the sidebar's Office Agent list (the garden and its pipes) and
+the panel strip, drawn from office-mascots' roster and idle stills.
 """
 
 from __future__ import annotations
@@ -25,6 +28,7 @@ from __future__ import annotations
 import importlib.util
 import json
 import os
+import re
 import subprocess
 import sys
 
@@ -39,7 +43,8 @@ SIDEBAR = 300
 TABS = 58
 PAD = 8
 # The sidebar's Spaces part: its share (0.62 of 2) of what the logo and the footer leave.
-SPACES_H = round((H - 46 - 69) * 0.62 / 2)
+BRAND_H = 54
+SPACES_H = round((H - BRAND_H - 69) * 0.62 / 2)
 PANEL = 640
 
 THEME = json.load(open(os.path.join(ROOT, "themes/office-night.json")))
@@ -168,7 +173,7 @@ GROUPS = [("Product", ("web-app", "api"))]
 PLAN = [("frontend-nav", "working", "developer-nav"), ("design-login", "working", "designer-login"), ("login tests", "todo", "")]
 NOTE = {"todo": ("#8a93b8", "○", "To do"), "working": (C["working"], "●", "At work")}
 # The panel buttons in the tab bar: their neon sign, lit while open.
-PANELS = [("files", "Files", "#7fe3f0", False), ("changes", "Changes", DONE_NEON, False), ("office", "Office", NEON, True)]
+PANELS = [("files", "Files", "#7fe3f0", False), ("office", "Office", NEON, True), ("swarm", "Swarm", "#f9e2af", False)]
 
 
 def occupied(s) -> bool:
@@ -777,6 +782,7 @@ def draw_panel(im: Image.Image, box) -> None:
         d.text((tx + d.textlength(name + "  ", font=f), 9), str(count), font=f,
                fill=hexa("blocked") if key == "blocked" else hexa("dim"))
         x += w + 5
+    d.text((pw - 70, 8), "▤", font=font(12), fill=hexa("dim"))
     d.text((pw - 44, 10), "21:40", font=font(11), fill=hexa("dim"))
 
     # The boss's office: the picture, the carpet under it as the band grows.
@@ -851,6 +857,121 @@ def faces(im: Image.Image, x: int, roles: list[tuple[str, str]]) -> int:
     return 34 + 22 * (min(4, len(roles)) - 1)
 
 
+def swarm_icon(size: int, color) -> Image.Image:
+    """office-swarm/swarm.svg's three hexagons, drawn at `size` in `color`."""
+    svg = open(os.path.join(ROOT, "mods/office-swarm/swarm.svg"), encoding="utf-8").read()
+    im = Image.new("RGBA", (size, size), (0, 0, 0, 0))
+    d = ImageDraw.Draw(im)
+    for pts in re.findall(r'points="([^"]+)"', svg):
+        nums = [float(v) for v in re.findall(r"-?\d+(?:\.\d+)?", pts)]
+        xy = [(round(nums[i] * size / 24), round(nums[i + 1] * size / 24)) for i in range(0, len(nums), 2)]
+        d.line(xy + [xy[0]], fill=color, width=2, joint="curve")
+    return im
+
+
+def _art():
+    src = open(os.path.join(ROOT, "mods/office-mascots/art/assets.js"), encoding="utf-8").read()
+    return json.loads(re.search(r"export const ART = (\{.*\});", src, re.S).group(1))
+
+
+MASCOT_SCALE = 0.92
+MASCOT_ROSTER = {
+    "crab": "agents", "cat": "agents", "dragon": "pane", "whale": "pane", "llama": "agents",
+    "minimax": "pane", "muse": "agents", "kiro": "pane", "openclaw": "pane",
+}
+MASCOT_PIPES = [
+    {"body": "#0c6b3a", "hi": "#a8ffd4", "lip": "#14b866", "border": "#00ff88"},
+    {"body": "#086685", "hi": "#c2ffff", "lip": "#0cb8de", "border": "#00f5ff"},
+]
+
+
+def _rgba(hexcolor: str, alpha: int = 255) -> tuple[int, int, int, int]:
+    h = hexcolor.lstrip("#")
+    return (int(h[0:2], 16), int(h[2:4], 16), int(h[4:6], 16), alpha)
+
+
+def _mascot_spread(kinds: list[str], width: float, art) -> list[tuple[str, float]]:
+    n = len(kinds)
+    slot = min(width / n, 60)
+    start = max(0, width - slot * n - 12)
+    return [(kind, start + slot * (i + 0.5) - art["species"][kind]["box"]["x"] - art["species"][kind]["box"]["w"] / 2)
+            for i, kind in enumerate(kinds)]
+
+
+def _mascot_layer(width: int, height: int, kinds: list[str], floor: float, art, garden=False, pipes=False) -> Image.Image:
+    layer = Image.new("RGBA", (width, height), (0, 0, 0, 0))
+    d = ImageDraw.Draw(layer, "RGBA")
+    if garden:
+        d.line([(0, floor), (width - 1, floor)], fill=_rgba("#58978a", 0xA6))
+        shelves = [(width * 0.49, width * 0.69, 26)]
+        if width >= 240:
+            shelves.append((width * 0.72, width * 0.84, 42))
+        for lo, hi, sh in shelves:
+            d.rounded_rectangle([round(lo), round(floor - sh), round(hi), round(floor - sh + 5)], radius=2,
+                                fill=_rgba("#24423f"), outline=_rgba("#58978a"), width=1)
+        crate_x, crate_h = width * 0.36, 64
+        d.rounded_rectangle([round(crate_x - 10), round(floor - crate_h - 20), round(crate_x + 9), round(floor - crate_h - 1)],
+                            radius=3, fill=_rgba("#604923"), outline=_rgba("#fbd981"), width=1)
+        d.text((round(crate_x - 4), round(floor - crate_h - 18)), "?", font=font(13, bold=True), fill=_rgba("#fff1b5"))
+        pickup = min(width - 44, width * 0.72)
+        d.rounded_rectangle([round(pickup - 10), round(floor - 3), round(pickup + 9), round(floor)], radius=1, fill=_rgba("#b69152"))
+    if pipes and width >= 120:
+        # Sidebar ground pipes: left upright (port 0) and right horizontal portal (port 1).
+        c = MASCOT_PIPES[0]
+        px, ph, pw = 18, 28, 26
+        x0, y0 = px - pw // 2, floor - ph
+        d.rounded_rectangle([x0 - 2, y0 - 2, x0 + pw + 1, y0 + 11], radius=4, fill=_rgba(c["border"], 0x45))
+        d.rounded_rectangle([x0 + 3, y0 + 8, x0 + pw - 4, y0 + ph], radius=1, fill=_rgba(c["body"]), outline=_rgba(c["border"]))
+        d.rectangle([x0 + 6, y0 + 8, x0 + 9, y0 + ph], fill=_rgba(c["hi"], 0xE6))
+        d.rectangle([x0 + 10, y0 + 8, x0 + 11, y0 + ph], fill=(255, 255, 255, 140))
+        d.rounded_rectangle([x0, y0, x0 + pw, y0 + 9], radius=3, fill=_rgba(c["lip"]), outline=_rgba(c["border"]), width=2)
+        d.rectangle([x0 + 4, y0 + 1, x0 + 7, y0 + 8], fill=_rgba(c["hi"], 0xF2))
+        c = MASCOT_PIPES[1]
+        plen, py = 26, 26
+        lx, ty = width - plen, floor - py
+        d.rounded_rectangle([lx - 2, ty - 2, lx + 10, ty + py + 1], radius=4, fill=_rgba(c["border"], 0x45))
+        d.rounded_rectangle([lx + 8, ty + 3, lx + plen, ty + py - 4], radius=1, fill=_rgba(c["body"]), outline=_rgba(c["border"]))
+        d.rectangle([lx + 8, ty + 6, lx + plen, ty + 9], fill=_rgba(c["hi"], 0xE6))
+        d.rectangle([lx + 8, ty + 7, lx + plen, ty + 8], fill=(255, 255, 255, 140))
+        d.rounded_rectangle([lx, ty, lx + 9, ty + py], radius=3, fill=_rgba(c["lip"]), outline=_rgba(c["border"]), width=2)
+        d.rounded_rectangle([lx + 2, ty + 9, lx + 4, ty + 16], radius=1, fill=_rgba("#ffe066"))
+    for i, (kind, x) in enumerate(_mascot_spread(kinds, width, art)):
+        box = art["species"][kind]["box"]
+        face = "r" if i % 2 == 0 else "l"
+        sprite = Image.open(os.path.join(ROOT, f"mods/office-mascots/art/{kind}-idle-{face}.png")).convert("RGBA")
+        size = (round(art["w"] * MASCOT_SCALE), round(art["h"] * MASCOT_SCALE))
+        sprite = sprite.resize(size, Image.LANCZOS)
+        left = x - (box["x"] + box["w"] / 2) * (MASCOT_SCALE - 1)
+        top = floor - art["h"] * MASCOT_SCALE
+        layer.alpha_composite(sprite, (round(left), round(top)))
+    return layer
+
+
+def draw_mascot_spots(im: Image.Image, pane, panel) -> None:
+    """The frameless mascot windows over the bottom of the pane, the sidebar list
+    and the panel strip, as office-mascots/spots.js places them."""
+    art = _art()
+    by_spot: dict[str, list[str]] = {}
+    for kind in art["species"]:
+        by_spot.setdefault(MASCOT_ROSTER.get(kind, "pane"), []).append(kind)
+    # Pane strip: inset 2 from the left, 16 from the right, 6 above the bottom.
+    strip_h = 88
+    p_width = round(pane[2] - 16 - (pane[0] + 2))
+    p_x, p_y = round(pane[0] + 2), round(pane[3] - 8 - 6 - strip_h)
+    im.alpha_composite(_mascot_layer(p_width, strip_h, by_spot.get("pane", []), strip_h, art), (p_x, p_y))
+    # Sidebar field: 290 wide, 236 high, 3 above the footer; upright pipes and garden.
+    f_w, f_h = 290, 236
+    f_x = 8
+    f_y = round(H - 69 - 4 - 3 - f_h)
+    im.alpha_composite(_mascot_layer(f_w, f_h, by_spot.get("agents", []), f_h - 16, art, garden=True, pipes=True), (f_x, f_y))
+    # Panel strip: inside the panel padding, over the reserved panel-mascot-floor.
+    if by_spot.get("panel"):
+        strip_h = 88
+        s_x, s_y = round(panel[0] + 4 + 6), round(panel[3] - 4 - 4 - strip_h)
+        s_w = round(panel[2] - panel[0] - 8 - 12)
+        im.alpha_composite(_mascot_layer(s_w, strip_h, by_spot["panel"], strip_h, art), (s_x, s_y))
+
+
 def draw_tabs(im: Image.Image) -> None:
     """The tab bar: the tab you are in lit like a neon sign (a tube in the
     accent, its glow round it), then the side panels' buttons, each its picture
@@ -876,9 +997,12 @@ def draw_tabs(im: Image.Image) -> None:
     bx = W - 12 - sum(widths) - 3 * (len(widths) - 1)
     td.text((bx - 30, 18), "+", font=font(16), fill=hexa("dim"))
     for (kind, sg, on), w in zip(signs, widths):
-        icon = load(f"mods/office-tabs/art/{kind}.png", (20, 20))
-        if not on:
-            icon.putalpha(icon.getchannel("A").point(lambda a: round(a * 0.75)))
+        if kind == "swarm":
+            icon = swarm_icon(20, hexa("foreground" if on else "muted", 0xFF if on else 0xBF))
+        else:
+            icon = load(f"mods/office-tabs/art/{kind}.png", (20, 20))
+            if not on:
+                icon.putalpha(icon.getchannel("A").point(lambda a: round(a * 0.75)))
         im.alpha_composite(icon, (bx + 6, 19))
         im.alpha_composite(sg, (bx + 32, 21))
         bx += w + 3
@@ -914,12 +1038,17 @@ def main() -> None:
     sb = Image.new("RGBA", (SIDEBAR, H), hexa("canvas"))
     sb.paste(wallpaper((SIDEBAR, H)), (0, 0))
     sd = ImageDraw.Draw(sb, "RGBA")
-    sd.rectangle([0, 0, SIDEBAR, 46], fill=hexa("chrome", 0xC8))
-    sb.alpha_composite(part("logo"), (14, 7))
-    sd.text((56, 6), "Office Agent", font=font(14, bold=True), fill=hexa("foreground"))
-    sd.text((56, 25), "on Herdr", font=font(11), fill=hexa("dim"))
-    draw_spaces(sb, 46)
-    draw_agents(sb, 46 + SPACES_H, H - 69)
+    sd.rectangle([0, 0, SIDEBAR, BRAND_H], fill=hexa("chrome", 0xC8))
+    sb.alpha_composite(part("logo"), (14, 11))
+    sd.text((56, 10), "Office Agent", font=font(14, bold=True), fill=hexa("foreground"))
+    sd.text((56, 29), "on Herdr", font=font(11), fill=hexa("dim"))
+    # The brand row's search and sidebar-toggle buttons.
+    sd.ellipse([SIDEBAR - 52, 20, SIDEBAR - 42, 30], outline=hexa("dim"), width=1)
+    sd.line([SIDEBAR - 44, 29, SIDEBAR - 39, 34], fill=hexa("dim"), width=1)
+    sd.rounded_rectangle([SIDEBAR - 29, 20, SIDEBAR - 15, 33], radius=2, outline=hexa("dim"))
+    sd.line([SIDEBAR - 23, 21, SIDEBAR - 23, 32], fill=hexa("dim"))
+    draw_spaces(sb, BRAND_H)
+    draw_agents(sb, BRAND_H + SPACES_H, H - 69)
     sd = ImageDraw.Draw(sb, "RGBA")
     sd.rectangle([0, H - 69, SIDEBAR, H], fill=hexa("chrome"))
     sd.line([0, H - 69, SIDEBAR, H - 69], fill=hexa("border", 0x66))
@@ -928,7 +1057,11 @@ def main() -> None:
     im.alpha_composite(sb, (0, 0))
 
     draw_tabs(im)
-    draw_panel(im, panel)
+    # The panel column reserves 92 px at the bottom for the mascot strip.
+    rfill(im, [panel[0], panel[1], panel[2], panel[3]], hexa("chrome"), 10)
+    rline(im, [panel[0], panel[1], panel[2], panel[3]], hexa("border", 0x40), 10)
+    draw_panel(im, (panel[0], panel[1], panel[2], panel[3] - 92))
+    draw_mascot_spots(im, pane, panel)
     td = ImageDraw.Draw(im, "RGBA")
     td.rectangle([SIDEBAR, H - 28, W, H], fill=hexa("chrome"))
     td.text((SIDEBAR + 14, H - 22), "office · 3 spaces · 8 agents", font=font(11), fill=hexa("dim"))

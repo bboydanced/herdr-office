@@ -86,17 +86,17 @@ ok(T.portraitPath("manager") === A.portraitPath("manager"), "tabs lib shares por
 ok(T.parseCache === undefined && T.deskPath === undefined, "tabs lib has only the seating helpers");
 
 // labels, tips, colours
-const shell = { program: { name: "zsh", shell: true }, title: "khoenv@khoenv:~/smartgift/sg-AI/coyle-member-sync", cwd: "/home/k/smartgift/sg-AI/coyle-member-sync" };
+const shell = { program: { name: "zsh", shell: true }, title: "alice@host:~/work/demo-app", cwd: "/home/alice/work/demo-app" };
 ok(A.deskLabel({ agent: { title: "✳ Fix login bug", program: { name: "Claude Code" } } }) === "Fix login bug", "spinner marks dropped");
 ok(A.deskLabel({ agent: { title: "  ", program: { name: "Claude Code" } } }) === "Claude Code", "empty title -> program");
-ok(A.deskLabel({ agent: { title: "khoenv@khoenv:~/x", program: { name: "Codex" } } }) === "Codex", "prompt title -> program");
+ok(A.deskLabel({ agent: { title: "alice@host:~/x", program: { name: "Codex" } } }) === "Codex", "prompt title -> program");
 ok(A.deskLabel({ agent: { title: "a\u202eb" } }) === "ab", "bidi stripped");
 ok(A.deskLabel({ pane: shell }) === "Terminal", "shell -> Terminal");
 ok(A.deskLabel({ pane: { program: { name: "Neovim", shell: false }, title: "x" } }) === "Neovim", "other program -> its name");
 ok(A.deskLabel({ pane: { mod: "browser", title: "" } }) === "browser", "mod pane -> mod");
-ok(A.shortPath("/home/k/smartgift/sg-AI/coyle-member-sync") === "…/sg-AI/coyle-member-sync", "short path");
+ok(A.shortPath("/home/alice/work/demo-app") === "…/work/demo-app", "short path");
 ok(A.deskTip({ agent: { status: "blocked", title: "tester-e2e", program: { name: "Codex" } }, space: { name: "api" }, tab: { name: "1" } }) === "tester-e2e · Needs you\nCodex\napi › 1", "tip: its name, not its face");
-ok(A.deskTip({ pane: shell, space: { name: "api" }, tab: { name: "1" } }) === "Terminal\n…/sg-AI/coyle-member-sync\napi › 1", "terminal tip");
+ok(A.deskTip({ pane: shell, space: { name: "api" }, tab: { name: "1" } }) === "Terminal\n…/work/demo-app\napi › 1", "terminal tip");
 ok(A.withAlpha("#6fb6ad", "24") === "#6fb6ad24" && A.withAlpha("#e0a44a55", "88") === "#e0a44a88", "alpha");
 ok(A.withAlpha("red", "24") === "red", "non-hex untouched");
 ok(A.mixHex("#000000", "#ffffff", 0.5) === "#808080" && A.mixHex("#6fb6ad", "#6fb6ad", 0.3) === "#6fb6ad", "mix");
