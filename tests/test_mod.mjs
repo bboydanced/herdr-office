@@ -328,12 +328,17 @@ mockResponse = {
   stdout: JSON.stringify({ ok: true, data: { ...fixture, added: [{ name: "new-worker" }] } }),
 };
 
+Object.assign(mockLiveAgents[0].program, { key: "claude", name: "Claude (Work)" });
 mockLiveAgents.push(
-  { address: "t-pi", space: "sp-1", app: "pi", program: { name: "Pi" }, focused: true },
+  { address: "t-pi", space: "sp-1", app: "pi", program: { key: "pi", name: "Pi" }, focused: true },
+  { address: "t-pi-label", space: "sp-1", app: null, program: { key: "pi", name: "Codex" } },
   { address: "t-unknown", space: "sp-1", program: { name: "Unknown agent" } },
-  { address: "t-conflict", space: "sp-1", app: "antigravity", program: { name: "Codex" } },
+  { address: "t-antigravity", space: "sp-1", app: "antigravity", program: { key: "antigravity", name: "Codex" } },
+  { address: "t-conflict", space: "sp-1", app: "claude-code", program: { key: "codex", name: "Claude Code" } },
   { address: "t-away", space: "different-space", app: "claude" },
-  { address: "t-codex", space: "sp-1", app: "openai-codex" },
+  { address: "t-codex", space: "sp-1", app: "openai-codex", program: { key: "agent", name: "openai-codex" } },
+  { address: "t-codex-key", space: "sp-1", app: null, program: { key: "codex", name: "Codex (Review)" } },
+  { address: "t-legacy", space: "sp-1", program: { name: "Claude Code" } },
 );
 preset.knownAgents = Object.values(installed);
 preset.openNewSwarmDrawer(presetCx);
@@ -364,8 +369,8 @@ preset.submitCreateSwarm(presetCx);
 assertNoCommand("must not launch Pi or Antigravity as coordinator, nor silently fall back to manual");
 click("coord-mode-existing");
 inspect();
-assert.deepEqual(choices("pick-existing-"), ["pick-existing-t10", "pick-existing-t-codex"]);
-for (const invalid of ["t-pi", "t-unknown", "t-away", "t-conflict", "retired-terminal"]) {
+assert.deepEqual(choices("pick-existing-"), ["pick-existing-t10", "pick-existing-t-codex", "pick-existing-t-codex-key", "pick-existing-t-legacy"]);
+for (const invalid of ["t-pi", "t-pi-label", "t-unknown", "t-away", "t-antigravity", "t-conflict", "retired-terminal"]) {
   preset.coordAddress = invalid;
   preset.submitCreateSwarm(presetCx);
   assertNoCommand(`binding ${invalid} must fail at submission`);
@@ -377,6 +382,19 @@ args = await submit();
 assert.equal(option(args, "--coordinator-address"), "t-codex");
 assert.equal(option(args, "--coordinator-agent"), "codex");
 assert(args.includes("--wake-coordinator"), "explicit binding still wakes its coordinator");
+
+preset.openNewSwarmDrawer(presetCx);
+preset.swarmTitleInput.set_value("Claude with a custom program label");
+inspect();
+click("coord-mode-existing");
+inspect();
+click("pick-existing-t10");
+inspect();
+click("btn-create-swarm");
+args = await submit();
+assert.equal(option(args, "--coordinator-address"), "t10");
+assert.equal(option(args, "--coordinator-agent"), "claude");
+assert(args.includes("--wake-coordinator"));
 
 preset.openNewSwarmDrawer(presetCx);
 preset.swarmTitleInput.set_value("Explicit manual mode");

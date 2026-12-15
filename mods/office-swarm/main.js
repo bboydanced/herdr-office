@@ -85,16 +85,25 @@ const ROLE_LABELS = {
 };
 
 function liveCoordinatorEngine(agent) {
-  const engine = value => {
-    const name = String(value || "").trim().toLowerCase().replace(/\s+/g, "-");
+  const normalize = value => String(value || "").trim().toLowerCase().replace(/\s+/g, "-");
+  const engine = name => {
     if (["claude", "claude-code", "cc"].includes(name)) return "claude";
     if (["codex", "openai-codex"].includes(name)) return "codex";
     return "";
   };
-  const app = engine(agent.app);
-  const program = engine(agent.program?.name);
-  if (agent.app && (!app || (agent.program?.name && program !== app))) return "";
-  return app || program;
+  // The reported app and program key identify the engine; the display name can
+  // be customized. Herdr uses the generic "agent" key for unrecognized reports.
+  const reportedApp = normalize(agent.app);
+  const programKey = normalize(agent.program?.key);
+  const app = engine(reportedApp);
+  const program = engine(programKey);
+  if (reportedApp) {
+    if (!app || (programKey && programKey !== "agent" && program !== app)) return "";
+    return app;
+  }
+  if (programKey) return program;
+  // Older metadata may only have a display name.
+  return engine(normalize(agent.program?.name));
 }
 
 const WORKER_TONES = ["blue", "emerald", "violet", "amber"];

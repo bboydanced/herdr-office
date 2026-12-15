@@ -1617,16 +1617,33 @@ _CLAUSE_BOUNDARY_RE = re.compile(r"[.;!?\n]+")
 _NEGATION_RE = re.compile(r"\bnot\b", re.I)
 
 
-def has_verified_tag(body: str) -> bool:
+def verification_decision(body: str) -> bool | None:
+    """Return the last explicit approval or withdrawal; plain replies have no decision."""
     text = body or ""
+    decision = None
     previous_end = 0
     for match in VERIFIED_TAG_RE.finditer(text):
         before = text[previous_end : match.start()]
         clause = _CLAUSE_BOUNDARY_RE.split(before)[-1]
-        if not _NEGATION_RE.search(clause):
-            return True
+        decision = not _NEGATION_RE.search(clause)
         previous_end = match.end()
-    return False
+    return decision
+
+
+def has_verified_tag(body: str) -> bool:
+    return verification_decision(body) is True
+
+
+def latest_verifier_reviews(posts: list[dict[str, Any]], after_seq: int) -> dict[str, tuple[int, bool]]:
+    latest: dict[str, tuple[int, bool]] = {}
+    for p in posts:
+        sender, seq = p["sender"], p["seq"]
+        if p["kind"] == "brief" or seq <= after_seq or (sender in latest and latest[sender][0] >= seq):
+            continue
+        decision = verification_decision(p["body"])
+        if decision is not None:
+            latest[sender] = (seq, decision)
+    return latest
 
 
 def invalidate_verification(conn: sqlite3.Connection, swarm_id: str, seq: int) -> None:
@@ -1652,6 +1669,7 @@ def build_threads_and_tasks(
     swarm_id = swarm["swarm_id"]
     swarm_done = swarm["status"] == "completed"
     verification_after_seq = int(swarm["verification_after_seq"])
+    reviews = latest_verifier_reviews(posts_out, verification_after_seq)
     thread_rows = conn.execute(
         "SELECT * FROM threads WHERE swarm_id = ? ORDER BY sort_order ASC, created_at ASC",
         (swarm_id,),
@@ -1686,9 +1704,15 @@ def build_threads_and_tasks(
         name = m["name"]
         own_posts = [p for p in posts_by_sender.get(name, []) if p["kind"] != "brief"]
         if m["role"] == "verifier":
-            for p in reversed(own_posts):
-                if p["seq"] > verification_after_seq and (p["kind"] == "done" or has_verified_tag(p["body"])):
-                    return "done", p["seq"]
+            review = reviews.get(name)
+            if review and review[1]:
+                return "done", review[0]
+            if review is None:
+                # A plain done post can close a synthetic task, but is not sign-off.
+                # It must not mask an explicit withdrawal.
+                for p in reversed(own_posts):
+                    if p["seq"] > verification_after_seq and p["kind"] == "done":
+                        return "done", p["seq"]
         if swarm_done:
             seq = own_posts[-1]["seq"] if own_posts else (done_post_seq or max_seq or 1)
             return "done", seq
@@ -3323,23 +3347,33 @@ def cmd_set_swarm_state(args: argparse.Namespace, new_status: str | None = None)
                     for m in detail["members"]
                     if m["lifecycle"] != "killed" and m["role"] == "verifier"
                 ]
-                signed_off = any(
-                    p["sender"] in verifiers
-                    and p["kind"] != "brief"
-                    and p["seq"] > swarm["verification_after_seq"]
-                    and has_verified_tag(p["body"])
-                    for p in detail["posts"]
-                )
+                reviews = latest_verifier_reviews(detail["posts"], int(swarm["verification_after_seq"]))
+                signed_off = any(verifier in reviews and reviews[verifier][1] for verifier in verifiers)
                 if not force:
                     if incomplete:
                         listed = ", ".join(
                             f"@{t['member']} ({t['title']})" if t.get("member") else f"({t['title']})"
                             for t in incomplete
                         )
+                        explicit_tasks = {
+                            (r["task_id"], r["member_name"])
+                            for r in conn.execute(
+                                "SELECT task_id, member_name FROM tasks WHERE swarm_id = ?", (swarm["swarm_id"],)
+                            )
+                        }
+                        fixes = []
+                        for task in incomplete:
+                            member = task["member"]
+                            target = (
+                                ["--id", task["id"]] if (task["id"], member) in explicit_tasks
+                                else ["--member", member]
+                            )
+                            fix = shlex.join(["task", "--swarm", swarm["swarm_id"], *target, "--status", "done"])
+                            fixes.append(f"`{cli_invocation()} {fix}`")
                         raise SwarmError(
                             f"Cannot complete swarm: tasks not done: {listed}. Mark each done with "
-                            f"`{cli_invocation()} task --swarm {swarm['swarm_id']} --member <name> --status done`, "
-                            "or pass --force to bypass.",
+                            + "; ".join(fixes)
+                            + ", or pass --force to bypass.",
                             "tasks_incomplete",
                         )
                     if verifiers and not signed_off:

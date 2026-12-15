@@ -1175,6 +1175,47 @@ else:
         self._exec_db("ALTER TABLE swarms DROP COLUMN verification_after_seq")
         self.assertTrue(self.run_cli("complete", "--swarm", sid)["verification"]["signed_off"])
 
+    def test_latest_verifier_decision_can_withdraw_and_restore_sign_off(self) -> None:
+        sid = self._new_swarm("Revised Verification")
+        self.run_cli("add", "--swarm", sid, "--name", "v", "--role", "verifier", "--agent", "claude", "--no-spawn")
+        review = ("post", "--swarm", sid, "--from", "v", "--body")
+        self.run_cli(*review, "@coordinator [verified] first check passes")
+        self.run_cli(*review, "@coordinator ordinary followup")
+        self.assertEqual(self.run_cli("snapshot", "--swarm", sid)["active"]["tasks"][0]["status"], "done")
+        self.run_cli(*review, "@coordinator not [verified]; I found a regression on recheck")
+        self.run_cli(*review, "@coordinator further context without a decision")
+        self.run_cli(*review, "@coordinator [verified] brief example", "--kind", "brief")
+        self.assertEqual(self.run_cli("snapshot", "--swarm", sid)["active"]["tasks"][0]["status"], "pending")
+        self.run_cli("task", "--swarm", sid, "--member", "v", "--status", "done")
+        err = self.run_cli("complete", "--swarm", sid, expect_ok=False)
+        self.assertEqual(err["code"], "verification_required")
+        self.run_cli(*review, "@coordinator [verified] regression fixed and rerun")
+        self.run_cli(*review, "@coordinator thanks")
+        self.assertTrue(self.run_cli("complete", "--swarm", sid)["verification"]["signed_off"])
+
+    def test_verifier_decisions_are_independent(self) -> None:
+        sid = self._new_swarm("Multiple Reviews")
+        for v in ("v1", "v2"):
+            self.run_cli("add", "--swarm", sid, "--name", v, "--role", "verifier", "--agent", "claude", "--no-spawn")
+            self.run_cli("task", "--swarm", sid, "--member", v, "--status", "done")
+            self.run_cli("post", "--swarm", sid, "--from", v, "--body", "@coordinator [verified] checked")
+        self.run_cli("post", "--swarm", sid, "--from", "v1", "--body", "@coordinator not [verified] on recheck")
+        self.assertTrue(self.run_cli("complete", "--swarm", sid)["verification"]["signed_off"])
+
+    def test_incomplete_task_hints_distinguish_tracked_and_generated_tasks(self) -> None:
+        sid = self._new_swarm("Task Completion Hints")
+        self._add(sid, "worker")
+        self._add(sid, "docs")
+        self.run_cli("task", "--swarm", sid, "--member", "worker", "--id", "auto-worker", "--status", "in_progress")
+        err = self.run_cli("complete", "--swarm", sid, expect_ok=False)
+        self.assertEqual(err["code"], "tasks_incomplete")
+        self.assertIn("--id auto-worker --status done", err["message"])
+        self.assertNotIn("--member worker --status done", err["message"])
+        self.assertIn("--member docs --status done", err["message"])
+        self.run_cli("task", "--swarm", sid, "--id", "auto-worker", "--status", "done")
+        self.run_cli("task", "--swarm", sid, "--member", "docs", "--status", "done")
+        self.assertEqual(self.run_cli("complete", "--swarm", sid)["status"], "completed")
+
     def test_diff_includes_commits_truncation_errors_and_inherit(self) -> None:
         swarm_id = self._new_swarm("Diff Audit")
         info = self._add(swarm_id, "worker", agent="claude", workspace="worktree")["added"][0]
@@ -1541,6 +1582,7 @@ else:
         self.assertTrue(mod.has_verified_tag("[verified]"))
         self.assertTrue(mod.has_verified_tag("all good [verified]"))
         self.assertTrue(mod.has_verified_tag("not [verified] ... but all good [verified]"))
+        self.assertFalse(mod.has_verified_tag("[verified] initially; not [verified] on recheck"))
         self.assertTrue(mod.VERIFIED_TAG_RE.search("[verified]") is not None)
 
     def test_bind_self_without_terminal_queues_goal(self) -> None:
