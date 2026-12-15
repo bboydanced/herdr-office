@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { test } from "node:test";
-import { directEncounter, presentTaskBoss, taskBoard, TASK_BOSS as SOURCE } from "../mods/office-agents/encounter.js";
+import { presentTaskBoss, taskBoard, TASK_BOSS as SOURCE } from "../mods/office-agents/encounter.js";
 import { taskBossStatus, TASK_BOSS as STATUS } from "../mods/office-chrome/task-boss.js";
 import { BURST_AT, FINISH_MS, followTask, marchFor, TASK_BOSS } from "../mods/office-mascots/task-boss.js";
 import * as M from "../mods/office-mascots/lib.js";
@@ -61,9 +61,6 @@ test("finisher plays once for an observed request, not when opening or switching
   assert.equal(followTask(raid, null, 10, true), null);
 });
 
-const agent = (address, status, since, space = "space-a") => ({ address, space, status, since });
-const direct = (prev, at, ...agents) => directEncounter(prev, "space-a", agents, at);
-
 test("status-bar segments and boss share HP, colors, and the finishing cue", () => {
   assert.equal(STATUS, SOURCE);
   const active = presentTaskBoss(board({ term: plan("search:ok;tests") }), null, 10);
@@ -93,64 +90,16 @@ test("status-bar segments and boss share HP, colors, and the finishing cue", () 
   assert.equal(followTask(followTask(null, waiting, 10, true), done, 40, true).defeatedAt, done.finish.at);
 });
 
-test("direct turns in the active workspace fight together without a lead", () => {
-  const one = agent("a", "working", 10), two = agent("b", "working", 15);
-  const other = agent("c", "working", 10, "elsewhere");
-  const idle = agent("d", "idle", 11);
-  assert.equal(direct(null, 11, other, idle), null);
-  const start = direct(null, 12, one, other, idle);
-  const withSecond = direct(start, 15, one, two);
-  assert.equal(start.board.id, withSecond.board.id);
-  assert.equal(withSecond.members.size, 2);
-  const shielded = direct(withSecond, 17, agent("a", "done", 16), agent("b", "blocked", 17));
-  assert.equal(shielded.board.phase, "waiting");
-  assert.equal(shielded.board.hp, 55);
-  const done = direct(shielded, 18, agent("b", "done", 18));
-  assert.equal(done.board.phase, "done");
-  assert.equal(done.board.hp, 0);
-  assert.equal(direct(done, 19, idle), done);
-  assert.notEqual(direct(done, 20, agent("a", "working", 20)).board.id, done.board.id);
-});
-
-test("a disappeared agent or an unchanged idle timestamp does not finish a turn", () => {
-  const start = direct(null, 10, agent("a", "working", 10));
-  assert.equal(direct(start, 11), null);
-  assert.equal(direct(start, 11, agent("a", "idle", 10)), null);
-  assert.equal(direct(start, 11, agent("a", "idle", 11)).board.phase, "done");
-  assert.equal(directEncounter(start, "space-b", [agent("a", "done", 11)], 11), null);
-});
-
-test("a blocked agent that finishes idle completes the fight", () => {
-  const start = direct(null, 10, agent("a", "working", 10));
-  const blocked = direct(start, 11, agent("a", "blocked", 11));
-  assert.equal(blocked.board.phase, "waiting");
-  const done = direct(blocked, 12, agent("a", "idle", 12));
-  assert.equal(done.board.phase, "done");
-  assert.equal(done.board.hp, 0);
-});
-
-test("a finished member starting another turn keeps its damage", () => {
-  const start = direct(null, 10, agent("a", "working", 10), agent("b", "working", 10));
-  const first = direct(start, 11, agent("a", "done", 11), agent("b", "working", 10));
-  assert.equal(first.board.hp, 55);
-  const again = direct(first, 12, agent("a", "working", 12), agent("b", "working", 10));
-  assert.equal(again.members.get("a").finished, true);
-  assert.equal(again.board.hp, 55);
-});
-
-test("a missing member does not block victory once the rest finish", () => {
-  const start = direct(null, 10, agent("a", "working", 10), agent("b", "working", 10), agent("c", "working", 10));
-  const partial = direct(start, 11, agent("a", "done", 11), agent("b", "working", 10));
-  assert.equal(partial.members.get("c").missing, true);
-  assert.equal(partial.board.phase, "working");
-  assert.equal(partial.board.hp, 55);
-  const done = direct(partial, 12, agent("a", "done", 11), agent("b", "done", 12));
-  assert.equal(done.board.phase, "done");
-  assert.equal(done.board.hp, 0);
-  const pair = direct(null, 10, agent("a", "working", 10), agent("b", "working", 10));
-  const lost = direct(direct(pair, 11, agent("a", "done", 11), agent("b", "working", 10)), 12, agent("a", "done", 11));
-  assert.equal(lost.board.phase, "done");
-  assert.equal(lost.board.hp, 0);
+test("without a boss request, clear the fight and status badge even during active turns", () => {
+  const active = presentTaskBoss(board(), null, 10);
+  for (const status of ["working", "blocked"]) {
+    for (const missing of [{ address: undefined }, { request: undefined }]) {
+      const snapshot = presentTaskBoss(board({ status, ...missing }), active, 11);
+      assert.equal(snapshot, null);
+      assert.equal(taskBossStatus(JSON.stringify(snapshot), 11), null);
+      assert.equal(followTask({ board: active }, snapshot, 11, true), null);
+    }
+  }
 });
 
 test("mascots rally through the pane and stop sparring or hopping during battle", () => {

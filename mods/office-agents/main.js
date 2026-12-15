@@ -46,7 +46,7 @@ import { bossOffice, sidebarWall } from "./room.js";
 import { holidays } from "./season.js";
 import { BOSS_CHARGE, BOSS_FX, BossSkills, Effects, Lucky, officeChanges, officeSnapshot, place } from "./fx.js";
 import { BugHunt } from "./bugs.js";
-import { directEncounter, presentTaskBoss, TASK_BOSS, taskBoard } from "./encounter.js";
+import { presentTaskBoss, TASK_BOSS, taskBoard } from "./encounter.js";
 import { BOARD, NEON, neonColor, neonFrame, neonSign } from "./neon.js";
 import { lobbyTabs } from "./lobby.js";
 import { groupOf, loadGroups, planGroups, saveGroups } from "./groups.js";
@@ -1440,16 +1440,7 @@ export default class Office extends View {
       status: list.find((a) => a.address === address)?.status,
       crew: list.filter((a) => crew.has(a.address)).map((a) => a.status),
       term: terms.find((t) => t.address === address), oldPlan });
-    if (!this.directRaids) this.directRaids = new Map();
-    const raid = directEncounter(this.directRaids.get(space), space,
-      list.filter((a) => a.address !== address && !crew.has(a.address)), Date.now());
-    if (raid) this.directRaids.set(space, raid);
-    else this.directRaids.delete(space);
-    const direct = raid?.board;
-    let boss = direct ?? lead;
-    if (lead?.phase === "working" || lead?.phase === "waiting"
-        || (lead && lead.id === this.taskBossPublished?.id && (!direct || direct.phase === "done"))) boss = lead;
-    this.taskBossPublished = presentTaskBoss(boss, this.taskBossPublished, Date.now());
+    this.taskBossPublished = presentTaskBoss(lead, this.taskBossPublished, Date.now());
     const payload = JSON.stringify(this.taskBossPublished);
     if (shared(TASK_BOSS) !== payload) setShared(TASK_BOSS, payload);
   }

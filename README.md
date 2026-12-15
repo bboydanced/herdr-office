@@ -478,10 +478,8 @@ segments, phase colour, label, and a tooltip with the request and reason).
   explicit `office.stage=done` with no waiting or working agent drops HP to 0
   and triggers Victory; reviewed pieces chip away at HP, but without `done` even
   a fully cleared plan stays at 10.
-- **Direct mode** (no boss): overlapping working or blocked agent turns in the
-  active space share one fight; HP drops as turns finish, a blocked agent
-  raises Waiting, and Victory means the turns ended, not that their output
-  passed review.
+- **Direct mode** (no boss): regular agent turns don't trigger the Task Boss
+  or its status bar badge.
 - **Phases and colours:** Fighting purple `#d5a0ff`, Waiting orange `#ffc071`,
   Paused grey `#aeb6c8`, Victory green `#a1f1bb`. When a request the panel saw
   in progress reaches `done`, it plays a short `Final hit` then the Victory
