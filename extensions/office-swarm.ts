@@ -12,7 +12,7 @@ const SCRIPT = process.env.HERDR_SWARM_SCRIPT
 const PYTHON = process.env.HERDR_SWARM_PYTHON || "python3";
 
 export default function officeSwarmExtension(pi: ExtensionAPI) {
-  const address = process.env.HC_TERMINAL_ID || "";
+  const address = (process.env.HC_TERMINAL_ID || "").trim();
   if (!existsSync(SCRIPT)) return;
 
   async function callSwarm(args: string[]) {
@@ -53,7 +53,7 @@ export default function officeSwarmExtension(pi: ExtensionAPI) {
       }
       await ctx.waitForIdle();
       const initArgs = ["init", "--cwd", ctx.cwd, "--goal", goal];
-      if (/^t[0-9a-z]+$/.test(address)) {
+      if (address) {
         initArgs.push("--coordinator-address", address, "--coordinator-agent", "pi", "--bind-self");
       } else {
         initArgs.push("--coordinator-agent", "pi", "--no-spawn");
@@ -71,7 +71,8 @@ export default function officeSwarmExtension(pi: ExtensionAPI) {
         `1. Check installed CLI agents if needed: \`${PYTHON} "${SCRIPT}" agents\``,
         `2. Split the goal into non-overlapping slices and spawn workers + \`@verifier\` (mixing installed agents like claude, agy, pi, codex as appropriate):`,
         `   \`${PYTHON} "${SCRIPT}" add --swarm ${swarmId} --name <worker> --agent <claude|agy|pi|codex> --workspace <inherit|worktree> --brief "..."\``,
-        `3. Summarize the roster to the user and finish your turn (do NOT poll with sleep — board @coordinator mentions will wake this terminal automatically).`,
+        `3. Tasks are done when each worker runs \`${PYTHON} "${SCRIPT}" task --swarm ${swarmId} --member <worker> --status done\`, and @verifier signs off with a \`[verified]\` post to @coordinator.`,
+        `4. When all tasks are done and signed off, run \`${PYTHON} "${SCRIPT}" complete --swarm ${swarmId}\` (gated; use --force only when intentional). Summarize the roster to the user and finish your turn (do NOT poll with sleep — board @coordinator mentions will wake this terminal automatically).`,
       ].join("\n");
 
       pi.sendMessage({ role: "user", content: [{ type: "text", text: prompt }] }, { triggerTurn: true });

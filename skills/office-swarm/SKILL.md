@@ -70,6 +70,7 @@ python3 "$SWARM_CLI" diff --swarm "$SWARM_ID" --member auth-api
 # `kill` alone stops the member and keeps its worktree; `--cleanup-worktree` also removes the checkout (branch is kept)
 # and is refused while the worktree has uncommitted changes (merge/commit first; `--force` discards them)
 python3 "$SWARM_CLI" kill --swarm "$SWARM_ID" --member auth-api --cleanup-worktree
+# `complete` requires every task done and, when @verifier is present, a verifier [verified] post; --force bypasses the gate.
 python3 "$SWARM_CLI" complete --swarm "$SWARM_ID" --summary "All slices verified, merged, and tests passing."
 ```
 
@@ -80,3 +81,4 @@ python3 "$SWARM_CLI" complete --swarm "$SWARM_ID" --summary "All slices verified
 1. **Progressive Context Reading**: Read `.office-swarm/INDEX.md` and `.office-swarm/CONTEXT.md` (plus peer `.office-swarm/handoffs/<peer>.md` when integrating or verifying) instead of asking for full chat history dumps.
 2. **Document-First Handoff**: Before ending your turn, update `.office-swarm/handoffs/<your-name>.md` (either by editing the file directly or running `swarm.py handoff --done "..." --next "..."`) with modified files, test results, and any interface notes.
 3. **Board Notification**: Always post a concise summary to the shared board with an explicit `@mention` (`@verifier`, `@coordinator`, or `@all`) before ending your turn.
+4. **Task Completion**: Mark your task done with `swarm.py task --swarm "$SWARM_ID" --member <your-name> --status done`; `@verifier` posts `[verified]` to `@coordinator`. `complete` is gated on all tasks done plus verifier sign-off (`--force` bypasses only when intentional).

@@ -24,8 +24,9 @@ Changes is the first tab of the Files panel: a fork of
 `mods/office-files/changes/`, so there is nothing else to install. A
 `git-changes` mod you installed for an earlier version is no longer used.
 
-Installing also adds the Swarm panel mod and its three companion files
+Installing also adds the Swarm panel mod and its four companion files
 (`~/.agents/skills/office-swarm/SKILL.md`,
+`~/.gemini/config/skills/office-swarm/SKILL.md`,
 `~/.pi/agent/extensions/office-swarm.ts` and
 `~/.claude/commands/office-swarm.md`). It merges the two shortcuts from
 `keys.json` into Herdr's own `keys.json` where you have not bound them yourself
@@ -863,7 +864,7 @@ its terminal.
   git worktrees under Herdr's worktrees directory (`~/.herdr/worktrees`, or
   `worktrees.directory` in Herdr's `settings.json`), writes `.office-swarm/`
   handoff docs (adding `/.office-swarm` to `.git/info/exclude`), and starts
-  and drives agent terminals with `hc`. The installer writes its three
+  and drives agent terminals with `hc`. The installer writes its four
   companion files outside the Herdr home and merges the two shortcuts from
   `keys.json` into Herdr's `keys.json` (see Install).
 - Only the usage meter's collector opens network connections of its own or

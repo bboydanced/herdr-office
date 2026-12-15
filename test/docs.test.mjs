@@ -76,6 +76,41 @@ const installMods = read("install.sh").match(/^MODS="([^"]+)"/m)[1].split(/\s+/)
 const repoMods = readdirSync(join(root, "mods")).filter((m) => statSync(join(root, "mods", m)).isDirectory()).sort();
 ok(installMods.join() === repoMods.join(), `install.sh MODS (${installMods}) differs from mods/ (${repoMods})`);
 
+// install.sh installs exactly the four office-swarm companion files, all sourced from this repo.
+const swarmFilesRaw = read("install.sh").match(/^SWARM_FILES="([\s\S]*?)"/m)?.[1] ?? "";
+const swarmFiles = swarmFilesRaw.trim().split(/\s+/).filter(Boolean).map((entry) => {
+  const i = entry.indexOf(":");
+  return [entry.slice(0, i), entry.slice(i + 1)];
+});
+ok(swarmFiles.length === 4, `install.sh SWARM_FILES has ${swarmFiles.length} entries, expected 4`);
+for (const [src, dst] of swarmFiles) ok(existsSync(join(root, src)), `install.sh SWARM_FILES source missing: ${src}`);
+const swarmDests = swarmFiles.map(([, dst]) => dst).sort();
+const expectedSwarmDests = [
+  ".agents/skills/office-swarm/SKILL.md",
+  ".gemini/config/skills/office-swarm/SKILL.md",
+  ".pi/agent/extensions/office-swarm.ts",
+  ".claude/commands/office-swarm.md",
+].sort();
+ok(swarmDests.join() === expectedSwarmDests.join(), `install.sh SWARM_FILES destinations (${swarmDests}) differ from expected (${expectedSwarmDests})`);
+ok(readme.includes("~/.gemini/config/skills/office-swarm/SKILL.md"), "README does not mention ~/.gemini/config/skills/office-swarm/SKILL.md");
+ok(/four companion files/i.test(readme), "README does not say \"four companion files\"");
+ok(!/three companion/i.test(readme), "README still says \"three companion\"");
+const skillFm = read("skills/office-swarm/SKILL.md").match(/^---\n([\s\S]*?)\n---/)?.[1] ?? "";
+const skillName = skillFm.match(/^name:\s*(\S+)\s*$/m)?.[1];
+ok(Boolean(skillName), "SKILL.md frontmatter has no name");
+for (const dst of swarmDests.filter((d) => d.endsWith("/SKILL.md"))) {
+  ok(basename(dirname(dst)) === skillName, `SKILL.md name (${skillName}) does not match destination dir (${basename(dirname(dst))})`);
+}
+const staleInstaller = /\b(?:scripts\/install\.py|tests\/test_install\.py)\b/;
+// The audit report under docs/ cites the retired upstream installer on purpose; everything else must not.
+for (const doc of docs.filter((d) => d !== "docs/office-swarm-audit.md")) {
+  ok(!staleInstaller.test(read(doc)), `${doc}: references the retired standalone upstream installer`);
+}
+for (const [f, text] of Object.entries(sourceText)) {
+  ok(!staleInstaller.test(text), `${f}: references the retired standalone upstream installer`);
+}
+ok(!staleInstaller.test(read("mods/office-swarm/package.upstream.json")), "package.upstream.json references the retired standalone upstream installer");
+
 // ---- the disclosure covers every network host and credential the code touches ----
 
 const NETWORK = /\bfetch\s*\(|XMLHttpRequest|WebSocket|\bnet\.connect|\bhttps?\.(?:request|get)\s*\(|\bcurl\b|\bwget\b/;

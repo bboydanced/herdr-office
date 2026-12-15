@@ -22,6 +22,9 @@ from typing import Any
 NAME_RE = re.compile(r"^[a-z0-9][a-z0-9_-]{0,23}$")
 MENTION_RE = re.compile(r"(?<![A-Za-z0-9._%+-])@([a-z0-9][a-z0-9_-]{0,23})\b")
 RESERVED_NAMES = {"all", "user", "system"}
+MEMBER_ROLES = ("worker", "verifier", "monitor", "coordinator")
+ADMIN_ROLES = {"coordinator", "user"}
+MAX_SWARM_MEMBERS = 24
 
 AGENT_PROFILES: dict[str, dict[str, Any]] = {
     "claude": {
@@ -401,7 +404,10 @@ def list_hc_terminals() -> dict[str, dict[str, Any]]:
             except Exception:
                 return {}
         return {}
-    code, stdout, _stderr = run_hc(["ls", "--all", "--json"], timeout=10.0)
+    try:
+        code, stdout, _stderr = run_hc(["ls", "--all", "--json"], timeout=10.0)
+    except SwarmError:
+        return {}
     if code != 0 or not stdout.strip():
         return {}
     try:
@@ -417,7 +423,10 @@ def get_hc_terminal(address: str) -> dict[str, Any] | None:
         return None
     if os.environ.get("HERDR_SWARM_NO_HC") == "1":
         return list_hc_terminals().get(address)
-    code, stdout, _stderr = run_hc(["get", address, "--json"], timeout=8.0)
+    try:
+        code, stdout, _stderr = run_hc(["get", address, "--json"], timeout=8.0)
+    except SwarmError:
+        return None
     if code != 0 or not stdout.strip():
         return None
     try:
@@ -425,6 +434,50 @@ def get_hc_terminal(address: str) -> dict[str, Any] | None:
         return data if isinstance(data, dict) else None
     except json.JSONDecodeError:
         return None
+
+
+def probe_hc_terminal(address: str) -> tuple[str, dict[str, Any] | None]:
+    """Strict liveness probe: returns ('live'|'dead'|'unknown', item). HC errors are unknown, not dead."""
+    if not address:
+        return "dead", None
+    if os.environ.get("HERDR_SWARM_NO_HC") == "1":
+        item = list_hc_terminals().get(address)
+        return ("live" if normalize_hc_status(item)[0] == "live" else "dead"), item
+    try:
+        code, stdout, _stderr = run_hc(["get", address, "--json"], timeout=8.0)
+    except SwarmError:
+        return "unknown", None
+    if code == 0 and stdout.strip():
+        try:
+            data = json.loads(stdout)
+        except json.JSONDecodeError:
+            return "unknown", None
+        if not isinstance(data, dict):
+            return "unknown", None
+        return ("live" if normalize_hc_status(data)[0] == "live" else "dead"), data
+    if code == 3:
+        return "dead", None
+    return "unknown", None
+
+
+def stop_member_terminal(address: str | None) -> tuple[bool, str]:
+    if not address or os.environ.get("HERDR_SWARM_NO_HC") == "1":
+        return True, ""
+    try:
+        code, out, err = run_hc(["kill", address], timeout=10.0)
+    except SwarmError as exc:
+        liveness, _ = probe_hc_terminal(address)
+        if liveness == "dead":
+            return True, ""
+        return False, f"{exc.message} (unable to confirm terminal is stopped)"
+    if code == 0:
+        return True, ""
+    liveness, _ = probe_hc_terminal(address)
+    if liveness == "dead":
+        return True, ""
+    if liveness == "unknown":
+        return False, f"{(err or out or 'hc kill failed').strip()} (unable to confirm terminal is stopped)"
+    return False, (err or out or "hc kill failed").strip()
 
 
 def normalize_hc_status(item: dict[str, Any] | None) -> tuple[str, str | None, str | None]:
@@ -970,7 +1023,9 @@ def build_worker_bootstrap_prompt(
     role_guide = {
         "verifier": (
             "You are a VERIFIER. Read `.office-swarm/CONTEXT.md` and worker handoffs in `.office-swarm/handoffs/*.md`, inspect diffs/branches, run tests, and do NOT rubber-stamp. "
-            "Report issues on the board mentioning the responsible `@worker`, or report `[verified]` sign-off to `@coordinator`."
+            "Report issues on the board mentioning the responsible `@worker`, mark your verification task done with "
+            f"`{cli} task --swarm {swarm_id} --member {member_name} --status done`, "
+            "or report `[verified]` sign-off to `@coordinator`."
         ),
         "monitor": (
             "You are the MONITOR. Stay quiet unless woken for a stall check; inspect `board` and `status`, "
@@ -979,12 +1034,15 @@ def build_worker_bootstrap_prompt(
         "coordinator": (
             "You are the COORDINATOR. Write shared architecture/contracts into `.office-swarm/CONTEXT.md` (`swarm.py context`), split the goal into non-overlapping worktree slices "
             f"(`{cli} add --swarm {swarm_id} --name <worker> --agent <claude|codex|pi|agy|grok> --workspace worktree --thread \"<Group>\" --brief \"...\"`), "
-            "and end your turn to wait for `@coordinator` reports. When verified, run "
-            f"`{cli} complete --swarm {swarm_id}`."
+            "and end your turn to wait for `@coordinator` reports. Workers mark tasks done with "
+            f"`{cli} task --swarm {swarm_id} --member <member-name> --status done`; "
+            f"once every task is done and @verifier has posted `[verified]`, run `{cli} complete --swarm {swarm_id}`. "
+            "Completion is gated on done tasks + verifier sign-off; `--force` bypasses the gate only when intentional."
         ),
     }.get(
         role,
-        f"You are a WORKER. Read `{docs_ref}/CONTEXT.md` for shared context, focus strictly on your slice, keep `{handoff_ref}` updated with progress/decisions for zero-loss handoff, and post your summary on the board.",
+        f"You are a WORKER. Read `{docs_ref}/CONTEXT.md` for shared context, focus strictly on your slice, keep `{handoff_ref}` updated with progress/decisions for zero-loss handoff, "
+        f"mark your task done with `{cli} task --swarm {swarm_id} --member {member_name} --status done` when finished, and post your summary on the board.",
     )
     return (
         f"[Herdr Swarm: {swarm['title']} ({swarm_id})]\n"
@@ -999,10 +1057,23 @@ def build_worker_bootstrap_prompt(
         f"Role Instructions:\n{role_guide}\n\n"
         f"Shared Board Commands:\n"
         f"- Post update / completion (wakes @mentioned members): {cli} post --swarm {swarm_id} --from {member_name} --body \"@coordinator ...\"\n"
+        f"- Mark your task done (required before swarm completion): {cli} task --swarm {swarm_id} --member {member_name} --status done\n"
+        f"- Verifier sign-off (verifier only): {cli} post --swarm {swarm_id} --from {member_name} --body \"@coordinator [verified] ...\"\n"
         f"- Update handoff checkpoint via CLI (or edit `{handoff_ref}` directly): {cli} handoff --swarm {swarm_id} --member {member_name} --done \"...\" --next \"...\"\n\n"
         f"CRITICAL RULE: Always update `{handoff_ref}` with key findings/files changed and post to the board with an `@mention` (`@verifier` or `@coordinator`) before ending your turn.\n\n"
         f"=== Assignment Brief ===\n{brief.strip()}\n"
     )
+
+
+def member_brief_file(swarm_id: str, member_name: str) -> Path:
+    return data_home() / "swarms" / swarm_id / "briefs" / f"{member_name}.md"
+
+
+def clear_pending_brief(swarm_id: str, member_name: str) -> None:
+    try:
+        member_brief_file(swarm_id, member_name).unlink(missing_ok=True)
+    except OSError:
+        pass
 
 
 def spawn_member_terminal(
@@ -1025,6 +1096,7 @@ def spawn_member_terminal(
     `task` (default: the brief) becomes its office.task label, the line under its desk in the Office panel.
     """
     if profile["key"] == "human":
+        clear_pending_brief(swarm["swarm_id"], member_name)
         return None, [], True
 
     bootstrap = build_worker_bootstrap_prompt(
@@ -1037,8 +1109,6 @@ def spawn_member_terminal(
         brief=brief,
         roster=roster or [],
     )
-    brief_file = data_home() / "swarms" / swarm["swarm_id"] / "briefs" / f"{member_name}.md"
-    atomic_write_private(brief_file, bootstrap)
 
     argv = list(profile["argv"])
     if argv:
@@ -1058,6 +1128,13 @@ def spawn_member_terminal(
         flag = prompt_mode.split(":", 1)[1]
         launch_argv.extend([flag, bootstrap])
         delivered_inline = True
+
+    # Send-mode agents receive their bootstrap through the first dispatch instead of argv.
+    brief_file = member_brief_file(swarm["swarm_id"], member_name)
+    if delivered_inline:
+        clear_pending_brief(swarm["swarm_id"], member_name)
+    else:
+        atomic_write_private(brief_file, bootstrap)
 
     if os.environ.get("HERDR_SWARM_NO_HC") == "1":
         fake_addr = f"t{uuid.uuid4().hex[:4]}"
@@ -1094,14 +1171,18 @@ def spawn_member_terminal(
         hc_args.append("--no-parent")
     hc_args.extend(["--", *launch_argv])
 
-    code, stdout, stderr = run_hc(hc_args, timeout=25.0)
-    if code != 0:
-        # Retry once without --name in case of live terminal name collision
-        hc_args_retry = [a for i, a in enumerate(hc_args) if a != "--name" and (i == 0 or hc_args[i - 1] != "--name")]
-        code, stdout, stderr = run_hc(hc_args_retry, timeout=25.0)
+    try:
+        code, stdout, stderr = run_hc(hc_args, timeout=25.0)
         if code != 0:
-            err_msg = (stderr or stdout or "hc run failed").strip()
-            raise SwarmError(f"Failed to start @{member_name} ({profile['label']}): {err_msg}", "spawn_failed")
+            # Retry once without --name in case of live terminal name collision
+            hc_args_retry = [a for i, a in enumerate(hc_args) if a != "--name" and (i == 0 or hc_args[i - 1] != "--name")]
+            code, stdout, stderr = run_hc(hc_args_retry, timeout=25.0)
+            if code != 0:
+                err_msg = (stderr or stdout or "hc run failed").strip()
+                raise SwarmError(f"Failed to start @{member_name} ({profile['label']}): {err_msg}", "spawn_failed")
+    except SwarmError:
+        clear_pending_brief(swarm["swarm_id"], member_name)
+        raise
 
     try:
         info = json.loads(stdout)
@@ -1109,6 +1190,7 @@ def spawn_member_terminal(
     except json.JSONDecodeError:
         address = None
     if not address:
+        clear_pending_brief(swarm["swarm_id"], member_name)
         raise SwarmError(f"hc run returned no terminal address: {stdout.strip()}", "spawn_failed")
     return str(address), argv, delivered_inline
 
@@ -1163,7 +1245,15 @@ def format_wake_message(swarm: sqlite3.Row, member_name: str, unread_posts: list
         f"\n---\nContext & peer handoffs synced at `{docs_ref}/` (`CONTEXT.md`, `BOARD.md`, `handoffs/*.md`). "
         f"Reply on board when ready: {cli} post --swarm {swarm['swarm_id']} --from {member_name} --body \"@recipient ...\""
     )
-    return "\n".join(lines)
+    pending = ""
+    brief_file = member_brief_file(swarm["swarm_id"], member_name)
+    try:
+        if brief_file.is_file():
+            pending = brief_file.read_text(encoding="utf-8").strip()
+    except OSError:
+        pending = ""
+    wake = "\n".join(lines)
+    return f"{pending}\n\n{wake}" if pending else wake
 
 
 DELIVERY_CLAIM_TTL = 18.0
@@ -1177,18 +1267,18 @@ def terminal_accepts_delivery(live_item: dict[str, Any] | None, created_at: floa
     return status_word in ("idle", "done") or (status_word is None and (now - created_at) >= 4.0)
 
 
-def dispatch_unread_for_swarm(conn: sqlite3.Connection, swarm_id: str, live_map: dict[str, dict[str, Any]] | None = None) -> list[dict[str, Any]]:
+def dispatch_unread_for_swarm(conn: sqlite3.Connection, swarm_id: str, live_map: dict[str, dict[str, Any]] | None = None) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
     # `hc send` is slow: flush the caller's pending writes first so no write lock is held while sending
     conn.commit()
     swarm = conn.execute("SELECT * FROM swarms WHERE swarm_id = ?", (swarm_id,)).fetchone()
     if not swarm or swarm["status"] != "active":
-        return []
+        return [], []
     members = conn.execute("SELECT * FROM members WHERE swarm_id = ? ORDER BY created_at ASC", (swarm_id,)).fetchall()
     if not members:
-        return []
+        return [], []
     posts = conn.execute("SELECT * FROM posts WHERE swarm_id = ? ORDER BY seq ASC", (swarm_id,)).fetchall()
     if not posts:
-        return []
+        return [], []
 
     if live_map is None:
         live_map = list_hc_terminals()
@@ -1196,6 +1286,7 @@ def dispatch_unread_for_swarm(conn: sqlite3.Connection, swarm_id: str, live_map:
     roster_names = [m["name"] for m in members if m["lifecycle"] != "killed"]
     now = time.time()
     deliveries: list[dict[str, Any]] = []
+    delivery_errors: list[dict[str, Any]] = []
 
     for m in members:
         if m["lifecycle"] != "active" or m["agent_key"] == "human" or not m["terminal_address"]:
@@ -1254,9 +1345,12 @@ def dispatch_unread_for_swarm(conn: sqlite3.Connection, swarm_id: str, live_map:
         if os.environ.get("HERDR_SWARM_NO_HC") == "1":
             send_ok, err_text = True, ""
         else:
-            code, out, err = run_hc(["send", m["terminal_address"], message], timeout=15.0)
-            send_ok = code == 0
-            err_text = (err or out or "").strip() if not send_ok else ""
+            try:
+                code, out, err = run_hc(["send", m["terminal_address"], message], timeout=15.0)
+                send_ok = code == 0
+                err_text = (err or out or "").strip() if not send_ok else ""
+            except SwarmError as exc:
+                send_ok, err_text = False, exc.message
 
         if send_ok:
             conn.execute(
@@ -1267,16 +1361,23 @@ def dispatch_unread_for_swarm(conn: sqlite3.Connection, swarm_id: str, live_map:
                 """,
                 (max_seq, max_seq, time.time(), swarm_id, m["name"]),
             )
+            clear_pending_brief(swarm_id, m["name"])
             deliveries.append({"swarm_id": swarm_id, "member": m["name"], "terminal": m["terminal_address"], "seq": max_seq})
         else:
             conn.execute(
                 """
                 UPDATE members
                    SET last_delivery_seq = ?, last_delivery_at = ?, delivery_error = ?
-                 WHERE swarm_id = ? AND name = ?
+                 WHERE swarm_id = ? AND name = ? AND last_delivery_seq = ?
                 """,
-                (prev_delivery_seq, time.time(), summarize_line(err_text, 160), swarm_id, m["name"]),
+                (prev_delivery_seq, prev_delivery_at, summarize_line(err_text, 160), swarm_id, m["name"], max_seq),
             )
+            delivery_errors.append({
+                "swarm_id": swarm_id,
+                "member": m["name"],
+                "terminal": m["terminal_address"],
+                "error": summarize_line(err_text, 160) or "send failed",
+            })
         conn.commit()
 
     # Optional @monitor stall check: if all active members are waiting, no unread mentions pending, and quiet > 90s
@@ -1296,8 +1397,11 @@ def dispatch_unread_for_swarm(conn: sqlite3.Connection, swarm_id: str, live_map:
                 if os.environ.get("HERDR_SWARM_NO_HC") == "1":
                     ok = True
                 else:
-                    code, _, _ = run_hc(["send", monitor["terminal_address"], nudge], timeout=12.0)
-                    ok = code == 0
+                    try:
+                        code, _, _ = run_hc(["send", monitor["terminal_address"], nudge], timeout=12.0)
+                        ok = code == 0
+                    except SwarmError:
+                        ok = False
                 if ok:
                     conn.execute(
                         "UPDATE members SET last_delivery_at = ? WHERE swarm_id = ? AND name = ?",
@@ -1306,7 +1410,7 @@ def dispatch_unread_for_swarm(conn: sqlite3.Connection, swarm_id: str, live_map:
                     conn.commit()
                     deliveries.append({"swarm_id": swarm_id, "member": monitor["name"], "terminal": monitor["terminal_address"], "stall_check": True})
 
-    return deliveries
+    return deliveries, delivery_errors
 
 
 def resolve_context_swarm_and_sender(
@@ -1363,6 +1467,72 @@ def resolve_context_swarm_and_sender(
     return swarm, sender
 
 
+def resolve_caller_ex(
+    conn: sqlite3.Connection,
+    swarm: sqlite3.Row,
+    requested_sender: str | None = None,
+    default_actor: str = "user",
+) -> tuple[str, str, bool]:
+    swarm_id = swarm["swarm_id"]
+    env_term = (os.environ.get("HC_TERMINAL_ID") or "").strip()
+    normalized = (requested_sender or "").strip().lower().lstrip("@")
+    if env_term:
+        m = conn.execute(
+            "SELECT name, role FROM members WHERE swarm_id = ? AND terminal_address = ? AND lifecycle != 'killed'",
+            (swarm_id, env_term),
+        ).fetchone()
+        if m:
+            if normalized and normalized != m["name"]:
+                raise SwarmError(
+                    f"Caller identity mismatch: terminal {env_term} is @{m['name']}, cannot act as @{normalized}.",
+                    "identity_mismatch",
+                )
+            return m["name"], m["role"], True
+        other = conn.execute(
+            """
+            SELECT m.name, m.swarm_id
+              FROM members m
+              JOIN swarms s ON s.swarm_id = m.swarm_id
+             WHERE m.terminal_address = ? AND m.lifecycle != 'killed'
+               AND m.swarm_id != ? AND s.status = 'active'
+             LIMIT 1
+            """,
+            (env_term, swarm_id),
+        ).fetchone()
+        if other:
+            raise SwarmError(
+                f"Caller terminal {env_term} belongs to active swarm {other['swarm_id']}, not {swarm_id}.",
+                "identity_mismatch",
+            )
+    if normalized:
+        if normalized == "user":
+            return "user", "user", False
+        m = conn.execute(
+            "SELECT name, role FROM members WHERE swarm_id = ? AND name = ? AND lifecycle != 'killed'",
+            (swarm_id, normalized),
+        ).fetchone()
+        if not m:
+            raise SwarmError(f"Unknown sender: {requested_sender}", "invalid_sender")
+        return m["name"], m["role"], True
+    actor = default_actor if default_actor in ADMIN_ROLES else "user"
+    return actor, actor, False
+
+
+def resolve_caller(
+    conn: sqlite3.Connection,
+    swarm: sqlite3.Row,
+    requested_sender: str | None = None,
+    default_actor: str = "user",
+) -> tuple[str, str]:
+    actor, role, _is_member = resolve_caller_ex(conn, swarm, requested_sender, default_actor)
+    return actor, role
+
+
+def require_admin(role: str, action: str) -> None:
+    if role not in ADMIN_ROLES:
+        raise SwarmError(f"Only coordinator or user may {action}.", "forbidden")
+
+
 def insert_post(
     conn: sqlite3.Connection,
     swarm_id: str,
@@ -1370,6 +1540,7 @@ def insert_post(
     body: str,
     kind: str = "post",
     explicit_to: list[str] | None = None,
+    advance_read: bool = False,
 ) -> dict[str, Any]:
     text = (body or "").strip()
     if not text:
@@ -1395,17 +1566,30 @@ def insert_post(
         (swarm_id, next_seq, sender, kind, json.dumps(mentions, ensure_ascii=False), text, now),
     )
     conn.execute("UPDATE swarms SET updated_at = ? WHERE swarm_id = ?", (now, swarm_id))
-    conn.execute(
-        """
-        UPDATE members
-           SET last_post_seq = ?,
-               last_post_at = ?,
-               last_summary = ?,
-               last_read_seq = MAX(last_read_seq, ?)
-         WHERE swarm_id = ? AND name = ?
-        """,
-        (next_seq, now, summarize_line(text), next_seq, swarm_id, sender),
-    )
+    if advance_read:
+        # Only a caught-up real member self-reads, so posting never skips earlier unread mentions.
+        conn.execute(
+            """
+            UPDATE members
+               SET last_post_seq = ?,
+                   last_post_at = ?,
+                   last_summary = ?,
+                   last_read_seq = CASE WHEN last_read_seq >= ? THEN ? ELSE last_read_seq END
+             WHERE swarm_id = ? AND name = ?
+            """,
+            (next_seq, now, summarize_line(text), next_seq - 1, next_seq, swarm_id, sender),
+        )
+    else:
+        conn.execute(
+            """
+            UPDATE members
+               SET last_post_seq = ?,
+                   last_post_at = ?,
+                   last_summary = ?
+             WHERE swarm_id = ? AND name = ?
+            """,
+            (next_seq, now, summarize_line(text), swarm_id, sender),
+        )
     return {
         "swarm_id": swarm_id,
         "seq": next_seq,
@@ -1417,10 +1601,22 @@ def insert_post(
     }
 
 
-DONE_HINT_RE = re.compile(
-    r"(\[done\]|\[verified\]|\[complete\]|\bverified\b|\bsigned off\b|\ball tests pass|签收|验证通过|核验通过|已完成|全部通过)",
-    re.IGNORECASE,
-)
+# Replaces DONE_HINT_RE: free-text matching treated "not verified" as done.
+VERIFIED_TAG_RE = re.compile(r"\[verified\]", re.I)
+_CLAUSE_BOUNDARY_RE = re.compile(r"[.;!?\n]+")
+_NEGATION_RE = re.compile(r"\bnot\b", re.I)
+
+
+def has_verified_tag(body: str) -> bool:
+    text = body or ""
+    previous_end = 0
+    for match in VERIFIED_TAG_RE.finditer(text):
+        before = text[previous_end : match.start()]
+        clause = _CLAUSE_BOUNDARY_RE.split(before)[-1]
+        if not _NEGATION_RE.search(clause):
+            return True
+        previous_end = match.end()
+    return False
 
 
 def slugify_id(text: str, fallback: str = "group") -> str:
@@ -1470,16 +1666,13 @@ def build_threads_and_tasks(
     def infer_member_completion(m: dict[str, Any]) -> tuple[str, int]:
         name = m["name"]
         own_posts = [p for p in posts_by_sender.get(name, []) if p["kind"] != "brief"]
-        for p in own_posts:
-            if p["kind"] == "done" or DONE_HINT_RE.search(p["body"]):
-                return "done", p["seq"]
+        if m["role"] == "verifier":
+            for p in own_posts:
+                if p["kind"] == "done" or has_verified_tag(p["body"]):
+                    return "done", p["seq"]
         if swarm_done:
             seq = own_posts[-1]["seq"] if own_posts else (done_post_seq or max_seq or 1)
             return "done", seq
-        if m["lifecycle"] == "killed" and own_posts:
-            return "done", own_posts[-1]["seq"]
-        if own_posts and m["state"] == "waiting":
-            return "done", own_posts[-1]["seq"]
         if m["state"] == "blocked":
             return "blocked", 0
         if m["state"] == "working":
@@ -1513,7 +1706,11 @@ def build_threads_and_tasks(
         })
 
     # Synthesize tasks for non-coordinator members without explicit task rows
-    non_coord = [m for m in members_out if m["role"] != "coordinator" and m["role"] != "monitor"]
+    non_coord = [
+        m
+        for m in members_out
+        if m["role"] != "coordinator" and m["role"] != "monitor" and m["lifecycle"] != "killed"
+    ]
     for m in non_coord:
         if m["name"] in covered_members:
             continue
@@ -1857,7 +2054,7 @@ def cmd_init(args: argparse.Namespace) -> dict[str, Any]:
                 swarm_id, name, role, agent_key, agent_label, icon, tint, model, argv_json,
                 terminal_address, parent_address, workspace_mode, cwd, branch, brief, lifecycle,
                 last_read_seq, created_at
-            ) VALUES (?, 'coordinator', 'coordinator', ?, ?, ?, ?, ?, ?, ?, NULL, 'inherit', ?, NULL, ?, 'active', 1, ?)
+            ) VALUES (?, 'coordinator', 'coordinator', ?, ?, ?, ?, ?, ?, ?, NULL, 'inherit', ?, NULL, ?, 'active', 0, ?)
             """,
             (
                 swarm_id,
@@ -1878,14 +2075,16 @@ def cmd_init(args: argparse.Namespace) -> dict[str, Any]:
         swarm_row = conn.execute("SELECT * FROM swarms WHERE swarm_id = ?", (swarm_id,)).fetchone()
         sync_swarm_docs(conn, swarm_id)
 
-        spawned_inline = True
+        coord_brief = (
+            goal
+            or f"Coordinate swarm '{title}': split the task into non-overlapping worker slices, add heterogeneous workers + @verifier, and synthesize results."
+        )
+        spawned = False
+        delivered_inline = True
         if not coord_addr and coord_prof["key"] != "human" and not args.no_spawn:
-            coord_brief = (
-                goal
-                or f"Coordinate swarm '{title}': split the task into non-overlapping worker slices, add heterogeneous workers + @verifier, and synthesize results."
-            )
+            spawned = True
             try:
-                coord_addr, coord_argv, spawned_inline = spawn_member_terminal(
+                coord_addr, coord_argv, delivered_inline = spawn_member_terminal(
                     swarm=swarm_row,
                     member_name="coordinator",
                     role="coordinator",
@@ -1907,14 +2106,19 @@ def cmd_init(args: argparse.Namespace) -> dict[str, Any]:
                 raise
             conn.execute("UPDATE swarms SET coordinator_address = ? WHERE swarm_id = ?", (coord_addr, swarm_id))
             conn.execute(
-                "UPDATE members SET terminal_address = ?, argv_json = ?, last_read_seq = ? WHERE swarm_id = ? AND name = 'coordinator'",
-                (coord_addr, json.dumps(coord_argv), 1 if spawned_inline else 0, swarm_id),
+                "UPDATE members SET terminal_address = ?, argv_json = ?, last_read_seq = 0 WHERE swarm_id = ? AND name = 'coordinator'",
+                (coord_addr, json.dumps(coord_argv), swarm_id),
             )
             swarm_row = conn.execute("SELECT * FROM swarms WHERE swarm_id = ?", (swarm_id,)).fetchone()
 
+        inline_bound = bool(args.bind_self and not spawned and coord_addr)
         if goal:
-            wake_existing = bool(getattr(args, "wake_coordinator", False) and coord_addr and not args.bind_self)
-            from_user = (coord_prof["key"] != "human" and not args.bind_self) or wake_existing
+            wake_existing = bool(getattr(args, "wake_coordinator", False) and coord_addr and not inline_bound)
+            from_user = (
+                (coord_prof["key"] != "human" and not inline_bound)
+                or wake_existing
+                or (args.bind_self and not inline_bound)
+            )
             goal_body = f"@coordinator **Swarm Goal**: {goal}"
             if wake_existing:
                 goal_body += (
@@ -1922,7 +2126,7 @@ def cmd_init(args: argparse.Namespace) -> dict[str, Any]:
                     f"Split the goal across workers with `{cli_invocation()} add --swarm {swarm_id} --name <worker> --agent <claude|codex|pi|agy> --brief \"...\"` "
                     f"and coordinate via `{cli_invocation()} post --swarm {swarm_id} --from coordinator --body \"...\"`."
                 )
-            insert_post(
+            goal_post = insert_post(
                 conn,
                 swarm_id=swarm_id,
                 sender="user" if from_user else "coordinator",
@@ -1930,16 +2134,26 @@ def cmd_init(args: argparse.Namespace) -> dict[str, Any]:
                 kind="brief",
                 explicit_to=["coordinator"] if from_user else [],
             )
-            if (spawned_inline and not wake_existing) or args.bind_self:
+            if inline_bound or (spawned and delivered_inline):
                 conn.execute(
-                    "UPDATE members SET last_read_seq = 1 WHERE swarm_id = ? AND name = 'coordinator'",
-                    (swarm_id,),
+                    "UPDATE members SET last_read_seq = ? WHERE swarm_id = ? AND name = 'coordinator'",
+                    (goal_post["seq"], swarm_id),
                 )
-            elif wake_existing:
+            elif not spawned:
+                # Externally bound coordinator must still see the goal queued as unread.
                 conn.execute(
                     "UPDATE members SET last_read_seq = 0 WHERE swarm_id = ? AND name = 'coordinator'",
                     (swarm_id,),
                 )
+        elif spawned and not delivered_inline:
+            insert_post(
+                conn,
+                swarm_id=swarm_id,
+                sender="user",
+                body=f"@coordinator {coord_brief}",
+                kind="brief",
+                explicit_to=["coordinator"],
+            )
 
         conn.commit()
         worker_errors: list[dict[str, str]] = []
@@ -1955,6 +2169,8 @@ def cmd_init(args: argparse.Namespace) -> dict[str, Any]:
                     # The swarm is already live: report a worker that failed to start instead of aborting the rest
                     try:
                         w_role = str(spec.get("role") or "worker").strip().lower()
+                        if w_role not in MEMBER_ROLES:
+                            raise SwarmError(f"Invalid role: {w_role}", "invalid_role")
                         w_prof = resolve_agent_profile(str(spec["agent"]))
                         _add_single_member(
                             conn=conn,
@@ -1973,11 +2189,12 @@ def cmd_init(args: argparse.Namespace) -> dict[str, Any]:
                         worker_errors.append({"name": str(spec["name"]), "code": exc.code, "message": exc.message})
 
         live_map = list_hc_terminals()
-        dispatch_unread_for_swarm(conn, swarm_id, live_map)
+        _deliveries, delivery_errors = dispatch_unread_for_swarm(conn, swarm_id, live_map)
         detail = serialize_swarm_detail(conn, swarm_row, live_map)
         detail["swarmId"] = swarm_id
         detail["title"] = title
         detail["worker_errors"] = worker_errors
+        detail["delivery_errors"] = delivery_errors
 
     ensure_daemon_running()
     return detail
@@ -2007,6 +2224,14 @@ def _add_single_member(
             f"Member @{member_name} already exists in swarm {swarm_id} (status: {existing['lifecycle']}). Removed members' names cannot be reused; pick a new name.",
             "duplicate_member",
         )
+    current_members = int(
+        conn.execute(
+            "SELECT COUNT(*) FROM members WHERE swarm_id = ? AND lifecycle != 'killed'",
+            (swarm_id,),
+        ).fetchone()[0]
+    )
+    if current_members >= MAX_SWARM_MEMBERS:
+        raise SwarmError(f"Swarm member limit is {MAX_SWARM_MEMBERS}; cannot add @{member_name}.", "member_limit")
 
     cwd = swarm["root_cwd"]
     branch = None
@@ -2134,7 +2359,7 @@ def _add_single_member(
 
 def cmd_add(args: argparse.Namespace) -> dict[str, Any]:
     role = (args.role or "worker").strip().lower()
-    if role not in ("worker", "verifier", "monitor", "coordinator"):
+    if role not in MEMBER_ROLES:
         raise SwarmError(f"Invalid role: {role}", "invalid_role")
     profile = resolve_agent_profile(args.agent)
     brief_base = (args.brief or "").strip() or f"Join the swarm as @{args.name} ({role}). Read the shared board and report back when ready."
@@ -2146,8 +2371,28 @@ def cmd_add(args: argparse.Namespace) -> dict[str, Any]:
 
     added: list[dict[str, Any]] = []
     with connect_db() as conn:
-        swarm, detected_sender = resolve_context_swarm_and_sender(conn, args.swarm, args.sender)
-        sender = detected_sender or "coordinator"
+        swarm, _ = resolve_context_swarm_and_sender(conn, args.swarm, None, None)
+        sender, caller_role = resolve_caller(conn, swarm, args.sender, "coordinator")
+        require_admin(caller_role, "add members")
+        if slices:
+            base = validate_member_name(args.name)
+            specs = [(validate_member_name(f"{base}-{i + 1}"), f"{brief_base}\n\nAssigned target slice: {s}") for i, s in enumerate(slices)]
+        elif count > 1:
+            base = validate_member_name(args.name)
+            specs = [(validate_member_name(f"{base}-{i + 1}"), brief_base) for i in range(count)]
+        else:
+            specs = [(validate_member_name(args.name, allow_coordinator=(role == "coordinator")), brief_base)]
+        current_members = int(
+            conn.execute(
+                "SELECT COUNT(*) FROM members WHERE swarm_id = ? AND lifecycle != 'killed'",
+                (swarm["swarm_id"],),
+            ).fetchone()[0]
+        )
+        if current_members + len(specs) > MAX_SWARM_MEMBERS:
+            raise SwarmError(
+                f"Swarm member limit is {MAX_SWARM_MEMBERS}; cannot add {len(specs)} member(s) (currently {current_members}).",
+                "member_limit",
+            )
         thread_title = (getattr(args, "thread", "") or "").strip()
         thread_desc = (getattr(args, "thread_desc", "") or "").strip()
         resolved_thread_id = ""
@@ -2166,14 +2411,6 @@ def cmd_add(args: argparse.Namespace) -> dict[str, Any]:
                 """,
                 (swarm["swarm_id"], resolved_thread_id, thread_title, thread_desc or summarize_line(brief_base, 110), order_idx, time.time()),
             )
-        if slices:
-            base = validate_member_name(args.name)
-            specs = [(validate_member_name(f"{base}-{i + 1}"), f"{brief_base}\n\nAssigned target slice: {s}") for i, s in enumerate(slices)]
-        elif count > 1:
-            base = validate_member_name(args.name)
-            specs = [(validate_member_name(f"{base}-{i + 1}"), brief_base) for i in range(count)]
-        else:
-            specs = [(validate_member_name(args.name, allow_coordinator=(role == "coordinator")), brief_base)]
 
         conn.commit()
         for m_name, m_brief in specs:
@@ -2194,33 +2431,40 @@ def cmd_add(args: argparse.Namespace) -> dict[str, Any]:
             added.append(info)
 
         live_map = list_hc_terminals()
-        dispatch_unread_for_swarm(conn, swarm["swarm_id"], live_map)
+        _, delivery_errors = dispatch_unread_for_swarm(conn, swarm["swarm_id"], live_map)
 
     ensure_daemon_running()
-    return {"swarm_id": swarm["swarm_id"], "added": added}
+    return {"swarm_id": swarm["swarm_id"], "added": added, "delivery_errors": delivery_errors}
 
 
 def cmd_post(args: argparse.Namespace) -> dict[str, Any]:
     body = args.body if args.body is not None else " ".join(args.message or [])
     explicit_to = [x.strip() for x in (args.to or "").split(",") if x.strip()]
     with connect_db() as conn:
-        swarm, detected_sender = resolve_context_swarm_and_sender(conn, args.swarm, args.sender, args.space)
-        sender = (detected_sender or "user").strip().lower().lstrip("@")
+        swarm, _ = resolve_context_swarm_and_sender(conn, args.swarm, None, args.space)
+        sender, caller_role, caller_is_member = resolve_caller_ex(conn, swarm, args.sender, "user")
+        sender = (sender or "user").strip().lower().lstrip("@")
+        if sender != "user" and not NAME_RE.match(sender):
+            raise SwarmError(f"Invalid sender name: {sender!r}", "invalid_sender")
+        kind = (args.kind or "post").strip().lower()
+        if kind == "done" and caller_role not in ("coordinator", "user", "verifier"):
+            raise SwarmError("Only coordinator, user, or verifier may post kind=done.", "forbidden")
         post = insert_post(
             conn,
             swarm_id=swarm["swarm_id"],
             sender=sender,
             body=body,
-            kind=(args.kind or "post").strip().lower(),
+            kind=kind,
             explicit_to=explicit_to,
+            advance_read=caller_is_member,
         )
         # Commit before the slow git/hc work so other members can keep posting meanwhile
         conn.commit()
         sync_swarm_docs(conn, swarm["swarm_id"])
         live_map = list_hc_terminals()
-        deliveries = dispatch_unread_for_swarm(conn, swarm["swarm_id"], live_map)
+        deliveries, delivery_errors = dispatch_unread_for_swarm(conn, swarm["swarm_id"], live_map)
     ensure_daemon_running()
-    return {"post": post, "deliveries": deliveries}
+    return {"post": post, "deliveries": deliveries, "delivery_errors": delivery_errors}
 
 
 def cmd_steer(args: argparse.Namespace) -> dict[str, Any]:
@@ -2244,7 +2488,10 @@ def cmd_steer(args: argparse.Namespace) -> dict[str, Any]:
 
         payload = f"[Direct message from user in Swarm '{swarm['title']}']:\n{text}"
         if os.environ.get("HERDR_SWARM_NO_HC") != "1":
-            code, out, err = run_hc(["send", member["terminal_address"], payload], timeout=15.0)
+            try:
+                code, out, err = run_hc(["send", member["terminal_address"], payload], timeout=15.0)
+            except SwarmError as exc:
+                raise SwarmError(f"Failed to send to @{target_name}: {exc.message}", "send_failed") from exc
             if code != 0:
                 raise SwarmError(f"Failed to send to @{target_name}: {(err or out).strip()}", "send_failed")
     return {"swarm_id": swarm["swarm_id"], "member": target_name, "terminal": member["terminal_address"], "sent": True}
@@ -2278,7 +2525,7 @@ def cmd_status(args: argparse.Namespace) -> dict[str, Any]:
     with connect_db() as conn:
         swarm, reader = resolve_context_swarm_and_sender(conn, args.swarm, None, args.space)
         live_map = list_hc_terminals()
-        dispatch_unread_for_swarm(conn, swarm["swarm_id"], live_map)
+        _, _delivery_errors = dispatch_unread_for_swarm(conn, swarm["swarm_id"], live_map)
         return serialize_swarm_detail(conn, swarm, live_map, reader=reader)
 
 
@@ -2291,7 +2538,7 @@ def cmd_snapshot(args: argparse.Namespace) -> dict[str, Any]:
         if args.dispatch:
             active_rows = conn.execute("SELECT swarm_id FROM swarms WHERE status = 'active'").fetchall()
             for r in active_rows:
-                dispatch_unread_for_swarm(conn, r["swarm_id"], live_map)
+                _, _delivery_errors = dispatch_unread_for_swarm(conn, r["swarm_id"], live_map)
             if active_rows:
                 ensure_daemon_running()
 
@@ -2350,7 +2597,9 @@ def cmd_kill(args: argparse.Namespace) -> dict[str, Any]:
     raw_target = args.member or getattr(args, "name", "")
     target_name = validate_member_name(raw_target, allow_coordinator=True)
     with connect_db() as conn:
-        swarm, sender = resolve_context_swarm_and_sender(conn, args.swarm, None, args.space)
+        swarm, _ = resolve_context_swarm_and_sender(conn, args.swarm, None, args.space)
+        sender, caller_role = resolve_caller(conn, swarm, None, "coordinator")
+        require_admin(caller_role, "kill members")
         member = conn.execute(
             "SELECT * FROM members WHERE swarm_id = ? AND name = ?",
             (swarm["swarm_id"], target_name),
@@ -2378,8 +2627,9 @@ def cmd_kill(args: argparse.Namespace) -> dict[str, Any]:
                 "worktree_dirty",
             )
 
-        if member["terminal_address"] and os.environ.get("HERDR_SWARM_NO_HC") != "1":
-            run_hc(["kill", member["terminal_address"]], timeout=10.0)
+        stopped, stop_err = stop_member_terminal(member["terminal_address"])
+        if not stopped:
+            raise SwarmError(f"Failed to stop @{target_name}'s terminal: {stop_err}", "kill_failed")
 
         wt_removed, wt_error = False, ""
         if cleanup:
@@ -2420,37 +2670,117 @@ def cmd_diff(args: argparse.Namespace) -> dict[str, Any]:
             raise SwarmError(f"Member @{target_name} not found.", "not_found")
         cwd = member["cwd"]
         branch = member["branch"] or ""
-    stat = subprocess.run(
-        ["git", "--no-optional-locks", "status", "--short", "--branch"],
-        cwd=cwd,
-        capture_output=True,
-        text=True,
-        timeout=10.0,
-    )
-    diff = subprocess.run(
-        ["git", "--no-optional-locks", "diff", "HEAD"],
-        cwd=cwd,
-        capture_output=True,
-        text=True,
-        timeout=15.0,
-    )
+        root_cwd = swarm["root_cwd"]
+        swarm_id = swarm["swarm_id"]
+
+    def git(path: str, gargs: list[str], timeout: float = 15.0) -> tuple[int, str, str]:
+        try:
+            res = subprocess.run(
+                ["git", "-C", path, "--no-optional-locks", *gargs],
+                capture_output=True,
+                text=True,
+                timeout=timeout,
+            )
+            return res.returncode, res.stdout, res.stderr
+        except (OSError, subprocess.TimeoutExpired) as exc:
+            return 1, "", str(exc)
+
+    if not os.path.isdir(cwd):
+        raise SwarmError(f"Workspace directory not found: {cwd}", "workspace_missing")
+    rc, out, err = git(cwd, ["rev-parse", "--is-inside-work-tree"], timeout=5.0)
+    if rc != 0 or out.strip() != "true":
+        raise SwarmError(f"Workspace is not a git repository: {cwd}", "not_git_repo")
+
+    sym_rc, _, _ = git(cwd, ["symbolic-ref", "-q", "HEAD"], timeout=5.0)
+    detached_head = sym_rc != 0
+    compare_ref = "HEAD" if detached_head else branch
+    compare_label = "HEAD (detached)" if detached_head else branch
+
+    errors: list[str] = []
+    base = ""
+    commits = ""
+    committed_diff = ""
+    if branch:
+        head_rc, head_out, head_err = git(root_cwd, ["rev-parse", "HEAD"], timeout=5.0)
+        if head_rc != 0 or not head_out.strip():
+            for ref in ("main", "master"):
+                ref_rc, ref_out, _ = git(root_cwd, ["rev-parse", ref], timeout=5.0)
+                if ref_rc == 0 and ref_out.strip():
+                    head_rc, head_out, head_err = ref_rc, ref_out, ""
+                    break
+        if head_rc != 0 or not head_out.strip():
+            errors.append("root HEAD lookup failed: " + (head_err or "no HEAD or main/master ref").strip())
+        else:
+            mb_rc, mb_out, mb_err = git(cwd, ["merge-base", compare_ref, head_out.strip()], timeout=10.0)
+            if mb_rc != 0 or not mb_out.strip():
+                errors.append("merge-base failed: " + (mb_err or mb_out or "no merge base").strip())
+            else:
+                base = mb_out.strip()
+        if base:
+            lg_rc, lg_out, lg_err = git(cwd, ["log", "--oneline", f"{base}..{compare_ref}"], timeout=10.0)
+            if lg_rc != 0:
+                errors.append("git log failed: " + (lg_err or lg_out).strip())
+            else:
+                commits = lg_out.strip()
+            df_rc, df_out, df_err = git(cwd, ["diff", f"{base}...{compare_ref}"], timeout=15.0)
+            if df_rc != 0:
+                errors.append("git diff base...branch failed: " + (df_err or df_out).strip())
+            else:
+                committed_diff = df_out
+
+    st_rc, st_out, st_err = git(cwd, ["status", "--short", "--branch"], timeout=10.0)
+    if st_rc != 0:
+        errors.append("git status failed: " + (st_err or st_out).strip())
+    status_text = st_out.strip()
+
+    dfh_rc, dfh_out, dfh_err = git(cwd, ["diff", "HEAD"], timeout=15.0)
+    if dfh_rc != 0:
+        errors.append("git diff HEAD failed: " + (dfh_err or dfh_out).strip())
+
+    parts: list[str] = []
+    if branch and base:
+        parts.append(f"=== Commits ({base}..{compare_label}) ===\n{commits or '(no commits)'}")
+        parts.append(f"=== Committed changes ({base}...{compare_label}) ===\n{committed_diff.strip() or '(no committed changes)'}")
+    elif branch:
+        parts.append("=== Branch comparison unavailable (merge-base/root HEAD failed) ===")
+    else:
+        parts.append("=== Inherit workspace (no branch comparison; HEAD diff only) ===")
+    parts.append(f"=== Uncommitted changes (HEAD) ===\n{dfh_out.strip() or '(no uncommitted changes)'}")
+    composed = "\n\n".join(parts)
+
+    limit = 24000
+    truncated = len(composed) > limit
+    if truncated:
+        composed = composed[:limit] + f"\n\n... (diff truncated at {limit} characters; run git in the workspace for the full output)"
+    if errors:
+        composed = composed + "\n\n=== Errors ===\n" + "\n".join(errors)
+
     return {
-        "swarmId": swarm["swarm_id"],
+        "swarm_id": swarm_id,
         "name": target_name,
         "cwd": cwd,
         "branch": branch,
-        "status": stat.stdout.strip(),
-        "diff": diff.stdout[:24000],
+        "detached": detached_head,
+        "base": base,
+        "status": status_text,
+        "commits": commits,
+        "diff": composed,
+        "truncated": truncated,
+        "errors": errors,
+        "error": "; ".join(errors),
     }
 
 
 def cmd_close(args: argparse.Namespace) -> dict[str, Any]:
     with connect_db() as conn:
-        swarm, sender = resolve_context_swarm_and_sender(conn, args.swarm, None, args.space)
+        swarm, _ = resolve_context_swarm_and_sender(conn, args.swarm, None, args.space)
+        sender, caller_role = resolve_caller(conn, swarm, None, "coordinator")
+        require_admin(caller_role, "close the swarm")
         sid = swarm["swarm_id"]
         now = time.time()
         killed: list[str] = []
         worktree_errors: list[dict[str, str]] = []
+        terminal_errors: list[dict[str, str]] = []
         if args.kill_workers:
             rows = [
                 m
@@ -2470,8 +2800,10 @@ def cmd_close(args: argparse.Namespace) -> dict[str, Any]:
                         "worktree_dirty",
                     )
             for m in rows:
-                if m["terminal_address"] and os.environ.get("HERDR_SWARM_NO_HC") != "1":
-                    run_hc(["kill", m["terminal_address"]], timeout=10.0)
+                stopped, stop_err = stop_member_terminal(m["terminal_address"])
+                if not stopped:
+                    terminal_errors.append({"member": m["name"], "message": stop_err})
+                    continue
                 if args.cleanup_worktrees and owns_worktree(m):
                     ok, reason = remove_member_worktree(swarm["repo_main"], m["cwd"], force=bool(args.force), swarm_id=sid)
                     if not ok:
@@ -2485,7 +2817,7 @@ def cmd_close(args: argparse.Namespace) -> dict[str, Any]:
         target_status = "archived" if args.archive else "completed"
         conn.execute("UPDATE swarms SET status = ?, updated_at = ? WHERE swarm_id = ?", (target_status, now, sid))
         insert_post(conn, sid, sender or "coordinator", "@all Swarm closed.", kind="done")
-    return {"swarmId": sid, "status": target_status, "killedMembers": killed, "worktreeErrors": worktree_errors}
+    return {"swarmId": sid, "status": target_status, "killedMembers": killed, "worktreeErrors": worktree_errors, "terminalErrors": terminal_errors}
 
 
 def cmd_switch(args: argparse.Namespace) -> dict[str, Any]:
@@ -2494,7 +2826,9 @@ def cmd_switch(args: argparse.Namespace) -> dict[str, Any]:
     target_name = validate_member_name(raw_target, allow_coordinator=True)
     new_profile = resolve_agent_profile(args.agent)
     with connect_db() as conn:
-        swarm, sender = resolve_context_swarm_and_sender(conn, args.swarm, None, args.space)
+        swarm, _ = resolve_context_swarm_and_sender(conn, args.swarm, None, args.space)
+        sender, caller_role = resolve_caller(conn, swarm, None, "coordinator")
+        require_admin(caller_role, "switch a member's engine")
         sid = swarm["swarm_id"]
         member = conn.execute(
             "SELECT * FROM members WHERE swarm_id = ? AND name = ?",
@@ -2507,9 +2841,23 @@ def cmd_switch(args: argparse.Namespace) -> dict[str, Any]:
 
         old_label = member["agent_label"]
         old_addr = member["terminal_address"]
-        if old_addr and os.environ.get("HERDR_SWARM_NO_HC") != "1":
-            run_hc(["kill", old_addr], timeout=10.0)
-            run_hc(["rm", old_addr], timeout=10.0)
+        if old_addr and (os.environ.get("HC_TERMINAL_ID") or "").strip() == old_addr:
+            raise SwarmError(
+                f"Cannot switch @{target_name}: its terminal {old_addr} is the terminal running this command.",
+                "self_switch",
+            )
+        warnings: list[str] = []
+        if old_addr:
+            stopped, stop_err = stop_member_terminal(old_addr)
+            if not stopped:
+                raise SwarmError(f"Failed to stop @{target_name}'s old terminal {old_addr}: {stop_err}", "kill_failed")
+            if os.environ.get("HERDR_SWARM_NO_HC") != "1":
+                try:
+                    rm_code, rm_out, rm_err = run_hc(["rm", old_addr], timeout=10.0)
+                    if rm_code != 0:
+                        warnings.append(f"Old terminal {old_addr} removal failed: {(rm_err or rm_out or 'hc rm failed').strip()}")
+                except SwarmError as exc:
+                    warnings.append(f"Old terminal {old_addr} removal failed: {exc.message}")
 
         roster_rows = conn.execute(
             "SELECT name, role, agent_label FROM members WHERE swarm_id = ? AND lifecycle != 'killed'",
@@ -2557,6 +2905,13 @@ def cmd_switch(args: argparse.Namespace) -> dict[str, Any]:
                 task=member["brief"],
             )
         except SwarmError as exc:
+            conn.execute(
+                "UPDATE members SET lifecycle = 'stopped', terminal_address = NULL, delivery_error = ? WHERE swarm_id = ? AND name = ?",
+                (summarize_line(exc.message, 160), sid, target_name),
+            )
+            if member["role"] == "coordinator":
+                conn.execute("UPDATE swarms SET coordinator_address = NULL WHERE swarm_id = ?", (sid,))
+            conn.commit()
             raise SwarmError(
                 f"{exc.message} (@{target_name}'s old terminal has stopped; the workspace and handoff checkpoint are intact: switch again, or revive the original engine {old_label}.)",
                 exc.code,
@@ -2609,8 +2964,9 @@ def cmd_switch(args: argparse.Namespace) -> dict[str, Any]:
         )
         if member["role"] == "coordinator":
             conn.execute("UPDATE swarms SET coordinator_address = ? WHERE swarm_id = ?", (term_addr, sid))
+        delivery_errors: list[dict[str, Any]] = []
         if not delivered_inline:
-            dispatch_unread_for_swarm(conn, sid, list_hc_terminals())
+            _, delivery_errors = dispatch_unread_for_swarm(conn, sid, list_hc_terminals())
     ensure_daemon_running()
     return {
         "swarm_id": sid,
@@ -2620,6 +2976,8 @@ def cmd_switch(args: argparse.Namespace) -> dict[str, Any]:
         "agent_label": new_profile["label"],
         "terminal_address": term_addr,
         "switched": True,
+        "warnings": warnings,
+        "delivery_errors": delivery_errors,
     }
 
 
@@ -2627,6 +2985,8 @@ def cmd_revive(args: argparse.Namespace) -> dict[str, Any]:
     target_name = validate_member_name(args.member, allow_coordinator=True)
     with connect_db() as conn:
         swarm, _ = resolve_context_swarm_and_sender(conn, args.swarm, None, args.space)
+        sender, caller_role = resolve_caller(conn, swarm, None, "coordinator")
+        require_admin(caller_role, "revive members")
         member = conn.execute(
             "SELECT * FROM members WHERE swarm_id = ? AND name = ?",
             (swarm["swarm_id"], target_name),
@@ -2635,6 +2995,30 @@ def cmd_revive(args: argparse.Namespace) -> dict[str, Any]:
             raise SwarmError(f"Member @{target_name} not found.", "not_found")
         if member["lifecycle"] == "killed":
             raise SwarmError(f"Member @{target_name} has been permanently removed; create a new member with add.", "member_killed")
+        if member["lifecycle"] == "active":
+            if member["terminal_address"]:
+                liveness, _ = probe_hc_terminal(member["terminal_address"])
+                if liveness == "live":
+                    raise SwarmError(
+                        f"Member @{target_name} is already active on terminal {member['terminal_address']}; stop it first.",
+                        "member_active",
+                    )
+                if liveness == "unknown":
+                    raise SwarmError(
+                        f"Unable to verify terminal state for active @{target_name} ({member['terminal_address']}); refusing to spawn a duplicate.",
+                        "terminal_unknown",
+                    )
+        elif member["terminal_address"]:
+            liveness, _ = probe_hc_terminal(member["terminal_address"])
+            if liveness == "unknown":
+                raise SwarmError(
+                    f"Unable to verify stale terminal {member['terminal_address']} for @{target_name}; refusing to revive.",
+                    "terminal_unknown",
+                )
+            if liveness == "live":
+                stopped, stop_err = stop_member_terminal(member["terminal_address"])
+                if not stopped:
+                    raise SwarmError(f"Failed to stop stale terminal for @{target_name}: {stop_err}", "kill_failed")
         profile = resolve_agent_profile(member["agent_key"])
         roster_rows = conn.execute(
             "SELECT name, role, agent_label FROM members WHERE swarm_id = ? AND lifecycle != 'killed'",
@@ -2648,20 +3032,33 @@ def cmd_revive(args: argparse.Namespace) -> dict[str, Any]:
             f"(or run `{cli_invocation()} board --swarm {swarm['swarm_id']} --reader {target_name} --text`) "
             f"to resume cleanly with zero context loss."
         )
-        term_addr, argv, delivered_inline = spawn_member_terminal(
-            swarm=swarm,
-            member_name=target_name,
-            role=member["role"],
-            profile=profile,
-            model=args.model if args.model is not None else member["model"],
-            workspace_mode=member["workspace_mode"],
-            cwd=member["cwd"],
-            branch=member["branch"],
-            brief=revive_brief,
-            parent_address=member["parent_address"],
-            roster=[dict(r) for r in roster_rows],
-            task=member["brief"],
-        )
+        try:
+            term_addr, argv, delivered_inline = spawn_member_terminal(
+                swarm=swarm,
+                member_name=target_name,
+                role=member["role"],
+                profile=profile,
+                model=args.model if args.model is not None else member["model"],
+                workspace_mode=member["workspace_mode"],
+                cwd=member["cwd"],
+                branch=member["branch"],
+                brief=revive_brief,
+                parent_address=member["parent_address"],
+                roster=[dict(r) for r in roster_rows],
+                task=member["brief"],
+            )
+        except SwarmError as exc:
+            conn.execute(
+                "UPDATE members SET lifecycle = 'stopped', terminal_address = NULL, delivery_error = ? WHERE swarm_id = ? AND name = ?",
+                (summarize_line(exc.message, 160), swarm["swarm_id"], target_name),
+            )
+            if member["role"] == "coordinator":
+                conn.execute("UPDATE swarms SET coordinator_address = NULL WHERE swarm_id = ?", (swarm["swarm_id"],))
+            conn.commit()
+            raise SwarmError(
+                f"{exc.message} (@{target_name} remains Stopped; the workspace and handoff checkpoint are intact.)",
+                exc.code,
+            ) from exc
         max_seq = int(
             conn.execute("SELECT COALESCE(MAX(seq), 0) FROM posts WHERE swarm_id = ?", (swarm["swarm_id"],)).fetchone()[0]
         )
@@ -2692,8 +3089,26 @@ def cmd_revive(args: argparse.Namespace) -> dict[str, Any]:
         )
         if member["role"] == "coordinator":
             conn.execute("UPDATE swarms SET coordinator_address = ? WHERE swarm_id = ?", (term_addr, swarm["swarm_id"]))
+        delivery_errors: list[dict[str, Any]] = []
+        if not delivered_inline:
+            insert_post(
+                conn,
+                swarm_id=swarm["swarm_id"],
+                sender=sender or "system",
+                body=f"Revived @{target_name} session ({term_addr or 'human'}). Continue in `{member['cwd']}` and report on the shared board.",
+                kind="system",
+                explicit_to=[target_name],
+            )
+            conn.commit()
+            _, delivery_errors = dispatch_unread_for_swarm(conn, swarm["swarm_id"], list_hc_terminals())
     ensure_daemon_running()
-    return {"swarm_id": swarm["swarm_id"], "member": target_name, "terminal_address": term_addr, "revived": True}
+    return {
+        "swarm_id": swarm["swarm_id"],
+        "member": target_name,
+        "terminal_address": term_addr,
+        "revived": True,
+        "delivery_errors": delivery_errors,
+    }
 
 
 def cmd_thread(args: argparse.Namespace) -> dict[str, Any]:
@@ -2704,6 +3119,8 @@ def cmd_thread(args: argparse.Namespace) -> dict[str, Any]:
     desc = (args.desc or "").strip()
     with connect_db() as conn:
         swarm, _ = resolve_context_swarm_and_sender(conn, args.swarm, None, args.space)
+        _sender, caller_role = resolve_caller(conn, swarm, None, "coordinator")
+        require_admin(caller_role, "update threads")
         sid = swarm["swarm_id"]
         order_idx = int(conn.execute("SELECT COUNT(*) FROM threads WHERE swarm_id = ?", (sid,)).fetchone()[0])
         conn.execute(
@@ -2730,11 +3147,23 @@ def cmd_task(args: argparse.Namespace) -> dict[str, Any]:
         raise SwarmError(f"Invalid task status: {status}", "invalid_task_status")
     with connect_db() as conn:
         swarm, _ = resolve_context_swarm_and_sender(conn, args.swarm, None, args.space)
+        sender, caller_role = resolve_caller(conn, swarm, None, "user")
         sid = swarm["swarm_id"]
         existing = conn.execute("SELECT * FROM tasks WHERE swarm_id = ? AND task_id = ?", (sid, task_id)).fetchone()
         final_title = title or (existing["title"] if existing else task_id)
         thread_id = slugify_id(args.thread, "") if args.thread else (existing["thread_id"] if existing else "")
-        member_name = (args.member or "").strip().lstrip("@").lower() or (existing["member_name"] if existing else "")
+        member_name = (args.member or "").strip()
+        if member_name:
+            member_name = validate_member_name(member_name, allow_coordinator=True)
+            member_row = conn.execute(
+                "SELECT lifecycle FROM members WHERE swarm_id = ? AND name = ?", (sid, member_name)
+            ).fetchone()
+            if not member_row:
+                raise SwarmError(f"Member @{member_name} not found.", "not_found")
+        elif existing:
+            member_name = existing["member_name"]
+        if member_name and caller_role not in ADMIN_ROLES and sender != member_name:
+            raise SwarmError(f"Only coordinator or user may update another member's task (@{member_name}).", "forbidden")
         max_seq = int(conn.execute("SELECT COALESCE(MAX(seq), 0) FROM posts WHERE swarm_id = ?", (sid,)).fetchone()[0])
         c_seq = max_seq if status == "done" else 0
         order_idx = existing["sort_order"] if existing else int(
@@ -2760,7 +3189,10 @@ def cmd_task(args: argparse.Namespace) -> dict[str, Any]:
 
 def cmd_context(args: argparse.Namespace) -> dict[str, Any]:
     with connect_db() as conn:
-        swarm, sender = resolve_context_swarm_and_sender(conn, args.swarm, None, args.space)
+        swarm, _ = resolve_context_swarm_and_sender(conn, args.swarm, None, args.space)
+        sender, caller_role = resolve_caller(conn, swarm, None, "user")
+        if args.file or args.set is not None:
+            require_admin(caller_role, "replace shared context")
         sid = swarm["swarm_id"]
         sync_swarm_docs(conn, sid)
         canon = swarm_docs_root(sid)
@@ -2791,12 +3223,15 @@ def cmd_context(args: argparse.Namespace) -> dict[str, Any]:
 
 def cmd_handoff(args: argparse.Namespace) -> dict[str, Any]:
     with connect_db() as conn:
-        swarm, sender = resolve_context_swarm_and_sender(conn, args.swarm, None, args.space)
+        swarm, _ = resolve_context_swarm_and_sender(conn, args.swarm, None, args.space)
+        sender, caller_role = resolve_caller(conn, swarm, None, "user")
         sid = swarm["swarm_id"]
-        raw_target = args.member or sender or ""
+        raw_target = args.member or ("" if sender == "user" else sender)
         if not raw_target:
             raise SwarmError("Specify a member name with --member (or run this inside a member terminal).", "missing_member")
         target_name = validate_member_name(raw_target, allow_coordinator=True)
+        if target_name != sender and caller_role not in ADMIN_ROLES:
+            raise SwarmError(f"Only coordinator or user may update another member's handoff (@{target_name}).", "forbidden")
         member = conn.execute("SELECT * FROM members WHERE swarm_id = ? AND name = ?", (sid, target_name)).fetchone()
         if not member:
             raise SwarmError(f"Member @{target_name} not found.", "not_found")
@@ -2830,15 +3265,70 @@ def cmd_handoff(args: argparse.Namespace) -> dict[str, Any]:
 
 def cmd_set_swarm_state(args: argparse.Namespace, new_status: str | None = None) -> dict[str, Any]:
     with connect_db() as conn:
-        swarm, sender = resolve_context_swarm_and_sender(conn, args.swarm, None, getattr(args, "space", None))
+        swarm, _ = resolve_context_swarm_and_sender(conn, args.swarm, None, getattr(args, "space", None))
+        sender, caller_role = resolve_caller(conn, swarm, None, "coordinator")
+        require_admin(caller_role, "update swarm state")
         now = time.time()
         title = getattr(args, "title", None)
         target_status = new_status or getattr(args, "status", None)
-        if title:
-            conn.execute("UPDATE swarms SET title = ?, updated_at = ? WHERE swarm_id = ?", (title.strip(), now, swarm["swarm_id"]))
+        force = bool(getattr(args, "force", False))
+        verification: dict[str, Any] | None = None
         if target_status:
             if target_status not in ("active", "paused", "completed", "archived"):
                 raise SwarmError(f"Invalid swarm status: {target_status}", "invalid_status")
+            if target_status == "completed":
+                detail = serialize_swarm_detail(conn, swarm, list_hc_terminals(), sync_docs=False)
+                killed_names = {m["name"] for m in detail["members"] if m["lifecycle"] == "killed"}
+                incomplete = [
+                    t for t in detail["tasks"]
+                    if t["status"] != "done" and t.get("member") not in killed_names
+                ]
+                verifiers = [
+                    m["name"]
+                    for m in detail["members"]
+                    if m["lifecycle"] != "killed" and m["role"] == "verifier"
+                ]
+                signed_off = any(
+                    p["sender"] in verifiers and has_verified_tag(p["body"])
+                    for p in detail["posts"]
+                )
+                if not force:
+                    if incomplete:
+                        listed = ", ".join(
+                            f"@{t['member']} ({t['title']})" if t.get("member") else f"({t['title']})"
+                            for t in incomplete
+                        )
+                        raise SwarmError(
+                            f"Cannot complete swarm: tasks not done: {listed}. Mark each done with "
+                            f"`{cli_invocation()} task --swarm {swarm['swarm_id']} --member <name> --status done`, "
+                            "or pass --force to bypass.",
+                            "tasks_incomplete",
+                        )
+                    if verifiers and not signed_off:
+                        raise SwarmError(
+                            "Cannot complete swarm: verifier sign-off is required — have "
+                            + ", ".join(f"@{v}" for v in verifiers)
+                            + " post `[verified]` to @coordinator ("
+                            f"`{cli_invocation()} post --swarm {swarm['swarm_id']} --from <verifier> --body \"@coordinator [verified] ...\"`), "
+                            "or pass --force to bypass.",
+                            "verification_required",
+                        )
+                done_members = {t["member"] for t in detail["tasks"] if t["status"] == "done" and t.get("member")}
+                unverified_members = [
+                    m["name"]
+                    for m in detail["members"]
+                    if m["lifecycle"] != "killed"
+                    and m["role"] not in ("coordinator", "monitor")
+                    and m["name"] not in done_members
+                ]
+                verification = {
+                    "verifiers": verifiers,
+                    "signed_off": signed_off,
+                    "unverified_members": unverified_members,
+                }
+        if title:
+            conn.execute("UPDATE swarms SET title = ?, updated_at = ? WHERE swarm_id = ?", (title.strip(), now, swarm["swarm_id"]))
+        if target_status:
             conn.execute("UPDATE swarms SET status = ?, updated_at = ? WHERE swarm_id = ?", (target_status, now, swarm["swarm_id"]))
             if target_status == "completed":
                 summary = (getattr(args, "summary", None) or "").strip()
@@ -2847,20 +3337,30 @@ def cmd_set_swarm_state(args: argparse.Namespace, new_status: str | None = None)
         updated = conn.execute("SELECT * FROM swarms WHERE swarm_id = ?", (swarm["swarm_id"],)).fetchone()
     if target_status == "active":
         ensure_daemon_running()
-    return {"swarm_id": updated["swarm_id"], "title": updated["title"], "status": updated["status"]}
+    result = {"swarm_id": updated["swarm_id"], "title": updated["title"], "status": updated["status"]}
+    if verification is not None:
+        result["verification"] = verification
+    return result
 
 
 def cmd_tick(args: argparse.Namespace) -> dict[str, Any]:
     live_map = list_hc_terminals()
     all_deliveries: list[dict[str, Any]] = []
+    all_errors: list[dict[str, Any]] = []
     with connect_db() as conn:
         if args.swarm:
-            all_deliveries.extend(dispatch_unread_for_swarm(conn, args.swarm, live_map))
+            swarm_ids = [args.swarm]
         else:
-            rows = conn.execute("SELECT swarm_id FROM swarms WHERE status = 'active'").fetchall()
-            for r in rows:
-                all_deliveries.extend(dispatch_unread_for_swarm(conn, r["swarm_id"], live_map))
-    return {"deliveries": all_deliveries}
+            swarm_ids = [r["swarm_id"] for r in conn.execute("SELECT swarm_id FROM swarms WHERE status = 'active'").fetchall()]
+        for sid in swarm_ids:
+            try:
+                deliveries, errors = dispatch_unread_for_swarm(conn, sid, live_map)
+            except Exception as exc:
+                all_errors.append({"swarm_id": sid, "error": str(exc)})
+                continue
+            all_deliveries.extend(deliveries)
+            all_errors.extend(errors)
+    return {"deliveries": all_deliveries, "delivery_errors": all_errors}
 
 
 def cmd_daemon(args: argparse.Namespace) -> dict[str, Any]:
@@ -2883,27 +3383,31 @@ def cmd_daemon(args: argparse.Namespace) -> dict[str, Any]:
     idle_since = time.time()
     try:
         while True:
-            live_map = list_hc_terminals()
-            with connect_db() as conn:
-                active_swarms = conn.execute("SELECT swarm_id FROM swarms WHERE status = 'active'").fetchall()
-                if not active_swarms:
-                    break
-                delivered = []
-                any_live = False
-                for s in active_swarms:
-                    delivered.extend(dispatch_unread_for_swarm(conn, s["swarm_id"], live_map))
-                    m_rows = conn.execute(
-                        "SELECT terminal_address FROM members WHERE swarm_id = ? AND lifecycle = 'active' AND terminal_address IS NOT NULL",
-                        (s["swarm_id"],),
-                    ).fetchall()
-                    for m in m_rows:
-                        item = live_map.get(m["terminal_address"])
-                        if item and item.get("state") == "live":
-                            any_live = True
-                if delivered or any_live:
-                    idle_since = time.time()
-                elif (time.time() - idle_since) > max_idle:
-                    break
+            try:
+                live_map = list_hc_terminals()
+                with connect_db() as conn:
+                    active_swarms = conn.execute("SELECT swarm_id FROM swarms WHERE status = 'active'").fetchall()
+                    if not active_swarms:
+                        break
+                    delivered = []
+                    any_live = False
+                    for s in active_swarms:
+                        deliveries, _errors = dispatch_unread_for_swarm(conn, s["swarm_id"], live_map)
+                        delivered.extend(deliveries)
+                        m_rows = conn.execute(
+                            "SELECT terminal_address FROM members WHERE swarm_id = ? AND lifecycle = 'active' AND terminal_address IS NOT NULL",
+                            (s["swarm_id"],),
+                        ).fetchall()
+                        for m in m_rows:
+                            item = live_map.get(m["terminal_address"])
+                            if item and item.get("state") == "live":
+                                any_live = True
+                    if delivered or any_live:
+                        idle_since = time.time()
+                    elif (time.time() - idle_since) > max_idle:
+                        break
+            except Exception:
+                pass
             time.sleep(interval)
     finally:
         try:
@@ -3071,12 +3575,14 @@ def build_parser() -> argparse.ArgumentParser:
     p_comp.add_argument("--swarm", default="")
     p_comp.add_argument("--space", default="")
     p_comp.add_argument("--summary", default="")
+    p_comp.add_argument("--force", action="store_true")
 
     p_set = sub.add_parser("set", help="Update swarm title or status")
     p_set.add_argument("--swarm", default="")
     p_set.add_argument("--space", default="")
     p_set.add_argument("--title", default=None)
     p_set.add_argument("--status", default=None)
+    p_set.add_argument("--force", action="store_true")
 
     p_thread = sub.add_parser("thread", help="Create or update an Overview/Hive work thread")
     p_thread.add_argument("--swarm", default="")

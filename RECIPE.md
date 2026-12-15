@@ -47,8 +47,11 @@ office shows and does.
   `mods/office-swarm/swarm.py`, which keeps data in `~/.config/office-swarm`,
   creates git worktrees under Herdr's worktrees directory, writes
   `.office-swarm/` handoff docs (ignored through `.git/info/exclude`), and
-  starts agent terminals with `hc`. `./install.sh` also copies its companion
-  skill/extension/command files and merges its shortcuts into Herdr's
+  starts agent terminals with `hc`. `./install.sh` also copies its four
+  companion files (`~/.agents/skills/office-swarm/SKILL.md`,
+  `~/.gemini/config/skills/office-swarm/SKILL.md`,
+  `~/.pi/agent/extensions/office-swarm.ts` and
+  `~/.claude/commands/office-swarm.md`) and merges its shortcuts into Herdr's
   `keys.json`.
 - The usage meter's Node collector reads the session logs Claude Code, Codex
   and Antigravity keep on your machine. For subscription quotas it sends

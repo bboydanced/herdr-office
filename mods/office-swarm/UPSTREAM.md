@@ -22,7 +22,7 @@ import:
   (frontmatter name/description), install targets under
   `~/.agents/skills/office-swarm/` and
   `~/.gemini/config/skills/office-swarm/` (the Antigravity path was
-  dropped at stage 6).
+  restored after the stage-6 drop; see stage 6).
 - Commands -> `/office-swarm`: Claude adapter file
   `adapters/claude/commands/office-swarm.md`; Pi extension
   `extensions/office-swarm.ts` registering `office-swarm` and
@@ -61,15 +61,15 @@ stage 6):
 - install.sh: `office-swarm` added to MODS (so the mod folder, its
   herdr-app check and its uninstall/data cleanup come along for free).
 - The companion files outside the Herdr home — the skill under
-  ~/.agents/skills/office-swarm/, the Pi extension under
-  ~/.pi/agent/extensions/, and the Claude command under
-  ~/.claude/commands/ (listed in `SWARM_FILES`) — keep the upstream
+  ~/.agents/skills/office-swarm/ and ~/.gemini/config/skills/office-swarm/,
+  the Pi extension under ~/.pi/agent/extensions/, and the Claude command
+  under ~/.claude/commands/ (listed in `SWARM_FILES`) — keep the upstream
   installer's stricter rules: symbolic links on the destination path are
   refused, a differing destination is refused unless --replace (which
   backs the old copy up at mode 0600 into the run's backup folder first),
   identical files are left alone, and --dry-run only prints. They are
   checked before anything is installed, so a refusal changes nothing.
-  --uninstall removes the three files.
+  --uninstall removes the four files.
 - The two shortcuts in this repo's keys.json (Cmd+Alt+S toggles the
   Swarm panel, Cmd+Shift+S opens the board window) are merged into
   Herdr's own keys.json as the upstream installer did: only into a
@@ -80,12 +80,14 @@ stage 6):
 
 Stage 6 — installer drift resolved, attribution and tests wired:
 - The upstream standalone installer and its test were deleted; install.sh
-  is the one installer. Its `SWARM_FILES` list has three destinations:
+  is the one installer. Its `SWARM_FILES` list has four destinations:
   ~/.agents/skills/office-swarm/SKILL.md,
+  ~/.gemini/config/skills/office-swarm/SKILL.md,
   ~/.pi/agent/extensions/office-swarm.ts, and
-  ~/.claude/commands/office-swarm.md. Antigravity's skill destination
-  (~/.gemini/config/skills/office-swarm/) was dropped, as were the
-  upstream installer's personal layout patches (--integrate-herdr-ui).
+  ~/.claude/commands/office-swarm.md. The stage-6 drop of Antigravity's
+  ~/.gemini/config/skills/office-swarm/ target was restored, as were the
+  upstream skill destinations; the upstream installer's personal layout
+  patches (--integrate-herdr-ui) remain dropped.
 - install.sh --uninstall also removes swarm's data home
   ~/.config/office-swarm/ (swarm.py's `data_home()` default) when it
   exists. Member git worktrees under Herdr's worktree directory are

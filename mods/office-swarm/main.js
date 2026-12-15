@@ -1084,7 +1084,7 @@ export default class SwarmPanel extends View {
         if (title) args.push("--title", title);
         if (goal) args.push("--goal", goal);
         if (this.coordMode === "existing" && this.coordAddress) {
-          args.push("--coordinator-address", this.coordAddress);
+          args.push("--coordinator-address", this.coordAddress, "--wake-coordinator");
         } else if (this.coordMode === "spawn") {
           args.push("--coordinator-agent", this.coordAgent);
         } else {
