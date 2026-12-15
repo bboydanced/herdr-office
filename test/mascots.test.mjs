@@ -1035,5 +1035,9 @@ for (const [kind, label] of Object.entries({ crab: "Claude", cat: "Gemini", drag
     "hidden garden: ready mushroom does not keep polling");
 }
 
+ok(SPECIES.openclaw.pal["#"] === "#ff4d4d" && SPECIES.openclaw.pal.k === "#991b1b"
+  && SPECIES.openclaw.pal.c === "#00e5cc" && M.SIGNATURES.openclaw.color === SPECIES.openclaw.pal["#"],
+  "OpenClaw keeps the official red, maroon, and teal accents");
+
 console.log(`mascots: ${pass} passed, ${fail} failed`);
 process.exit(fail ? 1 : 0);

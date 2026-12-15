@@ -21,7 +21,7 @@ export const SIGNATURES = /** @type {const} */ ({
   minimax: { name: "Octo Wave", color: "#ef3e4a", reply: "wow", delay: 240 },
   muse: { name: "Jolly Hello", color: "#f1d2aa", reply: "happy", delay: 360 },
   kiro: { name: "Peek-a-Boo", color: "#bc9aff", reply: "wow", delay: 720 },
-  openclaw: { name: "Shell Swap", color: "#ff755d", reply: "happy", delay: 360 },
+  openclaw: { name: "Shell Swap", color: "#ff4d4d", reply: "happy", delay: 360 },
 });
 export const GAP = 6;                         // points between two towers
 export const HOLD = 380;                      // a press held this long, still, is a pet

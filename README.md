@@ -385,7 +385,7 @@ when the terminal ends, and on a layout switch.
 Under the terminal, by the prompt, live **nine mascots** (`mods/office-mascots`),
 each in its model's colours: Claude (crab), Gemini (cat), Codex (robot),
 DeepSeek (whale), a white llama (local LLM), MiniMax (pink-red octopus), Jolly
-(Muse), Kiro (moon ghost) and OpenClaw (soft coral lobster), in pixel art.
+(Muse), Kiro (moon ghost) and OpenClaw (red lobster), in pixel art.
 Hover to see their names. The first
 click on an awake mascot standing alone plays its **signature trick**, with a
 coloured icon and name above it. If another mascot is nearby and free, it can

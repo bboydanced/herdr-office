@@ -361,7 +361,8 @@ export const SPECIES = {
   openclaw: {
     label: "Lobster",
     // Curved feelers, separated pincers and a three-lobed tail fan.
-    pal: { "#": "#ea7c73", s: "#c65358", k: "#853348", h: "#f7a08b", p: "#ffceb5", y: "#ffcd58", o: "#131827", c: "#58f5de" },
+    // Brand red/teal from OpenClaw's ui/public/favicon.svg; stepped shades for pixel art.
+    pal: { "#": "#ff4d4d", s: "#cc3434", k: "#991b1b", h: "#ff7474", p: "#ffaaaa", y: "#ffcd58", o: "#050810", c: "#00e5cc" },
     tiles: {
       ...gloss, L: "#ooc", D: "o#co", e: ".ph#", f: "p.h#", j: "##ss", t: "sskk",
       x: "..##", v: "#..#", u: ".##.", q: "#.#.", z: ".#.#", n: "hh##", g: "##s.", i: "##.s",
