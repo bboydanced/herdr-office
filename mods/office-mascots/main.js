@@ -817,12 +817,15 @@ export default class Mascots extends View {
       const flying = sp.state !== "ready";
       const x = flying ? sp.toX : sp.fromX;
       const y = flying ? sp.toY : sp.fromY;
+      const hit = sp.state === "hit";
       return div().id(`unleash-orb-${shot.id}-${sp.id}`).absolute()
         .left(x - 10).top(y - 10).size(20)
         // Move out horizontally first, then dive into the target as vertical speed builds.
         .transition("left", { duration: M.UNLEASH_FLIGHT_MS, easing: "ease-out" }).transition("top", flight)
-        .opacity(sp.state === "hit" ? 0 : 1).transition("opacity", { duration: 110, easing: "ease-out" })
-        .child(image(`${DIR}/signature-sphere.webp`).id(`sphere-core-${shot.id}-${sp.id}`).size(20));
+        .opacity(hit ? 0 : 1).transition("opacity", { duration: 110, easing: "ease-out" })
+        // Keep the fade, but stop animating a sphere once its flight ends.
+        .child(image(`${DIR}/signature-sphere${hit ? "-still.png" : ".webp"}`)
+          .id(`sphere-core-${shot.id}-${sp.id}${hit ? "-still" : ""}`).size(20));
     });
     const hits = shot.hits ?? 0;
     const burst = hits > 0 ? [div().id(`unleash-burst-${shot.id}`).absolute()
@@ -940,7 +943,9 @@ export default class Mascots extends View {
       const crest = div().id(`tidal-crest-${shot.id}-${index}`).absolute().top(floor - h)
         .left((ready ? shot.fromX : toX) - w / 2).w(w).h(h).transition("left", glide)
         .opacity(wash ? 0 : 1).transition("opacity", { duration: 250, easing: "ease-out" })
-        .child(image(`${DIR}/signature-tidal-${dirRight ? "r" : "l"}.webp`).id(`tidal-roll-${shot.id}-${index}`).w(w).h(h));
+        // The wash still fades on the same parent; a still crest needs no WebP playback.
+        .child(image(`${DIR}/signature-tidal-${dirRight ? "r" : "l"}${wash ? "-still.png" : ".webp"}`)
+          .id(`tidal-roll-${shot.id}-${index}${wash ? "-still" : ""}`).w(w).h(h));
       return [wake, crest];
     });
   }

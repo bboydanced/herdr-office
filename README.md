@@ -455,6 +455,9 @@ Tia Hextech remains a moving amber ray (Viktor E). The icon appears
 above the mascot as soon as it gains a charge. After a short pause the mascot
 casts at an available companion; most projectiles can be launched from up to
 340 points away, and the three Boss spells leave extra space when there is room.
+Tidal Wave and Dark Spheres use still sprites during their fading tails. Their
+flight, impacts, and fade durations stay the same.
+
 The lantern arcs to a companion and pauses. The companion takes it on its own,
 or you can click to pull it back early. A blocked return path cancels the ride.
 A solo mascot holds its charge until it meets a companion or the growth wears
