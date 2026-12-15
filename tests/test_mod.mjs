@@ -8,7 +8,7 @@ const source = readFileSync(sourcePath, "utf8");
 const transformed =
   source
     .replace(/^import[\s\S]*?from\s+["'][^"']+["'];\n/gm, "")
-    .replace("export default class SwarmPanel", "class SwarmPanel") + "\nSwarmPanel;";
+    .replace("export default class SwarmPanel", "class SwarmPanel") + "\n({ SwarmPanel, memberAvatarPath, memberBeePath });";
 
 let elements = [];
 let paintedPaths = [];
@@ -147,7 +147,19 @@ const sandbox = {
 };
 sandbox.globalThis = sandbox;
 
-const SwarmPanel = vm.runInNewContext(transformed, sandbox, { filename: sourcePath });
+const { SwarmPanel, memberAvatarPath, memberBeePath } = vm.runInNewContext(transformed, sandbox, { filename: sourcePath });
+
+for (const role of ["verifier", "monitor"]) {
+  const member = { name: role, role, lifecycle: "active" };
+  for (const [pick, kind] of [[memberBeePath, "bee"], [memberAvatarPath, "avatar"]]) {
+    const path = pick(member);
+    assert.equal(path, `mods/office-swarm/${kind}-worker-${role}.svg`, `${role} uses its pixel badge`);
+    assert.match(readFileSync(new URL(`../${path}`, import.meta.url), "utf8"), /shape-rendering="crispEdges"/);
+    assert.equal(pick(member, true), `mods/office-swarm/${kind}-worker-muted.svg`, "muted art falls back without a badge");
+    assert.equal(pick({ name: "coordinator", role: "coordinator" }), `mods/office-swarm/${kind}-queen.svg`);
+    assert.match(pick({ name: "test-worker", role: "worker" }), /worker-(amber|blue|emerald|violet)\.svg$/);
+  }
+}
 
 // 1. Check mode MUST produce zero exec calls, zero timers, zero background spawns
 const checkCx = {
@@ -255,7 +267,7 @@ assert(paintedPaths.length >= 6, `Hive vector hexagons painted via PathBuilder (
 const painted = () => elements.filter(e => e.tag === "image").map(e => e.path);
 const faceArt = () => painted().filter(p => p.startsWith("mods/office-agents/art/")).map(p => p.slice(23, -4));
 assert(faceArt().includes("manager") && painted().includes("mods/office-swarm/bee-queen.svg"), "the queen bee wears the manager's face");
-assert(faceArt().includes("tester") && painted().some(p => /bee-worker-\w+\.svg$/.test(p)), "the verifier bee wears the tester's face");
+assert(faceArt().includes("tester") && painted().includes("mods/office-swarm/bee-worker-verifier.svg"), "the verifier badge stays visible with the tester's face");
 const unseated = new Set(faceArt());
 const desk = ["developer", "designer", "analyst", "writer", "support", "intern"].find(j => !unseated.has(j));
 officeFaces = { t10: "manager", t11: desk };

@@ -93,10 +93,10 @@ function hashString(str) {
   return Math.abs(h);
 }
 
-function workerTone(member) {
+function workerArt(member) {
   if (!member) return "blue";
-  if (member.role === "verifier") return "blue";
-  if (member.role === "monitor") return "amber";
+  if (member.role === "verifier") return "verifier";
+  if (member.role === "monitor") return "monitor";
   return WORKER_TONES[hashString(member.name) % WORKER_TONES.length];
 }
 
@@ -145,7 +145,7 @@ function memberAvatarPath(member, muted = false) {
   if (muted || member?.lifecycle === "killed") {
     return "mods/office-swarm/avatar-worker-muted.svg";
   }
-  return `mods/office-swarm/avatar-worker-${workerTone(member)}.svg`;
+  return `mods/office-swarm/avatar-worker-${workerArt(member)}.svg`;
 }
 
 function memberBeePath(member, muted = false) {
@@ -155,7 +155,7 @@ function memberBeePath(member, muted = false) {
   if (muted) {
     return "mods/office-swarm/bee-worker-muted.svg";
   }
-  return `mods/office-swarm/bee-worker-${workerTone(member)}.svg`;
+  return `mods/office-swarm/bee-worker-${workerArt(member)}.svg`;
 }
 
 function agentIcon(meta, size, color) {

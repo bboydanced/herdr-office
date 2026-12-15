@@ -111,3 +111,7 @@ Deviations from a literal tree copy, to avoid clobbering this repo:
 Local artwork refresh: the queen and worker bees and their avatar variants
 use new pixel silhouettes and details. They retain the upstream MIT license,
 asset names, view boxes, avatar tiles, and portrait alignment.
+
+Local role artwork: the verifier and monitor have dedicated pixel-badge bees
+and member tiles derived from the blue and amber workers, respectively.
+These variants retain the upstream MIT license and portrait alignment.

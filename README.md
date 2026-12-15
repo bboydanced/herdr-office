@@ -53,6 +53,10 @@ with a gold-clipped checklist at work.
 The Office sidebar has a moonlit mint sprout. In Swarm, stepped queen and
 worker sprites carry their own silhouettes and stripes into the Hive graph
 and member tiles, including when a live portrait is shown over the bee.
+The coordinator wears a crown, the verifier has a check badge, and the
+monitor has an eye badge. Workers keep their color variants; muted sprites
+keep the plain gray art.
+[See the Swarm role art at a glance](art-preview/swarm-roles.png).
 
 - **Theme `office-night`** (`themes/office-night.json`): a pastel night with
   rounded corners and thin steel frames. Amber is kept for what is yours right
