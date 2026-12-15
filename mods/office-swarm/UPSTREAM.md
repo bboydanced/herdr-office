@@ -107,3 +107,7 @@ Deviations from a literal tree copy, to avoid clobbering this repo:
 - upstream package.json is kept as package.upstream.json in this folder
   (this repo already has a root package.json);
 - upstream .gitignore was not imported (this repo has its own).
+
+Local artwork refresh: the queen and worker bees and their avatar variants
+use new pixel silhouettes and details. They retain the upstream MIT license,
+asset names, view boxes, avatar tiles, and portrait alignment.

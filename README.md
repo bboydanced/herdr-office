@@ -46,6 +46,10 @@ from `keys.json`). Running `./install.sh` from the repo needs `bash`.
 
 ## What you see
 
+The Office sidebar has a moonlit mint sprout. In Swarm, stepped queen and
+worker sprites carry their own silhouettes and stripes into the Hive graph
+and member tiles, including when a live portrait is shown over the bee.
+
 - **Theme `office-night`** (`themes/office-night.json`): a pastel night with
   rounded corners and thin steel frames. Amber is kept for what is yours right
   now — the focused pane, the tab and room you are in, the picked desk, the
@@ -60,7 +64,7 @@ from `keys.json`). Running `./install.sh` from the repo needs `bash`.
   hidden. Regenerate
   its art with `python3 tools/build-aurora.py` (`--stills` for just the PNGs).
 - **Sidebar:** on top the **Office Agent** logo (`mods/office-chrome/logo.js`,
-  a chibi at a laptop in a night office, drawn in blocks), then two parts:
+  a chibi in cyan headphones at a laptop in a night office, drawn in blocks), then two parts:
   - **Spaces, the room directory:** a row per space. Its door in the
     space's colour with the room number (`01`, `02`… in Spaces order; a
     worktree's room has none, and Spaces keeps those last in Herdr's order so

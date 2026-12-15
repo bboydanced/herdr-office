@@ -207,7 +207,7 @@ function neonClock(g, id, x, y, s) {
 // green leaves, the leaves swaying a little. `tall`: a bigger one, more leaves.
 // A leaf: an oval of tube with its midrib along it, in a plant's box.
 const PLANTS = {
-  mini: { pot: [1.5, 4.5, 6], stem: [4.25, 9.5, 5], box: [12, 8, 16], leaves: [[0, 3.5, 5.5, 3.5], [6.5, 3, 5.5, 3.5], [3.25, 0, 5.5, 3.5]] },
+  mini: { pot: [1.5, 4.5, 6], stem: [4.25, 9.5, 5], box: [12, 8, 16] },
   small: { pot: [2, 6, 8], stem: [5.5, 13, 7], box: [16, 12, 20], leaves: [[0, 6, 7, 4.5], [9, 5, 7, 4.5], [4.5, 0, 7, 4.5]] },
   tall: { pot: [2.5, 6, 10], stem: [6.9, 16, 10], box: [17, 20, 30], leaves: [[0, 9, 8, 4.5], [9, 8, 8, 4.5], [0.5, 2, 8, 4.5], [8.5, 0, 8, 4.5], [4.5, 14, 8, 4]] },
 };
@@ -222,8 +222,15 @@ function neonPlant(g, id, x, f, size = "small") {
   // The leaves in a box of their own (positions inside it), which sways.
   const [lw, lh, rise] = P.box;
   const leaf = (lx, ly, w, h) => [...k.tube(lx, ly, w, h, GLOW.green, Math.min(w, h) / 2), k.bar(lx + 2, ly + h / 2 - 0.25, w - 4, 0.5, `${GLOW.green}b3`)];
+  // The sidebar's mint sprout: three stepped leaves with moonlit tips.
+  // Nine blocks, the same cost as three tubes with midribs.
+  const foliage = size === "mini" ? [
+    k.bar(5, 2, 2, 5.5, "#3fa39a"), k.bar(4, 1, 4, 2.5, GLOW.green), k.bar(5, 0, 2, 1.5, GLOW.cyan),
+    k.bar(2, 5.5, 4, 1.5, "#3fa39a"), k.bar(0, 4, 4, 2, GLOW.green), k.bar(0, 3, 3, 1, GLOW.cyan),
+    k.bar(6, 5, 4, 1.5, "#3fa39a"), k.bar(8, 3.5, 4, 2, GLOW.green), k.bar(9, 2.5, 3, 1, GLOW.cyan),
+  ] : P.leaves.flatMap((l) => leaf(...l));
   return [
-    k.loop(k.box(x - 1, f - rise, lw, lh).children(P.leaves.flatMap((l) => leaf(...l))), "sway", "left", k.q(x - 1), k.q(x - 1) + 2, size === "tall" ? 3000 : 2400),
+    k.loop(k.box(x - 1, f - rise, lw, lh).children(foliage), "sway", "left", k.q(x - 1), k.q(x - 1) + 2, size === "tall" ? 3000 : 2400),
     stem,
     ...k.tube(...pot, GLOW.orange, 1),
     k.bar(pot[0] + 1, pot[1] + 1.5, pot[2] - 2, 0.5, `${GLOW.orange}80`),
