@@ -46,6 +46,10 @@ from `keys.json`). Running `./install.sh` from the repo needs `bash`.
 
 ## What you see
 
+All eight Office roles have distinct pixel-art cues, from the developer's mint
+headphones to the writer's plum glasses. The Boss shares the manager's look,
+with a gold-clipped checklist at work.
+
 The Office sidebar has a moonlit mint sprout. In Swarm, stepped queen and
 worker sprites carry their own silhouettes and stripes into the Hive graph
 and member tiles, including when a live portrait is shown over the bee.

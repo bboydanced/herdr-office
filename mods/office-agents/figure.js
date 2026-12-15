@@ -10,13 +10,13 @@ import { div } from "gpui-kit";
 // What each role looks like: skin, hair (colour and cut), outfit, extras.
 const SKIN = "#f6d3b9";
 export const LOOKS = {
-  manager: { hair: "#7a4b32", cut: "side", outfit: "#5b6f9e", extra: ["tie"] },
-  developer: { hair: "#4a3226", cut: "messy", outfit: "#f2b49a", extra: ["headphones"] },
-  designer: { hair: "#f3a9c4", cut: "long", outfit: "#c6aee8", extra: ["clip"] },
-  analyst: { hair: "#f1d27e", cut: "pony", outfit: "#9cc8ef", extra: ["glasses"] },
-  writer: { hair: "#c9ccd6", cut: "side", outfit: "#efe3c6", extra: ["glasses"] },
-  tester: { hair: "#5a3a28", cut: "afro", outfit: "#e8c76a", skin: "#b07a56" },
-  support: { hair: "#a2512f", cut: "long", outfit: "#f29a86", extra: ["headset"] },
+  manager: { hair: "#825137", cut: "side", outfit: "#5b6f9e", extra: ["tie"] },
+  developer: { hair: "#47332e", cut: "messy", outfit: "#f2b49a", extra: ["headphones"] },
+  designer: { hair: "#e892ba", cut: "long", outfit: "#c6aee8", extra: ["clip"] },
+  analyst: { hair: "#efd283", cut: "pony", outfit: "#9cc8ef", glasses: { color: "#44739f", radius: 1.7 } },
+  writer: { hair: "#c4c8da", cut: "side", outfit: "#efe3c6", glasses: { color: "#655275", radius: 0.45 } },
+  tester: { hair: "#513328", cut: "afro", outfit: "#e8c76a", skin: "#b07a56", extra: ["patch"] },
+  support: { hair: "#a95b42", cut: "long", outfit: "#f29a86", extra: ["headset"] },
   intern: { hair: "#6b4630", cut: "cap", outfit: "#f6d76e", extra: ["freckles"] },
 };
 
@@ -307,7 +307,14 @@ function person(look, s, g, loop, fade, id, opts = {}) {
 
   // The body: shoulders and a collar (the desk hides the rest).
   b(r(16, 14.2, 12, 8, cloth, 3.6, clothLine), r(20.2, 14, 3.6, 1.8, mix(cloth, "#ffffff", 0.5), 0.9));
-  if (has("tie")) b(r(19.6, 13.9, 4.8, 1.6, WHITE, 0.7), r(21.4, 15.2, 1.2, 4.4, "#e6b94e", 0.5), r(21.1, 15, 1.8, 1.1, "#e6b94e", 0.5));
+  if (has("tie")) {
+    b(r(19.5, 13.9, 5, 1.9, WHITE, 0.7),
+      r(18, 15.4, 2, 2.8, "#8295be", 0.4), r(24, 15.4, 2, 2.8, "#8295be", 0.4),
+      r(21.2, 15.3, 1.6, 4.4, "#e6b94e", 0.35), r(20.9, 15, 2.2, 1.2, "#f8d987", 0.35));
+  }
+  if (has("headphones")) b(r(17.5, 16.1, 9, 1.2, "#fff0dc", 0.4));
+  if (has("clip")) b(r(21.2, 15.5, 1.6, 1.5, "#fff1bd", 0.45));
+  if (has("patch")) b(r(23.9, 15.7, 2.5, 2.4, "#b98647", 0.4), r(24.5, 16.2, 1.3, 1.3, "#fff1bd", 0.35));
 
   // The head: round, outlined; ears where the hair leaves them.
   if (!["long", "afro"].includes(look.cut) && !has("headphones")) b(hr(13.4, 8 + dy, 2.4, 2.8, skin, 1.1, skinLine), hr(28.2, 8 + dy, 2.4, 2.8, skin, 1.1, skinLine));
@@ -327,25 +334,39 @@ function person(look, s, g, loop, fade, id, opts = {}) {
 
   // Hair on top: a cap rounded on top only, then bangs in locks, then a shine.
   if (look.cut === "cap" && !opts.hat) {
-    const cap = "#8fc1ea";
+    const cap = "#8fc1ea", brim = "#527ba9";
     b(hr(14.8, 5.6 + dy, 1.8, 3.2, hair, 0.8, hairLine), hr(27.4, 5.6 + dy, 1.8, 3.2, hair, 0.8, hairLine));
-    b(hr(14.4, 1.4 + dy, 15.2, 5.4, cap, 4, outlineOf(cap)).rounded_b(hq(1)), hr(16, 2.4 + dy, 4.4, 1.2, "#c2e0f7", 0.6));
-    b(hr(19.6, 5.4 + dy, 11.2, 1.6, "#6fa6d6", 0.8, outlineOf("#6fa6d6")), hr(21.4, 2.8 + dy, 1.4, 1.4, WHITE, 0.7));
+    b(hr(14.4, 1.4 + dy, 15.2, 5.4, cap, 3, outlineOf(cap)).rounded_b(hq(0.5)),
+      hr(16.3, 2.4 + dy, 4.2, 1.4, "#c2e0f7", 0.25),
+      hr(19, 5.4 + dy, 11.6, 1.5, brim, 0.15), hr(22.1, 6.3 + dy, 8.3, 0.8, brim, 0.15),
+      hr(23.1, 2.8 + dy, 2.1, 1.8, WHITE, 0.3));
   } else {
     b(...hg.sprite(12, dy, FRONT[look.cut] ?? FRONT.side, pal, hairLine));
   }
-  if (has("glasses")) {
-    for (const x of [16.9, 22.9]) b(hr(x, 7.6 + dy, 4, 3.8, "#ffffff22", 1.4, "#6f95c6"));
-    b(hr(20.9, 8.8 + dy, 2, 0.5, "#6f95c6"));
+  if (has("tie")) b(hr(16.3, 3 + dy, 4.4, 1, "#bd8056", 0.2), hr(15.4, 3.8 + dy, 2.6, 0.8, "#bd8056", 0.2));
+  if (look.cut === "afro") {
+    b(hr(15.4, 3.4 + dy, 2.4, 1.4, "#89583e", 0.65),
+      hr(21.2, 2 + dy, 2.6, 1.5, "#a06b4b", 0.7),
+      hr(26.3, 3.4 + dy, 2.4, 1.3, "#89583e", 0.65));
   }
-  if (look.cut === "pony") b(hr(29.2, 5 + dy, 2.4, 1.6, "#f29ab7", 0.6, outlineOf("#f29ab7")));
-  if (has("clip")) b(hr(24.6, 3.8 + dy, 3.2, 1.6, "#f6d36a", 0.8, outlineOf("#f6d36a")));
+  if (look.glasses) {
+    const { color, radius } = look.glasses;
+    for (const x of [16.6, 22.9]) b(hr(x, 7.4 + dy, 4.4, 4, "#ffffff16", radius, color));
+    b(hr(20.7, 8.6 + dy, 2.5, 0.7, color));
+  }
+  if (look.cut === "pony") b(hr(28.3, 5 + dy, 2.7, 1.7, "#e887ae", 0.4, outlineOf("#e887ae")), hr(29, 5.2 + dy, 1.3, 0.6, "#ffd4e6"));
+  if (has("clip")) b(hr(24.5, 4.3 + dy, 4.1, 1.6, "#f6d36a", 0.3), hr(26.3, 3.4 + dy, 1.8, 2.9, "#ffe7a2", 0.2));
   if (has("headphones")) {
-    const ph = "#8fd6c0";
-    b(hr(15.4, 0.9 + dy, 13.2, 1.5, ph, 0.75, outlineOf(ph)), hr(13.8, 1.8 + dy, 2.4, 1.5, ph, 0.75), hr(27.8, 1.8 + dy, 2.4, 1.5, ph, 0.75));
-    b(hr(12.2, 6.6 + dy, 3.4, 5, "#7cc6ae", 1.5, outlineOf(ph)), hr(28.4, 6.6 + dy, 3.4, 5, "#7cc6ae", 1.5, outlineOf(ph)));
+    const ph = "#9ce6db", pad = "#579b9e";
+    b(hr(15.4, 0.9 + dy, 13.2, 1.5, ph, 0.7, outlineOf(ph)), hr(13.8, 1.8 + dy, 2.4, 1.5, ph, 0.7), hr(27.8, 1.8 + dy, 2.4, 1.5, ph, 0.7));
+    for (const x of [13.1, 27.7]) b(hr(x, 6.5 + dy, 3.2, 5.2, pad, 1, outlineOf(pad)), hr(x + 0.8, 7.3 + dy, 1.6, 3.2, ph, 0.45));
   }
-  if (has("headset")) b(hr(12.8, 6.6 + dy, 3.2, 4.6, "#8a90a3", 1.4, "#4c5160"), hr(15, 11.6 + dy, 4.6, 0.8, "#8a90a3", 0.4), hr(19.2, 11.2 + dy, 1.6, 1.6, "#5b6070", 0.8));
+  if (has("headset")) {
+    b(hr(13.2, 6.4 + dy, 3.1, 5, "#5b6689", 0.85, "#34394d"),
+      hr(13.7, 7.3 + dy, 1.6, 2.8, "#a8cbe4", 0.45),
+      hr(14.8, 10.6 + dy, 1.1, 2, "#5b6689", 0.2),
+      hr(15.7, 11.5 + dy, 3.4, 0.9, "#5b6689", 0.2), hr(18.6, 11.1 + dy, 1.6, 1.5, "#3d4964", 0.4));
+  }
   // A Santa hat over the hair (a cap comes off for it): its tip flopped to
   // the right, then the crown with a shine, the fur band and the bobble.
   if (opts.hat) {
@@ -421,7 +442,9 @@ export function bossFigure(id, status, w, h, { hat = false } = {}) {
   add(...person(look, s === "idle" || s === "working" ? "bust" : s, g, loop, fade, id, { standing: true, hat }));
   const armDown = (x) => [r(x, 15, 3, 7.5, suit, 1.5, suitLine), r(x, 21.6, 3, 2.6, skin, 1.3, skinLine)];
   if (s === "working") {
-    add(...armDown(14), r(11.4, 18.6, 5.2, 6.6, "#c9a26a", 0.8, "#7a5a30"), r(12.4, 19.8, 3.2, 4.4, WHITE, 0.3), r(13.2, 18.2, 1.6, 1, "#8a90a3", 0.4));
+    add(...armDown(14), r(11.4, 18.6, 5.2, 6.6, "#c9a26a", 0.65, "#7a5a30"),
+      r(12.4, 19.8, 3.2, 4.4, WHITE, 0.3), r(12.8, 20.8, 2.3, 0.65, "#5b6f9e"),
+      r(12.8, 22.1, 1.8, 0.65, "#8295be"), r(13, 18.2, 2, 1.1, "#f8d987", 0.35));
     add(r(27, 15.6, 5.6, 2.8, suit, 1.4, suitLine), loop(r(32, 15.6, 2.8, 2.8, skin, 1.4, skinLine), "point", "top", 15.6, 14.8, 700));
   } else if (s === "blocked") {
     add(...armDown(14));
