@@ -9,7 +9,8 @@
 #   <the task>
 #   EOF
 #
-# Prints hc's answer (JSON, with first_message for a template). Needs hc, awk,
+# Prints hc's run result as JSON (unwrapped from hc's JSON-RPC envelope, with
+# first_message for a template); an error prints and exits 1. Needs hc, awk,
 # sed and tr only.
 set -eu
 
@@ -67,10 +68,62 @@ if [ -n "$cols" ] && [ -n "$rows" ]; then
 fi
 
 # PATH from here: the core's own may lack the agent (nvm, ~/.local/bin).
-req="{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"terminal.run\",\"params\":{\"argv\":[$argv],\"name\":$(str "$name"),\"cwd\":$(str "$cwd"),\"caller\":$(str "$HC_TERMINAL_ID"),\"no_notify\":true,\"labels\":{$labels},\"env\":{\"PATH\":$(str "$PATH")}$size}}"
+req="{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"terminal.run\",\"params\":{\"argv\":[$argv],\"name\":$(str "$name"),\"cwd\":$(str "$cwd"),\"caller\":$(str "$HC_TERMINAL_ID"),\"parent\":$(str "$HC_TERMINAL_ID"),\"no_notify\":true,\"labels\":{$labels},\"env\":{\"PATH\":$(str "$PATH")}$size}}"
 
 out=$(printf '%s\n' "$req" | hc connect)
-printf '%s\n' "$out"
+printf '%s\n' "$out" | awk '
+  { line = (NR == 1 ? $0 : line "\n" $0); lines = NR }
+  END {
+    s = line; n = length(s); a = 1
+    while (a <= n && substr(s, a, 1) ~ /[ \t\r]/) a++
+    b = n
+    while (b >= a && substr(s, b, 1) ~ /[ \t\r]/) b--
+    if (lines != 1 || a > b || substr(s, a, 1) != "{" || substr(s, b, 1) != "}") { print s; exit }
+    i = a + 1; depth = 1; rpc = 0; res = ""
+    while (i < b && depth > 0) {
+      c = substr(s, i, 1)
+      if (c == "\"") {
+        j = i + 1
+        while (j <= b) {
+          d = substr(s, j, 1)
+          if (d == "\\") j += 2
+          else if (d == "\"") break
+          else j++
+        }
+        str = substr(s, i + 1, j - i - 1)
+        i = j + 1
+        if (depth != 1) continue
+        k = i
+        while (k <= b && substr(s, k, 1) ~ /[ \t\r\n]/) k++
+        if (substr(s, k, 1) != ":") continue
+        k++
+        while (k <= b && substr(s, k, 1) ~ /[ \t\r\n]/) k++
+        if (str == "jsonrpc") rpc = 1
+        if (str == "result" && substr(s, k, 1) == "{") {
+          p = k; d2 = 0; inq = 0
+          while (p <= b) {
+            ch = substr(s, p, 1)
+            if (inq) {
+              if (ch == "\\") p++
+              else if (ch == "\"") inq = 0
+            } else if (ch == "\"") inq = 1
+            else if (ch == "{") d2++
+            else if (ch == "}" && --d2 == 0) { res = substr(s, k, p - k + 1); break }
+            p++
+          }
+          i = p + 1
+          continue
+        }
+        i = k
+        continue
+      }
+      if (c == "{" || c == "[") depth++
+      else if (c == "}" || c == "]") depth--
+      i++
+    }
+    if (rpc && res != "") print res
+    else print s
+  }'
 # Only before "argv": past it, hc echoes the task, which may say anything.
 case ${out%%\"argv\"*} in
   *'"error":'*) exit 1 ;;

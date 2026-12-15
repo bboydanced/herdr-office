@@ -38,7 +38,7 @@
 import { View, div, image, svg } from "gpui-kit";
 import { Input, InputState, Popover, Textarea, TextareaState, h_flex, v_flex } from "gpui-base";
 import { agents, appHome, closeOverlay, commands, exec, focused, hc, home, knownAgents, layout, machines, nextCommand, openOverlay, panes, props, readTextFile, run, setAgentOrder, setShared, settings, shared, spaces, terminals, theme, window as appWindow } from "herdr";
-import { WORKTREE_PROBE, acceptMessage, ago, backings, bossBrief, bossStage, bossTabOf, deskColumns, requestOf, labelOf, deskJobs, deskLabel, deskState, deskTip, filterPlan, findBosses, firstLine, fitAcross, isBossTab, isHire, isSwarmMember, localId, mixHex, officePlan, oneLine, parseProbe, parsePrompt, planAge, planNotes, portraitPath, screenLines, seatStep, shortPath, spaceColor, speechLine, splitTree, staffOf, standIn, swarmLeads, tally, teamFinished, treeWidth, underHc, uniqueFaces, withAlpha, worktreeOf } from "./lib.js";
+import { WORKTREE_PROBE, STAFF_CAP, acceptMessage, ago, backings, bossBrief, bossStage, bossTabOf, deskColumns, requestOf, labelOf, deskJobs, deskLabel, deskState, deskTip, filterPlan, findBosses, firstLine, fitAcross, isBossTab, isHire, isSwarmMember, localId, mixHex, officePlan, oneLine, parseProbe, parsePrompt, planAge, planNotes, portraitPath, screenLines, seatStep, shortPath, spaceColor, speechLine, splitTree, staffOf, standIn, swarmLeads, tally, teamFinished, treeWidth, underHc, uniqueFaces, withAlpha, worktreeOf } from "./lib.js";
 import { briefFiles } from "./hiring.js";
 import { Desk } from "./desk.js";
 import { LOOKS, bossFigure, deskFigure } from "./figure.js";
@@ -128,7 +128,7 @@ const BOSS_FLOOR = CARPET;
 // How a boss works, in order (bossStage): what each step means.
 const FLOW_TIPS = [
   "Plan: reads your request and splits it into pieces that can run side by side",
-  "Hire: one coding agent per piece, at most 4 at work at once and one per role",
+  `Hire: one coding agent per piece, at most ${STAFF_CAP} at work at once and one per role`,
   "Review: reads each agent's changes and runs the check before calling it done",
   "Report: tells you what was done, and asks before anything destructive",
 ];
@@ -161,8 +161,6 @@ const readJson = (key, fallback) => { try { return JSON.parse(localStorage.getIt
 // The orchestrator picked by default, when it is installed.
 const DEFAULT_BOSS = "claude";
 const BAND_FOLDED_H = 34;
-// How many hires the boss is told it may have at a time.
-const STAFF_CAP = 4;
 // The requests recently given, per space, so a request you sent is still there when
 // you come back (and a long spec can be pasted again): { [space id]: [request] }.
 const REQUESTS = "office.requests";
@@ -305,6 +303,8 @@ export default class Office extends View {
     this.filter = localStorage.getItem("office.filter") ?? "all"; // wide only
     this.tried = new Map(); // a hire -> when it was last given a pane (sidebar)
     this.marked = new Set(); // bosses this copy has labelled office.role=boss
+    this.requests = readJson(REQUESTS, {}); // space id -> the requests given there, newest first
+    this.boards = readJson(BOARDS, {}); // boss address -> the plan its last request left
     if (props()?.wide) {
       this.selected = localStorage.getItem("office.selected") || null; // a terminal's address
       this.deskWindow = null; // the open desk window's overlay id
@@ -315,8 +315,6 @@ export default class Office extends View {
       this.bossRoom = localStorage.getItem("office.bossRoom") || null; // a space id
       this.bossPick = localStorage.getItem("office.bossAgent") || null; // a program key
       this.picking = null; // the boss band's open picker: "room" | "agent" | null
-      this.requests = readJson(REQUESTS, {}); // space id -> the requests given there, newest first
-      this.boards = readJson(BOARDS, {}); // boss address -> the plan its last request left
       this.stopping = false; // a Stop on its way to the boss
       this.known = {}; // machine ("" here) -> installed agents (knownAgents)
       this.loadingKnown = new Set();
@@ -1216,7 +1214,7 @@ export default class Office extends View {
     for (const [spaceId, boss] of [...Object.entries(spaceBosses), ...Object.entries(swarms).map(([lead, space]) => [space, lead])]) {
       const space = sp.find((s) => s.id === spaceId);
       if (!space) continue;
-      const hires = staffOf(terms, boss);
+      const hires = staffOf(terms, boss).filter((addr) => isHire(terms.find((t) => t?.address === addr)));
       // A boss sent back without a pane still leads from its space's tab: the one
       // it has, or its last hire's (a renamed Boss tab keeps its team), or the
       // Boss tab.
@@ -1442,9 +1440,12 @@ export default class Office extends View {
       status: list.find((a) => a.address === address)?.status,
       crew: list.filter((a) => crew.has(a.address)).map((a) => a.status),
       term: terms.find((t) => t.address === address), oldPlan });
-    this.directRaid = directEncounter(this.directRaid, space,
+    if (!this.directRaids) this.directRaids = new Map();
+    const raid = directEncounter(this.directRaids.get(space), space,
       list.filter((a) => a.address !== address && !crew.has(a.address)), Date.now());
-    const direct = this.directRaid?.board;
+    if (raid) this.directRaids.set(space, raid);
+    else this.directRaids.delete(space);
+    const direct = raid?.board;
     let boss = direct ?? lead;
     if (lead?.phase === "working" || lead?.phase === "waiting"
         || (lead && lead.id === this.taskBossPublished?.id && (!direct || direct.phase === "done"))) boss = lead;
@@ -1469,7 +1470,7 @@ export default class Office extends View {
   flowNotes(id, f, t) {
     const labels = [
       "Plan",
-      f.hired ? `Hired ${f.hired} agent${f.hired === 1 ? "" : "s"}${f.busy ? ` · ${f.busy} at work` : ""}` : "Hire ≤4",
+      f.hired ? `Hired ${f.hired} agent${f.hired === 1 ? "" : "s"}${f.busy ? ` · ${f.busy} at work` : ""}` : `Hire ≤${STAFF_CAP}`,
       "Review",
       "Report",
     ];
@@ -1643,9 +1644,14 @@ export default class Office extends View {
     // send another, and the label says what it is working on now.
     const request = bossAddr ? team.requests?.get(bossAddr) ?? "" : "";
     const remembered = this.requests[room?.id ?? ""]?.[0] ?? "";
-    // What Stop may stop: a boss at work (not one waiting for your answer), and
-    // its hires at work.
-    const stoppable = [...(boss?.status === "working" ? [bossAddr] : []), ...crew.filter((a) => a.status === "working").map((a) => a.address)];
+    // What Stop may stop: a boss at work (not one waiting for your answer or
+    // blocked), and its hires at work or with no status (stand-ins).
+    const stage = bossAddr ? team.stages?.get(bossAddr) : null;
+    const activeStage = ["plan", "hire", "review", "report"].includes(stage);
+    const bossStoppable = Boolean(bossAddr) && stage !== "waiting" && boss?.status !== "blocked"
+      && (boss?.status === "working" || (boss?.status == null && activeStage));
+    const stoppable = [...(bossStoppable ? [bossAddr] : []),
+      ...crew.filter((a) => a.status === "working" || a.standIn).map((a) => a.address)];
     const tip = `${bossAddr ? "The boss · click for details, double-click for its terminal" : "The boss: give it a request and it hires the team"} · right-click: a skill`;
     const onBoss = (e, cx) => {
       if (bossAddr) return e.click_count >= 2 ? run("agent.focus", { terminal: bossAddr }) : this.pick(bossAddr, cx);

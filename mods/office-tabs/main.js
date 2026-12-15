@@ -4,7 +4,7 @@
 // (Office: the whole office, wider) their picture and a neon sign lit while open.
 import { View, div, svg, image } from "gpui-kit";
 import { h_flex } from "gpui-base";
-import { agents, spaces, panes, run, openOverlay, theme, window, shared, layout, settings, appHome, readTextFile } from "herdr";
+import { agents, spaces, panes, run, openOverlay, theme, window, shared, layout, settings, appHome, readTextFile, exec } from "herdr";
 import { deskJobs, portraitPath, tabDesks } from "./lib.js";
 import { NEON, neonFrame, neonSign } from "./neon.js";
 import { lobbyTabs } from "./lobby.js";
@@ -37,6 +37,12 @@ export default class OfficeTabs extends View {
     this.lucky = new Lucky(new Effects(() => shared(FX_OFF) === true));
     this.pressed = null;
     this.jobs = {};
+    this.hasPython = true; // Swarm needs python3; default true so it doesn't flicker during the probe
+    cx.spawn(async (cx) => {
+      const r = await exec("python3", ["--version"], { timeout: 3000 }).catch(() => null);
+      this.hasPython = Boolean(r && r.code === 0);
+      cx.notify();
+    });
     cx.spawn(async (cx) => {
       const text = await readTextFile(JOBS_FILE).catch(() => null);
       try { const parsed = JSON.parse(text); if (parsed && typeof parsed === "object" && !Array.isArray(parsed)) this.jobs = parsed; } catch {}
@@ -179,7 +185,7 @@ export default class OfficeTabs extends View {
     const panel = find(root, "panel"), body = find(root, "panel-body");
     // Changes is the first tab of the Files panel (office-files), not a panel of its own.
     const herdrPanels = shared("workspace.panels") ?? ["files", "changes"];
-    const enabled = [...(herdrPanels.includes("files") || herdrPanels.includes("changes") ? ["files"] : []), "office", "office-swarm"];
+    const enabled = [...(herdrPanels.includes("files") || herdrPanels.includes("changes") ? ["files"] : []), "office", ...(this.hasPython !== false ? ["office-swarm"] : [])];
     this.syncPanel(space, panel, body, enabled);
     this.fitPanel(panel, body);
     const panelButton = (id, label, icon) => {
@@ -201,7 +207,7 @@ export default class OfficeTabs extends View {
       .child(button("tab-new", "+", () => openOverlay({ mod: "office-new-menu", kind: "popup", frame: "none", width: 250, height: 512 })))
       .when(enabled.includes("files"), el => el.child(panelButton("files", "Files", "mods/office-tabs/art/files.png")))
       .child(panelButton("office", "Office", "mods/office-tabs/art/office.png"))
-      .child(panelButton("office-swarm", "Swarm", "mods/office-swarm/swarm.svg"))
+      .when(this.hasPython !== false, el => el.child(panelButton("office-swarm", "Swarm", "mods/office-swarm/swarm.svg")))
       .when(w?.buttons, el => el.child(button("minimize", w.platform === "windows" ? svg("mods/office-tabs/win-min.svg").size(16) : "−", () => run("window.minimize")))
         .child(button("maximize", w.platform === "windows" ? svg(`mods/office-tabs/${w.maximized ? "win-restore" : "win-max"}.svg`).size(16) : "□", () => run("window.maximize")))
         .child(button("close-window", w.platform === "windows" ? svg("mods/office-tabs/win-close.svg").size(16) : svg("mods/pane/close.svg").size(13), () => run("window.close"))));

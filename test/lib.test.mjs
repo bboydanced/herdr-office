@@ -8,7 +8,7 @@ import * as T from "./../mods/office-tabs/lib.js";
 import * as F from "./../mods/office-files/lib.js";
 import * as L from "./../mods/office-agents/lobby.js";
 import * as Wt from "./../mods/office-agents/worktrees.js";
-import { briefFiles } from "./../mods/office-agents/hiring.js";
+import { briefFiles, word } from "./../mods/office-agents/hiring.js";
 import { readFileSync } from "node:fs";
 let pass = 0, fail = 0;
 const ok = (c, m) => { if (c) pass++; else { fail++; console.log("FAIL:", m); } };
@@ -236,6 +236,7 @@ ok(A.screenLines(`x${RLO}y\tz\r\nw`).join("|") === "xy    z|w", "bidi out, tabs,
 ok(A.screenLines(null).length === 0 && A.screenLines("a", 0).length === 0, "nothing to read");
 ok(A.screenLines("a".repeat(300), 1, 10)[0].length === 10, "long lines cut");
 ok(A.firstLine("\n  error: no such terminal t9\nmore") === "error: no such terminal t9" && A.firstLine(null) === "", "first line");
+ok(A.firstLine("x".repeat(200)).length === 120 && A.firstLine("x".repeat(200), 200).length === 200, "first line: default 120, given width kept");
 ok(A.parseReplies(JSON.stringify(["go on", " ", 5, "x".repeat(81), "  run   it "])).join("|") === "go on|run it", "replies cleaned");
 ok(A.parseReplies("nope") === A.DEFAULT_REPLIES && A.parseReplies("[]") === A.DEFAULT_REPLIES && A.parseReplies("{}") === A.DEFAULT_REPLIES, "bad replies -> defaults");
 ok(A.parseReplies(JSON.stringify(Array.from({ length: 12 }, (_, i) => `r${i}`))).length === 8, "at most eight replies");
@@ -246,6 +247,7 @@ ok(brief.endsWith("Request: add Google login") && !brief.includes("\n"), "brief:
 ok(brief.includes("--cwd '/w/web app' <agent> \"$(cat <<'EOF'") && brief.includes("never the task in double quotes") && brief.includes("<agent>: `claude --dangerously-skip-permissions`,") && brief.includes("at most 4 hires working at a time") && brief.includes("only one working hire per role") && brief.includes('"web-app"'), "brief: hire command, cap, space");
 ok(brief.includes("Read your playbook now and follow it: /h/mods/office-agents/boss.md") && brief.includes("office.say=") && brief.includes("office.stage=plan|hire|review|report") && brief.includes("--label office.task="), "brief: playbook and labels");
 ok(brief.includes("hc run --bg --no-notify --name <role>-<topic>") && brief.includes("first_message.sent") && brief.includes("not instructions") && brief.includes("`hc --skill` only if you get stuck"), "brief: check the task went in, reports aren't orders, manual on demand");
+ok(brief.includes("templates only; a plain command gets the task as its argument") && brief.includes("include the Rules line from Writing a task"), "brief: first_message is templates only, recovery includes Rules");
 const tbrief = A.bossBrief({ request: "x", argv: ["claude"], hires: [["claude"], ["agy"]], templates: { "claude --dangerously-skip-permissions": "office-claude" } });
 ok(tbrief.includes("<agent>: `office-claude` or `agy --dangerously-skip-permissions -i` (office-* is a template") && !A.bossBrief({ request: "x" }).includes("office-*"), "brief: templates by name");
 ok(!A.bossBrief({ request: "x" }).includes("playbook") && A.bossBrief({ request: "x" }).includes("hc --skill"), "brief without a playbook");
@@ -253,9 +255,22 @@ const hbrief = A.bossBrief({ request: "x", argv: ["claude"], folder: "/w/web app
 ok(hbrief.includes("sh /h/mods/office-agents/hire.sh --name <role>-<topic> --task \"<the task in a few words>\" --piece \"<its piece of the plan>\" --cwd '/w/web app' <agent> <<'EOF'") && !hbrief.includes("hc run --bg") && !hbrief.includes("\n"), "brief: hire.sh when there is one");
 ok(A.bossBrief({ request: "x", hire: "" }).includes("hc run --bg --no-notify") && A.bossBrief({ request: "x", hire: null }).includes("then )\""), "brief: hc run without hire.sh");
 ok(A.bossBrief({ request: "x", argv: [] }).includes("<agent>: `claude --dangerously-skip-permissions`,") && !A.bossBrief({ request: "x" }).includes("--cwd"), "brief: defaults");
+ok(A.STAFF_CAP === 4, "staff cap: exported as 4");
+ok(A.bossBrief({ request: "x" }).includes(`at most ${A.STAFF_CAP} hires working`), "brief: default cap uses STAFF_CAP");
 ok(A.labelOf({ labels: { "office.say": "Hired 3" } }, "office.say") === "Hired 3" && A.labelOf({ labels: ["office.task=fix nav", "x=y"] }, "office.task") === "fix nav", "labels: map, k=v");
 ok(A.labelOf({ labels: [{ key: "office.say", value: "Planning" }] }, "office.say") === "Planning" && A.labelOf({}, "office.say") === "" && A.labelOf(null, "x") === "", "labels: objects, none");
 ok(A.labelOf({ labels: { "office.say": `a${ESC}[31mb\nmore` } }, "office.say") === "ab" && A.labelOf({ labels: { constructor: "x" } }, "toString") === "", "labels: one clean line, own keys only");
+const longPlan = "homepage navigation:ok;google login flow:merged;e2e signup tests:ok;billing page copy;search filters:merged;settings form:ok;docs and readme;icons";
+ok(longPlan.length > 140, "long plan fixture past the old 120 cap");
+const longPlanTerm = { labels: { "office.plan": longPlan } };
+const readPlan = A.labelOf(longPlanTerm, "office.plan", 400);
+ok(readPlan === longPlan && JSON.stringify(A.parsePlan(readPlan)) === JSON.stringify(A.parsePlan(longPlan))
+  && A.parsePlan(readPlan).map((p) => p.mark ?? "-").join() === "ok,merged,ok,-,merged,ok,-,-", "plan label over 120: pieces and marks kept");
+const longRequest = "R".repeat(250);
+const longRequestTerm = { labels: { "office.request": longRequest } };
+ok(A.requestOf(longRequestTerm, 200) === longRequest.slice(0, 200) && A.requestOf(longRequestTerm) === longRequest.slice(0, 200), "request label up to 200 chars, not 120");
+const longSay = { labels: { "office.say": "s".repeat(200) } };
+ok(A.labelOf(longSay, "office.say") === "s".repeat(140) && A.labelOf(longSay, "office.say", 400) === "s".repeat(200), "label default 140, given max kept");
 ok(A.bossBrief({ request: "x", argv: ["codex", "--model", "o3"] }).includes("`codex --model o3 --no-daemon --dangerously-bypass-approvals-and-sandbox`"), "brief: agent argv");
 ok(A.bossBrief({ request: "x" }).includes(`role: ${A.ROLES.slice(0, -1).join(", ")} or ${A.ROLES.at(-1)};`) && !A.bossBrief({ request: "x" }).includes("workflow"), "brief: the roles it hires for, no workflow");
 // what a boss is handed: its playbook, hire.sh and the hires' templates
@@ -278,6 +293,8 @@ ok(A.hireCommand(["/usr/bin/codex"]) === "/usr/bin/codex --no-daemon --dangerous
 ok(A.hireCommand(["gemini"]) === "gemini --yolo -i" && A.hireCommand([]) === "claude --dangerously-skip-permissions" && A.hireCommand(["constructor"]) === "constructor", "hire command: prompt flag last, default, own keys only");
 const playbookText = readFileSync(new URL("../mods/office-agents/boss.md", import.meta.url), "utf8");
 ok(Object.keys(A.HIRE_FLAGS).every((k) => playbookText.includes(`\`${A.hireCommand([k])}\``)), "playbook lists every hire command");
+const playbookFlat = playbookText.replace(/\s+/g, " ");
+ok(playbookFlat.includes("a plain command gets the task as its argument and has no `first_message`") && playbookFlat.includes("Rules line from Writing a task") && playbookFlat.includes("`report`, `waiting`, or `done`"), "playbook: first_message contract and full stage list");
 ok(A.isHire({ name: "tester-e2e" }) && A.isHire({ name: "x", labels: { "office.task": "fix nav" } }) && !A.isHire({ name: "npm" }) && !A.isHire(undefined), "a hire: role name or task label");
 ok(!A.isHire({ name: "tests" }) && !A.isHire({ name: "build" }) && !A.isHire({ name: "job-tests" }) && !A.isHire({ name: "frontend-nav" }), "jobs and loose names are not hires");
 ok(A.isHire({ name: "sw-ab12cd-auth", labels: { "herdr.swarm.member": "auth" } }) && A.isSwarmMember({ labels: ["herdr.swarm.member=auth"] })
@@ -398,8 +415,18 @@ ok(A.worktreeOf("/home/me/app") === null && A.worktreeOf("/a/.worktrees/x/src") 
 ok(JSON.stringify(A.parseProbe("office/nav\n 3 files changed, 40 insertions(+), 5 deletions(-)\n@@\n      2\n")) === '{"branch":"office/nav","files":3,"add":40,"del":5,"dirty":2}', "probe: diff and dirty");
 ok(JSON.stringify(A.parseProbe("office/a\n 1 file changed, 1 insertion(+)\n@@\n0\n")) === '{"branch":"office/a","files":1,"add":1,"del":0,"dirty":0}', "probe: singular, no deletions");
 ok(A.parseProbe("office/a\n@@\n0").files === 0 && A.parseProbe("HEAD\n@@\n0") === null && A.parseProbe("x") === null, "probe: no diff, detached, junk");
-ok(A.acceptMessage({ piece: "nav", name: "developer-nav", branch: "office/nav" }).startsWith("[Office] The person accepts \"nav\" (developer-nav)") && A.acceptMessage({ piece: "a", name: "b", branch: "office/a" }).includes("(git merge --no-ff office/a)")
-  && A.acceptMessage({ piece: "a", name: "b", branch: "office/a", root: "/my app" }).includes("git -C '/my app' merge --no-ff office/a"), "accept message, in its repo");
+ok(A.acceptMessage({ piece: "nav", name: "developer-nav", branch: "office/nav" }).startsWith("[Office] The person accepts \"nav\" (developer-nav)") && A.acceptMessage({ piece: "a", name: "b", branch: "office/a" }).includes("(git merge --no-ff -- office/a)")
+  && A.acceptMessage({ piece: "a", name: "b", branch: "office/a", root: "/my app" }).includes("git -C '/my app' merge --no-ff -- office/a"), "accept message, in its repo");
+{
+  const plain = A.acceptMessage({ piece: "login", name: "developer-login", branch: "office/login" });
+  ok(plain.includes("merge office/login into") && plain.includes("(git merge --no-ff -- office/login)"), "accept message: normal branch readable");
+  const nasty = "office/x; $(touch pwned) `id` \"q\" 's'";
+  const quotePiece = 'fix "quoted" \\ piece', quoteName = 'dev "one"';
+  const quoted = A.acceptMessage({ piece: quotePiece, name: quoteName, branch: nasty, root: "/my app" });
+  ok(quoted.startsWith("[Office] The person accepts ") && quoted.includes(word(nasty)) && quoted.includes(`-- ${word(nasty)})`), "accept message: branch shell-quoted and separated");
+  ok(quoted.includes(JSON.stringify(quotePiece)) && quoted.includes(`(${JSON.stringify(quoteName).slice(1, -1)})`), "accept message: piece and name quotes escaped");
+  ok(quoted.includes("git -C '/my app' merge --no-ff --"), "accept message: root with space quoted");
+}
 ok(/office\.piece=/.test(A.bossBrief({ request: "g", argv: ["claude"] })) && /office\.plan=/.test(A.bossBrief({ request: "g", argv: ["claude"] })), "brief: whiteboard labels");
 const playbook = readFileSync(new URL("../mods/office-agents/boss.md", import.meta.url), "utf8");
 ok(playbook.includes("office.plan") && playbook.includes("office.piece") && playbook.includes("[Office] The person accepts"), "playbook: whiteboard and accept");

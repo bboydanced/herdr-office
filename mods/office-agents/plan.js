@@ -20,8 +20,8 @@ export function screenLines(text, n = 14, width = 240) {
 }
 
 // The first non-empty line of a command's output, cleaned, for a short note.
-export function firstLine(text) {
-  return screenLines(typeof text === "string" ? text.split("\n").find((l) => l.trim()) ?? "" : "", 1, 120)[0]?.trim() ?? "";
+export function firstLine(text, max = 120) {
+  return screenLines(typeof text === "string" ? text.split("\n").find((l) => l.trim()) ?? "" : "", 1, max)[0]?.trim() ?? "";
 }
 
 // A terminal's label (`hc label`), as one clean line; "" when it has none.
@@ -38,7 +38,7 @@ export function labelOf(term, key, max = 140) {
   } else if (labels && typeof labels === "object" && Object.prototype.hasOwnProperty.call(labels, key)) {
     value = labels[key];
   }
-  return typeof value === "string" ? firstLine(value).slice(0, max) : "";
+  return typeof value === "string" ? firstLine(value, max).slice(0, max) : "";
 }
 
 // Who the boss hired and still has: the live terminals whose parent is the boss

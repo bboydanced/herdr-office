@@ -43,6 +43,13 @@ office shows and does.
 - The mods run git, ripgrep, `hc` and the shell commands the Boss's checks
   name, where your spaces live. Search's Replace writes only into files git
   calls clean, after showing you the plan.
+- The Swarm panel (`office-swarm`) needs Python 3: it runs `python3` on
+  `mods/office-swarm/swarm.py`, which keeps data in `~/.config/office-swarm`,
+  creates git worktrees under Herdr's worktrees directory, writes
+  `.office-swarm/` handoff docs (ignored through `.git/info/exclude`), and
+  starts agent terminals with `hc`. `./install.sh` also copies its companion
+  skill/extension/command files and merges its shortcuts into Herdr's
+  `keys.json`.
 - The usage meter's Node collector reads the session logs Claude Code, Codex
   and Antigravity keep on your machine. For subscription quotas it sends
   Claude Code's OAuth token (from `~/.claude/.credentials.json`) to
@@ -54,11 +61,26 @@ office shows and does.
 
 Herdr (app + herdr-core `hc`) and at least one agent CLI where your spaces
 live. Optional: Node 18+ for the usage meter, ripgrep for the Search tab,
-terminal-browser for in-pane links — each feature steps aside when its tool is
-missing.
+terminal-browser for in-pane links, Python 3 for the Swarm panel (without it
+the Swarm tab is hidden and install skips merging its `keys.json` shortcuts) —
+each feature steps aside when its tool is missing. Running `./install.sh` from
+the repo needs `bash`.
 
 ## Rebuilding from this recipe
 
 `layouts/office.json` is the window; each mod's `main.js` opens with what it
 draws; the Boss's behaviour is `mods/office-agents/boss.md`. `npm test` pins the
 libraries and checks these docs against the code.
+
+## Contributing
+
+Run `npm test` (Node 22+, git, perl, python3): it runs the Node tests
+(`test/*.test.mjs`), the Swarm mod self-test (`tests/test_mod.mjs`) and the
+Python Swarm tests (`tests/test_*.py`). Mods run in Herdr's QuickJS and cannot
+import outside their own folder; shared helpers and effects are copied across
+mods and must be kept in sync (some are checked by tests). `test/docs.test.mjs`
+pins paths, identifiers, tables, disclosure and mod boundaries in the docs.
+Update README for user-visible mod changes (CI checks docs are touched); Boss
+changes touch `mods/office-agents/boss.md`, `hiring.js` (`HIRE_FLAGS`,
+`HIRE_RULES`, `bossBrief`), README and tests. Keep vendored copies and their
+upstream provenance recorded in `NOTICE` and `UPSTREAM.md`.

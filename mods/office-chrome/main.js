@@ -59,8 +59,7 @@ export default class WorkspaceChrome extends View {
       });
     }
     if (!state) return null;
-    const { color, hp, label, tip, widths } = state;
-    const finished = label === "Victory" || label === "Final hit";
+    const { color, hp, label, tip, widths, finished } = state;
     return h_flex().id("status-task-boss").flex_none().h(19).px(7).gap(5).items_center().rounded(5)
       .bg(`${color}17`).border(1).border_color(`${color}70`).text_color(color).tooltip(tip)
       .child(div().text_size(10).font_semibold().child(label === "Victory" ? "✓ Task Boss" : "Task Boss"))

@@ -5,9 +5,9 @@
 // Labels, the plan and the staff come from plan.js, hiring from hiring.js;
 // both re-exported here.
 import { firstLine, labelOf, parsePlan, pieceKey, planNotes, screenLines, staffOf } from "./plan.js";
-import { HIRE_FLAGS, HIRE_RULES, ROLES, bossBrief, hireCommand, hireTemplate, underHc, word } from "./hiring.js";
+import { HIRE_FLAGS, HIRE_RULES, ROLES, STAFF_CAP, bossBrief, hireCommand, hireTemplate, underHc, word } from "./hiring.js";
 export { firstLine, labelOf, parsePlan, pieceKey, planNotes, screenLines, staffOf };
-export { HIRE_FLAGS, HIRE_RULES, ROLES, bossBrief, hireCommand, hireTemplate, underHc };
+export { HIRE_FLAGS, HIRE_RULES, ROLES, STAFF_CAP, bossBrief, hireCommand, hireTemplate, underHc };
 
 // The eight office roles. Order is the fallback rotation for unlisted tabs.
 export const JOBS = [
@@ -582,7 +582,9 @@ export function parseProbe(text) {
 // What the boss is told when you accept a hire's piece from the whiteboard.
 export function acceptMessage({ piece, name, branch, root }) {
   const git = root ? `git -C ${word(root)}` : "git";
-  return `[Office] The person accepts "${piece}" (${name}) and agrees to merge it: merge ${branch} into the checked-out branch${root ? ` of ${root}` : ""} now (${git} merge --no-ff ${branch}), then remove its worktree and branch as your playbook says, mark the piece :merged in office.plan and report. If the merge conflicts, stop and ask.`;
+  const ref = word(branch);
+  const prose = (s) => JSON.stringify(String(s ?? "")).slice(1, -1);
+  return `[Office] The person accepts "${prose(piece)}" (${prose(name)}) and agrees to merge it: merge ${ref} into the checked-out branch${root ? ` of ${root}` : ""} now (${git} merge --no-ff -- ${ref}), then remove its worktree and branch as your playbook says, mark the piece :merged in office.plan and report. If the merge conflicts, stop and ask.`;
 }
 
 // A request written to a label: its lines joined with spaces, cut at `max`. A label

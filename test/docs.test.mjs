@@ -122,7 +122,14 @@ const roleList = playbook.match(/`<role>` is one of ([^:]+?):/)?.[1].split(/,\s*
 ok(roleList?.join() === [...ROLES].sort().join(), `playbook's <role> list (${roleList}) differs from ROLES (${ROLES})`);
 const roleBullets = [...playbook.matchAll(/^\s+- \*\*(\w+)\*\*:/gm)].map((m) => m[1]).sort();
 ok(roleBullets.join() === [...ROLES].sort().join(), `playbook's "What each role is for" (${roleBullets}) differs from ROLES`);
-for (const s of A.BOSS_STAGES) ok(playbook.includes(`\`${s}\``), `playbook does not name the stage \`${s}\``);
+const stages = [...A.BOSS_STAGES, "waiting", "done"];
+for (const s of stages) ok(playbook.includes(`\`${s}\``), `playbook does not name the stage \`${s}\``);
+const readmeStages = readme.match(/`office\.stage`\s*\(([^)]*)\)/)?.[1] ?? "";
+for (const s of stages) ok(readmeStages.includes(`\`${s}\``), `README's \`office.stage\` list does not name \`${s}\``);
+for (const s of ["waiting", "done"]) {
+  ok(readme.includes(`\`${s}\``), `README does not name the stage \`${s}\``);
+  ok(A.bossBrief({ request: "x" }).includes(s), `bossBrief does not name the stage ${s}`);
+}
 const marks = A.parsePlan("a:ok;b:merged;c:skipped;d:stuck").map((p) => p.mark);
 for (const m of marks) ok(playbook.includes(`:${m}`), `playbook does not name the plan mark :${m}`);
 for (const [, m] of playbook.matchAll(/`:(\w+)`/g)) ok(marks.includes(m), `playbook names the plan mark :${m}, which parsePlan ignores`);
@@ -133,6 +140,18 @@ ok(A.bossBrief({ request: "x" }).includes(`at most ${most} hires working`), `pla
 const hireOpts = new Set([...read("mods/office-agents/hire.sh").matchAll(/^\s*(--[\w-]+)\)/gm)].map((m) => m[1]));
 const usage = playbook.match(/sh <hire\.sh>[\s\S]*?<<'EOF'/)?.[0] ?? "";
 for (const [, opt] of usage.matchAll(/\s(--[\w-]+)/g)) ok(hireOpts.has(opt), `playbook passes ${opt} to hire.sh, which hire.sh does not take`);
+
+// ---- attribution and the Task Boss docs ----
+
+const SWARM_COMMIT = "743b4d004275737c536389d9c80d315cb6d23206";
+for (const doc of ["NOTICE", "README.md"]) {
+  const text = read(doc);
+  ok(text.includes("shentry") && text.includes("MIT") && text.includes(SWARM_COMMIT),
+    `${doc}: missing herdr-swarm attribution (shentry, MIT, pinned commit ${SWARM_COMMIT})`);
+  ok(text.includes("github.com/shentry/herdr-swarm"), `${doc}: missing herdr-swarm upstream URL`);
+}
+ok(/Task Boss/.test(readme), "README does not describe the Task Boss");
+ok(/Victory/.test(readme) && /\bHP\b/.test(readme), "README does not mention Task Boss HP and Victory");
 
 console.log(`docs: ${pass} passed, ${fail} failed`);
 process.exit(fail ? 1 : 0);

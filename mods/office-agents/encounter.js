@@ -14,6 +14,7 @@ export function presentTaskBoss(board, previous, now) {
   if (!board) return null;
   let finish = null;
   if (board.phase === "done" && previous?.id === board.id) {
+    // Timings mirror mods/office-mascots/task-boss.js BURST_AT/FINISH_MS; pinned by test/task-boss.test.mjs.
     finish = previous.phase === "done" ? previous.finish
       : { at: now, burstAt: now + 470, until: now + 1450, chargeColor: BADGE.working.color };
   }
@@ -31,7 +32,9 @@ export function taskBoard({ space, address, request, stage, status, crew = [], t
   const cleared = pieces.filter(({ mark }) => mark === "ok" || mark === "merged" || mark === "skipped").length;
   const waiting = stage === "waiting" || status === "blocked" || crew.includes("blocked")
     || pieces.some(({ mark }) => mark === "stuck");
-  const working = status === "working" || crew.includes("working");
+  const activeStage = ["plan", "hire", "review", "report"].includes(stage);
+  const unknown = status == null || crew.some((s) => s == null);
+  const working = status === "working" || crew.includes("working") || (activeStage && unknown);
   const done = stage === "done" && !waiting && !working;
   return {
     id: JSON.stringify([space, address, request]),
@@ -57,24 +60,27 @@ export function directEncounter(previous, space, agents, now) {
   if (!busy.length && (!prev || prev.board.phase === "done")) return prev;
   const running = prev && prev.board.phase !== "done" ? prev : null;
   const members = new Map(running?.members);
-  for (const a of busy) members.set(a.address, { status: a.status, since: a.since, finished: false, missing: false });
+  for (const a of busy) members.set(a.address, {
+    status: a.status, since: a.since, finished: members.get(a.address)?.finished ?? false, missing: false,
+  });
   for (const [address, old] of members) {
     if (old.finished || old.missing) continue;
     const a = byAddress.get(address);
     if (!a) members.set(address, { ...old, missing: true });
-    else if (a.status === "done" || (a.status === "idle" && old.status === "working"
+    else if (a.status === "done" || (a.status === "idle" && (old.status === "working" || old.status === "blocked")
       && Number.isFinite(old.since) && Number.isFinite(a.since) && a.since > old.since)) {
       members.set(address, { ...old, finished: true });
     }
   }
   const finished = [...members.values()].filter((a) => a.finished).length;
+  const live = [...members.values()].filter((a) => !a.missing).length;
   const waiting = busy.some((a) => a.status === "blocked");
-  if (!busy.length && finished !== members.size) return null;
+  if (!busy.length && !(finished > 0 && finished === live)) return null;
   const phase = !busy.length ? "done" : waiting ? "waiting" : "working";
   return { space, members, board: {
     id: running?.board.id ?? JSON.stringify(["direct", space, now]),
     request: `${members.size} agent ${members.size === 1 ? "turn" : "turns"} in this workspace`,
-    hp: phase === "done" ? 0 : Math.round(100 - 90 * finished / members.size),
+    hp: phase === "done" ? 0 : Math.round(100 - 90 * finished / (live || 1)),
     phase,
     reason: waiting ? "An agent needs your input" : "",
   } };

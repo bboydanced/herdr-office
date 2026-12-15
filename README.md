@@ -9,18 +9,39 @@ you and who dozed off, and one click takes you to their terminal.
 ## Install
 
 ```sh
-./install.sh             # install or update (--dry-run: show what it would do; --uninstall: remove it)
+./install.sh             # install or update (--dry-run: show what it would do; --uninstall: remove it; --replace: overwrite differing Swarm companion files)
 ```
 
 Anything it would replace, your own `office-*` files and earlier versions' leftovers
 included, goes to a timestamped `backup-office-*` folder first. Updating keeps your
 `jobs.json`, `replies.json` and `boss.md`, and it switches layouts only once
-`herdr-app check` passes for every mod.
+`herdr-app check` passes for every mod. If you keep a custom `boss.md` across an
+update, add `waiting` and `done` from the bundled playbook; without them lead-run
+Task Boss requests show neither the waiting shield nor victory.
 
 Changes is the first tab of the Files panel: a fork of
 [Git Changes](https://github.com/aBER0724/herdr-git-changes) (MIT) ships in
 `mods/office-files/changes/`, so there is nothing else to install. A
 `git-changes` mod you installed for an earlier version is no longer used.
+
+Installing also adds the Swarm panel mod and its three companion files
+(`~/.agents/skills/office-swarm/SKILL.md`,
+`~/.pi/agent/extensions/office-swarm.ts` and
+`~/.claude/commands/office-swarm.md`). It merges the two shortcuts from
+`keys.json` into Herdr's own `keys.json` where you have not bound them yourself
+(the old `keys.json` is backed up first; needs `python3`). A companion file
+that differs from the repo's is refused unless you pass `--replace`, which backs
+the old copy up first. `--uninstall` removes the mod, companion files, our
+shortcut bindings and `~/.config/office-swarm`; git worktrees it created are
+left in place.
+
+## Requirements
+
+Herdr (app and herdr-core `hc`) and at least one agent CLI where your spaces
+live. Optional: Node 18+ for the usage meter, ripgrep for Search,
+terminal-browser for in-pane links, and Python 3 for the Swarm panel (without
+it the Swarm tab is hidden and the installer skips merging the Swarm shortcuts
+from `keys.json`). Running `./install.sh` from the repo needs `bash`.
 
 ## What you see
 
@@ -440,6 +461,31 @@ board keeps its notes, faint and marked **`OLD REQUEST`** (hover: the request th
 were for), until the boss writes its next plan, which is fresh again. Nothing
 is cleared, so a team still working on the old pieces keeps its board.
 
+**The Task Boss** shows the active space's current work at the bottom right of
+the open right panel, mirrored in the bottom status bar as a badge (six HP
+segments, phase colour, label, and a tooltip with the request and reason).
+
+- **Lead mode** (a space with a boss and a request): starts at HP 100. Pieces
+  marked `:ok`, `:merged` or `:skipped` on the whiteboard clear HP steps
+  (`hp = round(100 - 90 * cleared / pieces)`); while the boss is in `plan`, or
+  the plan is still the old request's, nothing counts. `:stuck`, a `waiting`
+  stage or a waiting/blocked agent raises the orange Waiting shield. Only an
+  explicit `office.stage=done` with no waiting or working agent drops HP to 0
+  and triggers Victory; reviewed pieces chip away at HP, but without `done` even
+  a fully cleared plan stays at 10.
+- **Direct mode** (no boss): overlapping working or blocked agent turns in the
+  active space share one fight; HP drops as turns finish, a blocked agent
+  raises Waiting, and Victory means the turns ended, not that their output
+  passed review.
+- **Phases and colours:** Fighting purple `#d5a0ff`, Waiting orange `#ffc071`,
+  Paused grey `#aeb6c8`, Victory green `#a1f1bb`. When a request the panel saw
+  in progress reaches `done`, it plays a short `Final hit` then the Victory
+  burst once (burst at 470 ms, 1450 ms total); merely reopening the panel or
+  switching to an already-finished request plays nothing.
+- The mascots rally through the pipes, line up in front of it and pause their
+  hopping, sparring and volleys until it ends; Waiting raises the shield. Its
+  attacks and finish effects follow "Pixel effects: off".
+
 **Menus are office cards.** Every dropdown and menu is the same card
 (`mods/office-agents/card.js`, copied into the mods that draw one), in the
 theme's popover colours like the New space dialog: a folder tab with a lit
@@ -579,14 +625,19 @@ another; the list marks the spaces that have a boss).
 - **The playbook**, `mods/office-agents/boss.md`, is the job in full; edit it
   to change how your bosses work (it is plain Markdown; write it in your own
   language if you like). It says: don't write code yourself; understand, plan,
-  hire, follow, review, report; hire one agent per independent piece with `hc
-  run --bg --no-notify --name <role>-<topic> --label office.task="…" --label
-  office.piece="…"`, the plan on the whiteboard (`office.plan`), running one of the
+  hire, follow, review, report; hire one agent per independent piece with the
+  brief's `hire.sh` (`--name`, `--task`, `--piece`, `--cwd`, then the agent),
+  which starts the hire at its seat width like `hc run --bg --no-notify`,
+  passes `office.task` / `office.piece`, and falls back to `hc run` if missing
+  or failed; the plan on the whiteboard (`office.plan`), running one of the
   agents installed with its skip-permission flags, or its `office-<agent>`
   template (see Hires run without asking below), at most four
   working at a time unless you ask for more; the task goes in a quoted heredoc
   (never double quotes, where backticks and `$` would run), and the boss checks
-  `first_message.sent` to know it went in; what each role is for, and the
+  `first_message.sent` when hiring with a template (a plain command gets the
+  task as its argument and has no `first_message`); if it is false, the boss
+  reads the screen first and resends the task with the Rules line from Writing
+  a task included; what each role is for, and the
   parts every task has (request, area, what not to touch, the check to run, who
   to report to, the rules, the summary to finish with); hires start no agents
   of their own; checks and other slow commands run as `job-…` terminals
@@ -604,12 +655,15 @@ another; the list marks the spaces that have a boss).
   what is left and what needs you, and clean up with `hc kill` then `hc rm`.
   It carries all the hc the boss needs, so the boss runs `hc --skill` (hc's
   long manual) only when stuck. The boss reads it again whenever its context
-  is compacted. For a room on another machine the
-  playbook is copied there first (to `~/.config/herdr-office/boss.md`).
+  is compacted. For a room on another machine the playbook and `hire.sh` are
+  copied there first (to `~/.config/herdr-office/boss.md` and
+  `~/.config/herdr-office/hire.sh`).
 - **Labels:** the boss keeps what it is doing in its `office.say` label (`hc
   label $HC_TERMINAL_ID office.say="Waiting for tester-e2e"`), which is its
   speech bubble, its step in `office.stage` (`plan`, `hire`, `review`,
-  `report`), which lights the flow strip, and its plan in `office.plan`
+  `report`, `waiting`, `done`), which lights the flow strip and drives the Task
+  Boss (`waiting` raises the shield, `done` wins only when the work and checks
+  are complete), and its plan in `office.plan`
   (`nav:ok;login;e2e tests`, `:ok` once reviewed, `:merged` once merged), the
   whiteboard; each hire carries `office.task`, the line under its desk, and
   `office.piece`, its note on the whiteboard. The panel writes `office.request`
@@ -680,10 +734,11 @@ and a project where that is acceptable. For a safer setting, change
 or `agy --mode auto`). A hire that asks anyway shows up in Needs you when
 Herdr knows the agent.
 
-Every hire is a full agent session, with its own cost. The boss runs `hc`
-through its shell, so its agent asks you before each command unless you allow
-it; those questions show up in Needs you. Allow only what the boss needs.
-For Claude Code, in the project's `.claude/settings.json`:
+Every hire is a full agent session, with its own cost. The boss runs `hc`,
+`sh .../hire.sh` and read-only git through its shell, so its agent asks you
+before each command unless you allow it; those questions show up in Needs you.
+Allow only what the boss needs. For Claude Code, in the project's
+`.claude/settings.json`:
 
 ```json
 {
@@ -691,11 +746,25 @@ For Claude Code, in the project's `.claude/settings.json`:
     "allow": [
       "Bash(hc --skill)", "Bash(hc ls:*)", "Bash(hc get:*)", "Bash(hc read:*)",
       "Bash(hc run:*)", "Bash(hc wait:*)", "Bash(hc send:*)", "Bash(hc label:*)",
-      "Bash(hc interrupt:*)", "Bash(hc templates)", "Bash(echo $HC_TERMINAL_ID)"
+      "Bash(hc interrupt:*)", "Bash(hc templates)", "Bash(echo $HC_TERMINAL_ID)",
+      "Bash(sh /path/to/herdr-office/mods/office-agents/hire.sh *)",
+      "Bash(git status *)", "Bash(git diff *)", "Bash(git rev-parse *)",
+      "Bash(git worktree list *)"
     ]
   }
 }
 ```
+
+Bash rules match the whole command text literally, and `*` spans spaces;
+replace `/path/to/herdr-office` with this repo's absolute path, keep the
+install path free of spaces, and invoke the script unquoted
+(`Bash(sh *hire.sh *)` is warned about as fragile, and `Bash(sh:*)` /
+`Bash(git:*)` are too broad). For another project root, add
+`Bash(git -C /abs/root status *)` and `Bash(git -C /abs/root diff *)` per
+root — a root cannot be safely wildcarded. Leave mutating git (`git merge`,
+`git worktree add` / `remove`, `git branch -d`) unallowed so each asks you
+first. Heredoc matching is undocumented; if the `hire.sh` rule still prompts
+for the quoted heredoc, approve that command once or use a PreToolUse hook.
 
 Do not allow `Bash(hc:*)`: that also lets the boss run any command with `hc
 exec` (on your other machines too), write files with `hc file`, end terminals
@@ -752,8 +821,9 @@ its terminal.
   dragged to another tab runs `pane.move`, or else `terminal.park`, `hc label`
   (`herdr.space`, `herdr.tab`) and `hc keep` on that terminal. A click
   on a desk opens a window (`openOverlay`) showing that terminal itself. `Hire ⏎` opens a tab running the agent you picked; for a
-  room on another machine it first writes the playbook there with `sh`
-  (`~/.config/herdr-office/boss.md`, its text passed as an argument). It runs
+  room on another machine it first writes the playbook and `hire.sh` there with
+  `sh` (`~/.config/herdr-office/boss.md` and
+  `~/.config/herdr-office/hire.sh`, their text passed as arguments). It runs
   `hc label` once on each boss it finds (`office.role`, `office.space`), and
   writes its hire templates (`office-*.md`) to `~/.config/herdr-core/templates`
   there with `sh`. The
@@ -788,6 +858,14 @@ its terminal.
   push only when you press them — and `✦ Write` runs `claude -p` or
   `gemini -p` with the diff in its prompt, which sends that diff to the
   agent's provider.
+- `office-swarm` runs `python3` on `mods/office-swarm/swarm.py`. It keeps
+  its data in `~/.config/office-swarm` (`HERDR_SWARM_HOME` overrides), creates
+  git worktrees under Herdr's worktrees directory (`~/.herdr/worktrees`, or
+  `worktrees.directory` in Herdr's `settings.json`), writes `.office-swarm/`
+  handoff docs (adding `/.office-swarm` to `.git/info/exclude`), and starts
+  and drives agent terminals with `hc`. The installer writes its three
+  companion files outside the Herdr home and merges the two shortcuts from
+  `keys.json` into Herdr's `keys.json` (see Install).
 - Only the usage meter's collector opens network connections of its own or
   reads credentials: Claude Code's OAuth token from `~/.claude/.credentials.json`,
   sent to `api.anthropic.com` for your quota, and your QwenCloud cookie, sent to
@@ -876,7 +954,12 @@ see NOTICE).
 
 ## Art and license
 
-Code is Apache 2.0, see `LICENSE` and `NOTICE`. `office-spaces`, `office-tabs`
+Code is Apache 2.0 (`LICENSE`, `NOTICE`), except `mods/office-swarm` and its
+companion files under `skills/`, `extensions/`, `adapters/` and `tests/`: they
+are a copy of [herdr-swarm](https://github.com/shentry/herdr-swarm), Copyright
+(c) 2026 shentry, MIT License (see `NOTICE` and `mods/office-swarm/LICENSE`),
+pinned at upstream commit `743b4d004275737c536389d9c80d315cb6d23206`.
+`office-spaces`, `office-tabs`
 and `office-chrome` are modified copies of Herdr's built-in `spaces`, `tabs` and
 `workspace-chrome` (Herdr 0.1.11).
 
@@ -885,7 +968,7 @@ inspired by [herdr-office-layout](https://github.com/zuccs/herdr-office-layout)
 and [Sit & Watch](https://github.com/funny-it-worked-last-time-gsv/herdr-sit-and-watch-layout)
 (both MIT). No code or art is copied from them.
 
-The art in this repo is **drawn in code** — the blocks of `figure.js`,
+The office art drawn here is **drawn in code** — the blocks of `figure.js`,
 `room.js` and `logo.js`, the bitmaps of `tools/build-art.py`, no image model — so they carry the same Apache 2.0 license as
-the code. Art you generate from `docs/ART-PROMPTS.md` with a hosted model is
+the code; the SVGs in `mods/office-swarm` keep herdr-swarm's MIT license. Art you generate from `docs/ART-PROMPTS.md` with a hosted model is
 yours to license; the prompts grant nothing and make no warranty.

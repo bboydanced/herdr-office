@@ -225,11 +225,15 @@ EOF
   `hc label <name> office.piece="<new piece>" office.task="<new task>"
   office.sendbacks= office.saw=`. Hire fresh only when that hire is gone.
 - **Check that the task went in.** `hire.sh` (or `hc run`) prints JSON with
-  `first_message.sent`. If it is `false`, the task was not sent (its
-  `reason` says why, often a dialog at start-up): `hc read <name>` first. A
-  trust dialog may need `hc keys <name> down enter`; a permission prompt is
-  the person's (see Ground rules). Then `hc send <name>` the task. Never
-  resend blindly: it may have arrived after all.
+  `first_message.sent` when the agent is an `office-*` template; a plain
+  command gets the task as its argument and has no `first_message`. If
+  `first_message.sent` is `false`, the template's first message (with its
+  Rules) did not go in (its `reason` says why, often a dialog at start-up):
+  `hc read <name>` first. A trust dialog may need `hc keys <name> down
+  enter`; a permission prompt is the person's (see Ground rules). Then
+  `hc send <name>` the task again with the Rules line from Writing a task
+  included: the template's own Rules were in the message that did not go in.
+  Never resend blindly: it may have arrived after all.
 - Hired that way, a hire does not ask before it acts: the Rules (in the
   template, or in its task, see Writing a task) are what hold it back, so never
   leave them out.
@@ -306,12 +310,12 @@ git worktree add .worktrees/<name> -b office/<name>
 
 The Office panel shows your labels. Keep them current.
 
-- `hc label $HC_TERMINAL_ID office.stage=<step>`: `plan`, `hire`, `review` or
-  `report`, the step you are on. Use `waiting` when progress requires the
-  person's answer or approval; put why in `office.say`. At the end, use `done`
-  only once the request's agreed work and checks are complete and no required
-  action is pending. For a short question, use `done` when the answer is ready.
-  Don't use `done` for a stopped, stuck, or partially completed request.
+- `hc label $HC_TERMINAL_ID office.stage=<step>`: `plan`, `hire`, `review`,
+  `report`, `waiting`, or `done`. Use `waiting` when progress requires the
+  person's answer or approval; put why in `office.say`. Use `done` only once
+  the request's agreed work and checks are complete and no required action is
+  pending. For a short question, use `done` when the answer is ready. Don't
+  use `done` for a stopped, stuck, or partially completed request.
 - `hc label $HC_TERMINAL_ID office.say="<one short line>"`: what you are doing
   now, in the person's language. For example "Planning", "Hired 3:
   frontend-nav, design-login, tester-e2e", "Waiting for tester-e2e", "Done:

@@ -5,7 +5,8 @@
 #
 #   ./install.sh              install or update, run herdr-app check on every mod, switch to Office
 #   ./install.sh --dry-run    print what it would do, change nothing
-#   ./install.sh --uninstall  switch back to Herdr's main layout and remove the office files
+#   ./install.sh --uninstall  switch back to Herdr's main layout, remove the office files and
+#                             swarm's data home (git worktrees are left in place)
 #   ./install.sh --replace    also replace office-swarm companion files that differ from the
 #                             repo's (the old copy is backed up, mode 0600, first). Without it a
 #                             differing companion file is refused, never silently overwritten.
@@ -19,7 +20,7 @@ for a in "$@"; do
     --dry-run) dry=1 ;;
     --uninstall) uninstall=1 ;;
     --replace) replace=1 ;;
-    -h|--help) sed -n '2,11p' "$0"; exit 0 ;;
+    -h|--help) sed -n '2,12p' "$0"; exit 0 ;;
     *) echo "unknown option: $a" >&2; exit 2 ;;
   esac
 done
@@ -94,6 +95,9 @@ if [ $uninstall = 1 ]; then
   for o in $OBSOLETE; do [ -e "$home/$o" ] && run rm -rf "$home/$o"; done
   run rm -f "$home/layouts/office.json" "$home/layouts/office.png" "$home/themes/office-night.json"
   while IFS=: read -r _ dst; do run rm -f "$HOME/$dst"; done <<< "$SWARM_FILES"
+  # Swarm's data home (swarm.py data_home() default). Member git worktrees under Herdr's
+  # worktree directory are intentionally left in place; uninstall never deletes worktrees.
+  [ -e "$HOME/.config/office-swarm" ] && run rm -rf "$HOME/.config/office-swarm"
   swarm_keys remove
   if [ $dry = 1 ]; then say "Nothing removed (dry run)."; else say "Office removed. (Herdr keeps the mod names in its own seen.json, which is harmless.)"; fi
   exit 0
