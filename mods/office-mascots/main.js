@@ -26,6 +26,11 @@ import * as S from "./spots.js";
 import { BURST_AT, FINISH_MS, followTask, marchFor, TASK_BOSS } from "./task-boss.js";
 
 const DIR = "mods/office-mascots/art";
+// Display names only: the kind keys still address sprites and saved rosters.
+const MASCOT_NAMES = {
+  crab: "Claude", cat: "Gemini", dragon: "Codex", whale: "DeepSeek",
+  llama: "Llama", minimax: "MiniMax", muse: "Jolly", kiro: "Kiro", openclaw: "OpenClaw",
+};
 const ICONS = "mods/office-mascots/icons";
 const MUSHROOM_FX = /** @type {const} */ ({
   kiss: { name: "Hôn Gió", icon: "wind-kiss.svg", tint: "#ff75ca", edge: "#ffb9ed", glow: "#ff7ac540" },
@@ -48,9 +53,10 @@ const src = (kind, clip, face) => `${DIR}/${kind}-${clip}-${face}.webp`;
 // An idle mascot is drawn still (tools/build-mascots.mjs --stills): a WebP
 // animating keeps its whole window redrawing every frame it is on screen.
 const still = (kind, face) => `${DIR}/${kind}-idle-${face}.png`;
-// Preload only the core clips briefly so startup doesn't decode 100+ WebPs at once.
+// Warm the likely first move and both possible first-click reactions only.
+// The rendered sprite and rare effects already load their art on demand.
 const WARM = 1200;
-const WARM_CLIPS = ["walk", "special", "happy", "wow", "land"];
+const WARM_CLIPS = ["walk", "special", "happy"];
 // Throttle `STAGE(spot)` writes to `shared` (every write wakes all Herdr mods).
 const SAVE_MS = 10000;
 const KUDOS = "office.bossKudos";
@@ -332,13 +338,16 @@ export default class Mascots extends View {
     }
     this.task?.cancel();
     this.task = null;
+    const shown = this.shown();
+    this.scheduledShown = shown;
     // Wait for on_size_change before starting a trip on a fresh stage.
     if (this.s.width <= 0 || this.s.h <= 0) return;
-    const social = !this.s.taskMarch && this.shown() && !this.quiet() && shared(FX_OFF) !== true && this.s.list.length > 0;
-    const at = Math.min(M.nextAt(this.s), social ? this.socialAt : Infinity, this.raidNext());
+    const social = !this.s.taskMarch && shown && !this.quiet() && shared(FX_OFF) !== true && this.s.list.length > 0;
+    const now = Date.now();
+    const at = Math.min(M.nextAt(this.s, now, shown), social ? this.socialAt : Infinity, this.raidNext());
     if (!Number.isFinite(at)) return;
     // Native GPUI transitions carry smooth motion; 33ms floor avoids redundant JS wakeups.
-    const delay = Math.max(this.shown() ? 33 : LOOK, Math.round(at - Date.now()));
+    const delay = Math.max(shown ? 33 : LOOK, Math.round(at - now));
     this.task = cx.timer.after(delay, (cx) => {
       this.task = null;
       const now = Date.now();
@@ -481,7 +490,14 @@ export default class Mascots extends View {
   // Cross-window state lives in `shared`; apply it a frame later, so render()
   // never writes it and wakes every window again from inside a render.
   sync(cx) {
-    if (!this.spot) return;
+    if (!this.spot) {
+      const shown = this.shown();
+      if (this.scheduledShown !== shown) {
+        this.scheduledShown = shown;
+        cx.timer.after(0, (cx) => this.schedule(cx));
+      }
+      return;
+    }
     const sig = this.sharedSignature();
     if (sig === this.sig) return;
     this.sig = sig;
@@ -1118,8 +1134,8 @@ export default class Mascots extends View {
         .child(svg(`${ICONS}/${chargeFx.icon}`).size(badge - 7).text_color(chargeFx.edge))))
       .child(div().id(`mascot-${m.kind}-hit`).absolute().left(b.x * sc).top(b.y * sc).w(b.w * sc).h(b.h * sc)
         .when(m.held, (el) => el.cursor_grabbing()).when(!m.held, (el) => el.cursor_grab())
-        .tooltip(charged ? `${chargeFx.name} · looking for a companion · hold to pet`
-          : "Click for trick · hold to pet")
+        .tooltip(charged ? `${MASCOT_NAMES[m.kind]} · ${chargeFx.name} · looking for a companion · hold to pet`
+          : `${MASCOT_NAMES[m.kind]} · Click for trick · hold to pet`)
         .on_mouse_down("left", (e, cx) => this.down(m, e, cx)));
     if (!clipped) return [sprite];
     if (horiz === "r") {
@@ -1251,20 +1267,17 @@ export default class Mascots extends View {
     this.summon(cx, fromPort, toSpot);
   }
 
+  warmArt() {
+    if (!this.warm || !this.s.list.length || !this.shown() || shared(FX_OFF) === true) return null;
+    const images = this.s.list.flatMap(({ kind, face, clip: active }) =>
+      WARM_CLIPS.filter((clip) => clip !== active).map((clip) => image(src(kind, clip, face)).w(1).h(1)));
+    return div().absolute().left(0).top(0).w(1).h(1).overflow_hidden().opacity(0).children(images);
+  }
+
   render(cx) {
     if (this.launcher || this.spacer) return div();
     this.sync(cx);
-    const preload = this.warm
-      ? div().absolute().left(0).top(0).w(1).h(1).overflow_hidden().opacity(0).children([
-        ...M.KINDS.flatMap((kind) => WARM_CLIPS.flatMap((clip) =>
-          ["r", "l"].map((face) => image(src(kind, clip, face)).w(1).h(1)))),
-        ...Object.values(SPELLS).map(({ sprite }) => image(`${DIR}/${sprite}.svg`).w(1).h(1)),
-        image(`${ICONS}/polymorph-frog.svg`).w(1).h(1),
-        image(`${DIR}/rocket-fist-r.svg`).w(1).h(1),
-        image(`${DIR}/rocket-fist-l.svg`).w(1).h(1),
-        ...((this.s.garden || this.s.patrol) ? [image(`${DIR}/item-mushroom.png`).w(1).h(1)] : []),
-      ])
-      : null;
+    const preload = this.warmArt();
     // Low to high, so a rider draws over the one it stands on, and what's in hand over all.
     const inHand = (m) => (M.baseOf(this.s, m).held ? 1 : 0);
     const order = [...this.s.list].sort((a, b) => inHand(a) - inHand(b) || a.lift - b.lift);

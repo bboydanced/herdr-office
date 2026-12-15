@@ -2255,10 +2255,10 @@ export function tick(s, now, rand = Math.random, visible = true) {
 /** @param {*} s */
 const gardenBusy = (s) => s.list.some((/** @type {*} */ m) => m.hop || m.warp);
 
-/** @param {*} s @param {number} at */
-function nextGardenAt(s, at) {
+/** @param {*} s @param {number} at @param {boolean} visible */
+function nextGardenAt(s, at, visible) {
   const g = s.garden;
-  if (!gardenBusy(s)) at = Math.min(at, g.next, s.warpAt);
+  if (visible && !gardenBusy(s)) at = Math.min(at, g.next, s.warpAt);
   if (g.mushroomAt > 0) at = Math.min(at, g.mushroomAt);
   if (g.crateAt > 0) at = Math.min(at, g.crateAt);
   for (const m of s.list) {
@@ -2268,15 +2268,15 @@ function nextGardenAt(s, at) {
   return at;
 }
 
-// When tick has something to do next.
-export function nextAt(s, now = Date.now()) {
+// Hidden stages finish in-flight actions without scheduling ambient starts.
+export function nextAt(s, now = Date.now(), visible = true) {
   if (!s.list.length) {
     let at = Infinity;
     for (const p of s.pops ?? []) at = Math.min(at, p.at + POP_MS);
     return at;
   }
   if (s.taskMarch) {
-    let at = s.taskMarch.to ? s.marchAt : Infinity;
+    let at = visible && s.taskMarch.to ? s.marchAt : Infinity;
     for (const m of s.list) {
       if (m.held) continue;
       if (m.warp) at = Math.min(at, m.warp.at);
@@ -2286,18 +2286,22 @@ export function nextAt(s, now = Date.now()) {
     }
     return at;
   }
-  let at = canCombat(s) ? Math.min(s.encounterAt ?? Infinity, s.nextEncounterAt ?? Infinity, s.bossAt ?? Infinity) : s.bounce ? Infinity : s.wanderAt;
+  let at = Infinity;
+  if (visible) {
+    if (canCombat(s)) at = Math.min(s.encounterAt ?? Infinity, s.nextEncounterAt ?? Infinity, s.bossAt ?? Infinity);
+    else if (!s.bounce) at = s.wanderAt;
+  }
   if (s.signature) at = Math.min(at, s.signature.until, s.signature.at || Infinity);
   if (s.charm) at = Math.min(at, s.charm.at);
-  if (s.patrol && Number.isFinite(s.fieldMushroomAt)) at = Math.min(at, s.fieldMushroomAt);
+  if (s.patrol && (visible || s.fieldMushroom) && Number.isFinite(s.fieldMushroomAt)) at = Math.min(at, s.fieldMushroomAt);
   if (canCombat(s)) {
     for (const e of s.encounters ?? []) if (Number.isFinite(e.at)) at = Math.min(at, e.at);
   }
-  if (!s.garden && s.peerSpot && (s.warpPipes || s.panePipe) && Number.isFinite(s.crossWarpAt)) {
+  if (visible && !s.garden && s.peerSpot && (s.warpPipes || s.panePipe) && Number.isFinite(s.crossWarpAt)) {
     at = Math.min(at, s.crossWarpAt);
   }
   for (const p of s.pops ?? []) at = Math.min(at, p.at + POP_MS);
-  const pair = s.patrol ? spellPair(s, now) : [];
+  const pair = visible && s.patrol ? spellPair(s, now) : [];
   for (const m of s.list) {
     if (m.charmShowUntil > 0) at = Math.min(at, m.charmShowUntil);
     if (m.held) continue;
@@ -2307,16 +2311,16 @@ export function nextAt(s, now = Date.now()) {
     else if (m.asleep && m.clip === "sleep") at = Math.min(at, m.wakeAt);
     else if (!s.bounce && !s.patrol && !m.asleep && !m.walk && m.clip === "idle" && alone(s, m)) at = Math.min(at, m.napAt);
     if (s.panePipe && m.warp) at = Math.min(at, m.warp.at);
-    if (s.patrol && !m.warp && !encounterRole(s, m) && (m.hop || patrolReady(s, m, pair))) at = Math.min(at, m.hopAt);
+    if (s.patrol && !m.warp && !encounterRole(s, m) && (m.hop || (visible && patrolReady(s, m, pair)))) at = Math.min(at, m.hopAt);
   }
-  if (s.garden) return nextGardenAt(s, at);
+  if (s.garden) return nextGardenAt(s, at, visible);
   // A bounce in progress or a rest between two: `hopAt` is the next one. A
   // knocked item needs a look when it hits the floor, and another when it is back.
   if (s.bounce) {
-    if (s.warpPipes) at = Math.min(at, s.warpAt);
+    if (visible && s.warpPipes) at = Math.min(at, s.warpAt);
     for (const m of s.list) {
       if (m.warp) { at = Math.min(at, m.warp.at); continue; }
-      if (m.held || m.asleep || encounterRole(s, m) || (!m.hop && !(m.clip === "idle" && alone(s, m)))) continue;
+      if (m.held || m.asleep || encounterRole(s, m) || (!m.hop && !(visible && m.clip === "idle" && alone(s, m)))) continue;
       at = Math.min(at, m.hopAt);
     }
     for (const it of s.items ?? []) {

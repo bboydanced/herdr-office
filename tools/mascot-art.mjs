@@ -43,7 +43,7 @@ const gloss = {
 
 export const SPECIES = {
   crab: {
-    label: "Crab",
+    label: "Claude",
     // Claude (Clawd): Anthropic's clay orange.
     pal: { "#": "#f88755", s: "#c54b31", h: "#ffb470", c: "#ffdc9b", p: "#ffbec1", k: "#973833" },
     tiles: { ...gloss, a: ".cch", z: "c.h#", e: "h##s", f: "##ss", t: "ss.k", j: "ssk.", q: "hh##" },
@@ -74,7 +74,7 @@ export const SPECIES = {
     idle: { len: 44, blink: [30, 31], flourish: [12, 13, 16, 17] },
   },
   cat: {
-    label: "Cat",
+    label: "Gemini",
     // Gemini: the blue-violet spark, with its pink cheek.
     pal: { "#": "#8891ff", s: "#5551c4", h: "#b4d8ff", i: "#ffb8de", p: "#ffaad0", w: "#fff5ff", t: "#a774ff", T: "#ecc8ff" },
     tiles: { ...gloss, a: "h.h#", z: ".hh#", e: "hii#", f: "ih#i", q: "#WwW", u: "##w#", v: "####", x: "#W##", y: "Tttt", g: "##ss", n: "wwss" },
@@ -115,7 +115,7 @@ export const SPECIES = {
   },
   dragon: {
     // Keep the persisted roster key for Codex.
-    label: "Robot",
+    label: "Codex",
     pal: { "#": "#10192c", o: "#56f5ff", w: "#ffffff", s: "#b2c8df", k: "#536883", h: "#34465e" },
     tiles: {
       a: ".www", z: "w.ww", e: "w###", f: "#w##", g: "hh#h", t: "##ss",
@@ -153,7 +153,7 @@ export const SPECIES = {
     idle: { len: 48, blink: [20, 21], flourish: [34, 35, 38, 39] },
   },
   whale: {
-    label: "Whale",
+    label: "DeepSeek",
     // DeepSeek: its blue whale, white belly.
     pal: { "#": "#486aff", s: "#2f49c9", h: "#93b6ff", w: "#f3f7ff", p: "#ff9fc2", f: "#3d57e6" },
     tiles: { ...gloss, K: "hh.f", z: "hhf.", e: "hh##", t: "hw##", n: "##ww" },
@@ -237,7 +237,7 @@ export const SPECIES = {
   minimax: {
     label: "Octopus",
     // MiniMax Code: cherry-red dome, curled feelers and stubby arms.
-    pal: { "#": "#f62e40", h: "#ff6470", p: "#ff9a96", r: "#dc172d", s: "#a60e28", b: "#780f27", w: "#fff9ed", o: "#211923", m: "#650f26" },
+    pal: { "#": "#fb4049", h: "#ff8e68", p: "#ffd0a1", r: "#df263c", s: "#a60e28", b: "#780f27", w: "#fff9ed", o: "#211923", m: "#650f26" },
     tiles: {
       A: "#www", B: "wwoo", C: "w#ww", D: "wowo", E: "Wooo", F: "owow",
       G: "wwrw", H: "ooww", I: "wwwr", J: "oooo",
@@ -361,7 +361,7 @@ export const SPECIES = {
   openclaw: {
     label: "Lobster",
     // Curved feelers, separated pincers and a three-lobed tail fan.
-    pal: { "#": "#ff4139", s: "#d82332", k: "#981531", h: "#ff8272", p: "#ffb49a", y: "#ffcd58", o: "#131827", c: "#58f5de" },
+    pal: { "#": "#ea7c73", s: "#c65358", k: "#853348", h: "#f7a08b", p: "#ffceb5", y: "#ffcd58", o: "#131827", c: "#58f5de" },
     tiles: {
       ...gloss, L: "#ooc", D: "o#co", e: ".ph#", f: "p.h#", j: "##ss", t: "sskk",
       x: "..##", v: "#..#", u: ".##.", q: "#.#.", z: ".#.#", n: "hh##", g: "##s.", i: "##.s",
