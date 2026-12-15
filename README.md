@@ -6,6 +6,8 @@ you and who dozed off, and one click takes you to their terminal.
 
 ![Office](preview.png)
 
+[Architecture diagrams: Office Agents, Spaces, Mods, and Swarm](docs/office-architecture.md)
+
 ## Install
 
 ```sh
