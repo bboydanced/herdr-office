@@ -78,6 +78,7 @@ const executions = [];
 let mockTerminals = [];
 let mockPanes = [];
 let mockLiveAgents = [{ address: "t10", space: "sp-1", app: "claude-code", status: "idle", focused: true, program: { name: "Claude Code", icon: "icons/claude.svg" } }];
+let activeSpace = { id: "sp-1", active: true, folder: "/repo", tabs: [{ id: "tb-1", active: true }] };
 let mockResponse = {
   code: 0,
   stdout: JSON.stringify({ ok: true, data: { swarms: [], active: null, installed_agents: [] } }),
@@ -127,7 +128,7 @@ const sandbox = {
   neonFrame: () => [],
   neonSign: () => element("neon"),
   checking: () => inCheck,
-  spaces: () => [{ id: "sp-1", active: true, folder: "/repo", tabs: [{ id: "tb-1", active: true }] }],
+  spaces: () => [activeSpace],
   liveAgents: () => mockLiveAgents,
   panes: () => mockPanes,
   terminals: () => mockTerminals,
@@ -463,6 +464,116 @@ assertNoCommand("cannot switch a coordinator to Pi");
 click("sw-ag-codex");
 click("btn-confirm-switch");
 assert.equal(option(await submit(), "--agent"), "codex");
+
+// Explicit navigation while an old response is pending only opens the requested run.
+// A board draft and a destructive confirmation must remain scoped to one run.
+const switching = new SwarmPanel();
+switching.init({}, checkCx);
+const swarmA = fixture.swarm;
+const swarmB = { ...swarmA, swarm_id: "sw-fast-next", title: "Other Swarm" };
+switching.detail = fixture;
+switching.spaceId = "sp-1";
+switching.selectedSwarmId = swarmA.swarm_id;
+switching.swarms = [swarmA, swarmB];
+switching.postInput.set_value("private draft for A");
+const jobs = [];
+const pendingTimers = [];
+const switchCx = { notify() {}, spawn(fn) { jobs.push(fn); }, timer: { after(_ms, fn) { pendingTimers.push(fn); } } };
+const calls = [];
+let finishOld;
+switching.command = args => {
+  calls.push(args);
+  if (calls.length === 1) return new Promise(resolve => { finishOld = resolve; });
+  const selected = args.includes(swarmB.swarm_id) ? swarmB : swarmA;
+  return Promise.resolve({ swarms: [swarmA, swarmB], active: { ...fixture, swarm: selected } });
+};
+switching.clearSwarm(switchCx);
+assert.equal(switching.confirmClear.swarmId, swarmA.swarm_id);
+switching.refresh(switchCx);
+const oldResult = jobs.shift()(switchCx);
+elements = [];
+switching.render();
+elements.find(e => e.id === `sw-pill-${swarmB.swarm_id}`).click(null, switchCx);
+assert.equal(switching.detail, null, "previous run cannot accept actions while B loads");
+finishOld({ swarms: [swarmA, swarmB], active: fixture });
+await oldResult;
+assert.equal(switching.detail, null, "late A snapshot is discarded");
+assert.equal(jobs.length, 1, "only one follow-up snapshot is scheduled");
+await jobs.shift()(switchCx);
+assert.deepEqual(Array.from(calls[1]).slice(-2), ["--swarm", swarmB.swarm_id]);
+assert.equal(switching.detail.swarm.swarm_id, swarmB.swarm_id);
+assert.equal(switching.postInput.value(), "", "A's draft is not carried to B");
+switching.clearSwarm(switchCx, swarmA.swarm_id);
+assert.equal(switching.confirmClear, null, "a stale A button cannot arm B");
+switching.clearSwarm(switchCx);
+assert.equal(switching.confirmClear.swarmId, swarmB.swarm_id);
+assert.equal(jobs.length, 0, "B's first Clear click must not archive it");
+pendingTimers[0](switchCx);
+assert.equal(switching.confirmClear.swarmId, swarmB.swarm_id, "A's expiry must not reset B's prompt");
+switching.postInput.set_value("draft for B");
+switching.selectSwarm(swarmA.swarm_id, switchCx);
+await jobs.shift()(switchCx);
+assert.equal(switching.detail.swarm.swarm_id, swarmA.swarm_id);
+assert.equal(switching.postInput.value(), "private draft for A", "switching back restores A's draft");
+assert(calls.every(args => args[0] === "snapshot"), "review performed no destructive commands");
+
+// A refresh requested during Direct Steer is retained without starting a timer.
+let endSteer;
+switching.steerTarget = "api-worker";
+switching.steerInput.set_value("mock steer request");
+switching.command = args => {
+  calls.push(args);
+  if (args[0] === "steer") return new Promise(resolve => { endSteer = resolve; });
+  return Promise.resolve({ swarms: [swarmA, swarmB], active: fixture });
+};
+switching.submitSteer(switchCx);
+const steerPending = jobs.shift()(switchCx);
+switching.refresh(switchCx, true);
+switching.refresh(switchCx, false);
+assert.equal(jobs.length, 0, "a mutation serializes explicit refreshes");
+endSteer({});
+await steerPending;
+assert.equal(jobs.length, 1);
+await jobs.shift()(switchCx);
+assert(calls.at(-1).includes("--dispatch"), "queued manual refresh preserves dispatch");
+
+
+// A Space switch during an in-flight snapshot is noticed even without a second refresh click.
+let endSpace;
+const priorSpace = activeSpace;
+switching.command = args => {
+  calls.push(args);
+  if (args.includes("sp-1")) return new Promise(resolve => { endSpace = resolve; });
+  return Promise.resolve({ swarms: [swarmB], active: { ...fixture, swarm: { ...swarmB, space_id: "sp-2" } } });
+};
+switching.refresh(switchCx);
+const priorSnapshot = jobs.shift()(switchCx);
+activeSpace = { ...priorSpace, id: "sp-2", folder: "/other" };
+endSpace({ swarms: [swarmA], active: fixture });
+await priorSnapshot;
+assert.equal(switching.detail, null, "old Space detail is cleared before the next response");
+assert.equal(switching.swarms.length, 0, "old Space pills are not clickable during navigation");
+assert.equal(jobs.length, 1);
+await jobs.shift()(switchCx);
+assert.equal(switching.detail.swarm.swarm_id, swarmB.swarm_id);
+assert(calls.at(-1).includes("sp-2"));
+// Posting while leaving a Space must not resurrect a sent message as draft.
+switching.postInput.set_value("sent from B");
+let endPost;
+switching.command = args => {
+  if (args[0] === "post") return new Promise(resolve => { endPost = resolve; });
+  return Promise.resolve({ swarms: [swarmA], active: fixture });
+};
+switching.submitBoardPost(switchCx);
+const pendingPost = jobs.shift()(switchCx);
+activeSpace = priorSpace;
+switching.refresh(switchCx);
+assert.equal(switching.boardDrafts.get(swarmB.swarm_id), "sent from B");
+endPost({});
+await pendingPost;
+assert(!switching.boardDrafts.has(swarmB.swarm_id), "success removes only the sent draft");
+await jobs.shift()(switchCx);
+assert.equal(switching.detail.swarm.swarm_id, swarmA.swarm_id);
 
 // 4. Hidden embedded side-panel skips timer polling while visible overlay polls
 inCheck = false;

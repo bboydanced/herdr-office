@@ -58,6 +58,8 @@ can open the Swarm board, but it does not start a new swarm from Pi.
 Antigravity can continue using its own Swarm; Office does not change that setup.
 Existing Office Swarms remain visible, including those created with other
 agent engines.
+Changing swarms keeps board drafts separate, discards stale snapshots, and
+requires a new Clear confirmation for the selected swarm.
 
 ## What you see
 

@@ -367,6 +367,9 @@ export default class SwarmPanel extends View {
     this.knownAgents = null; // Set from the CLI snapshot, not inferred from local defaults.
     this.spaceId = "";
     this.busy = false;
+    this.refreshing = false;
+    this.queuedRefresh = null;
+    this.selectionVersion = 0;
     this.error = "";
     this.notice = "";
 
@@ -410,7 +413,8 @@ export default class SwarmPanel extends View {
     this.newMemberWorkspace = "worktree";
     this.newMemberCount = 1;
     this.cleanupWorktreeOnKill = true;
-    this.confirmClear = false;
+    this.confirmClear = null;
+    this.boardDrafts = new Map();
 
     this.inputFocused = false;
     this.boardScroll = ScrollHandle.new();
@@ -705,11 +709,27 @@ export default class SwarmPanel extends View {
     const cwd = activeSpaceFolder(space, panes()) || "";
     if (spaceId !== this.spaceId) {
       this.spaceId = spaceId;
-      if (!props()?.swarm) this.selectedSwarmId = "";
+      this.confirmClear = null;
+      this.selectionVersion++;
+      if (!props()?.swarm) {
+        this.loadSwarmDraft(this.selectedSwarmId, "");
+        this.selectedSwarmId = "";
+        this.detail = null;
+        this.swarms = [];
+      }
     }
-    if (this.busy) return;
+    if (this.busy) {
+      this.queuedRefresh = dispatch || this.queuedRefresh === true;
+      return;
+    }
+    dispatch = dispatch || this.queuedRefresh === true;
+    this.queuedRefresh = null;
     this.busy = true;
+    this.refreshing = true;
     const reqSwarm = this.selectedSwarmId;
+    const version = this.selectionVersion;
+    const currentSpace = () => spaces().find(s => s.active)?.id || "";
+    const isCurrent = () => version === this.selectionVersion && currentSpace() === spaceId;
     cx.spawn(async cx => {
       try {
         const cliArgs = ["snapshot"];
@@ -718,13 +738,16 @@ export default class SwarmPanel extends View {
         if (reqSwarm) cliArgs.push("--swarm", reqSwarm);
         if (dispatch) cliArgs.push("--dispatch");
         const snap = await this.command(cliArgs);
+        if (!isCurrent()) return;
         this.swarms = snap.swarms || [];
         this.detail = snap.active || null;
         if (Array.isArray(snap.installed_agents)) {
           this.knownAgents = snap.installed_agents;
         }
         if (this.detail?.swarm?.swarm_id) {
-          this.selectedSwarmId = this.detail.swarm.swarm_id;
+          const nextSwarmId = this.detail.swarm.swarm_id;
+          this.loadSwarmDraft(this.selectedSwarmId, nextSwarmId);
+          this.selectedSwarmId = nextSwarmId;
           const posts = this.filteredPosts();
           if (posts.length > 0) {
             const prevMax = this.lastMaxSeq || 0;
@@ -743,12 +766,43 @@ export default class SwarmPanel extends View {
         }
         this.error = "";
       } catch (err) {
-        this.error = String(err?.message ?? err);
+        if (isCurrent()) this.error = String(err?.message ?? err);
       } finally {
         this.busy = false;
+        this.refreshing = false;
+        if (this.queuedRefresh !== null || currentSpace() !== spaceId) this.refresh(cx);
         cx.notify();
       }
     });
+  }
+
+  loadSwarmDraft(from, to) {
+    if (from === to) return;
+    if (from) this.boardDrafts.set(from, this.postInput.value());
+    this.postInput.set_value(this.boardDrafts.get(to) || "");
+  }
+
+  selectSwarm(swarmId, cx) {
+    if (!swarmId || swarmId === this.selectedSwarmId || (this.busy && !this.refreshing)) return;
+    if (!this.swarms.some(s => s.swarm_id === swarmId)) return;
+    if ((spaces().find(s => s.active)?.id || "") !== this.spaceId) {
+      this.refresh(cx);
+      return;
+    }
+    this.selectionVersion++;
+    this.loadSwarmDraft(this.selectedSwarmId, swarmId);
+    this.selectedSwarmId = swarmId;
+    this.detail = null;
+    this.confirmClear = null;
+    this.error = "";
+    this.memberFilter = "";
+    this.selectedPostSeq = 0;
+    this.lastMaxSeq = 0;
+    this.stopPlayback();
+    this.replaySeq = null;
+    this.replaySlider.set_value(1000);
+    this.refresh(cx);
+    cx.notify();
   }
 
   // Fuse persisted member snapshot with Herdr's instant live terminals() & panes() signals
@@ -1105,6 +1159,7 @@ export default class SwarmPanel extends View {
       this.error = this.launchEngineError("coordinator", coordAgent);
       if (this.error) { cx.notify(); return; }
     }
+    const version = this.selectionVersion;
     this.busy = true;
     this.error = "";
     cx.spawn(async cx => {
@@ -1116,7 +1171,11 @@ export default class SwarmPanel extends View {
         args.push("--coordinator-agent", coordAgent);
         if (mode === "existing") args.push("--coordinator-address", coordAddress, "--wake-coordinator");
         const created = await this.command(args);
-        this.selectedSwarmId = created.swarm?.swarm_id || "";
+        if (version !== this.selectionVersion || (spaces().find(s => s.active)?.id || "") !== (space?.id || "")) return;
+        const createdId = created.swarm?.swarm_id || "";
+        this.loadSwarmDraft(this.selectedSwarmId, createdId);
+        this.selectedSwarmId = createdId;
+        this.confirmClear = null;
         this.detail = created;
         this.swarmTitleInput.set_value("");
         this.swarmGoalInput.set_value("");
@@ -1202,14 +1261,17 @@ export default class SwarmPanel extends View {
 
   submitBoardPost(cx) {
     const swarmId = this.detail?.swarm?.swarm_id;
-    const body = this.postInput.value().trim();
+    const draft = this.postInput.value();
+    const body = draft.trim();
     if (!swarmId || !body || this.busy) return;
     this.busy = true;
     this.error = "";
     cx.spawn(async cx => {
       try {
         await this.command(["post", "--swarm", swarmId, "--from", "user", "--body", body]);
-        this.postInput.set_value("");
+        if (this.boardDrafts.get(swarmId) === draft) this.boardDrafts.delete(swarmId);
+        if (this.selectedSwarmId !== swarmId || this.detail?.swarm?.swarm_id !== swarmId) return;
+        if (this.postInput.value() === draft) this.postInput.set_value("");
         this.follow = true;
         this.replaySeq = null;
         this.replaySlider.set_value(1000);
@@ -1240,6 +1302,7 @@ export default class SwarmPanel extends View {
         this.error = String(err?.message ?? err);
       } finally {
         this.busy = false;
+        if (this.queuedRefresh !== null || (spaces().find(s => s.active)?.id || "") !== this.spaceId) this.refresh(cx);
         cx.notify();
       }
     });
@@ -1403,20 +1466,26 @@ export default class SwarmPanel extends View {
     });
   }
 
-  clearSwarm(cx) {
+  clearSwarm(cx, expectedSwarmId = this.detail?.swarm?.swarm_id) {
     const swarmId = this.detail?.swarm?.swarm_id;
-    if (!swarmId || this.busy) return;
-    if (!this.confirmClear) {
-      this.confirmClear = true;
+    if (!swarmId || swarmId !== expectedSwarmId || this.busy) return;
+    if ((spaces().find(s => s.active)?.id || "") !== this.spaceId) {
+      this.confirmClear = null;
+      this.refresh(cx);
+      return;
+    }
+    if (this.confirmClear?.swarmId !== swarmId) {
+      const confirmation = { swarmId };
+      this.confirmClear = confirmation;
       cx.notify();
       cx.timer.after(4000, cx => {
-        if (!this.confirmClear) return;
-        this.confirmClear = false;
+        if (this.confirmClear !== confirmation) return;
+        this.confirmClear = null;
         cx.notify();
       });
       return;
     }
-    this.confirmClear = false;
+    this.confirmClear = null;
     this.busy = true;
     this.error = "";
     cx.spawn(async cx => {
@@ -1431,8 +1500,11 @@ export default class SwarmPanel extends View {
           await this.command(["close", "--swarm", swarmId, "--archive", "--kill-workers"]);
           keptDirty = true;
         }
-        this.selectedSwarmId = "";
-        this.detail = null;
+        if (this.selectedSwarmId === swarmId || this.detail?.swarm?.swarm_id === swarmId) {
+          this.loadSwarmDraft(swarmId, "");
+          this.selectedSwarmId = "";
+          this.detail = null;
+        }
         this.notice = keptDirty
           ? "Swarm cleared (dirty worktrees kept)"
           : "Swarm cleared";
@@ -1690,13 +1762,13 @@ export default class SwarmPanel extends View {
                 c,
                 "hdr-clear-swarm",
                 div()
-                  .text_color(this.confirmClear ? c.danger : c.dim)
-                  .child(this.confirmClear ? "Clear?" : "Clear"),
-                this.confirmClear
+                  .text_color(this.confirmClear?.swarmId === sw.swarm_id ? c.danger : c.dim)
+                  .child(this.confirmClear?.swarmId === sw.swarm_id ? "Clear?" : "Clear"),
+                this.confirmClear?.swarmId === sw.swarm_id
                   ? "Click again: retire workers, remove clean worktrees, archive this swarm"
                   : "Clear swarm after it is done: retire workers, remove clean worktrees, hide it from the panel",
-                (_e, cx) => this.clearSwarm(cx),
-                this.confirmClear
+                (_e, cx) => this.clearSwarm(cx, sw.swarm_id),
+                this.confirmClear?.swarmId === sw.swarm_id
               )
             )
           )
@@ -1790,14 +1862,7 @@ export default class SwarmPanel extends View {
                   .text_size(11.5)
                   .text_color(on ? c.fg : c.muted)
                   .hover(st => st.bg(c.cardHover))
-                  .on_click((_e, cx) => {
-                    this.selectedSwarmId = s.swarm_id;
-                    this.memberFilter = "";
-                    this.stopPlayback();
-                    this.replaySeq = null;
-                    this.replaySlider.set_value(1000);
-                    this.refresh(cx, false);
-                  })
+                  .on_click((_e, cx) => this.selectSwarm(s.swarm_id, cx))
                   .child(div().max_w(160).truncate().child(s.title))
                   .child(div().text_size(10.5).text_color(c.dim).child(String(s.post_count)));
               })
