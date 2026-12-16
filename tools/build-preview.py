@@ -375,11 +375,16 @@ def tab_node(t, z, most):
     return rows[0] if len(rows) == 1 else ("stacked", rows)
 
 
-def tree_size(node, z) -> tuple[int, int]:
+def desk_size(t, i, z):
+    # This example has the lead in pane 0 and two Boss hires beside it.
+    return {**z, "dw": 72, "dh": 60} if t["name"] == "Boss" and i > 0 else z
+
+
+def tree_size(t, node, z) -> tuple[int, int]:
     if not isinstance(node, tuple):
-        return z["slot"], slot_h(z)
+        return z["slot"], slot_h(desk_size(t, node, z))
     kind, children = node
-    sizes = [tree_size(c, z) for c in children]
+    sizes = [tree_size(t, c, z) for c in children]
     gaps = z["gap"] * (len(children) - 1)
     if kind == "across":
         return sum(w for w, _ in sizes) + gaps, max(h for _, h in sizes)
@@ -412,6 +417,7 @@ def label(im, d, cx, ly, z, text, color, back=True, tag=False):
 
 
 def draw_desk(im, d, t, i, cx, cy, z):
+    z = desk_size(t, i, z)
     role, st, title = t["panes"][i]
     busy_marks(im, [cx, cy, cx + z["slot"] - 1, cy + slot_h(z) - 1], st, R_CARD)
     dx = cx + (z["slot"] - z["dw"]) // 2
@@ -438,7 +444,7 @@ def draw_node(im, d, t, node, x, y, z):
     kind, children = node
     for c in children:
         draw_node(im, d, t, c, x, y, z)
-        w, h = tree_size(c, z)
+        w, h = tree_size(t, c, z)
         if kind == "across":
             x += w + z["gap"]
         else:
@@ -511,7 +517,7 @@ def rug(im, d, x0, y, width, n, s, z, most) -> int:
     rows, row, used = [], [], 0
     for t in s["tabs"]:
         node = tab_node(t, z, most)
-        tw, th = tree_size(node, z)
+        tw, th = tree_size(t, node, z)
         w, h = tw + 2 * z["cp"] + 2, 4 + 16 + z["gap"] + th + z["cp"] + 2
         if row and used + cgap + w > inner:
             rows.append(row)
@@ -770,9 +776,27 @@ def draw_boss_portrait(p, d, x, y, *, hire):
     d.text((x + 52, y + 4), "▴", font=font(12), fill=hexa("muted"))
 
 
+def draw_floor_filters(im, d, x, y, w, counts):
+    rfill(im, [x, y, x + w - 1, y + 29], hexa("chrome"))
+    d.line([x, y + 29, x + w - 1, y + 29], fill=hexa("border"))
+    x += 8
+    f = font(11)
+    for i, (name, count) in enumerate(zip(("All", "Working", "Needs You", "Done"), counts)):
+        shown = str(count) if count <= 99 else "99+"
+        label_w = round(d.textlength(name, font=f))
+        width = label_w + round(d.textlength(shown, font=f)) + 15
+        if i == 0:
+            box = [x, y + 3, x + width - 1, y + 26]
+            rfill(im, box, hexa("accent", 38), R_CONTROL)
+            rline(im, box, hexa("accent"), R_CONTROL)
+        d.text((x + 6, y + 8), name, font=f, fill=hexa("foreground" if i == 0 else "muted"))
+        d.text((x + 9 + label_w, y + 8), shown, font=f, fill=hexa("blocked" if i == 2 and count else "dim"))
+        x += width + 3
+
+
 def boss_review():
     # Two mocked states using the repo's real pixel Boss on a plain tile.
-    width, height = 640, 422
+    width, height = 640, 581
     p = Image.new("RGBA", (width, height), hexa("canvas"))
     d = ImageDraw.Draw(p, "RGBA")
     for hire in (True, False):
@@ -792,6 +816,12 @@ def boss_review():
         else:
             d.text((112, by+46), "Hired 2 agents · 2 at work", font=font(11), fill=hexa("muted"))
         draw_boss_composer(p, d, 113, by+68, w-7, w, hire=hire)
+    draw_floor_filters(p, d, 12, 410, 616, [8, 3, 1, 4])
+    d.text((12, 452), "Boss cubicle · smaller staff art, same label and click width",
+           font=font(13, bold=True), fill=hexa("foreground"))
+    t = SPACES[0]["tabs"][0]
+    rfill(p, [12, 474, 321, 576], hexa("chrome"), R_ROOM)
+    draw_node(p, d, t, ("across", [0, 1, 2]), 22, 477, WIDE)
     p.convert("RGB").save(os.path.join(ROOT, "art-preview/boss-composer.png"), optimize=True)
     print("wrote art-preview/boss-composer.png")
 
@@ -808,30 +838,14 @@ def draw_panel(im: Image.Image, box) -> None:
     d = ImageDraw.Draw(p, "RGBA")
     people = [st for s in SPACES for _, st in staff(s)]
 
-    # Header: the filters, the time.
-    d.rectangle([0, 0, pw, 33], fill=hexa("chrome"))
-    d.text((14, 9), "Office", font=font(12.5, bold=True), fill=hexa("foreground"))
-    x = 72
-    for key, name in (("all", "All"), ("working", "Working"), ("blocked", "Needs you"), ("done", "Done")):
-        count = len(people) if key == "all" else people.count(key)
-        f = font(11)
-        w = round(d.textlength(f"{name}  {count}", font=f)) + 16 + (11 if key != "all" else 0)
-        on = key == "all"
-        rfill(p, [x, 6, x + w - 1, 27], hexa("#3a3527") if on else hexa("chrome"), R_CONTROL)
-        rline(p, [x, 6, x + w - 1, 27], hexa("accent") if on else mix("muted", "#161f28", 0.75), R_CONTROL)
-        tx = x + 8
-        if key != "all":
-            rfill(p, [tx, 14, tx + 5, 19], hexa(key), 3)
-            tx += 11
-        d.text((tx, 9), name, font=f, fill=hexa("foreground" if on else "muted"))
-        d.text((tx + d.textlength(name + "  ", font=f), 9), str(count), font=f,
-               fill=hexa("blocked") if key == "blocked" else hexa("dim"))
-        x += w + 5
-    d.text((pw - 70, 8), "▤", font=font(12), fill=hexa("dim"))
-    d.text((pw - 44, 10), "21:40", font=font(11), fill=hexa("dim"))
+    # Thin Office header; group and time do not compete with the floor filters.
+    d.rectangle([0, 0, pw, 25], fill=hexa("chrome"))
+    d.text((10, 6), "Office", font=font(12, bold=True), fill=hexa("foreground"))
+    d.text((pw - 70, 4), "▤", font=font(12), fill=hexa("dim"))
+    d.text((pw - 44, 6), "21:40", font=font(11), fill=hexa("dim"))
 
     # Boss controls sit on a plain background, with the figure separate.
-    by = 34
+    by = 26
     band = draw_boss(Image.new("RGBA", (pw, ph)), ImageDraw.Draw(Image.new("RGBA", (pw, ph))), by, pw)
     rfill(p, [0, by, pw - 1, by + band - 1], hexa("chrome"))
     d.line([0, by + band - 1, pw, by + band - 1], fill=hexa("border"))
@@ -839,8 +853,12 @@ def draw_panel(im: Image.Image, box) -> None:
     draw_boss_portrait(p, d, 10, by + 10, hire=False)
     draw_boss(p, d, by, pw)
 
+    # Floor filters directly below Boss, with a single selected highlight.
+    draw_floor_filters(p, d, 0, by + band, pw,
+                       [len(people), people.count("working"), people.count("blocked"), people.count("done")])
+
     # Needs you: a waiting agent's question and its choices.
-    cy = by + band + 8
+    cy = by + band + 30 + 8
     ch = 136
     rfill(p, [8, cy, pw - 9, cy + ch], hexa("#2a1f1c"), R_ROOM)
     rline(p, [8, cy, pw - 9, cy + ch], hexa("blocked"), R_ROOM, 2)

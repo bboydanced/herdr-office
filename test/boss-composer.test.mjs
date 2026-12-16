@@ -91,7 +91,7 @@ function composerUI() {
       if (key in obj) return obj[key];
       if (key === "child") return child => { obj._kids.push(child); return proxy; };
       if (key === "children") return kids => { obj._kids.push(...kids); return proxy; };
-      if (key === "id" || key === "on_click") return v => { obj[key] = v; return proxy; };
+      if (["id", "on_click", "w", "border_color", "tooltip", "text_size"].includes(key)) return v => { obj[key] = v; return proxy; };
       if (key === "when") return (yes, then) => yes ? then(proxy) : proxy;
       return () => proxy;
     }});
@@ -101,12 +101,18 @@ function composerUI() {
     yield node;
     if (node && Array.isArray(node._kids)) for (const child of node._kids) yield* nodes(child);
   };
+  const saved = new Map();
+  const art = [];
   const Office = vm.runInNewContext(source, {
     View: class {}, STAFF_CAP: 4, appHome: () => "/app",
     v_flex: element, h_flex: element, div: element,
     Textarea: { new: element }, neonFrame: () => [],
     withAlpha: x => x, oneLine: String,
     BOARD: "#17122b",
+    localStorage: { setItem: (key, value) => saved.set(key, value) },
+    LOOKS: { developer: true }, deskLabel: d => d.agent?.title, deskTip: () => "",
+    deskState: () => ({ status: "idle", text: "Idle" }), shortPath: x => x, mixHex: x => x,
+    deskFigure: (id, role, status, w, h) => { art.push({ id, role, w, h }); return element(); },
   });
   const view = new Office();
   const t = { accent: "#fab", dim: "#777", muted: "#aaa" };
@@ -118,7 +124,7 @@ function composerUI() {
   view.assign = () => { submits++; };
   const render = (width, boss, history = "") => [...nodes(view.bossComposer(t, width, boss, agent, "", history))];
   const cx = { notify() {}, stop_propagation() {} };
-  return { view, render, cx, get draft() { return draft; }, get focused() { return focused; }, get submits() { return submits; } };
+  return { view, render, nodes, cx, t, art, saved, get draft() { return draft; }, get focused() { return focused; }, get submits() { return submits; } };
 }
 
 test("composer separates prompt and action, including at the 280-point minimum", () => {
@@ -152,4 +158,55 @@ test("composer has no template and the last request never replaces a newer draft
   assert.equal(c.draft, "Reviewed login tests");
   assert.equal(c.focused, true);
   assert.equal(c.submits, 0);
+});
+
+test("Boss hires use smaller art without shrinking the label or hit target", () => {
+  const c = composerUI();
+  const bossTab = { id: "boss-tab", name: "Renamed lead" };
+  const otherTab = { id: "work", name: "Work" };
+  c.view.wide = true;
+  c.view.z = { deskW: 84, deskH: 70, slot: 92, label: 15, text: 11 };
+  c.view.bossAddrs = new Set(["boss"]);
+  c.view.teamNow = { staff: new Map([
+    ["hire", { boss: "boss", tab: bossTab }],
+    ["worker", { boss: "swarm", tab: bossTab }],
+  ]) };
+  const picks = [];
+  c.view.pick = address => picks.push(address);
+  const desk = (address, tab) => c.view.desk({ space: { id: "office" } }, { tab },
+    { agent: { address, title: "Agent task" } }, new Map([[address, "developer"]]), c.t);
+  const compact = desk("hire", bossTab);
+  const standard = desk("worker", bossTab);
+  desk("hire", otherTab);
+  desk("boss", bossTab);
+  assert.deepEqual(c.art.map(({ w, h }) => [w, h]), [[72, 60], [84, 70], [84, 70], [84, 70]]);
+  assert.equal(compact.w, standard.w);
+  for (const card of [compact, standard]) {
+    assert.ok([...c.nodes(card)].includes("Agent task"));
+    assert.ok([...c.nodes(card)].some(n => n?.text_size === 11));
+  }
+  compact.on_click({ click_count: 1 }, c.cx);
+  assert.deepEqual(picks, ["hire"]);
+});
+
+test("floor filters keep counts, the selected highlight and the persisted choice", () => {
+  const c = composerUI();
+  c.view.filter = "all";
+  const filters = (width = 640) => [...c.nodes(c.view.floorFilters({ working: 2, blocked: 123, done: 4 }, 129, c.t, width))];
+  const find = key => filters().find(node => node?.id === `filter-${key}`);
+  assert.deepEqual(filters().filter(node => typeof node?.id === "string" && node.id.startsWith("filter-")).map(node => node.id),
+    ["filter-all", "filter-working", "filter-blocked", "filter-done"]);
+  assert.ok([...c.nodes(find("blocked"))].includes("99+"));
+  assert.equal(find("blocked").tooltip, "Needs You: 123");
+  assert.equal(find("all").border_color, c.t.accent);
+  find("blocked").on_click(null, c.cx);
+  assert.equal(c.saved.get("office.filter"), "blocked");
+  assert.equal(find("blocked").border_color, c.t.accent);
+  assert.equal(find("all").border_color, "#00000000");
+  const narrow = filters(280);
+  assert.ok(narrow.includes("Working"));
+  assert.ok(narrow.includes("Done"));
+  assert.ok(narrow.includes("99+"));
+  assert.ok(!narrow.includes("2"));
+  assert.equal(narrow.find(n => n?.id === "filter-working").tooltip, "Working: 2");
 });

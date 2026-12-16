@@ -108,10 +108,9 @@ const DONE_NEON = "#a6da95", NIGHT_TEXT = "#c3cbe6", NIGHT_OFF = "#6f7898", NIGH
 const lively = (el, id, status) => (status === "blocked" ? el.id(id).loop("left", { from: -1, to: 1, period: 160, easing: "linear" }) : el);
 // In the sidebar, wider than this many desks a split tree falls back to rows.
 const MOST_ACROSS = 3;
-const FILTERS = [["all", "All"], ["working", "Working"], ["blocked", "Needs you"], ["done", "Done"]];
+const FILTERS = [["all", "All"], ["working", "Working"], ["blocked", "Needs You"], ["done", "Done"]];
 // Keep the standing Boss (64×88) in a dedicated tile alongside the composer.
 const BOSS_TILE_W = 72, BOSS_INSET = 10, BOSS_GAP = 10;
-const OFFICE_HEADER_H = 34;
 // How a boss works, in order (bossStage): what each step means.
 const FLOW_TIPS = [
   "Plan: reads your request and splits it into pieces that can run side by side",
@@ -426,6 +425,11 @@ export default class Office extends View {
     const { space } = row;
     const a = d.agent;
     const job = a ? roles.get(a.address) : null;
+    // Compact only the Boss's hires in their cubicle. Keep the full label and
+    // click width, and leave the lead, unrelated desks and Swarm alone.
+    const hire = this.wide && a ? this.teamNow?.staff.get(a.address) : null;
+    const compact = hire && hire.tab.id === c.tab.id && this.bossAddrs.has(hire.boss);
+    const { deskW, deskH } = compact ? SMALL : z;
     const focused = a ? a.focused : d.pane.focused;
     const id = `desk-${a ? a.address : d.pane.pane}`;
     const shown = activity(id, a?.status, t, R.card);
@@ -497,10 +501,10 @@ export default class Office extends View {
         if (terminal) run("terminal.peek", { terminal });
       })
       .children(shown.under)
-      .child(deskFigure(`fig-${a ? a.address : d.pane.pane}`, a && LOOKS[job] ? job : null, a?.status, z.deskW, z.deskH, t, { hat: this.hat }))
+      .child(deskFigure(`fig-${a ? a.address : d.pane.pane}`, a && LOOKS[job] ? job : null, a?.status, deskW, deskH, t, { hat: this.hat }))
       .children(lines)
       .children(shown.over)
-      .children(d.pane ? this.fx.at(`pane:${d.pane.pane}`, { x: Math.round((z.slot - z.deskW) / 2 + (z.deskW * 22) / 36), top: Math.round(z.deskH * 0.7) }) : [])
+      .children(d.pane ? this.fx.at(`pane:${d.pane.pane}`, { x: Math.round((z.slot - deskW) / 2 + (deskW * 22) / 36), top: Math.round(deskH * 0.7) }) : [])
       .when(picked, (el) => el.child(div().absolute().top(-4).left(-4).right(-4).bottom(-4).rounded(R.card + 4).border(2).border_color(t.accent)));
   }
 
@@ -1113,26 +1117,33 @@ export default class Office extends View {
     return div().h(44).flex_none().relative().overflow_hidden().child(sidebarWall("wall", 300, 44, shown));
   }
 
-  // The wide header: the filters with their counts, the time.
-  header(n, total, t) {
-    return h_flex().h(OFFICE_HEADER_H).flex_none().pl(14).pr(10).gap(5).items_center().bg(t.chrome).overflow_hidden()
-      .child(div().flex_none().pr(6).text_size(12.5).font_semibold().text_color(t.foreground).child("Office"))
-      .children(FILTERS.map(([key, label]) => {
-        const on = this.filter === key;
-        const hue = key === "all" ? t.accent : t[key] ?? t.dim;
-        return h_flex().id(`filter-${key}`).h(22).px(9).gap(5).flex_none().items_center().text_size(11).rounded(R.control)
-          .border(1).border_color(on ? hue : withAlpha(t.border, "33")).text_color(on ? t.foreground : t.muted)
-          .when(on, (el) => el.bg(withAlpha(hue, "26")))
-          .cursor_pointer().hover((s) => s.bg(t.hover))
-          .on_click((_e, cx) => this.setFilter(key, cx))
-          .when(key !== "all", (el) => el.child(div().size(6).flex_none().rounded(3).bg(t[key] ?? t.dim)))
-          .child(label)
-          .child(div().text_color(key === "blocked" && n.blocked ? t.blocked : t.dim).child(String(key === "all" ? total : n[key])));
-      }))
-      .child(div().flex_1())
+  header(t) {
+    return h_flex().id("office-header").h(26).flex_none().px(10).gap(5).items_center().bg(t.chrome)
+      .child(div().flex_1().min_w(0).truncate().text_size(12).font_semibold().text_color(t.foreground).child("Office"))
       .child(this.button("office-new-group", "▤", "New group of spaces", t,
         () => openGroupDialog("@new")))
       .child(div().flex_none().pl(4).text_size(11).text_color(t.dim).child(this.time));
+  }
+
+  // The floor's filters sit below the Boss, separate from hiring and sending.
+  floorFilters(n, total, t, width) {
+    // Keep all four labels visible in a narrow, busy office. The full counts
+    // remain in the tooltips; only the actionable count stays on the row.
+    const compact = width < 324 && total > 9;
+    return h_flex().id("office-filters").h(30).flex_none().px(8).gap(3).items_center().bg(t.chrome)
+      .border_b(1).border_color(t.border)
+      .children(FILTERS.map(([key, label]) => {
+        const on = this.filter === key;
+        const count = key === "all" ? total : n[key];
+        return h_flex().id(`filter-${key}`).h(24).px(5).gap(3).flex_none().items_center().text_size(11).rounded(R.control)
+          .border(1).border_color(on ? t.accent : "#00000000").text_color(on ? t.foreground : t.muted)
+          .when(on, (el) => el.bg(withAlpha(t.accent, "26")))
+          .cursor_pointer().hover((s) => s.bg(t.hover)).tooltip(`${label}: ${count}`)
+          .on_click((_e, cx) => this.setFilter(key, cx))
+          .child(label)
+          .when(!compact || key === "blocked", (el) => el
+            .child(div().text_color(key === "blocked" && count ? t.blocked : t.dim).child(count > 99 ? "99+" : String(count))));
+      }));
   }
 
   // ---- the boss ----
@@ -1961,7 +1972,8 @@ export default class Office extends View {
       .when(this.fxLoad === true, (el) => el.children(this.fx.preload()))
       .when(this.wide, (el) => {
         const ask = this.needsYou(list, roles, sp, t, mono);
-        return el.child(this.header(n, desks, t)).child(this.bossBand(t, sp, list, team, width, cx))
+        return el.child(this.header(t)).child(this.bossBand(t, sp, list, team, width, cx))
+          .child(this.floorFilters(n, desks, t, width))
           .when(Boolean(ask), (el) => el.child(ask));
       })
       .child(v_flex().id("office-floor").flex_1().min_h(0).p(this.wide ? 10 : 8).gap(this.wide ? 10 : 8).overflow_y_scrollbar()
