@@ -39,7 +39,18 @@ for (const [name, sp] of Object.entries(SPECIES)) {
   ok(g[GROUND].some((c) => c !== "."), `${name}: stands on GROUND`);
   // Mirrored for left, but a symbol reads the same either way.
   const r = pose(sp, { sym: { k: "ask", y: 0 } }), l = pose(sp, { sym: { k: "ask", y: 0 }, face: "l" });
-  ok(JSON.stringify(pose(sp, { face: "l" }).map((row) => [...row].reverse())) === JSON.stringify(g), `${name}: left is right mirrored`);
+  const leftMirrored = pose(sp, { face: "l" }).map((row) => [...row].reverse());
+  if (name === "copilot") {
+    const withoutPrompt = (grid) => grid.map((row) => row.map((c) => c === "G" ? "d" : c));
+    ok(JSON.stringify(withoutPrompt(leftMirrored)) === JSON.stringify(withoutPrompt(g)), "Copilot mirrors the shell and gloves");
+    for (const face of ["r", "l"]) for (const frame of [pose(sp, { face }), clipFrames(name, "special", face)[4]]) {
+      const lines = frame.map((row) => row.map((c) => c === "G" ? "G" : ".").join("")).filter((row) => row.includes("G"));
+      const start = lines[0]?.indexOf("G");
+      ok(lines.map((row) => row.slice(start, start + 6)).join("/") === "G...../.G..../G..GGG", `copilot: terminal prompt stays readable facing ${face}`);
+    }
+  } else {
+    ok(JSON.stringify(leftMirrored) === JSON.stringify(g), `${name}: left is right mirrored`);
+  }
   ok(r.slice(0, 2).map((row) => row.slice(W - 4, W - 1).join("")).join() === l.slice(0, 2).map((row) => row.slice(1, 4).join("")).join(), `${name}: "?" is not mirrored`);
 }
 for (const kind of M.KINDS) {

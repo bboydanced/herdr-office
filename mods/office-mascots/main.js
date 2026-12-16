@@ -1,6 +1,6 @@
 // The mascots: a crab (Claude), a cat (Gemini), a robot (Codex), a whale
 // (DeepSeek), a white llama (local LLM), a red octopus (MiniMax Code) Jolly (Muse),
-// a moon ghost (Kiro), a lobster (OpenClaw) and a coding cat (GitHub Copilot):
+// a moon ghost (Kiro), a lobster (OpenClaw) and a desktop terminal (GitHub Copilot):
 // on a strip under the terminal of the Office's desk window (office-agents puts
 // this mod there), and in frameless windows over the bottom right of the tab's
 // panes and of the sidebar's Office Agent list, which the copy the Office

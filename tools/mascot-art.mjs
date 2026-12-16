@@ -1,7 +1,7 @@
 // The mascots under the Office's desk window terminal (mods/office-mascots):
 // a crab (Claude), a cat (Gemini), a robot (Codex), a whale (DeepSeek), a
 // white llama (local LLM), a red octopus (MiniMax Code), Jolly (Muse), a
-// moon ghost (Kiro), a lobster (OpenClaw) and an aviator cat (GitHub Copilot).
+// moon ghost (Kiro), a lobster (OpenClaw) and a desktop terminal (GitHub Copilot).
 // tools/build-mascots.mjs plays each
 // clip into an animated WebP. After obsidian-prism's "All Four" companions
 // (github.com/RMvdesi/obsidian-prism, GPL-3.0): the idea and the reactions
@@ -399,30 +399,43 @@ export const SPECIES = {
   },
   copilot: {
     label: "GitHub Copilot",
-    // Original flight-cat: aviator goggles, violet scarf and one curled tail.
-    pal: { "#": "#504263", s: "#30293f", h: "#796588", f: "#f7e2c7", e: "#e899a7", p: "#ffe9d7", v: "#9b72f2", q: "#cbb2ff", c: "#80dbeb", b: "#366583" },
-    tiles: { ...gloss, L: "#ocW", D: "o#co", e: ".eh#", j: "e.h#", g: "bcbo", k: "cbob", u: "fvfq", z: ".h#s", n: "h##s" },
+    // A little terminal with a lavender title bar and mint prompt. No face,
+    // ears or tail; the bright glove gives the high-five a clear silhouette.
+    pal: { "#": "#514567", h: "#aa91db", T: "#775ab5", t: "#f5dbc7", v: "#79599f", d: "#222139",
+      s: "#493761", P: "#c9b4ff", q: "#f4e7ff", G: "#b0ffe0", g: "#6eaa95" },
     body: [
-      "..e......j....",
-      "..h######h....",
-      ".hg##c##kh....",
-      ".h#L#bb#D#h..z",
-      ".h#lffffu#s..s",
-      "..sffpffs..zs.",
-      "...vvqqvsshs..",
-      "...#n##nss....",
+      "..hhhhhhhh....",
+      ".hTtTTTTTTv...",
+      ".hddddddddv...",
+      ".hddddddddv...",
+      ".hddddddddv...",
+      "PhddddddddvP..",
+      ".#dddddddds...",
+      "..ssssssss....",
     ],
     variants: {
-      flourish: [null, null, null, null, null, "..sffpffs...zs", "...vvqqvss..s.", "...#n##nszss.."],
-      highfive: [null, null, ".hg##c##kh..q.", ".h#L#bb#D#hqvq", ".h#lffffu#s.vq", "..sffpffs..vv.", "...vvqqvssvs.."],
+      flourish: [null, null, null, null, ".hddddddddvP..", "Phddddddddvq.."],
+      highfive: [
+        null, ".hTtTTTTTTv.P.",
+        ".hddddddddvPqP",
+        ".hddddddddv.PP",
+        ".hddddddddvvP.",
+        "Phddddddddvs..",
+      ],
     },
     legs: {
-      stand: ["...sz..zs.....", "...ns..sn....."],
-      a: ["..sz...zs.....", "..ns...sn....."],
-      b: ["...sz...zs....", "...ns...sn...."],
-      dangle: ["....s..s......", "....n..n......"],
+      stand: ["...v#..#v.....", "...hh..hh....."],
+      a: ["..v#...#v.....", "..hh....hh...."],
+      b: ["...v#...#v....", "..hh....hh...."],
+      dangle: ["....v..v......", "....h..h......"],
     },
-    eyes: { x: [3, 8], y: 3 }, squash: 7,
+    eyes: { x: [], y: 3 }, squash: 6,
+    face(body, _x, _y, o) {
+      const ink = o.eyes === "blink" || o.eyes === "closed" ? "g" : "G";
+      const prompt = [`${ink}.....`, `.${ink}....`, `${ink}..${ink.repeat(3)}`];
+      // Undo the glyph's mirror, not the glove or feet.
+      stamp(body, o.face === "l" ? prompt.map((r) => [...r].reverse().join("")) : prompt, 3, 3);
+    },
     idle: { len: 40, blink: [21, 22], flourish: [31, 32, 33] },
   },
 };
