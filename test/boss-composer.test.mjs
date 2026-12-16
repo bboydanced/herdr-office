@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import test from "node:test";
 import vm from "node:vm";
+import { bossStage, planNotes, planAge, worktreeOf, portraitPath, spaceColor } from "../mods/office-agents/lib.js";
 
 const source = readFileSync(new URL("../mods/office-agents/main.js", import.meta.url), "utf8")
   .replace(/^import .*;\n/gm, "").replace("export default class Office", "class Office") + "\nOffice";
@@ -89,9 +90,10 @@ function composerUI() {
     const data = { _kids: [] };
     const proxy = new Proxy(data, { get(obj, key) {
       if (key in obj) return obj[key];
-      if (key === "child") return child => { obj._kids.push(child); return proxy; };
+      if (["child", "trigger", "content"].includes(key)) return child => { obj._kids.push(child); return proxy; };
+      if (key === "on_mouse_down") return (_, fn) => { obj.press = fn; return proxy; };
       if (key === "children") return kids => { obj._kids.push(...kids); return proxy; };
-      if (["id", "on_click", "w", "border_color", "tooltip", "text_size"].includes(key)) return v => { obj[key] = v; return proxy; };
+      if (["id", "on_click", "w", "max_w", "max_h", "accessibility_label", "border_color", "tooltip", "text_size"].includes(key)) return v => { obj[key] = v; return proxy; };
       if (key === "when") return (yes, then) => yes ? then(proxy) : proxy;
       return () => proxy;
     }});
@@ -106,6 +108,10 @@ function composerUI() {
   const Office = vm.runInNewContext(source, {
     View: class {}, STAFF_CAP: 4, appHome: () => "/app",
     v_flex: element, h_flex: element, div: element, officeIcon: name => ({ icon: name }),
+    bossStage, planNotes, planAge, worktreeOf, portraitPath, spaceColor, shared: () => ({}),
+    Popover: { new: element }, image: src => Object.assign(element(), { src }),
+    card: (id, title, rows) => element().id(id).child(title).children(rows), menuLine: row => row,
+    neonColor: x => x, NEON: "#fff",
     Textarea: { new: element }, neonFrame: () => [],
     withAlpha: x => x, oneLine: String,
     BOARD: "#17122b",
@@ -211,4 +217,68 @@ test("floor filters keep counts, the selected highlight and the persisted choice
   assert.ok(narrow.includes("99+"));
   assert.ok(!narrow.includes("2"));
   assert.equal(narrow.find(n => n?.id === "filter-working").tooltip, "Working: 2");
+});
+
+test("Boss card keeps Space, Lead, Stop, fold and four stages reachable at narrow and wide widths", () => {
+  const c = composerUI();
+  const room = { ...hostRoom, name: "A long space name with a branch and another label" };
+  const team = { bosses: new Map([["boss", { staff: ["dev"] }]]), say: new Map(), names: new Map(),
+    tasks: new Map(), plans: new Map([["boss", "login;tests;docs;release"]]) };
+  const list = [{ address: "boss", status: "working" }, { address: "dev", status: "working" }];
+  const stopped = [];
+  let hired = false;
+  Object.assign(c.view, { known: { build: [agent] }, requests: {}, boards: {}, trackKudos: () => false,
+    teamNow: team, listNow: list, bosses: () => hired ? { chosen: "boss" } : {},
+    stop: addresses => stopped.push(...addresses), stopping: true });
+  const render = width => [...c.nodes(c.view.bossBand(c.t, [room], list, team, width, c.cx))];
+  const find = (nodes, id) => nodes.find(n => n?.id === id);
+  for (const width of [280, 359, 360, 379, 380, 519, 520, 559, 560, 900]) {
+    hired = false;
+    const hire = render(width);
+    const insideHeader = (nodes, id) => Boolean(find([...c.nodes(find(nodes, "boss-header"))], id));
+    assert.equal(insideHeader(hire, "pick-agent"), width >= 520);
+    assert.ok(hire.includes("Hire Boss"));
+    assert.ok(find(hire, "pick-room").max_w >= 96);
+    assert.equal(find(hire, "boss-fold").accessibility_label, "Fold the boss away");
+    assert.ok(hire.some(n => n?.src?.endsWith?.("/manager.png")));
+    hired = true;
+    const active = render(width);
+    assert.ok(!find(active, "pick-agent"));
+    assert.ok(active.includes("Send"));
+    assert.ok(find(active, "pick-room").max_w >= 96);
+    assert.equal(insideHeader(active, "boss-stop"), width >= 380);
+    assert.equal(active.filter(n => n?.id === "boss-stop").length, 1);
+    assert.ok(active.includes("Stopping…"));
+    assert.equal(find(active, "plan-notes-boss").max_h, 94);
+    for (let i = 0; i < 4; i++) {
+      const step = find(active, `flow-band-${i}`);
+      assert.ok(step.tooltip && [...c.nodes(step)].some(n => typeof n?.icon === "string"));
+      assert.ok(find(active, `wb-${i}`).w >= 144);
+    }
+  }
+  c.view.bandFolded = true;
+  const folded = render(280);
+  assert.equal(find(folded, "boss-fold").accessibility_label, "Show the boss");
+  find(folded, "boss-stop").on_click(null, c.cx);
+  assert.deepEqual(stopped, ["boss", "dev"]);
+});
+
+test("plan card: a desk selects its agent, worktree Accept still needs explicit Merge", () => {
+  const c = composerUI();
+  const cwd = "/src/.worktrees/ui";
+  const team = { bosses: new Map([["boss", { staff: ["dev"] }]]), names: new Map([["dev", "developer-ui"]]),
+    tasks: new Map(), plans: new Map([["boss", "ui"]]), cwds: new Map([["dev", cwd]]) };
+  const actions = [];
+  Object.assign(c.view, { boards: {}, pick: address => actions.push(address), accept: () => actions.push("merge"),
+    diffs: new Map([["dev", { cwd, branch: "office/ui", add: 5, del: 2, dirty: 0, files: 1 }]]) });
+  const get = id => [...c.nodes(c.view.board(c.t, "boss", hostRoom, [{ address: "dev", status: "done" }], team))]
+    .find(n => n?.id === id);
+  get("wb-0").on_click(null, c.cx);
+  get("wb-0-accept").press(null, c.cx);
+  assert.ok([...c.nodes(get("wb-0-yes"))].includes("Merge"));
+  get("wb-0-no").press(null, c.cx);
+  assert.deepEqual(actions, ["dev"]);
+  get("wb-0-accept").press(null, c.cx);
+  get("wb-0-yes").press(null, c.cx);
+  assert.deepEqual(actions, ["dev", "merge"]);
 });
