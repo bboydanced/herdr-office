@@ -1,7 +1,7 @@
 // A room's lobby (office-agents/lobby.js): the page a room shows once you have
 // closed its last tab, so the room stays open with nothing running in it. An
 // OPEN sign in neon, the room and its folder, and what to do next: a terminal,
-// an agent (the office-add popup), or close the room. Office Spaces makes it,
+// an agent (the Office add popup), or close the room. Office Spaces makes it,
 // one per room; the tab bar and the floor never show it.
 //
 // props: { space } (the room it was made for; its pane's tab says it too).
@@ -58,8 +58,8 @@ export default class Lobby extends View {
       .child(h_flex().gap(10).items_center()
         .child(this.button("lobby-terminal", "+ Terminal", TERMINAL, "A new tab here with a shell", () => run("tab.new", { space: s.id })))
         .child(this.button("lobby-agent", "+ Agent", NEON, "A new tab here with an agent (or a shell)", () => openOverlay({
-          mod: "office-add", kind: "popup", frame: "none", width: 250, height: 380,
-          props: { mode: "tab", space: s.id, machine: s.machine ?? null, where: `${s.name} · ${where}` },
+          mod: "office-menu", kind: "popup", frame: "none", width: 250, height: 380,
+          props: { surface: "add", mode: "tab", space: s.id, machine: s.machine ?? null, where: `${s.name} · ${where}` },
         })))
         .child(this.button("lobby-close", "Close room", OFF, "Close this room (it stays under Closed rooms)", () => run("space.close", { id: s.id }))));
   }

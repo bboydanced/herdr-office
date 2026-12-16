@@ -28,10 +28,10 @@ done
 say() { printf '%s\n' "$*"; }
 run() { if [ $dry = 1 ]; then say "  would: $*"; else "$@"; fi; }
 
-MODS="office-agents office-chrome office-spaces office-tabs office-files office-lobby office-add office-menu office-new-menu office-space-new office-usage office-mascots office-swarm office-aurora"
+MODS="office-agents office-chrome office-spaces office-tabs office-files office-lobby office-menu office-space-new office-usage office-mascots office-swarm office-aurora"
 DATA="$MODS office"                     # each mod's data folder, plus the layout's own ("office")
 KEEP="jobs.json replies.json boss.md"   # per-user files inside mods/office-agents, never overwritten on update
-OBSOLETE="mods/office-inbox data/office-inbox mods/office-workflows data/office-workflows"   # what earlier versions installed and nothing reads now
+OBSOLETE="mods/office-inbox data/office-inbox mods/office-workflows data/office-workflows mods/office-add data/office-add mods/office-new-menu data/office-new-menu"   # what earlier versions installed and nothing reads now
 # office-swarm's companion files, as "repo source:destination under $HOME". They live outside the
 # Herdr home, in other tools' own folders: one skill for the agent CLIs (the shared ~/.agents and
 # Antigravity's ~/.gemini/config), the Pi extension and the Claude command.

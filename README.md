@@ -533,9 +533,9 @@ theme's popover colours like the New space dialog: a folder tab with a lit
 desk-lamp mark saying what it is for (`SPACE · web-app`, `TAB`, `DESK`, `NEW TAB`,
 `ADD A DESK`, `SPACES`, `ORCHESTRATOR`), one ruled line per item, the picked or
 keyboard-chosen line highlighted with a lamp-amber edge, keys on little tags,
-`Close` in red below a double rule. That covers the right-click menus
-(`office-menu`), the tab bar's `+` (`office-new-menu`), `+ Tab` / `Add desk`
-(`office-add`), the boss's pickers and the group dialog's list.
+`Close` in red below a double rule. The right-click menus, tab bar `+`,
+and `+ Tab` / `Add desk` popups all live in `office-menu`. The boss's pickers
+and the group dialog use the same card style.
 
 **How the boss plans.** A request is sorted first — a fix, a how-to
 question, or something that needs a question or two (at most five, in one
@@ -875,11 +875,12 @@ its terminal.
   --shortstat` and `git status --porcelain` there (with `sh`, at most every
   15 seconds a piece, only while it waits for review), and `hc send` when you
   accept it.
-- `office-add` asks Herdr which agents are installed (`knownAgents`: Herdr looks
-  in the shell agents start in, at most once a minute per machine) and runs
+- The Add Desk / Tab popup in `office-menu` asks Herdr which agents are
+  installed (`knownAgents` checks the agent shell at most once a minute per machine) and runs
   `tab.new`, `pane.split` or `terminal.open` only for what you pick.
-- `office-menu` and `office-new-menu` are Herdr's own `menu` and `new-menu`
-  (Apache-2.0) drawn as office cards, with the same items and keys: the
+- The right-click and tab launcher surfaces in `office-menu` adapt Herdr's
+  own `menu` and `new-menu` (Apache-2.0) as office cards with the same items and
+  keys: the
   right-click menu of a desk, a tab, a space and a terminal (the office layout
   names it `terminal_menu`), and the tab bar's `+`. They run only the commands
   Herdr's menus run.

@@ -101,7 +101,7 @@ flowchart TB
 | Rooms | office-spaces, office-space-new, office-lobby | Room directory, new-room dialog, persistent lobby |
 | Staff | office-agents | Staff list, Office floor, terminal preview, Boss and whiteboard |
 | Window | office-chrome, office-tabs, office-aurora | Header/status, terminal tabs and panel switcher, animated frame |
-| Actions | office-add, office-menu, office-new-menu | Add flows and contextual menus |
+| Actions | office-menu | Right-click, tab launcher and Add Desk / Tab popups |
 | Files | office-files | Changes, file views and search |
 | Extras | office-usage, office-mascots | Usage panel and animated mascots |
 | Coordination | office-swarm | Swarm UI and Python engine; companion skill, command and extension are installed separately from the mod files |
