@@ -392,7 +392,7 @@ Under the terminal, by the prompt, live **ten mascots** (`mods/office-mascots`),
 each with its own look: Claude (crab), Gemini (cat), Codex (robot),
 DeepSeek (whale), a white llama (local LLM), MiniMax (pink-red octopus), Jolly
 (Muse), Kiro (moon ghost), OpenClaw (red lobster) and GitHub Copilot
-(a tiny terminal with a mint prompt), in pixel art. The Copilot character is original
+(a black cat with violet highlights), in pixel art. The Copilot character is original
 Office artwork, not the official GitHub mascot or GIF.
 Hover to see their names. The first
 click on an awake mascot standing alone plays its **signature trick**, with a
@@ -408,7 +408,7 @@ react. These tricks also rotate on their own in the background:
 - **Jolly Hello:** Jolly waves a fluffy arm, sends a heart and a neighbour cheers.
 - **Peek-a-Boo:** Kiro vanishes in a sparkle and pops back up to surprise a neighbour.
 - **Shell Swap:** OpenClaw flashes a golden shell and a neighbour cheers.
-- **Code High-Five:** the Copilot terminal raises its glove and a neighbour cheers.
+- **Code High-Five:** the Copilot cat raises a paw and a neighbour cheers.
 
 Keep clicking for a jiggle, a puzzled `?`, a startled `!`, then a sulk. Hold one still to pet it (hearts). Drag one anywhere on the strip and drop
 it on another's head to build a tower, up to all ten; pick one out of a tower
