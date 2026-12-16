@@ -787,13 +787,16 @@ sandbox it.
 
 #### Needs you
 
-While an agent waits for you, the card above the floor shows who and where,
-how long it has waited, **its question as its screen shows it**, and its
-numbered choices (`1  Yes`, `2  Yes, and don't ask again…`, `3  No…`); without
-numbered choices, `Enter` and `Esc`. A click presses that key in its terminal
-(`hc keys`); nothing is ever answered for you. `n/m ›` goes to the next one
-waiting, `Terminal` opens its terminal in the desk window, `Open ↗` goes to
-its terminal.
+Boss and Swarm show a waiting agent's question directly in the panel. Use
+`‹` / `›` to switch agents and **Inspect** for the live terminal. Click a
+numbered choice or a `y/n` shortcut to press that key. For other menus use
+`↑`, `↓`, `Enter` and `Esc`. For a text prompt, type a reply and press
+**Send** or Enter in the reply field. Switching agents clears that draft.
+
+The card polls the selected terminal every two seconds while visible and
+checks the screen and blocked status again before sending. Only your click
+or submission sends input (`hc keys` or `hc send --force` for text). If a
+menu is not recognized, check **Inspect** before answering.
 
 ## Customize
 

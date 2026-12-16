@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import vm from "node:vm";
+import { parsePrompt, screenLines } from "../mods/office-agents/prompts.js";
 
 const sourcePath = fileURLToPath(new URL("../mods/office-swarm/main.js", import.meta.url));
 const source = readFileSync(sourcePath, "utf8");
@@ -100,7 +101,11 @@ const fakeWindow = {
 const sandbox = {
   View: class {},
   div: () => element("div"),
-  svg: () => element("svg"),
+  svg: path => {
+    const icon = element("svg");
+    icon.path = path;
+    return icon;
+  },
   image: path => {
     assert(!path.startsWith("mods/office-agents/art/"), "Swarm uses bee sprites, never Office portraits");
     const el = element("image"); el.path = path; return el;
@@ -150,6 +155,11 @@ const sandbox = {
   window: fakeWindow,
 };
 sandbox.globalThis = sandbox;
+Object.assign(sandbox, { parsePrompt, screenLines });
+const iconsSource = readFileSync(new URL("../mods/office-swarm/icons.js", import.meta.url), "utf8");
+sandbox.officeIcon = vm.runInNewContext(iconsSource.replace(/^import .*;$/gm, "").replace("export function", "function") + "\nofficeIcon", sandbox);
+const approvalSource = readFileSync(new URL("../mods/office-swarm/approval.js", import.meta.url), "utf8");
+sandbox.Approval = vm.runInNewContext(approvalSource.replace(/^import .*;$/gm, "").replace("export class Approval", "class Approval") + "\nApproval", sandbox);
 
 const { SwarmPanel, memberAvatarPath, memberBeePath } = vm.runInNewContext(transformed, sandbox, { filename: sourcePath });
 
@@ -236,6 +246,71 @@ assert(elements.some(e => e.id === "overview-tasks-toggle"), "Overview tasks acc
 assert(elements.some(e => e.id === "overview-thread-e2e-slice"), "Overview thread card rendered");
 assert(elements.some(e => e.id === "team-card-coordinator"), "Overview Coordinator Queen Bee card rendered");
 assert(elements.some(e => e.id === "jump-blocked-verifier"), "live blocked status triggers approval banner");
+
+// Exercise the shared Boss/Swarm card with a fake terminal, never a real hc.
+const sent = [];
+let screen = "Allow changes?\n❯ 1. Yes\n  2. No";
+sandbox.hc = async args => {
+  if (args[0] === "read") return { code: 0, stdout: JSON.stringify({ text: screen }) };
+  sent.push([...args]);
+  return { code: 0 };
+};
+const pending = [];
+const askCx = { notify() {}, spawn(fn) { pending.push(fn); }, timer: { after() {} } };
+async function flushAsk() {
+  while (pending.length) await pending.shift()(askCx);
+  elements = [];
+  view.render();
+}
+view.approval.poll(askCx);
+await flushAsk();
+const yes = elements.find(e => e.id === "ask-key-1");
+assert(elements.find(e => e.id === "ask-number-1").children.includes("1"));
+assert(elements.find(e => e.id === "ask-label-1").children.includes("Yes"));
+assert(elements.some(e => e.id === "ask-marker-1"));
+assert(elements.some(e => e.path === "mods/office-agents/icons/prompt.svg"));
+assert(elements.some(e => e.path === "mods/office-swarm/send.svg"));
+assert(elements.some(e => e.path === "mods/office-agents/icons/members.svg"));
+assert(!elements.some(e => e.path?.includes("undefined")));
+yes.click(null, askCx);
+yes.click(null, askCx);
+await flushAsk();
+assert.deepEqual(sent, [["keys", "t12", "1"]], "double click only sends one key");
+screen = "Enter a title:";
+view.approval.poll(askCx);
+await flushAsk();
+view.approval.input.set_value("--title with spaces");
+elements.find(e => e.id === "ask-send").click(null, askCx);
+await flushAsk();
+assert.deepEqual(sent[1], ["send", "t12", "--force", "--", "--title with spaces"]);
+screen = "Continue? [y/n]";
+view.approval.poll(askCx);
+await flushAsk();
+elements.find(e => e.id === "ask-key-y").click(null, askCx);
+screen = "A different question? [y/n]";
+await flushAsk();
+assert.equal(sent.length, 2, "a changed prompt cannot receive the old reply");
+mockTerminals[1].status = "blocked";
+view.approval.poll(askCx);
+await flushAsk();
+assert.equal(view.approval.current.address, "t12", "new waiters don't change the selected agent");
+view.approval.input.set_value("draft for t12");
+const staleButton = elements.find(e => e.id === "ask-send");
+screen = "Choose an option\n→ First\n  Second";
+elements.find(e => e.id === "ask-next").click(null, askCx);
+await flushAsk();
+assert.equal(view.approval.input.value(), "");
+staleButton.click(null, askCx);
+elements.find(e => e.id === "ask-key-down").click(null, askCx);
+await flushAsk();
+assert.deepEqual(sent[2], ["keys", "t11", "down"]);
+screen = "Choose an option\n  First\n→ Second";
+view.approval.poll(askCx);
+await flushAsk();
+elements.find(e => e.id === "ask-key-enter").click(null, askCx);
+mockTerminals[1].status = "working";
+await flushAsk();
+assert.equal(sent.length, 3, "no reply to a terminal that resumed work");
 
 // Board tab + search filtering
 view.tab = "board";
@@ -583,7 +658,7 @@ const liveCx = {
   focus_handle: () => ({ focus() {} }),
   notify() {},
   spawn(fn) { spawned.push(fn); },
-  timer: { every(_ms, fn) { timers.push(fn); }, after() {} },
+  timer: { every(ms, fn) { if (ms === 5000) timers.push(fn); }, after() {} },
 };
 const hiddenEmbedded = new SwarmPanel();
 hiddenEmbedded.init({}, liveCx);

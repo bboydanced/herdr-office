@@ -38,13 +38,15 @@
 import { View, div, image, svg } from "gpui-kit";
 import { Input, InputState, Popover, Textarea, TextareaState, h_flex, v_flex } from "gpui-base";
 import { agents, appHome, closeOverlay, commands, exec, focused, hc, home, knownAgents, layout, machines, nextCommand, openOverlay, panes, props, readTextFile, run, setAgentOrder, setShared, settings, shared, spaces, terminals, theme, window as appWindow } from "herdr";
-import { WORKTREE_PROBE, STAFF_CAP, acceptMessage, ago, backings, bossBrief, bossStage, bossTabOf, deskColumns, requestOf, labelOf, deskJobs, deskLabel, deskState, deskTip, filterPlan, findBosses, firstLine, fitAcross, isBossTab, isHire, isSwarmMember, localId, mixHex, officePlan, oneLine, parseProbe, parsePrompt, planAge, planNotes, portraitPath, screenLines, seatStep, shortPath, spaceColor, speechLine, splitTree, staffOf, standIn, swarmLeads, tabDesks, tally, teamFinished, treeWidth, underHc, uniqueFaces, withAlpha, worktreeOf } from "./lib.js";
+import { WORKTREE_PROBE, STAFF_CAP, acceptMessage, ago, backings, bossBrief, bossStage, bossTabOf, deskColumns, requestOf, labelOf, deskJobs, deskLabel, deskState, deskTip, filterPlan, findBosses, firstLine, fitAcross, isBossTab, isHire, isSwarmMember, localId, mixHex, officePlan, oneLine, parseProbe, planAge, planNotes, portraitPath, screenLines, seatStep, shortPath, spaceColor, speechLine, splitTree, staffOf, standIn, swarmLeads, tabDesks, tally, teamFinished, treeWidth, underHc, uniqueFaces, withAlpha, worktreeOf } from "./lib.js";
 import { briefFiles } from "./hiring.js";
 import { Desk } from "./desk.js";
 import { LOOKS, deskFigure } from "./figure.js";
 import { sidebarWall } from "./room.js";
 import { holidays } from "./season.js";
 import { Effects, officeChanges, officeSnapshot } from "./fx.js";
+import { Approval } from "./approval.js";
+import { officeIcon } from "./icons.js";
 import { presentTaskBoss, TASK_BOSS, taskBoard } from "./encounter.js";
 import { BOARD, NEON, neonColor, neonFrame, neonSign } from "./neon.js";
 import { lobbyTabs } from "./lobby.js";
@@ -301,7 +303,6 @@ export default class Office extends View {
       this.bandFolded = localStorage.getItem("office.bossBand") === "folded";
       // What is on its way, each on its own so one never silently blocks another.
       this.bossBusy = false; // a request to the boss, or a boss being hired
-      this.answering = false; // a key pressed for "Needs you"
       this.bossRoom = localStorage.getItem("office.bossRoom") || null; // a space id
       this.bossPick = localStorage.getItem("office.bossAgent") || null; // a program key
       this.picking = null; // the boss band's open picker: "room" | "agent" | null
@@ -321,11 +322,7 @@ export default class Office extends View {
       this.bossSay = null; // { key, seq, at, line }: the boss's latest line
       this.bossNote = null;
       this.bossReading = false;
-      this.asks = new Map(); // a waiting agent -> { seq, question, options }
-      this.answered = new Map(); // a waiting agent -> the seq it was answered at
-      this.askReading = false;
-      this.askNote = null;
-      this.card = 0; // which waiting agent "Needs you" shows
+      this.approval = new Approval();
       this.drag = null; // a desk held down: { terminal, pane, tab, space, machine, name, moved }
       this.hoverTab = null; // the cubicle under the pointer: its "+" shows
       this.moving = false;
@@ -754,7 +751,7 @@ export default class Office extends View {
   // The sidebar's list: one row per agent — its face, name and role, its status
   // and for how long, then the space and tab it sits in. Spaces in a group are
   // banded under its name (folded, its rows go too); the rest follow as they come.
-  list(deck, roles, all, t) {
+  list(deck, roles, all, t, cx) {
     const now = (this.now = Date.now());
     const n = tally(all);
     const row = ({ space }, { agent: a, tab, pane }) => {
@@ -817,7 +814,7 @@ export default class Office extends View {
         .child(div().flex_1())
         .when(n.blocked > 0, (el) => el.child(div().flex_none().text_color(t.blocked).child(`${n.blocked} need${n.blocked === 1 ? "s" : ""} you ·`)))
         .child(div().flex_none().text_size(10.5).child(`${n.working}/${all.length} at work · ${this.time}`)))
-      .child(this.wall())
+      .child(this.wall(cx))
       .child(v_flex().id("office-agent-rows").flex_1().min_h(0).px(8).pt(4).pb(SIDEBAR_MASCOTS_H).gap(1).bg(withAlpha(t.canvas, props()?.aurora === true ? "62" : "d9")).overflow_y_scrollbar()
         .children(deck.flatMap((part) => (part.band ? [band(part)] : part.rows.flatMap((r) => r.staff.map((d) => row(r, d))))))
         .when(!deck.length, (el) => el.child(div().p(8).text_size(11.5).text_color(t.dim).child("Nobody in yet. Open a space to start."))));
@@ -1007,11 +1004,7 @@ export default class Office extends View {
   poll(cx) {
     if (!this.wide || !this.shown()) return;
     const list = agents();
-    // The questions of those waiting for you, one read a tick.
-    if (!this.askReading) {
-      const next = list.find((a) => a.status === "blocked" && this.asks.get(a.address)?.seq !== `${a.seq}`);
-      if (next) this.readAsk(next, cx);
-    }
+    this.approval.poll(cx);
     // What the boss of the room in view says.
     const room = this.room(spaces());
     const boss = room ? this.bosses()[room.id] : null;
@@ -1069,11 +1062,12 @@ export default class Office extends View {
     cx.timer.after(5000, (cx) => { if (this[slot] === note) { this[slot] = null; cx.notify(); } });
   }
 
-  small(id, label, tip, t, action, tone) {
-    return div().id(id).h(22).px(8).flex().flex_none().items_center().rounded(R.control).text_size(11).text_color(tone ?? t.muted)
+  small(id, label, tip, t, action, icon) {
+    return h_flex().id(id).h(26).px(6).gap(5).flex_none().items_center().rounded(6).text_size(11).text_color(t.muted)
       .border(1).border_color(withAlpha(t.muted, "55")).bg(this.bk.button)
       .cursor_pointer().hover((s) => s.bg(t.hover).text_color(t.foreground))
-      .tooltip(tip).on_click(action).child(div().min_w(0).truncate().child(label));
+      .tooltip(tip).on_click(action).child(officeIcon(icon, t.foreground, 13))
+      .when(Boolean(label), el => el.child(div().min_w(0).truncate().child(label)));
   }
 
   // The picked staff member, in one bar: who and where, their status, and the
@@ -1102,9 +1096,9 @@ export default class Office extends View {
           .child(div().min_w(0).truncate().text_size(12.5).font_semibold().text_color(t.foreground).child(title))
           .child(div().flex_none().text_size(11).text_color(tone).child(state ? state.text : "Terminal")))
         .child(div().truncate().text_size(10.5).text_color(t.dim).child(place)))
-      .child(this.small("inspect-open", "Terminal ↗", "Their terminal in a window", t, () => this.openDesk(key)))
-      .child(this.small("inspect-go", "Go to desk", "Their terminal, in its space and tab", t, go))
-      .child(this.small("inspect-peek", "Peek", "Look over the tab without leaving it", t, () => run("terminal.peek", { terminal: key })));
+      .child(this.small("inspect-open", "Terminal", "Their terminal in a window", t, () => this.openDesk(key), "terminal"))
+      .child(this.small("inspect-go", "", "Go to desk in its space and tab", t, go, "expand"))
+      .child(this.small("inspect-peek", "", "Peek at the tab without leaving it", t, () => run("terminal.peek", { terminal: key }), "peek"));
   }
 
   setFilter(filter, cx) {
@@ -1114,9 +1108,30 @@ export default class Office extends View {
   }
 
   // The sidebar's back wall, over the list: what the sidebar's width shows of it.
-  wall() {
+  wall(cx) {
     const shown = this.sideW ?? 300;
-    return div().h(44).flex_none().relative().overflow_hidden().child(sidebarWall("wall", 300, 44, shown));
+    const wall = div().h(44).flex_none().relative().overflow_hidden().child(sidebarWall("wall", 300, 44, shown));
+    const visit = shared("office-mascots.wallVisit");
+    const now = Date.now();
+    if (!(visit?.until > now) || !/^[a-z]+$/.test(visit.kind) || shared(FX_OFF) === true) return wall;
+    // One visitor in the actual skyline, not in the bottom overlay. GPUI
+    // draws the journey; JS only changes targets on entry and departure.
+    if (this.wallVisit !== visit.until) {
+      this.wallVisit = visit.until;
+      this.wallEntered = false;
+      cx.timer.after(32, (cx) => {
+        if (this.wallVisit !== visit.until) return;
+        this.wallEntered = true;
+        cx.notify();
+      });
+      cx.timer.after(Math.max(1, visit.until - now - 300), (cx) => cx.notify());
+    }
+    const leaving = visit.until - now <= 310;
+    const across = Math.min(300, shown) - 52;
+    return wall.child(image(`mods/office-mascots/art/${visit.kind}-walk-r.webp`)
+      .id(`wall-guest-${visit.until}`).absolute().w(40).h(28)
+      .left(this.wallEntered ? across : 12).transition("left", { duration: 4200, easing: "linear" })
+      .top(this.wallEntered && !leaving ? 12 : 44).transition("top", { duration: 280, easing: leaving ? "ease-in" : "ease-out" }));
   }
 
   header(t) {
@@ -1142,6 +1157,7 @@ export default class Office extends View {
           .when(on, (el) => el.bg(withAlpha(t.accent, "26")))
           .cursor_pointer().hover((s) => s.bg(t.hover)).tooltip(`${label}: ${count}`)
           .on_click((_e, cx) => this.setFilter(key, cx))
+          .when(width >= 400, el => el.child(officeIcon(({ all: "members", working: "play", blocked: "prompt", done: "check" })[key], on ? t.accent : t.muted, 12)))
           .child(label)
           .when(!compact || key === "blocked", (el) => el
             .child(div().text_color(key === "blocked" && count ? t.blocked : t.dim).child(count > 99 ? "99+" : String(count))));
@@ -1610,13 +1626,14 @@ export default class Office extends View {
         .child(h_flex().px(10).pb(8).pt(2).gap(8).items_center()
           .child(div().flex_1().min_w(0).truncate().text_size(10.5).text_color(NIGHT_OFF)
             .tooltip(shortcut).child(width < 480 ? "Ctrl+Enter" : shortcut))
-          .child(div().id("boss-assign").h(28).px(13).flex().flex_none().items_center().rounded(R.control)
+          .child(h_flex().id("boss-assign").h(28).px(10).gap(5).flex_none().items_center().rounded(7)
             .text_size(12).font_semibold()
             .text_color(this.bossBusy ? t.accent : t.accent_foreground ?? BOARD)
             .bg(this.bossBusy ? withAlpha(t.accent, "26") : t.accent)
             .border(1).border_color(this.bossBusy ? withAlpha(t.accent, "66") : t.accent)
             .when(!this.bossBusy, (el) => el.cursor_pointer().hover((s) => s.bg(mixHex(t.accent, "#ffffff", 0.2)))
               .tooltip(`${tip} (Ctrl+Enter)`).on_click((_e, cx) => this.assign(cx)))
+            .child(officeIcon(this.bossBusy ? "spinner" : bossAddr ? "send" : "plus", this.bossBusy ? t.accent : t.accent_foreground ?? BOARD, 13))
             .child(this.bossBusy ? (bossAddr ? "Sending…" : "Hiring…") : action))))
       .when(empty && Boolean(request), (el) => el
         .child(h_flex().px(2).gap(5).items_center()
@@ -1635,7 +1652,7 @@ export default class Office extends View {
               cx.stop_propagation();
               cx.notify();
             })
-            .child("Use it"))));
+            .flex().items_center().gap(4).child(officeIcon("undo", t.accent, 12)).child("Use it"))));
   }
 
   // Pixel Boss in its own tile. Space, lead, live progress and composer use a
@@ -1682,7 +1699,7 @@ export default class Office extends View {
       .text_size(11).text_color(t.dim).cursor_pointer().hover((s) => s.text_color(t.foreground))
       .tooltip(this.bandFolded ? "Show the boss" : "Fold the boss away")
       .on_click((_e, cx) => { this.foldBand(!this.bandFolded); cx.notify(); })
-      .child(this.bandFolded ? "▾" : "▴");
+      .child(officeIcon(this.bandFolded ? "down" : "up", t.foreground, 13));
     // Stop, in the band and when it is folded: whoever is typing, the boss and
     // its hires. Only while there is something to stop.
     const stopButton = stoppable.length ? div().id("boss-stop").relative().h(22).px(8).flex().flex_none().items_center().gap(4).rounded(R.control)
@@ -1691,7 +1708,8 @@ export default class Office extends View {
       .cursor_pointer().hover((s) => s.bg("#3a1630"))
       .tooltip(`Stop ${stoppable.length === 1 ? "the one at work" : `${stoppable.length} at work`} (hc interrupt): the boss${stoppable.length > 1 || stoppable[0] !== bossAddr ? " and its hires" : ""}`)
       .on_click((_e, cx) => this.stop(stoppable, cx))
-      .child(this.stopping ? "Stopping…" : "■ Stop") : null;
+      .child(officeIcon(this.stopping ? "spinner" : "stop", "#ffd9d2", 12))
+      .child(this.stopping ? "Stopping…" : "Stop") : null;
     if (this.bandFolded) {
       return h_flex().id("boss-band").h(BAND_FOLDED_H).flex_none().px(10).gap(8).items_center().bg(this.bk.panel).border_b(1).border_color(this.bk.edge)
         .child(div().id("boss").size(24).flex_none().border(1).border_color(t[state] ?? t.dim).bg(t.raised).cursor_pointer().tooltip(tip).on_click(onBoss)
@@ -1775,77 +1793,28 @@ export default class Office extends View {
 
   // ---- needs you ----
 
-  readAsk(agent, cx) {
-    this.askReading = true;
-    const seq = `${agent.seq}`;
-    cx.spawn(async (cx) => {
-      let ask = { question: [], options: [] };
-      try {
-        const r = await hc(["read", agent.address, "--lines", "30", "--json"]);
-        if (r.code === 0) {
-          let text = r.stdout;
-          try { text = JSON.parse(r.stdout)?.text ?? ""; } catch {}
-          ask = parsePrompt(screenLines(text, 40));
-        }
-      } catch {}
-      this.askReading = false;
-      this.asks.set(agent.address, { seq, ...ask });
-      cx.notify();
-    });
-  }
-
-  // `hc keys`: the choice you clicked, pressed in its terminal.
-  answer(agent, key, cx) {
-    if (this.answering) return;
-    this.answering = true;
-    const seq = `${agent.seq}`;
-    cx.spawn(async (cx) => {
-      try {
-        const r = await hc(["keys", agent.address, key]);
-        if (r.code === 0) this.answered.set(agent.address, seq);
-        else this.flash(firstLine(r.stderr) || firstLine(r.stdout) || "Couldn't answer", "blocked", cx, "askNote");
-      } catch (e) {
-        this.flash(firstLine(String(e?.message ?? e)) || "Couldn't answer", "blocked", cx, "askNote");
-      }
-      this.answering = false;
-      cx.notify();
-    });
-  }
-
   // One waiting agent at a time (› for the next): who, its question as its
   // screen shows it, and its choices. Nothing is answered for you.
   needsYou(list, roles, sp, t, mono) {
     const waiting = list.filter((a) => a.status === "blocked");
-    if (!waiting.length) return null;
-    this.card = Math.min(this.card, waiting.length - 1);
-    const a = waiting[this.card];
-    const ask = this.asks.get(a.address);
-    const fresh = ask && ask.seq === `${a.seq}`;
-    const answered = this.answered.get(a.address) === `${a.seq}`;
+    const a = this.approval.select(waiting, a => a.address);
+    if (!a) return null;
     const job = roles.get(a.address);
     const src = portraitPath(job);
     const tab = sp.flatMap((s) => s.tabs ?? []).find((c) => c.id === a.tab);
     const since = ago(tab?.changed_at, this.now);
-    const keys = fresh && ask.options.length ? ask.options.map((o) => [o.key, `${o.key}  ${o.label}`]) : [["enter", "Enter"], ["esc", "Esc"]];
-    const question = fresh ? (ask.question.length ? ask.question : ["(no question on its screen: look at it with Details)"]) : ["Reading its question…"];
-    return v_flex().id("needs-you").flex_none().mx(8).mt(8).p(8).gap(6).rounded(R.room).bg(this.bk.alert).border(2).border_color(t.blocked)
+    return v_flex().id("needs-you").flex_none().mx(8).mt(8).p(9).gap(6).rounded(10).bg(this.bk.alert).border(1).border_color(withAlpha(t.blocked, "99"))
       .child(h_flex().gap(8).items_center()
         .child(div().size(30).flex_none().rounded(R.card).overflow_hidden().border(1).border_color(t.blocked).bg(t.raised).when(Boolean(src), (el) => el.child(image(src).size(28))))
         .child(v_flex().flex_1().min_w(0)
           .child(div().truncate().text_size(12).font_bold().text_color(t.foreground)
             .child(`Needs you · ${deskLabel({ agent: a }) || "Agent"} · ${a.program?.name ?? "Agent"}`))
           .child(div().truncate().text_size(10.5).text_color(t.dim).child(`${a.space_name} › ${a.tab_name}${since ? ` · waiting ${since}` : ""}`)))
-        .when(waiting.length > 1, (el) => el.child(this.small("ask-next", `${this.card + 1}/${waiting.length} ›`, "The next one waiting", t,
-          (_e, cx) => { this.card = (this.card + 1) % waiting.length; cx.notify(); })))
-        .child(this.small("ask-details", "Terminal", "Its terminal in a window, to answer there", t, (_e, cx) => this.pick(a.address, cx)))
-        .child(this.small("ask-open", "Open ↗", "Its terminal", t, () => run("agent.focus", { terminal: a.address }))))
-      .child(v_flex().px(8).py(4).rounded(R.control).bg(this.bk.panel)
-        .children(question.map((q, i) => div().id(`ask-q-${i}`).truncate().font_family(mono).text_size(11.5).text_color(t.foreground).child(q))))
-      .child(h_flex().gap(5).flex_wrap().items_center()
-        .when(answered, (el) => el.child(div().text_size(11).text_color(t.dim).child("Answered: waiting for it to go on…")))
-        .when(!answered, (el) => el.children(keys.map(([key, label]) => this.small(`ask-key-${key}`, label, `Press ${key} in its terminal`, t,
-          (_e, cx) => this.answer(a, key, cx)).max_w(240))))
-        .when(Boolean(this.askNote), (el) => el.child(div().text_size(11).text_color(t[this.askNote.tone] ?? t.muted).child(this.askNote.text))));
+        .child(this.small("ask-inspect", "", "Inspect · Preview terminal", t, () => run("terminal.peek", { terminal: a.address }), "peek"))
+        .child(this.small("ask-details", "", "Terminal in a window", t, (_e, cx) => this.pick(a.address, cx), "terminal"))
+        .child(this.small("ask-open", "", "Open terminal in its tab", t, () => run("agent.focus", { terminal: a.address }), "expand")))
+      .child(this.approval.body({ bg: this.bk.panel, border: t.border, fg: t.foreground, accent: t.blocked,
+        hover: t.hover, muted: t.muted, ink: BOARD }, mono));
   }
 
   // Off means no effect-only snapshot/diff or preload nodes.
@@ -1935,7 +1904,7 @@ export default class Office extends View {
       }
       const deck = listDeck(plan, this.groupFolds.apply(this.groups()));
       order(deck.flatMap((part) => part.rows.flatMap((r) => r.staff.map((d) => d.agent))));
-      return this.list(deck, roles, list, t);
+      return this.list(deck, roles, list, t, cx);
     }
     const width = this.wide ? find(layout(), "panel")?.size?.px ?? 640 : 300;
     this.z = this.wide ? WIDE : SMALL;

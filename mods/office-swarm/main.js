@@ -36,6 +36,8 @@ import {
   watchFolder,
   settings,
 } from "herdr";
+import { Approval } from "./approval.js";
+import { officeIcon } from "./icons.js";
 import { BOARD, neonColor, neonFrame, neonSign } from "./neon.js";
 
 // The Office panel's look (office-agents/main.js): its carpet and floor, its
@@ -491,6 +493,7 @@ export default class SwarmPanel extends View {
 
     this.watchHandle = null;
     this.watching = false;
+    this.approval = new Approval(focused => { this.inputFocused = focused; });
 
     if (checking()) return;
 
@@ -536,6 +539,9 @@ export default class SwarmPanel extends View {
       if (herdrWindow()?.visible === false) return;
       if (!this.isPanelShown()) return;
       if (!this.busy) this.refresh(cx, true);
+    });
+    cx.timer.every(2000, cx => {
+      if (herdrWindow()?.visible !== false && this.isPanelShown()) this.approval.poll(cx);
     });
   }
 
@@ -1729,7 +1735,8 @@ export default class SwarmPanel extends View {
               this.ghostBtn(
                 c,
                 "hdr-docs",
-                compactHdr ? "Docs" : docsCount > 0 ? `Docs ${docsCount}` : "Docs",
+                compactHdr ? officeIcon("file", c.fg) : h_flex().items_center().gap(5)
+                  .child(officeIcon("file", c.muted, 13)).child(docsCount > 0 ? `Docs ${docsCount}` : "Docs"),
                 "Worktree context & handoff Markdown files (.office-swarm/)",
                 (_e, cx) => this.openDocsDrawer(this.activeDocTab, cx),
                 this.drawer === "docs"
@@ -1741,7 +1748,7 @@ export default class SwarmPanel extends View {
               this.ghostBtn(
                 c,
                 "hdr-add-member",
-                "+",
+                officeIcon("plus", c.fg),
                 "Add heterogeneous worker / verifier",
                 (_e, cx) => this.openAddMemberDrawer("worker", cx),
                 this.drawer === "add-member"
@@ -1753,7 +1760,7 @@ export default class SwarmPanel extends View {
               this.ghostBtn(
                 c,
                 "hdr-new-swarm",
-                "New",
+                h_flex().gap(4).items_center().child(officeIcon("members", c.fg)).child("New"),
                 "Create a new heterogeneous Swarm",
                 (_e, cx) => this.openNewSwarmDrawer(cx),
                 this.drawer === "new-swarm"
@@ -1765,9 +1772,8 @@ export default class SwarmPanel extends View {
               this.ghostBtn(
                 c,
                 "hdr-clear-swarm",
-                div()
-                  .text_color(this.confirmClear?.swarmId === sw.swarm_id ? c.danger : c.dim)
-                  .child(this.confirmClear?.swarmId === sw.swarm_id ? "Clear?" : "Clear"),
+                this.confirmClear?.swarmId === sw.swarm_id
+                  ? div().text_color(c.danger).child("Clear?") : officeIcon("trash", c.muted),
                 this.confirmClear?.swarmId === sw.swarm_id
                   ? "Click again: retire workers, remove clean worktrees, archive this swarm"
                   : "Clear swarm after it is done: retire workers, remove clean worktrees, hide it from the panel",
@@ -1880,11 +1886,14 @@ export default class SwarmPanel extends View {
     const postCount = sw?.post_count ?? (this.detail?.posts?.length ?? 0);
     const activeMembersCount = members.filter(m => m.lifecycle !== "killed").length;
 
+    const width = this.width / (Number(settings()?.zoom) || 1);
     const tabItem = (id, label, count = null) => {
       const active = this.tab === id && !this.drawer;
       return v_flex()
         .id(`tab-btn-${id}`)
-        .flex_none()
+        .tooltip(label)
+        .when(width >= 410, el => el.flex_none())
+        .when(width < 410, el => el.flex_1().min_w(0))
         .cursor_pointer()
         .on_click((_e, cx) => {
           this.tab = id;
@@ -1893,29 +1902,23 @@ export default class SwarmPanel extends View {
         })
         .child(
           h_flex()
-            .h(34)
-            .px(2)
-            .gap(6)
-            .items_center()
-            .child(
-              div()
-                .text_size(13.5)
-                .font_medium()
-                .text_color(active ? neonColor(SWARM_NEON) : c.muted)
-                .hover(s => s.text_color(c.fg))
-                .child(label)
-            )
+            .h(34).px(2).gap(5).items_center().justify_center()
+            .child(officeIcon(id, active ? neonColor(SWARM_NEON) : c.muted, 15))
+            .when(width >= 410, el => el.child(
+              div().text_size(12.5).font_medium().text_color(active ? neonColor(SWARM_NEON) : c.muted)
+                .hover(s => s.text_color(c.fg)).child(label)))
             .when(count !== null, el =>
               el.child(div().text_size(12.5).text_color(c.dim).child(String(count)))
             )
         )
         // The open tab is lit: a neon tube under it, in the Swarm sign's colour.
-        .child(div().h(2).w_full().rounded(1).bg(active ? neonColor(SWARM_NEON) : c.bg));
+        .child(div().id(`tab-light-${id}`).h(2).w_full().rounded(1).bg(neonColor(SWARM_NEON))
+          .opacity(active ? 1 : 0).transition("opacity", { duration: 150, easing: "ease-out" }));
     };
 
     return h_flex()
-      .px(16)
-      .gap(20)
+      .px(12)
+      .gap(width >= 470 ? 20 : 10)
       .flex_none()
       .items_end()
       .bg(c.chrome)
@@ -1929,9 +1932,9 @@ export default class SwarmPanel extends View {
 
   renderBlockedBanner(c, members) {
     const blocked = members.filter(m => m.state === "blocked");
-    if (!blocked.length) return null;
-    const first = blocked[0];
-    return h_flex()
+    const first = this.approval.select(blocked, m => m.terminal_address);
+    if (!first) return null;
+    const header = h_flex().flex_wrap()
       .px(16)
       .py(8)
       .gap(8)
@@ -1940,7 +1943,8 @@ export default class SwarmPanel extends View {
       .bg(c.amberSoft)
       .border_b(1)
       .border_color(c.amber + "55")
-      .child(div().text_size(12).font_semibold().text_color(c.amber).child(`! ${blocked.length} member waiting for approval`))
+      .child(officeIcon("prompt", c.amber, 17))
+      .child(div().text_size(12).font_semibold().text_color(c.amber).child(`${blocked.length} waiting`))
       .child(div().flex_1().min_w(0).truncate().text_size(12).text_color(c.fg).child(`@${first.name} (${first.agent_label})`))
       .when(Boolean(first.terminal_address), el =>
         el.child(
@@ -1956,8 +1960,10 @@ export default class SwarmPanel extends View {
             .flex()
             .items_center()
             .cursor_pointer()
+            .tooltip("Inspect · Preview terminal").gap(5)
             .on_click(() => run("terminal.peek", { terminal: first.terminal_address }))
-            .child("Inspect")
+            .child(officeIcon("peek", "#0b0c0e", 14))
+            .when(this.width >= 420, el => el.child("Inspect"))
         )
       )
       .when(first.agent_key !== "human", el =>
@@ -1976,10 +1982,16 @@ export default class SwarmPanel extends View {
             .items_center()
             .cursor_pointer()
             .hover(s => s.bg(c.cardHover))
+            .tooltip("Switch Engine").gap(5)
             .on_click((_e, cx) => this.memberAction("switch", first, cx))
-            .child("Switch Engine")
+            .child(officeIcon("settings", c.fg, 14))
+            .when(this.width >= 520, el => el.child("Switch Engine"))
         )
       );
+    return v_flex().flex_none().mx(10).my(6).rounded(10).overflow_hidden().border(1)
+      .border_color(c.amber + "66").bg(c.card).child(header)
+      .child(this.approval.body({ bg: c.cardRaised, border: c.border, fg: c.fg, accent: c.amber,
+        hover: c.cardHover, muted: c.muted, ink: CARPET }).px(10).py(8));
   }
 
   // ---------------------------------------------------------------------------
@@ -2719,6 +2731,8 @@ export default class SwarmPanel extends View {
   renderMemberCard(c, m) {
     const hovered = this.hoveredMember === m.name;
     const isKilled = m.lifecycle === "killed";
+    const actionIcons = { peek: "peek", keep: "terminal", steer: "send", handoff: "file", at: "board",
+      switch: "settings", diff: "diff", revive: "refresh", kill: "trash" };
     const actionChip = (id, label, tip, fn, danger = false) =>
       div()
         .id(id)
@@ -2739,7 +2753,8 @@ export default class SwarmPanel extends View {
           cx.stop_propagation();
           fn(e, cx);
         })
-        .child(label);
+        .gap(4).child(officeIcon(actionIcons[id.split("-")[1]], danger ? c.danger : c.muted, 12))
+        .when(this.width >= 500 || danger, el => el.child(label));
 
     return v_flex()
       .id(`mem-card-${m.name}`)
@@ -4574,7 +4589,7 @@ export default class SwarmPanel extends View {
     const members = this.enrichedMembers();
     const posts = this.filteredPosts();
     const hasSwarm = Boolean(this.detail?.swarm);
-    const blockedBanner = hasSwarm ? this.renderBlockedBanner(c, members) : null;
+    const blockedBanner = this.renderBlockedBanner(c, hasSwarm ? members : []);
     const fullDrawer = ["new-swarm", "add-member", "diff", "docs"].includes(this.drawer);
     const aurora = props()?.aurora === true;
 

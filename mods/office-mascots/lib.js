@@ -125,6 +125,9 @@ const BLOCK_BACK = [7_000, 13_000];           // a used block before it holds an
 const PIPE_BACK = [6_000, 12_000];            // a pipe before its next mushroom
 const WARP_AGAIN = 6500;
 export const CROSS_WARP_AGAIN = 14_000;
+export const MIN_RESIDENTS = 2, MAX_RESIDENTS = 5;
+/** @param {() => number} rand */
+export const travelDelay = (rand) => 4500 + Math.round(rand() * 4500);
 const ITEMS = [                              // flowers a landing knocks off, `f` across the width
   { kind: "flower", f: 0.25, shelf: 1 },
   { kind: "flower", f: 0.80, shelf: 3 },
@@ -346,6 +349,8 @@ function stop(s, m, now) {
   if ((canCombat(s) || s.garden) && m.hop) m.lift = 0;
   m.hop = null;
   delete m.gardenTarget;
+  delete m.stair;
+  delete m.descending;
   if (m.warp) { m.warp = null; m.lift = 0; }
   if (!m.walk) return;
   m.x = xAt(m, now);
@@ -1248,6 +1253,8 @@ export function sendToSpot(s, toSpot, toPort, now, rand = Math.random, opts = {}
   const paneOk = Boolean(s.panePipe && s.width >= PIPE_MIN_W);
   if (!sidebarOk && !paneOk) return false;
   if (!toSpot) return false;
+  // Manual and automatic trips obey the same bounds on live windows.
+  if (s.unified && (s.list.length <= MIN_RESIDENTS || s.fullSpots?.includes(toSpot))) return false;
   const active = s.list.find((/** @type {*} */ m) => m.warp);
   if (active) {
     if (opts?.force && active.warp.phase === "stand") {
@@ -1266,16 +1273,16 @@ export function sendToSpot(s, toSpot, toPort, now, rand = Math.random, opts = {}
   const pair = force ? [] : spellPair(s, now);
   /** @type {*[]} */
   const candidates = s.list.filter((/** @type {*} */ m) =>
-    !m.held && !m.asleep && !m.fall && !m.warp && alone(s, m)
+    !m.held && !m.asleep && !m.fall && !m.warp && m.hop !== "wall" && alone(s, m)
     && (force || (!pair.includes(m) && !m.lift && !encounterRole(s, m) && !performingSignature(m, trick)
       && m.kind !== s.fieldMushroom?.kind
-      && (!m.hop || m.hop === "to"))));
-  const pick = candidates.map((/** @type {*} */ m) => {
-    const x = portStandX(m, port);
-    return { m, x, distance: Math.abs(xAt(m, now) - x) };
-  }).sort((a, b) => a.distance - b.distance)[0];
-  if (!pick) return false;
-  const { m, x, distance } = pick;
+      && (!m.hop || (!s.garden && m.hop === "to")))));
+  // Automatic trips should not keep picking the same resident by the pipe.
+  if (!candidates.length) return false;
+  const distanceToPipe = (/** @type {*} */ m) => Math.abs(xAt(m, now) - portStandX(m, port));
+  const m = s.unified && !force ? candidates[Math.floor(rand() * candidates.length)]
+    : candidates.reduce((best, next) => distanceToPipe(next) < distanceToPipe(best) ? next : best);
+  const x = portStandX(m, port), distance = Math.abs(xAt(m, now) - x);
   stop(s, m, now);
   m.lift = 0;
   const ms = Math.max(180, Math.round(distance / APPROACH * 1000));
@@ -1328,7 +1335,8 @@ export function receiveFromPipe(s, transfer, now, rand = Math.random) {
 // One of the spots this stage can pipe to (the pane reaches both neighbours).
 /** @param {*} s @param {() => number} rand */
 function pickPeer(s, rand) {
-  const peers = s.peerSpots?.length ? s.peerSpots : (s.peerSpot ? [s.peerSpot] : []);
+  const links = s.peerSpots?.length ? s.peerSpots : (s.peerSpot ? [s.peerSpot] : []);
+  const peers = s.fullSpots?.length ? links.filter((/** @type {string} */ p) => !s.fullSpots.includes(p)) : links;
   if (!peers.length) return null;
   return peers.length === 1 ? peers[0] : peers[Math.floor(rand() * peers.length)];
 }
@@ -1771,7 +1779,7 @@ function patrol(s, now, rand, visible) {
     if (m.held || m.warp || encounterRole(s, m) || now < m.hopAt) continue;
     if (m.hop === "fall") {
       m.hop = null;
-      m.hopAt = now + between(HOP_REST, rand());
+      m.hopAt = now + between(s.unified ? [250, 850] : HOP_REST, rand());
     } else {
       let distance = APPROACH * HOP_MS / 1000, ms = HOP_MS;
       const available = () => m.face === "r" ? hi(s, m) - m.x : m.x - lo(m);
@@ -1805,19 +1813,31 @@ const GARDEN_RECHARGE = 2400;
 const GARDEN_JUMP = 150;
 const GARDEN_REACH = 12;
 
+// One sidebar per view. Keep just its last geometry, not rendered elements.
+/** @param {number} w */
+function gardenGeometry(w) {
+  /** @param {number} from @param {number} to @param {number} h */
+  const shelf = (from, to, h) => ({ from: w * from, to: w * to, h });
+  const shelves = w < 180 ? [shelf(0.49, 0.69, 84)] : [
+    shelf(0.46, 0.61, 42), shelf(0.62, 0.77, 86), shelf(0.78, 0.94, 132),
+    shelf(0.54, 0.71, 178), shelf(0.10, 0.48, 224),
+  ];
+  return { width: w, shelves, crate: { x: w * 0.36, h: 112 }, pickup: Math.min(w - 44, w * 0.72) };
+}
+/** @type {ReturnType<typeof gardenGeometry> | undefined} */
+let lastGarden;
 /** @param {{width:number}} s */
 export function gardenLayout(s) {
-  const w = s.width;
-  const shelves = [{ from: w * 0.49, to: w * 0.69, h: 84 }];
-  if (w >= 240) shelves.push({ from: w * 0.72, to: w * 0.84, h: 138 });
-  return { shelves, crate: { x: w * 0.36, h: 112 }, pickup: Math.min(w - 44, w * 0.72) };
+  if (lastGarden?.width !== s.width) lastGarden = gardenGeometry(s.width);
+  return lastGarden;
 }
 
 /** @param {*} s @param {number} now */
 export function openGarden(s, now) {
   const saved = s.garden;
   s.garden = {
-    turn: 0, next: now + 800,
+    turn: 0, next: now + 800, climbAt: now + (s.spot === "agents" ? 800 : 4000),
+    strollAt: now + 1000, lastClimber: null,
     // 0: empty; a positive deadline: sprouting; -1: ready at the tray.
     mushroomAt: Number.isFinite(saved?.mushroomAt) ? saved.mushroomAt : 0,
     crateAt: Number.isFinite(saved?.crateAt) ? saved.crateAt : 0,
@@ -1902,6 +1922,31 @@ function gardenJump(s, m, now) {
   play(m, "land", now);
 }
 
+// GPUI interpolates horizontal travel while the existing hop deadlines drive
+// the two vertical halves. No per-frame position updates or separate timer.
+/** @param {*} s @param {*} m @param {number} center @param {number} now @param {number} [duration] */
+function gardenWalk(s, m, center, now, duration = 0) {
+  const x = clamp(m.x + center - mid(m), lo(m), hi(s, m));
+  const ms = duration || Math.max(180, Math.round(Math.abs(x - m.x) / APPROACH * 1000));
+  m.walk = { from: m.x, t0: now, ms };
+  m.face = x < m.x ? "l" : "r";
+  m.x = x;
+  return ms;
+}
+
+/** @param {*} s @param {*} m @param {number} now */
+function jumpStep(s, m, now) {
+  const { shelves } = gardenLayout(s);
+  m.stair += m.descending ? -1 : 1;
+  const sh = shelves[m.stair]; // -1 is the ground below the first stair.
+  const center = !sh ? s.width * 0.37 : m.stair === shelves.length - 1 ? sh.to - 14 : (sh.from + sh.to) / 2;
+  gardenWalk(s, m, center, now, HOP_MS * 2);
+  m.lift = Math.max(m.lift, sh?.h ?? 0) + 16;
+  m.hop = "rise";
+  m.hopAt = now + HOP_MS;
+  play(m, "land", now);
+}
+
 /** @param {*} s @param {*} m @param {number} now @param {() => number} rand */
 function advanceGardenHop(s, m, now, rand) {
   if (!m.hop || m.held || now < m.hopAt) return false;
@@ -1909,35 +1954,98 @@ function advanceGardenHop(s, m, now, rand) {
   switch (m.hop) {
     case "to":
       if (m.gardenTarget === "pickup") { m.hop = null; gardenPickup(s, m, now, rand); }
+      else if (m.gardenTarget === "stairs") jumpStep(s, m, now);
       else gardenJump(s, m, now);
       break;
     case "rise": {
       const { crate, shelves } = gardenLayout(s);
       const head = gardenHead(s, m), center = mid(m);
       if (m.gardenTarget === "crate" && !g.crateAt && !g.mushroomAt
-          && Math.abs(mid(m) - crate.x) <= GARDEN_REACH && m.lift + head >= crate.h - 0.01) {
+          && Math.abs(center - crate.x) <= GARDEN_REACH && m.lift + head >= crate.h - 0.01) {
         g.mushroomAt = now + GARDEN_SPROUT;
         play(m, "happy", now);
       }
-      let landing = 0;
-      for (const sh of shelves) {
-        if (m.lift >= sh.h && center >= sh.from && center <= sh.to) landing = Math.max(landing, sh.h);
-      }
-      m.lift = landing;
+      const landing = m.gardenTarget === "stairs" ? shelves[m.stair]
+        : shelves.find((sh) => center >= sh.from && center <= sh.to && m.lift >= sh.h);
+      m.lift = landing?.h ?? 0;
       m.hop = "fall";
       m.hopAt = now + HOP_MS;
       break;
     }
     case "stand":
+      if (m.gardenTarget === "stairs") {
+        const { shelves } = gardenLayout(s);
+        if (m.descending || m.stair + 1 < shelves.length) jumpStep(s, m, now);
+        else {
+          m.hop = "stroll";
+          m.hopAt = now + gardenWalk(s, m, shelves[m.stair].from + 14, now);
+          play(m, "walk", now);
+        }
+        break;
+      }
       m.hop = "fall";
       m.hopAt = now + HOP_MS;
       m.lift = 0;
       break;
+    case "stroll":
+      m.descending = true;
+      if (s.spot === "agents" && s.list.length > 1) {
+        // The 44pt strip above the list is drawn by office-agents. Keep the
+        // visitor booked here, but let that view draw it until it returns.
+        m.hop = "wall";
+        m.hopAt = now + 4600;
+        m.face = "r";
+        break;
+      }
+      // No skyline visit: walk back to the stair end of the walkway.
+      m.hop = "stand";
+      m.hopAt = now + gardenWalk(s, m, gardenLayout(s).shelves[m.stair].to - 14, now);
+      play(m, "walk", now);
+      break;
+    case "wall":
+      // Mount above the top landing before setting the transition target.
+      m.x = clamp(m.x + s.width * 0.82 - mid(m), lo(m), hi(s, m));
+      m.lift = floorHeight(s) - ART.h * mascotScale(s, m);
+      m.hop = "return";
+      m.hopAt = now + 50;
+      break;
+    case "return": {
+      const top = gardenLayout(s).shelves[m.stair];
+      gardenWalk(s, m, top.to - 14, now, HOP_MS);
+      m.lift = top.h;
+      m.hop = "fall";
+      m.hopAt = now + HOP_MS;
+      play(m, "land", now);
+      break;
+    }
     case "fall":
       m.hop = m.lift ? "stand" : null;
-      m.hopAt = now + 950;
+      m.hopAt = now + (m.gardenTarget === "stairs" ? 200 : 950);
+      if (!m.hop) {
+        if (m.descending) g.climbAt = now + between([700, 2400], rand());
+        delete m.gardenTarget;
+        delete m.stair;
+        delete m.descending;
+      }
       break;
   }
+  return true;
+}
+
+// Use existing hop/clip deadlines. A floor walker does not own the stairs
+// and never needs a per-frame timer or a second animation window.
+/** @param {*} s @param {number} now @param {() => number} rand */
+function strollGarden(s, now, rand) {
+  const g = s.garden;
+  if (!s.unified || s.quiet || now < g.strollAt || s.width < PIPE_MIN_W) return false;
+  g.strollAt = now + between([900, 1700], rand());
+  const pair = spellPair(s, now);
+  const free = s.list.filter((/** @type {*} */ m) => sceneReady(s, m) && !pair.includes(m) && !charmReady(m, now));
+  if (!free.length) return false;
+  const m = free[Math.floor(rand() * free.length)];
+  const target = mid(m) < s.width / 2 ? between([0.57, 0.85], rand()) : between([0.15, 0.43], rand());
+  gardenWalk(s, m, s.width * target, now);
+  play(m, "walk", now);
   return true;
 }
 
@@ -1949,36 +2057,47 @@ function tickGarden(s, now, rand, visible) {
   if (g.crateAt && now >= g.crateAt) { g.crateAt = 0; changed = true; }
   for (const m of [...s.list]) {
     if (m.warp) { if (advanceWarp(s, m, now)) changed = true; }
-    else if (advanceGardenHop(s, m, now, rand)) changed = true;
+    else if (m.gardenTarget === "stairs" && (!visible || s.quiet)) {
+      stop(s, m, now);
+      changed = true;
+    } else if (advanceGardenHop(s, m, now, rand)) changed = true;
   }
-  if (!s.list.length || gardenBusy(s)) return changed;
-  if (now >= s.warpAt) {
-    s.warpAt = now + CROSS_WARP_AGAIN;
-    const to = visible && pickPeer(s, rand);
-    if (to && s.list.length > 1 && sendToSpot(s, to, portalPort(to, "agents"), now, rand)) return true;
+  if (!s.list.length) return changed;
+  if (visible && now >= s.warpAt) {
+    s.warpAt = now + (s.unified ? travelDelay(rand) : CROSS_WARP_AGAIN);
+    const to = pickPeer(s, rand);
+    if (to && s.list.length > 1 && sendToSpot(s, to, portalPort(to, "agents"), now, rand)) changed = true;
   }
-  if (now < g.next) return changed;
-  g.next = now + 1600;
+  if (gardenBusy(s) || now < g.next) return (visible && strollGarden(s, now, rand)) || changed;
+  g.next = now + (s.unified ? between([750, 1300], rand()) : 1600);
+  if (!visible || s.width < PIPE_MIN_W) return changed;
   const trick = activeSignature(s, now);
   const pair = spellPair(s, now);
   // A charged mascot stays on the floor for its cast, even before a partner is ready.
   const free = s.list.filter((/** @type {*} */ m) => !pair.includes(m) && !charmReady(m, now)
     && !m.held && !m.fall && !m.asleep && !m.walk && alone(s, m) && !performingSignature(m, trick) && !surfing(s, m, now));
-  if (!visible || !free.length || s.width < PIPE_MIN_W) return changed;
+  if (!free.length) return changed;
   const eligible = g.mushroomAt === -1 ? free.filter((/** @type {*} */ m) => canCharge(m, now)) : free;
   if (!eligible.length) return changed;
-  const m = eligible[g.turn++ % eligible.length];
   const { crate, pickup, shelves } = gardenLayout(s);
-  m.gardenTarget = g.mushroomAt === -1 ? "pickup" : !g.mushroomAt && !g.crateAt ? "crate" : "shelf";
-  const sh = shelves[(g.turn - 1) % shelves.length];
-  const target = m.gardenTarget === "pickup" ? pickup : m.gardenTarget === "crate" ? crate.x : (sh.from + sh.to) / 2;
-  const x = clamp(m.x + target - mid(m), lo(m), hi(s, m));
-  const ms = Math.max(180, Math.round(Math.abs(x - m.x) / APPROACH * 1000));
-  m.walk = { from: m.x, t0: now, ms };
-  m.face = x < m.x ? "l" : "r";
-  m.x = x;
+  const climb = !s.quiet && !g.mushroomAt && now >= g.climbAt && shelves.length > 1 && floorHeight(s) >= FIELD_H - GROUND_DEPTH - 1;
+  const pool = climb && eligible.length > 1 ? eligible.filter((/** @type {*} */ m) => m.kind !== g.lastClimber) : eligible;
+  const m = pool[s.unified ? Math.floor(rand() * pool.length) : g.turn % pool.length];
+  g.turn++;
+  let target;
+  if (climb) {
+    g.lastClimber = m.kind;
+    g.climbAt = now + between([8000, 12_000], rand());
+    m.gardenTarget = "stairs";
+    m.stair = -1;
+    target = s.width * 0.37;
+  } else {
+    m.gardenTarget = g.mushroomAt === -1 ? "pickup" : !g.mushroomAt && !g.crateAt ? "crate" : "shelf";
+    const sh = shelves.length === 1 ? shelves[0] : shelves[1 + g.turn % 2];
+    target = m.gardenTarget === "pickup" ? pickup : m.gardenTarget === "crate" ? crate.x : (sh.from + sh.to) / 2;
+  }
   m.hop = "to";
-  m.hopAt = now + ms;
+  m.hopAt = now + gardenWalk(s, m, target, now);
   play(m, "walk", now);
   return true;
 }
@@ -2041,7 +2160,7 @@ export function tick(s, now, rand = Math.random, visible = true) {
       const toSpot = fillPanel ? "panel" : pickPeer(s, rand);
       const sent = toSpot && (s.list.length >= 2 || (s.list.length === 1 && rand() < 0.35))
         && sendToSpot(s, toSpot, portalPort(toSpot, s.spot ?? "pane"), now, rand);
-      s.crossWarpAt = now + (fillPanel ? 3600 : CROSS_WARP_AGAIN);
+      s.crossWarpAt = now + (fillPanel ? 3600 : s.unified ? travelDelay(rand) : CROSS_WARP_AGAIN);
       if (sent) changed = true;
     }
     changed = tickFieldMushroom(s, now, visible, rand) || changed;
@@ -2202,7 +2321,10 @@ const gardenBusy = (s) => s.list.some((/** @type {*} */ m) => m.hop || m.warp);
 /** @param {*} s @param {number} at @param {boolean} visible */
 function nextGardenAt(s, at, visible) {
   const g = s.garden;
-  if (visible && !gardenBusy(s)) at = Math.min(at, g.next, s.warpAt);
+  if (visible) {
+    at = Math.min(at, s.warpAt);
+    if (!gardenBusy(s)) at = Math.min(at, g.next);
+  }
   if (g.mushroomAt > 0) at = Math.min(at, g.mushroomAt);
   if (g.crateAt > 0) at = Math.min(at, g.crateAt);
   for (const m of s.list) {

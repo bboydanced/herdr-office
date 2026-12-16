@@ -92,6 +92,74 @@ test("no image warmup on a hidden, effects-off, empty or non-warming stage", () 
 });
 
 
+test("opening the panel redistributes a crowded terminal within 2–5 without old copies", () => {
+  const { Mascots, shared, rosterFor } = harness("pane");
+  const launcher = new Mascots();
+  shared.set("office-mascots.roster", JSON.stringify(Object.fromEntries(M.KINDS.map(k => [k, "pane"]))));
+  launcher.publish(["agents", "pane"]);
+  assert.equal(rosterFor("pane").length, 5);
+  const pane = new Mascots();
+  pane.spot = "pane";
+  pane.s = M.stage(600, Date.now(), Math.random, M.STRIP_H, rosterFor("pane"));
+  pane.s.panePipe = pane.s.unified = true;
+  const spots = ["agents", "pane", "panel"];
+  launcher.publish(spots);
+  pane.react();
+  assert.ok(spots.every(s => rosterFor(s).length >= 2 && rosterFor(s).length <= 5));
+  assert.equal(new Set(spots.flatMap(s => rosterFor(s))).size, M.KINDS.length);
+  assert.deepEqual(pane.s.list.map(m => m.kind), [...rosterFor("pane")]);
+  pane.s.list.length = 2;
+  assert.equal(M.sendToSpot(pane.s, "agents", 1, Date.now()), false, "two residents stay");
+  assert.equal(M.sendToSpot(pane.s, "agents", 1, Date.now(), Math.random, { force: true }), false, "manual travel also respects the minimum");
+});
+
+test("a simultaneous arrival that would crowd the hub returns to its original window", () => {
+  const { Mascots, shared, rosterFor } = harness();
+  const view = new Mascots(), now = Date.now();
+  shared.set("office-mascots.activeSpots", JSON.stringify(["agents", "pane", "panel"]));
+  shared.set("office-mascots.roster", JSON.stringify(Object.fromEntries(M.KINDS.map((k, i) => [k, i < 3 ? "agents" : i < 8 ? "pane" : "panel"]))));
+  view.spot = "agents";
+  view.s = M.stage(290, now, () => 0.5, 320, rosterFor("agents").slice(1));
+  view.s.warpPipes = true;
+  view.s.departures.push({ kind: M.KINDS[0], toSpot: "pane" });
+  view.schedule({ timer: { after() { return { cancel() {} }; } } });
+  assert.equal(view.s.list.length, 3);
+  assert.equal(rosterFor("pane").length, 5);
+  assert.ok(!shared.get("office-mascots.transit.pane"));
+});
+
+test("sidebar climber visits the Office Agent skyline and returns to the same roster", () => {
+  const { Mascots, shared } = harness();
+  const view = new Mascots();
+  view.spot = "agents";
+  let now = Date.now();
+  const s = view.s = M.stage(290, now, () => 0.5, 320, ["cat", "crab"]);
+  s.spot = view.spot;
+  s.bounce = s.warpPipes = true;
+  M.openGarden(s, now);
+  const cx = { timer: { after() { return { cancel() {} }; } } };
+  for (let i = 0; i < 50 && !s.list.some(m => m.hop === "wall"); i++) {
+    now = M.nextAt(s, now);
+    M.tick(s, now, () => 0.5);
+  }
+  const guest = s.list.find(m => m.hop === "wall");
+  assert.ok(guest);
+  view.schedule(cx);
+  const visit = shared.get("office-mascots.wallVisit");
+  assert.equal(visit.kind, guest.kind);
+  assert.equal(visit.until, guest.hopAt);
+  M.tick(s, visit.until, () => 0.5);
+  view.schedule(cx);
+  assert.equal(shared.get("office-mascots.wallVisit"), null);
+  assert.equal(guest.hop, "return");
+  const top = M.gardenLayout(s).shelves.at(-1);
+  assert.ok(guest.lift > top.h);
+  M.tick(s, guest.hopAt, () => 0.5);
+  assert.equal(guest.hop, "fall");
+  assert.equal(guest.lift, top.h, "first landing is the walkway, not the ground");
+  assert.equal(s.list.length, 2);
+});
+
 test("an old saved roster keeps its assignments and adds Copilot to the sidebar", () => {
   const { shared, rosterFor } = harness();
   shared.set("office-mascots.activeSpots", JSON.stringify(["agents", "pane", "panel"]));

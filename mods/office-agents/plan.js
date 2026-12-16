@@ -2,22 +2,8 @@
 // whiteboard draws. Pure (no Herdr), so node tests load it. lib.js re-exports
 // all of it.
 
-// A terminal's screen as `hc read` prints it, made safe to draw: escape
-// sequences, control and bidi characters out, tabs as spaces, trailing blanks
-// and empty lines at the end dropped; the last `n` lines, each at most `width`.
-export function screenLines(text, n = 14, width = 240) {
-  if (typeof text !== "string" || n <= 0) return [];
-  const lines = text
-    .replace(/\u001b\[[0-9;?]*[ -\/]*[@-~]/g, "")
-    .replace(/\u001b\][^\u0007\u001b]*(\u0007|\u001b\\)/g, "")
-    .replace(/\r\n?/g, "\n")
-    .replace(/\t/g, "    ")
-    .replace(/[\u0000-\u0009\u000b-\u001f\u007f-\u009f\u2028\u2029\u202a-\u202e\u2066-\u2069]/g, "")
-    .split("\n")
-    .map((line) => line.replace(/\s+$/, "").slice(0, width));
-  while (lines.length && lines[lines.length - 1] === "") lines.pop();
-  return lines.slice(-n);
-}
+import { screenLines } from "./prompts.js";
+export { screenLines };
 
 // The first non-empty line of a command's output, cleaned, for a short note.
 export function firstLine(text, max = 120) {

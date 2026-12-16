@@ -510,30 +510,8 @@ export function seatStep(panes) {
   return { 1: { from: "boss", place: "right" }, 2: { from: "last", place: "down" }, 3: { from: "boss", place: "down" } }[panes] ?? null;
 }
 
-// A screen line without a box around it.
-const bare = (line) => (typeof line === "string" ? line.replace(/^[\s│┃|╭╰╮╯─━┌└┐┘]+/, "").replace(/[\s│┃|╭╰╮╯─━┌└┐┘]+$/, "") : "");
-const OPTION = /^(?:[❯›>▶➜→]\s*)?(\d)[.)]\s+(.+)$/;
-
-// A waiting agent's question, from the end of its screen: the numbered choices
-// it offers (1. Yes / 2. ... / 3. No) and the last three lines above them. Without
-// numbered choices, its last two lines and no options.
-export function parsePrompt(lines) {
-  const shown = (lines ?? []).map(bare);
-  let end = -1;
-  for (let i = shown.length - 1; i >= 0 && i >= shown.length - 20; i--) if (OPTION.test(shown[i])) { end = i; break; }
-  if (end < 0) {
-    return { question: shown.filter((l) => /\p{L}.*\p{L}/u.test(l)).slice(-2), options: [] };
-  }
-  let start = end;
-  while (start > 0 && OPTION.test(shown[start - 1])) start--;
-  const options = shown.slice(start, end + 1).map((l) => {
-    const [, key, label] = l.match(OPTION);
-    return { key, label: label.trim().slice(0, 80) };
-  });
-  const question = shown.slice(Math.max(0, start - 8), start)
-    .filter((l) => /\p{L}|\p{N}/u.test(l)).slice(-3).map((l) => l.trim().slice(0, 160));
-  return { question, options };
-}
+import { bare } from "./prompts.js";
+export { parsePrompt } from "./prompts.js";
 
 // The boss's speech bubble: the last line on its screen that says something
 // (not the input box, its hints and mode line, or the spinner's "esc to interrupt").

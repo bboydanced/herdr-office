@@ -29,7 +29,7 @@ for (const width of [120, 230, 290]) {
   test(`garden ${width}: mascots take turns and use one fixed mushroom tray`, () => {
     const s = garden(width);
     const { crate, pickup, shelves } = M.gardenLayout(s);
-    assert.equal(shelves.length, width < 240 ? 1 : 2);
+    assert.equal(shelves.length, width < 180 ? 1 : 5);
     assert.equal(P.stagePorts(s).length, 2);
     assert.ok(crate.x > P.stagePorts(s)[0].x + P.PIPE_W / 2);
     assert.ok(pickup + 10 < P.stagePorts(s)[1].x);
@@ -66,6 +66,93 @@ for (const width of [120, 230, 290]) {
     assert.ok(pickups > 1);
   });
 }
+
+for (const width of [180, 290, 470]) {
+  test(`sidebar ${width}: climb each step, cross the walkway and come back down`, () => {
+    const s = garden(width);
+    const { shelves } = M.gardenLayout(s);
+    s.spot = "agents";
+    s.garden.climbAt = T0;
+    let now = s.garden.next;
+    M.tick(s, now, rand);
+    const actor = s.list.find(m => m.gardenTarget === "stairs");
+    assert.ok(actor);
+    const route = [...shelves, ...shelves.slice().reverse()];
+    const landed = [];
+    let crossed = false;
+    for (let i = 0; i < 90 && actor.gardenTarget === "stairs"; i++) {
+      const at = M.nextAt(s, now);
+      assert.ok(at > now, "no busy polling between transitions");
+      const phase = actor.hop;
+      M.tick(s, now = at, rand);
+      assert.ok(s.list.filter(m => m.hop).length <= 1);
+      assert.ok(actor.lift + ART.h * M.mascotScale(s, actor) <= M.floorHeight(s));
+      if (phase === "fall" && actor.hop === "stand") {
+        const sh = route[landed.length];
+        assert.ok(center(actor) >= sh.from && center(actor) <= sh.to);
+        landed.push(actor.lift);
+      }
+      if (actor.hop === "stroll") {
+        assert.ok(actor.walk.from > actor.x && actor.lift === shelves.at(-1).h);
+        crossed = true;
+      }
+    }
+    assert.deepEqual(landed, route.map(sh => sh.h));
+    assert.equal(actor.descending, undefined);
+    assert.ok(crossed && actor.lift === 0 && actor.gardenTarget !== "stairs");
+    assert.ok(s.garden.climbAt > now, "climbs are spaced apart");
+  });
+}
+
+test("live sidebar residents walk while another climbs, without a second climber", () => {
+  const s = garden(290);
+  s.spot = "agents";
+  s.unified = true;
+  M.openGarden(s, T0);
+  let now = T0, parallel = false, visited = false;
+  for (let i = 0; i < 60 && !visited; i++) {
+    const at = M.nextAt(s, now);
+    assert.ok(at > now);
+    M.tick(s, now = at, rand);
+    const climber = s.list.find(m => m.gardenTarget === "stairs");
+    assert.ok(s.list.filter(m => m.hop).length <= 1);
+    if (climber && s.list.some(m => m !== climber && m.walk)) parallel = true;
+    if (climber?.hop === "wall") visited = true;
+  }
+  assert.ok(parallel && visited);
+});
+
+test("automatic travel picks different candidates and skips full destinations", () => {
+  const choices = new Set();
+  for (const roll of [0, 0.5, 0.99]) {
+    const s = M.stage(600, T0, rand, M.STRIP_H, ["cat", "crab", "llama"]);
+    Object.assign(s, { spot: "pane", panePipe: true, rightPipe: true, unified: true, fullSpots: ["panel"] });
+    assert.equal(M.sendToSpot(s, "panel", 0, T0, rand), false);
+    assert.equal(M.sendToSpot(s, "agents", 1, T0, () => roll), true);
+    choices.add(s.list.find(m => m.warp).kind);
+  }
+  assert.equal(choices.size, 3);
+});
+
+test("sidebar stairs release the actor on hide, quiet mode or resize", () => {
+  for (const reason of ["hidden", "quiet", "resize"]) {
+    const s = garden(290);
+    s.garden.climbAt = T0;
+    M.tick(s, s.garden.next, rand);
+    const actor = s.list.find(m => m.gardenTarget === "stairs");
+    M.tick(s, actor.hopAt, rand);
+    assert.ok(actor.lift > 0);
+    const now = actor.hopAt;
+    if (reason === "resize") M.resize(s, 150, P.FIELD_H, now);
+    else {
+      s.quiet = reason === "quiet";
+      M.tick(s, now, rand, reason !== "hidden");
+    }
+    assert.equal(actor.stair, undefined);
+    assert.equal(actor.lift, 0);
+    assert.notEqual(actor.gardenTarget, "stairs");
+  }
+});
 
 test("after eating, a garden mascot keeps its charge on the ground until its partner is ready", () => {
   const s = garden(290);

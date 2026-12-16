@@ -88,11 +88,12 @@ const readStage = (spot) => { try { return JSON.parse(shared(STAGE(spot)) ?? "nu
 // crossing between them, and a call for the other side to send one over.
 const ACTIVE_SPOTS = "office-mascots.activeSpots";
 const ROSTER = "office-mascots.roster";
+const WALL_VISIT = "office-mascots.wallVisit";
 const TRANSIT = (spot) => `office-mascots.transit.${spot}`;
 const SUMMON = "office-mascots.summon";
 const DEFAULT_ROSTER = {
   crab: "agents", cat: "agents", dragon: "pane", whale: "pane", llama: "agents",
-  minimax: "pane", muse: "agents", kiro: "pane", openclaw: "pane", copilot: "agents",
+  minimax: "panel", muse: "panel", kiro: "pane", openclaw: "panel", copilot: "agents",
 };
 const readShared = (key, fallback) => { try { return JSON.parse(shared(key) ?? "null") ?? fallback; } catch { return fallback; } };
 const normalizeRoster = (raw, active = []) => {
@@ -104,6 +105,26 @@ const normalizeRoster = (raw, active = []) => {
   }
   return out;
 };
+// Choose feasible starting counts on layout changes only. With two windows
+// all ten fit at five each; with one, everyone stays in that window.
+function balancedRoster(raw, active, rand = Math.random) {
+  const roster = normalizeRoster(raw, active);
+  const spare = [];
+  const vacancies = [];
+  let left = M.KINDS.length;
+  active.forEach((spot, i) => {
+    const remaining = active.length - i - 1;
+    const low = Math.max(M.MIN_RESIDENTS, left - remaining * M.MAX_RESIDENTS);
+    const high = Math.min(M.MAX_RESIDENTS, left - remaining * M.MIN_RESIDENTS);
+    const quota = remaining ? low + Math.floor(rand() * (high - low + 1)) : left;
+    left -= quota;
+    const residents = rosterFor(spot, roster);
+    spare.push(...residents.slice(quota));
+    for (let n = residents.length; n < quota; n++) vacancies.push(spot);
+  });
+  spare.forEach((kind, i) => { roster[kind] = vacancies[i]; });
+  return roster;
+}
 const currentRoster = (active = readShared(ACTIVE_SPOTS, [])) => normalizeRoster(readShared(ROSTER, DEFAULT_ROSTER), active);
 const rosterFor = (spot, roster = currentRoster()) => M.KINDS.filter((kind) => roster[kind] === spot);
 // The mascots' pipe network: the pane is the hub, the sidebar lists and the
@@ -147,6 +168,8 @@ export default class Mascots extends View {
     if (this.spot) {
       const peers = peersOf(this.spot);
       this.s.unified = true;
+      this.s.fullSpots = [];
+      this.s.warpAt = this.s.crossWarpAt = now + M.travelDelay(Math.random);
       this.s.spot = this.spot;
       this.s.panePipe = this.spot === "pane" || this.spot === "panel";
       this.s.rightPipe = this.spot === "pane" && peers.includes("panel");
@@ -276,7 +299,7 @@ export default class Mascots extends View {
   }
 
   // Which spots are open, for the spot windows to find their peer; and the
-  // roster to start out with (two in the sidebar, two in the terminal).
+  // roster to start out with. Later changes come from individual trips.
   publish(active) {
     const sig = active.join(",");
     if (sig === this.spots) return;
@@ -284,7 +307,7 @@ export default class Mascots extends View {
     setShared(ACTIVE_SPOTS, JSON.stringify(active));
     if (active.length) {
       const prev = readShared(ROSTER, null);
-      const next = normalizeRoster(prev, active);
+      const next = balancedRoster(prev, active);
       if (JSON.stringify(prev) !== JSON.stringify(next)) setShared(ROSTER, JSON.stringify(next));
     }
   }
@@ -292,21 +315,41 @@ export default class Mascots extends View {
   // One timer, for whatever tick has to do next.
   schedule(cx, saveNow = false) {
     if (this.spot) {
+      // Hand off only on entry/exit. The wall animates locally between them.
+      if (this.spot === "agents") {
+        const visitor = this.s.list.find(m => m.hop === "wall");
+        const until = visitor?.hopAt ?? 0;
+        if (this.wallUntil !== until) {
+          this.wallUntil = until;
+          if (visitor) setShared(WALL_VISIT, { kind: visitor.kind, until });
+          else if (shared(WALL_VISIT)) setShared(WALL_VISIT, null);
+        }
+      }
       // A mascot that finished sinking left for the other spot: pass the
       // record on, so that window can send it down its own pipe.
       const gone = M.drainDepartures(this.s);
       if (gone.length) {
+        // Two sides can both head for the hub before either trip finishes.
+        // Recheck capacity at handoff, not just when the walk starts.
+        const active = readShared(ACTIVE_SPOTS, []);
+        const roster = currentRoster(active);
         const bySpot = {};
-        for (const t of gone) (bySpot[t.toSpot] ??= []).push(t);
+        for (const t of gone) {
+          if (roster[t.kind] !== this.spot) continue;
+          if (!active.includes(t.toSpot) || rosterFor(t.toSpot, roster).length >= M.MAX_RESIDENTS
+              || rosterFor(this.spot, roster).length <= M.MIN_RESIDENTS) {
+            M.receiveFromPipe(this.s, { ...t, toPort: undefined }, Date.now());
+            continue;
+          }
+          roster[t.kind] = t.toSpot;
+          (bySpot[t.toSpot] ??= []).push(t);
+        }
         for (const [toSpot, items] of Object.entries(bySpot)) {
           const queue = readShared(TRANSIT(toSpot), []);
           queue.push(...items);
           setShared(TRANSIT(toSpot), JSON.stringify(queue));
         }
-        const roster = normalizeRoster(readShared(ROSTER, DEFAULT_ROSTER), readShared(ACTIVE_SPOTS, []));
-        let dirty = false;
-        for (const t of gone) if (roster[t.kind] !== t.toSpot) { roster[t.kind] = t.toSpot; dirty = true; }
-        if (dirty) setShared(ROSTER, JSON.stringify(roster));
+        if (Object.keys(bySpot).length) setShared(ROSTER, JSON.stringify(roster));
         saveNow = true;
       }
       // `shared` wakes EVERY mod in Herdr, so throttle stage persistence to SAVE_MS
@@ -351,7 +394,9 @@ export default class Mascots extends View {
 
   tickStage(now) {
     const effects = fxOn();
-    this.s.quiet = !effects || this.quiet() || Boolean(this.press) || (agents() ?? []).some((a) => a.status === "blocked");
+    // A waiting terminal suppresses celebrations, not the sidebar's walkways.
+    this.s.quiet = !effects || this.quiet() || Boolean(this.press)
+      || (!this.s.garden && (agents() ?? []).some((a) => a.status === "blocked"));
     this.s.muteMushroomFX = !effects;
     return M.tick(this.s, now, Math.random, effects && this.shown());
   }
@@ -430,28 +475,35 @@ export default class Mascots extends View {
       this.s.rightPipe = right;
       changed = true;
     }
-    const roster = right ? currentRoster(active) : undefined;
-    const residents = right ? rosterFor("panel", roster).length : 0;
-    const paneResidents = right ? rosterFor("pane", roster).length : 0;
-    const needsMascot = right && paneResidents >= 2 && residents < (paneResidents + residents >= 3 ? 2 : 1);
+    const roster = currentRoster(active);
+    this.s.fullSpots = peers.filter(spot => rosterFor(spot, roster).length >= M.MAX_RESIDENTS);
+    const needsMascot = right && rosterFor("pane", roster).length > M.MIN_RESIDENTS
+      && rosterFor("panel", roster).length < M.MIN_RESIDENTS;
     if (needsMascot && !this.s.fillPanel) this.s.crossWarpAt = Math.min(this.s.crossWarpAt, now + 600);
     this.s.fillPanel = needsMascot;
     // Consume any mascots arriving in our dedicated directional transit queue.
-    const mine = readShared(TRANSIT(this.spot), []);
+    const queue = readShared(TRANSIT(this.spot), []);
+    const mine = queue.filter(t => roster[t.kind] === this.spot);
+    if (queue.length) setShared(TRANSIT(this.spot), "[]");
     this.incomingPorts = new Set(mine.map((t) => t.toPort ?? P.portalPort(this.spot, peers[0] ?? "pane")));
     if (mine.length) {
-      setShared(TRANSIT(this.spot), "[]");
       for (const t of mine) if (M.receiveFromPipe(this.s, t, now, Math.random)) changed = true;
-      this.attribute(mine.map((t) => t.kind));
       this.incomingPorts = new Set();
     }
     if (active.includes(this.spot)) {
       // A closed neighbour's queue and any of its mascots stranded on the way
       // are gone; normalizeRoster hands them to a spot still open.
       for (const p of prev) if (!peers.includes(p) && readShared(TRANSIT(p), []).length) setShared(TRANSIT(p), "[]");
-      // Self-heal: ensure every mascot assigned to this spot in ROSTER is present here.
-      // Arrivals may have changed the shared roster since the resident count.
-      const owned = rosterFor(this.spot, mine.length || !roster ? currentRoster(active) : roster);
+      // A newly opened panel can take residents from an already live window.
+      // Drop old copies before reclaiming so a mascot never lives in two spots.
+      const owned = rosterFor(this.spot, roster);
+      if (this.s.list.some(m => roster[m.kind] !== this.spot)) {
+        M.interruptScene(this.s, now);
+        this.s.list = this.s.list.filter(m => roster[m.kind] === this.spot);
+        for (const m of this.s.list) if (m.on && roster[m.on] !== this.spot) m.on = null;
+        if (this.press && !this.s.list.includes(this.press.m)) this.press = null;
+        changed = true;
+      }
       const missing = owned.filter((kind) => !this.s.list.some((m) => m.kind === kind));
       if (missing.length && M.reclaimMascots(this.s, missing, now, Math.random)) changed = true;
     }
@@ -461,14 +513,6 @@ export default class Mascots extends View {
       if (this.s.list.length > 0 && M.sendToSpot(this.s, summon.toSpot, summon.toPort, now, Math.random, { force: true })) changed = true;
     }
     return changed;
-  }
-
-  // Keep the shared roster in step with where each mascot now lives.
-  attribute(kinds) {
-    const roster = normalizeRoster(readShared(ROSTER, DEFAULT_ROSTER), readShared(ACTIVE_SPOTS, []));
-    let dirty = false;
-    for (const kind of kinds) if (roster[kind] !== this.spot) { roster[kind] = this.spot; dirty = true; }
-    if (dirty) setShared(ROSTER, JSON.stringify(roster));
   }
 
   down(m, e, cx) {
@@ -1029,8 +1073,12 @@ export default class Mascots extends View {
     const ready = !g.crateAt && !g.mushroomAt;
     return [
       div().id("garden-floor").absolute().left(0).right(0).top(floor).h(1).bg("#58978a").opacity(0.65),
-      ...shelves.map((sh, i) => div().id(`garden-shelf-${i}`).absolute().left(sh.from).top(floor - sh.h)
-        .w(sh.to - sh.from).h(6).rounded(2).bg("#24423f").border_t(2).border_color("#58978a")),
+      ...shelves.map((sh, i) => {
+        const walkway = shelves.length > 1 && i === shelves.length - 1;
+        return div().id(`garden-shelf-${i}`).absolute().left(sh.from).top(floor - sh.h)
+          .w(sh.to - sh.from).h(walkway ? 7 : 5).rounded(2).bg(walkway ? "#293b55" : "#24423f")
+          .border_t(2).border_color(walkway ? "#83b8df" : "#58978a");
+      }),
       div().id("garden-crate").absolute().left(crate.x - 10).top(floor - crate.h - 20).w(20).h(20)
         .flex().items_center().justify_center().rounded(3).border(1).border_color(ready ? "#fbd981" : "#53615a")
         .bg(ready ? "#604923" : "#263432").text_color(ready ? "#fff1b5" : "#a5aaa1").text_size(13).child("?"),
@@ -1169,7 +1217,7 @@ export default class Mascots extends View {
         .top(Math.max(0, M.floorHeight(this.s) - M.PROP - 3)).size(M.PROP)))
       .children(this.areaSpell())
       .children(this.signatureBadge())
-      .children(order.flatMap((m) => this.mascot(m)))
+      .children(order.flatMap((m) => m.hop === "wall" ? [] : this.mascot(m)))
       .children(this.charmEffect())
       .when(Boolean(this.s.garden), (el) => el.children(this.popEffects()))
       .when(this.s.patrol || this.s.combat, (el) => el.children(this.volleyEffect()));

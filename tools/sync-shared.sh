@@ -27,6 +27,9 @@ copy() {
 
 copy card.js menu files usage
 copy neon.js spaces tabs lobby swarm
+copy prompts.js swarm
+copy approval.js swarm
+copy icons.js swarm
 copy groups.js spaces space-new
 copy lobby.js spaces tabs menu
 copy worktrees.js spaces

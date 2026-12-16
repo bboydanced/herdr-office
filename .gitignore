@@ -18,6 +18,9 @@ __pycache__/
 /mods/office-spaces/neon.js
 /mods/office-spaces/worktrees.js
 /mods/office-swarm/neon.js
+/mods/office-swarm/prompts.js
+/mods/office-swarm/approval.js
+/mods/office-swarm/icons.js
 /mods/office-tabs/lobby.js
 /mods/office-tabs/neon.js
 /mods/office-usage/card.js

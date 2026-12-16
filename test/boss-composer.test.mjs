@@ -105,7 +105,7 @@ function composerUI() {
   const art = [];
   const Office = vm.runInNewContext(source, {
     View: class {}, STAFF_CAP: 4, appHome: () => "/app",
-    v_flex: element, h_flex: element, div: element,
+    v_flex: element, h_flex: element, div: element, officeIcon: name => ({ icon: name }),
     Textarea: { new: element }, neonFrame: () => [],
     withAlpha: x => x, oneLine: String,
     BOARD: "#17122b",
@@ -133,12 +133,14 @@ test("composer separates prompt and action, including at the 280-point minimum",
   assert.ok(compact.some(n => n.id === "boss-request"));
   assert.ok(compact.includes("Ctrl+Enter"));
   assert.ok(compact.includes("Hire Boss"));
+  assert.ok(compact.some(n => n.icon === "plus"));
   compact.find(n => n.id === "boss-assign").on_click(null, c.cx);
   assert.equal(c.submits, 1);
   assert.ok(c.render(640, "build/boss").includes("Send"));
   c.view.bossBusy = true;
   const busy = c.render(640, "build/boss");
   assert.ok(busy.includes("Sending…"));
+  assert.ok(busy.some(n => n.icon === "spinner"));
   assert.ok(!("on_click" in busy.find(n => n.id === "boss-assign")));
   assert.equal(c.submits, 1);
 });
