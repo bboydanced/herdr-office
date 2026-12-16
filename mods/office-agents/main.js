@@ -79,8 +79,8 @@ const BOSS_CAST = "office.bossCast";
 const DESK_WINDOW = "office-desk";
 const DESK_HEAD_H = 76;
 // The mascots' strip under the desk window's terminal, high enough for all
-// nine in a tower (office-mascots' STAGE_H; the window grows by it).
-const DESK_MASCOTS_H = 204;
+// ten in a tower (office-mascots' STAGE_H; the window grows by it).
+const DESK_MASCOTS_H = 224;
 // herdr-core keeps every app's shared documents here, Herdr's layout among them.
 const CORE_DOCS = ".local/state/herdr-core/default/docs.json";
 // The panel's floor: quiet carpet tiles, 912x800 points; past its bottom, its

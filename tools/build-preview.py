@@ -881,7 +881,7 @@ def _art():
 MASCOT_SCALE = 0.92
 MASCOT_ROSTER = {
     "crab": "agents", "cat": "agents", "dragon": "pane", "whale": "pane", "llama": "agents",
-    "minimax": "pane", "muse": "agents", "kiro": "pane", "openclaw": "pane",
+    "minimax": "pane", "muse": "agents", "kiro": "pane", "openclaw": "pane", "copilot": "agents",
 }
 MASCOT_PIPES = [
     {"body": "#0c6b3a", "hi": "#a8ffd4", "lip": "#14b866", "border": "#00ff88"},

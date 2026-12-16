@@ -11,7 +11,7 @@ import { ART } from "./art/assets.js";
 import { FIELD_H, GROUND_DEPTH, GROUND_PORTS, PANE_PORTAL_PORT, PIPE_MIN_W, SIDEBAR_PORTAL_PORT, WARP_MS, portalPort, portsAt, stagePorts } from "./pipes.js";
 import { aimSpell, isBossSpell, pickSpell, SPELL_NAMES, SPELLS } from "./spells.js";
 
-export const KINDS = ["crab", "cat", "dragon", "whale", "llama", "minimax", "muse", "kiro", "openclaw"];
+export const KINDS = ["crab", "cat", "dragon", "whale", "llama", "minimax", "muse", "kiro", "openclaw", "copilot"];
 export const SIGNATURES = /** @type {const} */ ({
   crab: { name: "High Five", color: "#ff9a73", reply: "happy", delay: 0 },
   cat: { name: "Catwalk", color: "#fface8", reply: "pet", delay: 240 },
@@ -22,6 +22,7 @@ export const SIGNATURES = /** @type {const} */ ({
   muse: { name: "Jolly Hello", color: "#f1d2aa", reply: "happy", delay: 360 },
   kiro: { name: "Peek-a-Boo", color: "#bc9aff", reply: "wow", delay: 720 },
   openclaw: { name: "Shell Swap", color: "#ff4d4d", reply: "happy", delay: 360 },
+  copilot: { name: "Code High-Five", color: "#c4b6ff", reply: "happy", delay: 240 },
 });
 export const GAP = 6;                         // points between two towers
 export const HOLD = 380;                      // a press held this long, still, is a pet

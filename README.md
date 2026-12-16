@@ -388,10 +388,12 @@ strings): a click sends one and presses Enter (`hc send`); an agent waiting
 for an answer refuses them. Drag the window by its header. It closes by itself
 when the terminal ends, and on a layout switch.
 
-Under the terminal, by the prompt, live **nine mascots** (`mods/office-mascots`),
-each in its model's colours: Claude (crab), Gemini (cat), Codex (robot),
+Under the terminal, by the prompt, live **ten mascots** (`mods/office-mascots`),
+each with its own look: Claude (crab), Gemini (cat), Codex (robot),
 DeepSeek (whale), a white llama (local LLM), MiniMax (pink-red octopus), Jolly
-(Muse), Kiro (moon ghost) and OpenClaw (red lobster), in pixel art.
+(Muse), Kiro (moon ghost), OpenClaw (red lobster) and GitHub Copilot
+(a violet-goggled coding cat), in pixel art. The Copilot character is original
+Office artwork, not the official GitHub mascot or GIF.
 Hover to see their names. The first
 click on an awake mascot standing alone plays its **signature trick**, with a
 coloured icon and name above it. If another mascot is nearby and free, it can
@@ -406,9 +408,10 @@ react. These tricks also rotate on their own in the background:
 - **Jolly Hello:** Jolly waves a fluffy arm, sends a heart and a neighbour cheers.
 - **Peek-a-Boo:** Kiro vanishes in a sparkle and pops back up to surprise a neighbour.
 - **Shell Swap:** OpenClaw flashes a golden shell and a neighbour cheers.
+- **Code High-Five:** the Copilot cat raises a paw and a neighbour cheers.
 
 Keep clicking for a jiggle, a puzzled `?`, a startled `!`, then a sulk. Hold one still to pet it (hearts). Drag one anywhere on the strip and drop
-it on another's head to build a tower, up to all nine; pick one out of a tower
+it on another's head to build a tower, up to all ten; pick one out of a tower
 and those on it come along, drop it beside another and that one jumps aside.
 Left alone they stroll, show off and nap now and then (a tower stays awake),
 and a poke wakes a sleeper grumpy. Their clips are animated WebP that Herdr

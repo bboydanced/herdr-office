@@ -1035,6 +1035,16 @@ for (const [kind, label] of Object.entries({ crab: "Claude", cat: "Gemini", drag
     "hidden garden: ready mushroom does not keep polling");
 }
 
+{
+  const s = M.stage(360, T0, seq(0.5), M.STAGE_H, ["copilot"]);
+  const [copilot] = s.list;
+  M.poke(s, copilot, T0, seq(0.5), true);
+  ok(SPECIES.copilot.label === "GitHub Copilot" && M.SIGNATURES.copilot.name === "Code High-Five", "Copilot uses its app label and original high-five");
+  ok(copilot.clip === "special" && M.activeSignature(s, T0)?.kind === "copilot", "Copilot first poke uses its own native signature clip");
+  for (const face of ["l", "r"])
+    ok(existsSync(join(root, `mods/office-mascots/art/copilot-idle-${face}.png`)), `copilot idle ${face} uses a static sprite`);
+}
+
 ok(SPECIES.openclaw.pal["#"] === "#ff4d4d" && SPECIES.openclaw.pal.k === "#991b1b"
   && SPECIES.openclaw.pal.c === "#00e5cc" && M.SIGNATURES.openclaw.color === SPECIES.openclaw.pal["#"],
   "OpenClaw keeps the official red, maroon, and teal accents");

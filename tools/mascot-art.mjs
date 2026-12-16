@@ -1,7 +1,8 @@
 // The mascots under the Office's desk window terminal (mods/office-mascots):
 // a crab (Claude), a cat (Gemini), a robot (Codex), a whale (DeepSeek), a
 // white llama (local LLM), a red octopus (MiniMax Code), Jolly (Muse), a
-// moon ghost (Kiro) and a lobster (OpenClaw). tools/build-mascots.mjs plays each
+// moon ghost (Kiro), a lobster (OpenClaw) and an aviator cat (GitHub Copilot).
+// tools/build-mascots.mjs plays each
 // clip into an animated WebP. After obsidian-prism's "All Four" companions
 // (github.com/RMvdesi/obsidian-prism, GPL-3.0): the idea and the reactions
 // only, none of its code or art is copied.
@@ -396,6 +397,34 @@ export const SPECIES = {
     eyes: { x: [4, 9], y: 4 }, squash: 8,
     idle: { len: 48, blink: [18, 19], flourish: [30, 31, 34, 35] },
   },
+  copilot: {
+    label: "GitHub Copilot",
+    // Original flight-cat: aviator goggles, violet scarf and one curled tail.
+    pal: { "#": "#504263", s: "#30293f", h: "#796588", f: "#f7e2c7", e: "#e899a7", p: "#ffe9d7", v: "#9b72f2", q: "#cbb2ff", c: "#80dbeb", b: "#366583" },
+    tiles: { ...gloss, L: "#ocW", D: "o#co", e: ".eh#", j: "e.h#", g: "bcbo", k: "cbob", u: "fvfq", z: ".h#s", n: "h##s" },
+    body: [
+      "..e......j....",
+      "..h######h....",
+      ".hg##c##kh....",
+      ".h#L#bb#D#h..z",
+      ".h#lffffu#s..s",
+      "..sffpffs..zs.",
+      "...vvqqvsshs..",
+      "...#n##nss....",
+    ],
+    variants: {
+      flourish: [null, null, null, null, null, "..sffpffs...zs", "...vvqqvss..s.", "...#n##nszss.."],
+      highfive: [null, null, ".hg##c##kh..q.", ".h#L#bb#D#hqvq", ".h#lffffu#s.vq", "..sffpffs..vv.", "...vvqqvssvs.."],
+    },
+    legs: {
+      stand: ["...sz..zs.....", "...ns..sn....."],
+      a: ["..sz...zs.....", "..ns...sn....."],
+      b: ["...sz...zs....", "...ns...sn...."],
+      dangle: ["....s..s......", "....n..n......"],
+    },
+    eyes: { x: [3, 8], y: 3 }, squash: 7,
+    idle: { len: 40, blink: [21, 22], flourish: [31, 32, 33] },
+  },
 };
 
 // ---- drawing ----
@@ -491,6 +520,13 @@ const SPECIAL = {
     variant: "flourish", eyes: t < 3 ? "closed" : "happy", mouth: "smile",
     fx: t >= 3 && t < 6 ? (g) => g.forEach((row) => row.fill(".")) : undefined,
     sym: t >= 3 && t < 9 ? twinkle(t, 2) : undefined,
+  })),
+  copilot: () => range(9).map((t) => ({
+    squash: t < 2, dy: [0, 0, 1, 2, 2, 1, 1, 0, 0][t],
+    eyes: t < 2 ? "closed" : t < 7 ? "happy" : "open",
+    mouth: t < 7 && t >= 2 ? "smile" : undefined,
+    variant: t >= 2 && t <= 6 ? "highfive" : undefined,
+    sym: t >= 3 && t <= 5 ? twinkle(t, 0) : undefined,
   })),
   openclaw: () => range(12).map((t) => ({
     squash: t < 2, dy: t >= 2 && t < 8 ? 1 : 0, eyes: t < 2 ? "closed" : "happy",

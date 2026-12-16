@@ -2,14 +2,15 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { test } from "node:test";
 import vm from "node:vm";
+import { KINDS } from "../mods/office-mascots/lib.js";
 
 const source = readFileSync(new URL("../mods/office-mascots/main.js", import.meta.url), "utf8");
-const script = source.replace(/^import .*;\n/gm, "").replace("export default class Mascots", "class Mascots") + "\nMascots;";
+const script = source.replace(/^import .*;\n/gm, "").replace("export default class Mascots", "class Mascots") + "\n({ Mascots, rosterFor });";
 
 function harness() {
   const images = [], shared = new Map();
   const hosts = { visible: true };
-  const KINDS = ["crab", "cat", "dragon", "whale", "llama", "minimax", "muse", "kiro", "openclaw"];
+  const S = { SPOTS: ["agents", "pane", "panel"] };
   const SPELLS = {
     "arcane-missiles": { sprite: "missile" },
     "chain-lightning": { sprite: "lightning" },
@@ -23,14 +24,14 @@ function harness() {
     });
     return proxy;
   };
-  const Mascots = vm.runInNewContext(script, {
+  const { Mascots, rosterFor } = vm.runInNewContext(script, {
     View: class {},
     div: element,
     image(path) { images.push(path); return element(); },
     shared: (key) => shared.get(key),
     appWindow: () => hosts,
     M: { KINDS, baseOf: (_s, m) => m },
-    SPELLS,
+    SPELLS, S,
   });
   const view = new Mascots();
   view.spot = "agents";
@@ -48,7 +49,7 @@ function harness() {
     view.render({});
     return images.map(p => p.split("/").at(-1));
   };
-  return { view, render, shared, hosts };
+  return { view, render, shared, hosts, rosterFor };
 }
 
 test("warmup renders only local mascots' likely first clips in their current facing", () => {
@@ -77,4 +78,17 @@ test("no image warmup on a hidden, effects-off, empty or non-warming stage", () 
   view.warm = true;
   view.s.list = [];
   assert.deepEqual(render(), []);
+});
+
+
+test("an old saved roster keeps its assignments and adds Copilot to the sidebar", () => {
+  const { shared, rosterFor } = harness();
+  shared.set("office-mascots.activeSpots", JSON.stringify(["agents", "pane", "panel"]));
+  shared.set("office-mascots.roster", JSON.stringify({ crab: "panel", kiro: "pane" }));
+  assert.ok(rosterFor("panel").includes("crab"));
+  assert.ok(rosterFor("pane").includes("kiro"));
+  assert.ok(rosterFor("agents").includes("copilot"));
+  assert.ok(!rosterFor("pane").includes("copilot"));
+  shared.set("office-mascots.activeSpots", JSON.stringify(["pane"]));
+  assert.ok(rosterFor("pane").includes("copilot"));
 });
