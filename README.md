@@ -65,16 +65,19 @@ Antigravity can continue using its own Swarm; Office does not change that setup.
 Existing Office Swarms remain visible, including those created with other
 agent engines.
 Changing swarms keeps board drafts separate, discards stale snapshots, and
-requires a new Clear confirmation for the selected swarm.
+requires a new Clear confirmation for the selected swarm. Overview groups
+Goal, Tasks, Threads and Team into separate cards. Board and Members keep
+common actions in icon toolbars with tooltips; actions such as Post, Retire
+and the final Clear confirmation keep visible labels.
 
 ## What you see
 
 All eight Office roles have distinct pixel-art cues, from the developer's mint
 headphones to the writer's plum glasses. The Boss shares the manager's look,
-with a gold-clipped checklist at work. In the Office panel the Boss's band puts
-its status, controls and request form on one full-width card, while the Boss
-itself works at its desk in the Boss tab. Spaces doors use dark inset panels with
-room-color trim, keeping the neon numbers and status lamps.
+with a gold-clipped checklist at work. In the Office panel, the Boss portrait
+identifies the full-width band for controls, progress and the request form.
+Spaces doors use dark inset panels with room-color trim, keeping the neon
+numbers and status lamps.
 
 The Office sidebar has a moonlit mint sprout. In Swarm, stepped queen and
 worker sprites carry their own silhouettes and stripes into the Hive graph
@@ -278,15 +281,14 @@ across as the panel fits. Drag its edge to widen it; the
 Office panel and the other panels each remember their own width. Top to
 bottom:
 
-1. **The header:** `▤` for a new group and the time.
-2. **The boss's office** (see below): one full-width card with the Boss's
-   status, **Space** picker, team count and **Stop** on its header row, then the
-   flow, whiteboard and request box. Pick a **Space**, and a **Lead** if the
-   space doesn't have a Boss yet. An existing Boss shows its team count, latest
-   line, whiteboard and progress:
-   `Plan` → `Hired N agents · M at work` → `Review` → `Report`. The same strip
-   appears on its space's rug. The step follows the Boss's report or is inferred
-   from the team's statuses. `▴` folds the band to one line; `▾` brings it back.
+1. **The header:** **New group** and the time.
+2. **The boss's office** (see below): a full-width band separates the Boss's
+   identity and controls from progress, the whiteboard and the request box.
+   Pick a **Space**, and a **Lead** if the space doesn't have a Boss yet.
+   An existing Boss shows its latest update, whiteboard and progress:
+   **Plan → Hire → Review → Report**. The same strip appears on its space's
+   rug. The current step stays labeled in narrow panels. Hover Hire for the
+   full team count. The chevron folds or expands the band.
    **Seasonal hats** (`mods/office-agents/season.js`): from 1 December to
    6 January, the staff at their desks and the boss wear Santa hats
    (`tools/preview-figure.mjs --hat` draws them). The palette's "Seasonal
@@ -463,20 +465,13 @@ play back on return. Agent status and **Needs you** remain independent.
 
 Only the sidebar's office sets the `agent.next` / `agent.prev` order.
 
-**The whiteboard** hangs in the boss's office once the boss has a plan or a
-team, in neon like the wall: a dark board under a `PLAN` sign, one note per
-piece of its plan (its `office.plan` label), each with the hire on it (their
-`office.piece` label, else a name ending in the piece: `developer-login` for
-`login`), edged and written in the neon of where it is: `○ To do` (grey),
-`● Hired` (violet), `● At work` and `! Needs you` (the theme's colours,
-breathing), `◐ To review` (cyan), `✓ Passed review` (green), `✓ Merged`
-(faded); hires on no piece get notes at the end. A note with a hire picks
-their desk. A piece done in a worktree (`<repo>/.worktrees/<name>`) shows its
-diff against your checkout, `+40 −5` (or how many files are not committed
-yet), and **`Accept`**: asked once more (`Merge office/<name>? ✓ ✕`), it sends
-the boss `[Office] The person accepts "<piece>" …`, your agreement to merge
-that branch with `git merge --no-ff`, remove the worktree and branch, mark the
-piece `:merged` and report.
+**The whiteboard** shows one card per piece of the Boss's plan, plus any
+hires without a piece. Each card shows the status and assigned hire; click it
+to open their desk. Longer plans scroll within the whiteboard so the request
+box stays close. A finished worktree shows its diff or uncommitted file count.
+**Accept** asks you to confirm with **Merge** or cancel. Only **Merge** sends
+the Boss your agreement to merge that branch, clean up the worktree and
+branch, mark the piece merged and report.
 
 A new request to a boss that already had a plan leaves that plan behind: the
 board keeps its notes, faint and marked **`OLD REQUEST`** (hover: the request they
@@ -619,7 +614,6 @@ another; the list marks the spaces that have a boss).
   selected Space and Lead appear above the prompt while hiring. Later requests
   reach the Boss with line breaks intact; the first one goes in its brief with
   line breaks replaced by spaces.
-  [Preview both modes](art-preview/boss-composer.png).
 - **Which request it is on** shows under the box (`On: add Google login`), from the
   boss's `office.request` label, set each time you send one, so you can come back
   later and see what the team was asked to do. The last request you sent to a space
@@ -788,9 +782,10 @@ sandbox it.
 #### Needs you
 
 Boss and Swarm show a waiting agent's question directly in the panel. Use
-`‹` / `›` to switch agents and **Inspect** for the live terminal. Click a
-numbered choice or a `y/n` shortcut to press that key. For other menus use
-`↑`, `↓`, `Enter` and `Esc`. For a text prompt, type a reply and press
+the arrow buttons beside the agent count to switch agents and **Inspect** for
+the live terminal. The keyboard controls are kept together: click a numbered
+choice or a `y/n` shortcut to press that key, or use `↑`, `↓`, `Enter` and
+`Esc` for other menus. For a text prompt, type a reply and press
 **Send** or Enter in the reply field. Switching agents clears that draft.
 
 The card polls the selected terminal every two seconds while visible and

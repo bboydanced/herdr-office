@@ -52,7 +52,7 @@ import { BOARD, NEON, neonColor, neonFrame, neonSign } from "./neon.js";
 import { lobbyTabs } from "./lobby.js";
 import { groupFolds, groupOf, loadGroups, planGroups, saveGroups } from "./groups.js";
 import { branchesBySpace, nestRows, roomCount } from "./worktrees.js";
-import { LAMP } from "./card.js";
+import { LAMP, card, line as menuLine } from "./card.js";
 import { usageBar } from "./usage.js";
 
 const JOBS_FILE = `${appHome()}/mods/office-agents/jobs.json`;
@@ -103,10 +103,9 @@ const WIDE = { deskW: 84, deskH: 70, slot: 92, label: 15, text: 11, gap: 6, pad:
 const TAPE = "#c9b48a";
 // The tube round a group of spaces (here and in Spaces).
 const GROUP_NEON = "#7fe3f0";
-// Stop, in the boss's office: a red neon tube.
+// Shared status colours for the Boss's plan and request.
 const STOP_NEON = "#ff6b5a";
-// The boss's neon: a step of its flow done; text on its dark boards, and off.
-const DONE_NEON = "#a6da95", NIGHT_TEXT = "#c3cbe6", NIGHT_OFF = "#6f7898", NIGHT_HOVER = "#241c42";
+const DONE_NEON = "#a6da95", NIGHT_TEXT = "#c3cbe6", NIGHT_OFF = "#6f7898";
 // A face (positioned absolute in its frame) that moves with its status: shaking
 // while it waits for you. Working stays still: a loop runs forever and every
 // frame repaints the whole window, and agents work most of the time.
@@ -123,17 +122,16 @@ const FLOW_TIPS = [
   "Review: reads each agent's changes and runs the check before calling it done",
   "Report: tells you what was done, and asks before anything destructive",
 ];
-// The plan board's notes, by where a piece is (planNotes): the neon each is
-// edged and written in (at work and waiting for you, the theme's colours).
+// The plan board pairs each state with an icon and a readable label.
 const NOTE = {
-  todo: { neon: "#8a93b8", mark: "○", text: "To do" },
-  hired: { neon: "#c6a0f6", mark: "●", text: "Hired" },
-  working: { neon: "#ffe27a", mark: "●", text: "At work" },
-  blocked: { neon: "#ff6b5a", mark: "!", text: "Needs you" },
-  done: { neon: "#7fe3f0", mark: "◐", text: "To review" },
-  ok: { neon: "#a6da95", mark: "✓", text: "Passed review" },
-  merged: { neon: "#8fa39a", mark: "✓", text: "Merged" },
-  skipped: { neon: "#8a93b8", mark: "–", text: "Skipped" },
+  todo: { neon: "#8a93b8", icon: "file", text: "To do" },
+  hired: { neon: "#c6a0f6", icon: "members", text: "Hired" },
+  working: { neon: "#ffe27a", icon: "play", text: "At work" },
+  blocked: { neon: "#ff6b5a", icon: "prompt", text: "Needs you" },
+  done: { neon: "#7fe3f0", icon: "peek", text: "To review" },
+  ok: { neon: "#a6da95", icon: "check", text: "Passed review" },
+  merged: { neon: "#8fa39a", icon: "branch", text: "Merged" },
+  skipped: { neon: "#8a93b8", icon: "right", text: "Skipped" },
 };
 const FAINT = new Set(["todo", "merged", "skipped"]);
 // How often a piece done in a worktree has its diff read again.
@@ -330,7 +328,7 @@ export default class Office extends View {
       this.boardNow = null; // the whiteboard in view: { boss, machine, notes }
       this.diffs = new Map(); // a hire in a worktree -> { cwd, at, branch, files, add, del, dirty } | { err }
       this.probing = false;
-      this.accepting = null; // the hire whose Accept asks "Merge?"
+      this.accepting = null; // the exact worktree whose Accept asks "Merge?"
       cx.timer.every(READ_EVERY, (cx) => this.poll(cx));
     } else {
       // The sidebar's office is always there, so it runs the hires' seating.
@@ -682,7 +680,7 @@ export default class Office extends View {
           () => this.add({ mode: "tab", space: row.space.id, machine: row.space.machine ?? null, where: row.space.name })))))
       .when(Boolean(flow), (el) => el.child(h_flex().gap(6).items_center()
         .child(div().flex_none().text_size(10).font_semibold().text_color(t.muted).child("BOSS"))
-        .child(this.flowNotes(`rug-${row.space.id}`, flow, t))))
+        .child(this.flowNotes(`rug-${row.space.id}`, flow, t, true))))
       .child(h_flex().flex_wrap().items_start().gap(this.wide ? 8 : 6)
         .children(row.tabs.map((c) => this.cubicle(room, c, roles, color, trees.get(c.tab.id) ?? null, t))))
       // Its edge a thin tube of its neon, breathing; glowing more under the
@@ -732,8 +730,8 @@ export default class Office extends View {
           .text_color("#ffffff").child(`! ${count} need${count === 1 ? "s" : ""} you`)))
         .when(status === "working", (el) => el.child(div().flex_none().text_size(10).text_color(mixHex(t.working, "#ffffff", 0.3))
           .child(`\u25cf ${count} working`)))
-        .child(this.button(`group-edit-${g.id}`, "\u270e", "Rename this group, or change its spaces", t, () => openGroupDialog(g.id)))
-        .child(this.button(`group-drop-${g.id}`, "\u00d7", "Delete the group (the spaces stay)", t, () => this.dropGroup(g.id))))
+        .child(this.button(`group-edit-${g.id}`, officeIcon("edit", t.muted, 13), "Rename this group, or change its spaces", t, () => openGroupDialog(g.id)))
+        .child(this.button(`group-drop-${g.id}`, officeIcon("close", t.muted, 13), "Delete the group (the spaces stay)", t, () => this.dropGroup(g.id))))
       .when(!g.folded, (el) => el.child(v_flex().flex_none().gap(this.wide ? 10 : 8).pl(this.wide ? 12 : 8)
         .border_l(1).border_color(withAlpha(t.muted, "2e"))
         .children(part.rows.map((row) => this.rug(row, roles, colors, trees, t)))));
@@ -919,7 +917,7 @@ export default class Office extends View {
     return div().id(id).h(20).px(7).flex().flex_none().items_center().rounded(R.control).text_size(10.5).text_color(t.muted)
       .border(1).border_color(withAlpha(t.muted, "55")).bg(withAlpha(this.bk.shade, "99"))
       .cursor_pointer().hover((s) => s.bg(t.hover).text_color(t.foreground))
-      .tooltip(tip).on_click(action).child(label);
+      .role("button").accessibility_label(tip).tooltip(tip).on_click(action).child(label);
   }
 
   // Tabs put away (tab.settle) stay off the floor; wide, they wait here and a
@@ -1038,19 +1036,32 @@ export default class Office extends View {
     });
   }
 
-  // Accept on the whiteboard: the boss is told you agree to merge that branch.
-  accept(n, cx) {
+  // A confirmation names the room, Boss, hire, piece and branch shown to the
+  // user. A refreshed diff is OK only while that same worktree is still clean.
+  mergeTarget(n, board = this.boardNow) {
+    if (!board?.boss || !n.wt || !["done", "ok"].includes(n.state)) return null;
+    const { address, cwd } = n.hire;
+    const d = this.diffs.get(address);
+    if (!d?.branch || d.cwd !== cwd || d.err || !(d.files > 0) || d.dirty !== 0) return null;
+    return { key: JSON.stringify([board.room, board.boss, address, n.piece, cwd, d.branch]), branch: d.branch };
+  }
+
+  // Accept on the whiteboard: tell only the confirmed Boss about that branch.
+  accept(confirmation, cx) {
+    if (!confirmation || confirmation !== this.accepting) return;
     this.accepting = null;
-    const boss = this.boardNow?.boss;
-    const d = this.diffs.get(n.hire.address);
-    if (!boss || !d?.branch) return;
+    const board = this.boardNow;
+    const n = board?.notes.find(note => this.mergeTarget(note, board)?.key === confirmation.key);
+    if (!n) return;
+    const { boss } = board;
+    const { branch } = confirmation;
     if (this.listNow?.find((a) => a.address === boss)?.status === "blocked") {
       return this.flash("The boss waits for your answer first", "blocked", cx, "bossNote");
     }
     cx.spawn(async (cx) => {
-      const r = await hc(["send", boss, "--", acceptMessage({ piece: n.piece, name: n.hire.name || n.hire.address, branch: d.branch, root: n.wt.root })])
+      const r = await hc(["send", boss, "--", acceptMessage({ piece: n.piece, name: n.hire.name || n.hire.address, branch, root: n.wt.root })])
         .catch((e) => ({ code: 1, stderr: String(e?.message ?? e) }));
-      if (r.code === 0) this.flash(`Sent to the boss: merge ${d.branch}`, "done", cx, "bossNote");
+      if (r.code === 0) this.flash(`Sent to the boss: merge ${branch}`, "done", cx, "bossNote");
       else this.flash(firstLine(r.stderr) || firstLine(r.stdout) || "Couldn't reach the boss", "blocked", cx, "bossNote");
       cx.notify();
     });
@@ -1066,7 +1077,7 @@ export default class Office extends View {
     return h_flex().id(id).h(26).px(6).gap(5).flex_none().items_center().rounded(6).text_size(11).text_color(t.muted)
       .border(1).border_color(withAlpha(t.muted, "55")).bg(this.bk.button)
       .cursor_pointer().hover((s) => s.bg(t.hover).text_color(t.foreground))
-      .tooltip(tip).on_click(action).child(officeIcon(icon, t.foreground, 13))
+      .role("button").accessibility_label(tip).tooltip(tip).on_click(action).child(officeIcon(icon, t.foreground, 13))
       .when(Boolean(label), el => el.child(div().min_w(0).truncate().child(label)));
   }
 
@@ -1135,10 +1146,10 @@ export default class Office extends View {
   }
 
   header(t) {
-    return h_flex().id("office-header").h(26).flex_none().px(10).gap(5).items_center().bg(t.chrome)
+    return h_flex().id("office-header").h(30).flex_none().px(10).gap(5).items_center().bg(t.chrome)
       .child(div().flex_1().min_w(0).truncate().text_size(12).font_semibold().text_color(t.foreground).child("Office"))
-      .child(this.button("office-new-group", "▤", "New group of spaces", t,
-        () => openGroupDialog("@new")))
+      .child(this.small("office-new-group", "New group", "New group of spaces", t,
+        () => openGroupDialog("@new"), "plus"))
       .child(div().flex_none().pl(4).text_size(11).text_color(t.dim).child(this.time));
   }
 
@@ -1382,6 +1393,7 @@ export default class Office extends View {
 
   foldBand(folded) {
     this.bandFolded = folded;
+    if (folded) this.accepting = null;
     localStorage.setItem("office.bossBand", folded ? "folded" : "open");
   }
 
@@ -1455,73 +1467,47 @@ export default class Office extends View {
     return bossStage(list.find((a) => a.address === addr) ?? null, list.filter((a) => hires.includes(a.address)), this.teamNow.stages?.get(addr));
   }
 
-  // The flow as four steps on a dark strip, in neon like the wall's signs:
-  // steps behind ticked in green, the one it is on lit in a tube (red while
-  // someone waits for you, amber while at it, pale when quiet; breathing while
-  // live), the rest off.
+  // One quiet progress strip in both the card and the rug. Small panels show
+  // the current step in words and keep the other labels in the tooltips.
   flowNotes(id, f, t, compact = false) {
-    const labels = [
-      "Plan",
-      f.hired
-        ? (compact ? `${f.busy}/${STAFF_CAP} busy` : `Hired ${f.hired} agent${f.hired === 1 ? "" : "s"}${f.busy ? ` · ${f.busy} at work` : ""}`)
-        : `Hire ≤${STAFF_CAP}`,
-      "Review",
-      "Report",
-    ];
     const finished = !f.live && f.stage === "report";
-    const over = f.busy > STAFF_CAP;
-    return h_flex().id(`flow-${id}`).flex_none().flex_wrap().min_h(22).px(3).py(2).gap(3).items_center().rounded(R.control)
-      .bg(withAlpha(BOARD, "cc"))
-      .children(labels.map((text, i) => {
+    const steps = [["file", "Plan"], ["members", f.hired ? `Hire ${f.hired}` : "Hire"], ["peek", "Review"], ["board", "Report"]];
+    return h_flex().id(`flow-${id}`).min_w(0).flex_wrap().min_h(26).p(2).gap(3).items_center().rounded(R.card)
+      .bg(this.bk.button)
+      .children(steps.map(([icon, label], i) => {
         const past = i < f.step || (finished && i === f.step);
-        const now = i === f.step && !finished;
-        const tube = f.blocked || over ? t.blocked : f.live ? t.accent : NIGHT_TEXT;
-        return div().id(`flow-${id}-${i}`).relative().h(18).px(6).flex().flex_none().items_center().gap(3).rounded(R.tag)
-          .text_size(10).font_semibold().text_color(now ? neonColor(tube) : past ? neonColor(DONE_NEON) : NIGHT_OFF)
-          .when(now, (el) => el.bg(withAlpha(neonColor(tube), "1f"))
-            .children(neonFrame(`flow-${id}-${i}-neon`, tube, R.tag, { breathe: f.live, alpha: "cc" })))
-          .tooltip(FLOW_TIPS[i])
-          .child(past ? `✓ ${text}` : now && f.live ? `${text}…` : text);
+        const current = i === f.step;
+        const tone = current && (f.blocked || f.busy > STAFF_CAP) ? t.blocked : past ? t.done : current ? t.accent : t.muted;
+        const tip = i === 1 ? `${FLOW_TIPS[i]}\n${f.hired} hired · ${f.busy} active` : FLOW_TIPS[i];
+        return h_flex().id(`flow-${id}-${i}`).h(22).px(5).gap(4).flex_none().items_center().rounded(R.control)
+          .role("label").accessibility_label(tip).text_size(10.5).font_semibold().text_color(tone).tooltip(tip)
+          .when(current, el => el.bg(withAlpha(tone, "21")))
+          .child(officeIcon(past ? "check" : icon, tone, 13))
+          .when(!compact || current, el => el.child(label));
       }));
   }
 
-  // A dropdown in the boss's office, in neon like the wall's signs: the trigger
-  // a lit sign, its tube, its words and a glow on its board in `color` (all
-  // brighter and breathing while open), `h` high; open, a dark card in the same
-  // tube, `title` a small neon sign on it, one line per option, the picked one
-  // lit in the colour and ticked.
-  picker(id, t, value, tip, options, onPick, { title, color = GROUP_NEON, maxW = 170, h = 26 }) {
+  // Use the same popover card and menu rows as the other Office controls.
+  picker(id, t, value, tip, options, onPick, { title, color = GROUP_NEON, maxW = 170 }) {
     const open = this.picking === id;
-    const lit = neonColor(color);
-    const trigger = h_flex().id(`pick-${id}`).relative().h(h).px(9).gap(6).flex_none().max_w(maxW).items_center().rounded(R.control)
-      .text_size(11.5).font_semibold().text_color(lit).bg(withAlpha(BOARD, "f2"))
-      .cursor_pointer().hover((s) => s.bg(NIGHT_HOVER)).tooltip(tip)
-      .child(div().absolute().top(0).left(0).right(0).bottom(0).rounded(R.control).bg(withAlpha(lit, open ? "2e" : "17")))
-      .children(neonFrame(`pick-${id}-neon`, color, R.control, { breathe: open, alpha: open ? "ff" : "d9" }))
+    const trigger = h_flex().id(`pick-${id}`).h(26).px(7).gap(5).flex_none().max_w(maxW).items_center().rounded(R.card)
+      .bg(this.bk.button).border(1).border_color(open ? color : t.border)
+      .text_size(11.5).font_semibold().text_color(t.foreground)
+      .role("button").accessibility_label(tip).cursor_pointer().hover(s => s.bg(t.hover)).tooltip(tip)
       .child(h_flex().min_w(0).gap(5).items_center().children(value))
-      .child(svg(`mods/office-chrome/chevron-${open ? "right" : "down"}.svg`).size(10).flex_none().text_color(lit));
-    const card = v_flex().id(`pick-${id}-card`).relative().w(240).flex_none().pt(8).pb(5).rounded(R.card).bg(BOARD)
-      .child(dropShadow(R.card))
-      .children(neonFrame(`pick-${id}-card-neon`, color, R.card, { breathe: false, alpha: "b3" }))
-      .child(h_flex().flex_none().px(10).pb(6).child(neonSign(`pick-${id}-title`, title, color, 2)))
-      .child(v_flex().id(`pick-${id}-list`).max_h(264).px(5).gap(1).overflow_y_scrollbar()
-        .children(options.map((o) => h_flex().id(`pick-${id}-${o.key}`).relative().h(28).flex_none().px(10).gap(8).items_center()
-          .rounded(R.control).text_size(12).text_color(o.on ? "#ffffff" : NIGHT_TEXT).cursor_pointer()
-          .when(o.on, (el) => el.bg(withAlpha(lit, "24")).child(div().absolute().left(0).top(6).bottom(6).w(2).rounded(1).bg(lit)))
-          .hover((s) => s.bg(o.on ? withAlpha(lit, "33") : NIGHT_HOVER))
-          .on_click((_e, cx) => { this.picking = null; onPick(o.key); cx.notify(); })
-          .children(o.label)
-          .child(div().w(12).flex_none().text_size(11).font_bold().text_color(lit).child(o.on ? "✓" : "")))));
+      .child(officeIcon(open ? "up" : "down", t.muted, 12));
+    const rows = v_flex().id(`pick-${id}-list`).max_h(264).overflow_y_scrollbar()
+      .children(options.map(o => menuLine(h_flex().id(`pick-${id}-${o.key}`), { on: o.on })
+        .on_click((_e, cx) => { this.picking = null; onPick(o.key); cx.notify(); })
+        .children(o.label)
+        .when(o.on, el => el.child(officeIcon("check", t.accent, 13)))));
     return Popover.new(`picker-${id}`).anchor("top_left").open(open)
       .on_open_change((on, cx) => { this.picking = on ? id : null; cx.notify(); })
-      .trigger(trigger).content(card);
+      .trigger(trigger).content(div().w(240).child(card(`pick-${id}-card`, title, [rows])));
   }
 
-  // The boss's plan board (the whiteboard), in neon: a dark board under a
-  // PLAN sign, its plan (office.plan) a note per piece, each edged and written
-  // in the neon of where it is (breathing at work and while it waits for you);
-  // a note with a hire picks its desk. A piece done in a
-  // worktree shows its diff, and Accept (asked twice) tells the boss to merge it.
+  // A piece picks its hire's desk. Worktrees still need explicit confirmation
+  // before the Boss gets a merge request. Long plans scroll inside the card.
   board(t, bossAddr, room, list, team, noteW = 132) {
     const hires = (team.bosses.get(bossAddr)?.staff ?? []).map((address) => ({
       address,
@@ -1533,16 +1519,17 @@ export default class Office extends View {
     }));
     const plan = team.plans?.get(bossAddr) ?? "";
     const notes = planNotes(plan, hires).map((n) => ({ ...n, wt: n.hire ? worktreeOf(n.hire.cwd) : null }));
-    this.boardNow = { boss: bossAddr, machine: room.machine ?? null, notes };
+    this.boardNow = { boss: bossAddr, room: room.id, machine: room.machine ?? null, notes };
+    if (this.accepting && !notes.some(n => this.mergeTarget(n)?.key === this.accepting.key)) this.accepting = null;
     if (!notes.length) return null;
     // A request sent after this plan was written leaves it behind: it is still on
     // the board, faint, labelled with the request it was for (planAge).
     const age = planAge({ plan, mark: this.boards[bossAddr] });
     const request = team.requests?.get(bossAddr) ?? "";
     const passed = notes.filter((n) => n.state === "ok" || n.state === "merged").length;
-    const chip = (id, text, color, tip, action) => div().id(id).h(14).px(4).flex().flex_none().items_center().rounded(R.tag)
-      .bg(withAlpha(neonColor(color), "26")).border(1).border_color(withAlpha(neonColor(color), "b3"))
-      .text_size(9.5).font_bold().text_color(neonColor(color)).cursor_pointer().hover((s) => s.bg(withAlpha(neonColor(color), "40"))).tooltip(tip)
+    const chip = (id, text, color, tip, action) => h_flex().id(id).h(20).px(6).flex_none().items_center().rounded(R.control)
+      .bg(withAlpha(color, "22")).border(1).border_color(withAlpha(color, "66"))
+      .role("button").accessibility_label(tip).text_size(10).font_semibold().text_color(color).cursor_pointer().hover(s => s.bg(withAlpha(color, "38"))).tooltip(tip)
       .on_mouse_down("left", (_e, cx) => { cx.stop_propagation(); action(cx); cx.notify(); })
       .child(text);
     const note = (n, i) => {
@@ -1550,44 +1537,51 @@ export default class Office extends View {
       const who = n.hire?.name || "";
       const ready = n.wt && (n.state === "done" || n.state === "ok") ? this.diffs.get(n.hire.address) : null;
       const diff = ready && ready.cwd === n.hire.cwd && !ready.err ? ready : null;
-      const can = diff && diff.files > 0 && diff.dirty === 0;
+      const target = this.mergeTarget(n);
+      const c = { working: t.working, blocked: t.blocked }[n.state] ?? look.neon;
+      const lit = neonColor(c);
       let foot;
-      if (can && this.accepting === n.hire.address) {
-        foot = [div().flex_1().min_w(0).truncate().child(`Merge ${diff.branch}?`),
-          chip(`wb-${i}-yes`, "✓", DONE_NEON, `Tell the boss to merge ${diff.branch}`, (cx) => this.accept(n, cx)),
-          chip(`wb-${i}-no`, "✕", NIGHT_OFF, "Not yet", () => { this.accepting = null; })];
+      const confirmation = this.accepting;
+      if (target && confirmation?.key === target.key) {
+        foot = [div().flex_1().min_w(0).truncate().tooltip(target.branch).child(target.branch),
+          chip(`wb-${i}-yes`, "Merge", DONE_NEON, `Tell the boss to merge ${target.branch}`, cx => this.accept(confirmation, cx)),
+          chip(`wb-${i}-no`, officeIcon("close", NIGHT_TEXT, 12), NIGHT_TEXT, "Cancel merge", () => {
+            if (this.accepting === confirmation) this.accepting = null;
+          })];
       } else if (diff) {
-        foot = [div().flex_none().text_color(neonColor(DONE_NEON)).child(`+${diff.add}`), div().flex_none().text_color(neonColor(STOP_NEON)).child(`−${diff.del}`),
+        foot = [div().min_w(0).truncate().text_color(DONE_NEON).child(`+${diff.add}`), div().min_w(0).truncate().text_color(STOP_NEON).child(`−${diff.del}`),
           div().flex_1().min_w(0).truncate().child(diff.dirty ? `${diff.dirty} not committed` : diff.files ? "" : "no changes"),
-          ...(can ? [chip(`wb-${i}-accept`, "Accept", GROUP_NEON, `Accept: the boss merges ${diff.branch} (asks once more)`, () => { this.accepting = n.hire.address; })] : [])];
+          ...(target ? [chip(`wb-${i}-accept`, "Accept", GROUP_NEON, `Accept: the boss merges ${target.branch} (asks once more)`, () => {
+            if (this.boardNow?.notes.some(note => this.mergeTarget(note)?.key === target.key)) this.accepting = target;
+          })] : [])];
       } else {
-        foot = [div().flex_none().child(`${look.mark} ${look.text}`), div().flex_1().min_w(0).truncate().text_color(NIGHT_TEXT).child(who)];
+        foot = [officeIcon(look.icon, lit, 12), div().flex_none().child(look.text), div().flex_1().min_w(0).truncate().text_color(NIGHT_TEXT).child(who)];
       }
       const tip = [n.piece, `${look.text}${who ? ` · ${who}` : ""}`, n.hire?.task && n.hire.task !== n.piece ? n.hire.task : "",
         diff ? `${diff.branch}: ${diff.files} file${diff.files === 1 ? "" : "s"}, +${diff.add} −${diff.del}${diff.dirty ? `, ${diff.dirty} not committed` : ""}` : "",
         n.hire ? "Click: their desk" : "Nobody on it yet"].filter(Boolean).join("\n");
-      const c = { working: t.working, blocked: t.blocked }[n.state] ?? look.neon;
-      const lit = neonColor(c);
-      return v_flex().id(`wb-${i}`).relative().w(noteW).h(40).flex_none().py(3).pl(8).pr(6).gap(1).rounded(R.tag)
+      return v_flex().id(`wb-${i}`).w(noteW).h(44).flex_none().py(3).px(7).gap(1).rounded(R.card)
         .bg(withAlpha(lit, "10")).border(1).border_color(withAlpha(lit, FAINT.has(n.state) ? "33" : "66"))
-        .child(div().absolute().left(0).top(4).bottom(4).w(2).rounded(1).bg(lit))
-        .when(n.state === "merged" || n.state === "skipped", (el) => el.opacity(0.7))
+        .when(n.state === "merged" || n.state === "skipped", el => el.opacity(0.7))
         .tooltip(tip)
-        .when(Boolean(n.hire), (el) => el.cursor_pointer().hover((s) => s.bg(withAlpha(lit, "1c"))).on_click((_e, cx) => this.pick(n.hire.address, cx)))
-        .child(div().min_w(0).truncate().text_size(10.5).font_semibold().text_color("#eef1ff").child(n.piece))
-        .child(h_flex().h(15).gap(4).items_center().text_size(10).text_color(lit).children(foot));
+        .when(Boolean(n.hire), el => el.cursor_pointer().hover(s => s.bg(withAlpha(lit, "1c"))).on_click((_e, cx) => this.pick(n.hire.address, cx)))
+        .child(div().min_w(0).truncate().text_size(11).font_semibold().text_color("#eef1ff").child(n.piece))
+        .child(h_flex().h(20).gap(4).items_center().text_size(10).text_color(lit).children(foot));
     };
     const gold = neonColor(NOTE.working.neon);
-    return v_flex().id("whiteboard").relative().flex_none().p(6).gap(5).rounded(R.card).bg(withAlpha(BOARD, "e6"))
+    return v_flex().id("whiteboard").flex_none().min_w(0).p(6).gap(5).rounded(R.room).bg(BOARD)
       .border(1).border_color(withAlpha(GROUP_NEON, "4d"))
-      .child(h_flex().min_h(16).gap(6).items_center()
-        .child(neonSign("whiteboard-sign", "PLAN", GROUP_NEON, 2))
-        .when(age.stale, (el) => el.child(div().flex_none().px(4).rounded(R.tag).border(1).border_color(withAlpha(gold, "99")).text_color(gold)
+      .child(h_flex().min_h(16).gap(5).items_center().text_size(10.5).text_color(NIGHT_TEXT)
+        .child(officeIcon("overview", GROUP_NEON, 14))
+        .child(div().font_semibold().child("Plan"))
+        .when(age.stale, el => el.child(div().flex_none().px(4).rounded(R.tag).bg(withAlpha(gold, "21")).text_color(gold)
           .tooltip(`Sent after this plan: the boss has not written its new one yet.\nThat plan was for: ${age.previous || "an earlier request"}`).child("OLD REQUEST")))
-        .child(div().flex_1().min_w(0).truncate().text_size(10).text_color(NIGHT_TEXT)
-          .when(Boolean(request), (el) => el.tooltip(`The request the boss works on: ${request}`).child(`for: ${request} · `))
-          .child(`${passed}/${notes.length} passed review`)))
-      .child(h_flex().flex_wrap().gap(6).children(notes.map((n, i) => note(n, i))).when(age.stale, (el) => el.opacity(0.55)));
+        .child(div().flex_1().min_w(0).truncate()
+          .when(Boolean(request) && !age.stale, el => el.tooltip(request).child(request)))
+        .child(div().flex_none().tooltip(`${passed}/${notes.length} passed review`)
+          .child(`${passed}/${notes.length}${age.stale ? "" : " passed"}`)))
+      .child(v_flex().id(`plan-notes-${bossAddr}`).max_h(94).overflow_y_scrollbar()
+        .child(h_flex().flex_none().flex_wrap().gap(6).children(notes.map(note)).when(age.stale, el => el.opacity(0.55))));
   }
 
   // A thumbs-up only when the selected room actually finishes. Keep snapshots
@@ -1637,7 +1631,7 @@ export default class Office extends View {
             .child(this.bossBusy ? (bossAddr ? "Sending…" : "Hiring…") : action))))
       .when(empty && Boolean(request), (el) => el
         .child(h_flex().px(2).gap(5).items_center()
-          .child(div().size(4).flex_none().rounded(2).bg(GROUP_NEON))
+          .child(officeIcon("file", GROUP_NEON, 12))
           .child(div().flex_1().min_w(0).truncate().text_size(10).text_color(NIGHT_TEXT)
             .tooltip(`The request the boss works on: ${request}`).child(`On: ${request}`))))
       .when(empty && !request && Boolean(remembered), (el) => el
@@ -1655,14 +1649,15 @@ export default class Office extends View {
             .flex().items_center().gap(4).child(officeIcon("undo", t.accent, 12)).child("Use it"))));
   }
 
-  // Pixel Boss in its own tile. Space, lead, live progress and composer use a
-  // solid backing beside it, not a wallpaper underneath. Folded: face and line.
+  // Keep Boss identity, progress and assignment on one plain, full-width
+  // card. Folded: portrait and latest line, with Stop still actionable.
   /** @param {import("gpui-kit").Context} cx */
   bossBand(t, sp, list, team, width, cx) {
     this.boardNow = null;
     const room = this.room(sp);
     const bosses = this.bosses();
     const bossAddr = room ? bosses[room.id] ?? null : null;
+    if (!bossAddr || this.bandFolded) this.accepting = null;
     const boss = bossAddr ? list.find((a) => a.address === bossAddr) ?? null : null;
     const hires = bossAddr ? team.bosses.get(bossAddr)?.staff ?? [] : [];
     const crew = list.filter((a) => hires.includes(a.address));
@@ -1695,27 +1690,32 @@ export default class Office extends View {
       if (this.bandFolded) { this.foldBand(false); cx.notify(); }
       this.bossInput.focus();
     };
-    const fold = div().id("boss-fold").size(20).flex().flex_none().items_center().justify_center().rounded(R.control).bg(withAlpha(this.bk.shade, "cc"))
+    const foldTip = this.bandFolded ? "Show the boss" : "Fold the boss away";
+    const fold = div().id("boss-fold").size(24).flex().flex_none().items_center().justify_center().rounded(R.control).bg(withAlpha(this.bk.shade, "cc"))
       .text_size(11).text_color(t.dim).cursor_pointer().hover((s) => s.text_color(t.foreground))
-      .tooltip(this.bandFolded ? "Show the boss" : "Fold the boss away")
+      .role("button").accessibility_label(foldTip).tooltip(foldTip)
       .on_click((_e, cx) => { this.foldBand(!this.bandFolded); cx.notify(); })
       .child(officeIcon(this.bandFolded ? "down" : "up", t.foreground, 13));
     // Stop, in the band and when it is folded: whoever is typing, the boss and
     // its hires. Only while there is something to stop.
-    const stopButton = stoppable.length ? div().id("boss-stop").relative().h(22).px(8).flex().flex_none().items_center().gap(4).rounded(R.control)
-      .text_size(10.5).font_bold().text_color("#ffd9d2").bg(withAlpha(BOARD, "e6"))
-      .children(neonFrame("boss-stop-neon", STOP_NEON, R.control, { breathe: false, alpha: "cc" }))
+    const hireStops = stoppable.length - Number(bossStoppable);
+    const targets = [bossStoppable && "the boss", hireStops && `${hireStops} ${hireStops === 1 ? "hire" : "hires"}`].filter(Boolean);
+    const stopTip = `Stop ${targets.join(" and ")}`;
+    const stopButton = stoppable.length ? h_flex().id("boss-stop").h(26).px(7).flex_none().items_center().gap(4).rounded(R.card)
+      .text_size(11).font_semibold().text_color("#ffd9d2").bg("#381e2c")
+      .border(1).border_color(withAlpha(STOP_NEON, "66"))
       .cursor_pointer().hover((s) => s.bg("#3a1630"))
-      .tooltip(`Stop ${stoppable.length === 1 ? "the one at work" : `${stoppable.length} at work`} (hc interrupt): the boss${stoppable.length > 1 || stoppable[0] !== bossAddr ? " and its hires" : ""}`)
+      .role("button").accessibility_label(stopTip).tooltip(stopTip)
       .on_click((_e, cx) => this.stop(stoppable, cx))
       .child(officeIcon(this.stopping ? "spinner" : "stop", "#ffd9d2", 12))
       .child(this.stopping ? "Stopping…" : "Stop") : null;
     if (this.bandFolded) {
       return h_flex().id("boss-band").h(BAND_FOLDED_H).flex_none().px(10).gap(8).items_center().bg(this.bk.panel).border_b(1).border_color(this.bk.edge)
-        .child(div().id("boss").size(24).flex_none().border(1).border_color(t[state] ?? t.dim).bg(t.raised).cursor_pointer().tooltip(tip).on_click(onBoss)
+        .child(div().id("boss").size(24).flex_none().border(1).border_color(t[state] ?? t.dim).bg(t.raised)
+          .cursor_pointer().role("button").accessibility_label(tip).tooltip(tip).on_click(onBoss)
           .child(image(portraitPath("manager")).size(22)))
         .child(div().flex_1().min_w(0).truncate().text_size(11.5).text_color(lineColor).child(line))
-        .when(Boolean(crewText), (el) => el.child(div().flex_none().text_size(10.5).text_color(over ? t.blocked : t.dim).child(crewText)))
+        .when(Boolean(crewText) && width >= 480, el => el.child(div().max_w(150).truncate().text_size(10.5).text_color(over ? t.blocked : t.dim).tooltip(crewText).child(crewText)))
         .when(Boolean(stopButton), (el) => el.child(stopButton))
         .child(fold);
     }
@@ -1724,70 +1724,73 @@ export default class Office extends View {
     const colors = shared("space.colors") ?? {};
     const swatch = (s) => div().size(8).flex_none().bg(spaceColor(t, colors, s.id));
     const roomName = (s) => div().min_w(0).truncate().child(s.name);
-    const compact = width < 480;
-    const wide = width >= 560;
-    const showStatus = width >= 480;
-    const showSpaceLabel = width >= 420;
-    // Width inside the full-width controls card, after the band and card padding/border.
-    const inner = width - 2 * BOSS_INSET - 22;
-    const label = (text) => div().w(36).flex_none().text_size(10).font_semibold().text_color(t.muted).child(text);
-    // Identity, Space, team pill, Stop and fold share one row; the picker gives up width first.
-    const stopW = stoppable.length ? 72 : 0;
-    const pillW = wide && crewText ? 104 : 0;
-    const identityW = showStatus ? 100 : 46;
-    const labelW = showSpaceLabel ? 36 : 0;
-    const roomsMaxW = Math.max(64, Math.min(240, inner - identityW - labelW - stopW - pillW - 56));
-    const rooms = room ? this.picker("room", t, [swatch(room), roomName(room)], `Requests go to ${room.name}`,
+    // Reserve the real header widths (including the parent panel inset).
+    // At narrow widths the Lead / Stop control lives on an existing second row.
+    const inner = width - 2 * BOSS_INSET - 22 - 10;
+    const inlineLead = !bossAddr && width >= 520;
+    const inlineStop = Boolean(stopButton) && width >= 380;
+    const showCrew = Boolean(crewText) && width >= 560;
+    const extras = (inlineLead ? 180 + 6 : 0) + (inlineStop ? 100 + 6 : 0) + (showCrew ? 104 + 6 : 0);
+    const roomsMaxW = Math.min(240, inner - 82 - 24 - 3 * 6 - extras);
+    const label = text => div().flex_none().text_size(10.5).font_semibold().text_color(t.muted).child(text);
+    const rooms = room ? this.picker("room", t, [...(roomsMaxW >= 154 ? [label("Space")] : []), swatch(room), roomName(room)], `Requests go to ${room.name}`,
       sp.map((s) => ({ key: s.id, on: s.id === room.id,
         label: [swatch(s), div().flex_1().min_w(0).truncate().child(s.name),
           div().flex_none().px(4).rounded(R.tag).text_size(9.5).font_bold()
             .when(Boolean(bosses[s.id]), (el) => el.border(1).border_color(withAlpha(neonColor(NEON), "99")).text_color(neonColor(NEON)))
             .when(!bosses[s.id], (el) => el.text_color(NIGHT_OFF)).child(bosses[s.id] ? "BOSS" : "no boss")] })),
-      (id) => { this.bossRoom = id; localStorage.setItem("office.bossRoom", id); }, { title: "SPACES", color: spaceColor(t, colors, room.id), maxW: roomsMaxW }) : null;
+      (id) => {
+        if (this.bossRoom !== id) this.accepting = null;
+        this.bossRoom = id;
+        localStorage.setItem("office.bossRoom", id);
+      }, { title: "SPACES", color: spaceColor(t, colors, room.id), maxW: roomsMaxW }) : null;
     // Who leads a new team: only while the space has no boss.
     const agentsPick = bossAddr || !room ? null
       : known === undefined ? div().flex_none().text_size(10.5).text_color(t.dim).child("Looking for agents…")
       : !known.length ? div().flex_none().text_size(10.5).text_color(t.blocked).child("No agent installed")
-      : this.picker("agent", t, [programIcon(pick, t, 13), div().min_w(0).truncate().child(pick.name)], "The agent that leads the team (the orchestrator)",
+      : this.picker("agent", t, [label("Lead"), programIcon(pick, t, 13), div().min_w(0).truncate().child(pick.name)], "The agent that leads the team (the orchestrator)",
         known.map((k) => ({ key: k.key, on: k.key === pick.key,
           label: [programIcon(k, t, 14), div().flex_1().min_w(0).truncate().child(k.name),
             ...(k.key === DEFAULT_BOSS ? [div().flex_none().text_size(10).text_color(t.dim).child("default")] : [])] })),
-        (key) => { this.bossPick = key; localStorage.setItem("office.bossAgent", key); }, { title: "ORCHESTRATOR", color: NEON, maxW: Math.max(72, Math.min(170, inner - 52)), h: 24 });
+        (key) => { this.bossPick = key; localStorage.setItem("office.bossAgent", key); }, { title: "ORCHESTRATOR", color: NEON, maxW: 180 });
     const flow = bossAddr ? this.bossFlow(room.id) : null;
-    const boardInner = Math.max(110, inner - 14);
-    const cols = Math.max(1, Math.floor((boardInner + 6) / 138));
-    const noteW = Math.max(110, Math.floor((boardInner - (cols - 1) * 6) / cols));
+    const boardInner = inner - 14 - 6; // card padding, border and scrollbar
+    const cols = Math.max(1, Math.floor((boardInner + 6) / 150));
+    const noteW = Math.floor((boardInner - (cols - 1) * 6) / cols);
     const board = bossAddr ? this.board(t, bossAddr, room, list, team, noteW) : null;
     const stateColor = t[state] ?? t.dim;
     const stateText = { working: "Working", blocked: "Waiting", done: "Done" }[state] ?? "Idle";
     const lineTone = this.bossNote ? t[this.bossNote.tone] ?? t.foreground : bossAddr ? stateColor : t.dim;
-    const teamPill = crewText ? h_flex().h(22).px(7).flex_none().items_center().gap(5).rounded(R.tag)
-      .bg(withAlpha(BOARD, "cc")).text_size(10.5).text_color(over ? t.blocked : NIGHT_TEXT).tooltip(crewText)
-      .child(div().size(6).flex_none().rounded(3).bg(over ? t.blocked : busy ? t.working : t.dim))
-      .child(`${busy}/${STAFF_CAP} working`) : null;
+    const portrait = h_flex().id("boss").w(82).h(30).gap(6).flex_none().items_center()
+      .role("button").accessibility_label(tip).cursor_pointer().tooltip(tip).on_click(onBoss)
+      .child(div().size(26).flex_none().rounded(R.card).overflow_hidden().border(1).border_color(stateColor).bg(t.raised)
+        .child(image(portraitPath("manager")).size(24)))
+      .child(v_flex().min_w(0)
+        .child(div().text_size(11).font_bold().text_color(t.foreground).child("BOSS"))
+        .when(Boolean(bossAddr), el => el.child(div().truncate().text_size(10).text_color(stateColor).child(stateText))))
+      .when(kudos, el => el.child(div().relative().size(0).children(this.fx.at(KUDOS_FX, { top: 8, scale: 0.4 }))));
     return v_flex().id("boss-band").flex_none().p(BOSS_INSET)
       .bg(this.bk.panel).border_b(1).border_color(this.bk.edge)
-      .child(v_flex().id("boss-controls").w_full().min_w(0).p(10).gap(8).rounded(R.card)
-        .bg(t.canvas ?? BOARD).border(1).border_color(this.bk.edge)
-        .child(h_flex().h(26).gap(8).items_center()
-          .child(h_flex().relative().flex_none().gap(5).items_center().cursor_pointer().tooltip(tip).on_click(onBoss)
-            .child(div().size(7).flex_none().rounded(3).bg(stateColor))
-            .child(div().text_size(10.5).font_bold().text_color(t.foreground).child("BOSS"))
-            .when(showStatus, (el) => el.child(div().text_size(10.5).font_semibold().text_color(stateColor).child(stateText)))
-            .when(kudos, (el) => el.child(div().relative().size(0).children(this.fx.at(KUDOS_FX, { top: 8, scale: 0.4 })))))
-          .when(!rooms, (el) => el.child(div().text_size(11).text_color(NIGHT_TEXT).child("Open a space first")))
-          .when(Boolean(rooms), (el) => (showSpaceLabel ? el.child(label("Space")) : el).child(rooms))
-          .child(div().flex_1())
-          .when(Boolean(teamPill) && wide, (el) => el.child(teamPill))
-          .when(Boolean(stopButton), (el) => el.child(stopButton))
+      .child(v_flex().id("boss-controls").w_full().min_w(0).p(10).gap(8).rounded(R.room)
+        .bg(t.canvas ?? BOARD).border(1).border_color(t.border)
+        .child(h_flex().id("boss-header").h(30).gap(6).items_center()
+          .child(portrait)
+          .when(!rooms, el => el.child(div().min_w(0).truncate().text_size(11).text_color(t.muted).child("Open a space first")))
+          .when(Boolean(rooms), el => el.child(rooms))
+          .when(Boolean(agentsPick) && inlineLead, el => el.child(agentsPick))
+          .child(div().flex_1().min_w(0))
+          .when(showCrew, el => el.child(h_flex().max_w(104).h(24).gap(4).items_center().tooltip(crewText)
+            .child(officeIcon("members", over ? t.blocked : t.muted, 13))
+            .child(div().min_w(0).truncate().text_size(10.5).text_color(over ? t.blocked : t.muted).child(`${busy}/${STAFF_CAP} working`))))
+          .when(inlineStop, el => el.child(stopButton))
           .child(fold))
-        .when(Boolean(agentsPick), (el) => el.child(h_flex().h(24).gap(8).items_center()
-          .child(label("Lead")).child(agentsPick)))
-        .when(Boolean(flow), (el) => el.child(this.flowNotes("band", flow, t, compact)))
-        .when(Boolean(board), (el) => el.child(board))
-        .when(Boolean(bossAddr || this.bossNote), (el) => el.child(h_flex().min_h(18).gap(6).items_start()
-          .child(div().size(6).mt(5).flex_none().rounded(3).bg(lineTone))
-          .child(div().flex_1().min_w(0).truncate().text_size(11.5).text_color(lineColor).tooltip(line).child(line))))
+        .when(Boolean(agentsPick) && !inlineLead, el => el.child(h_flex().h(26).items_center().child(agentsPick)))
+        .when(Boolean(flow), el => el.child(this.flowNotes("band", flow, t, width < 360)))
+        .when(Boolean(board), el => el.child(board))
+        .when(Boolean(bossAddr || this.bossNote), el => el.child(h_flex().id("boss-update").min_h(18).gap(6).items_center()
+          .child(officeIcon("board", lineTone, 14))
+          .child(div().flex_1().min_w(0).truncate().text_size(11.5).text_color(lineColor).tooltip(line).child(line))
+          .when(Boolean(stopButton) && !inlineStop, row => row.child(stopButton))))
         .child(this.bossComposer(t, width, bossAddr, pick, request, remembered)));
   }
 

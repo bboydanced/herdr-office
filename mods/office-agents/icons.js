@@ -7,6 +7,7 @@ const paths = {
   left: "swarm/chev-left", right: "swarm/chev-right", down: "swarm/chev-down",
   peek: "swarm/peek", send: "swarm/send", graph: "swarm/graph", board: "swarm/board",
   expand: "swarm/expand", check: "swarm/check", refresh: "swarm/refresh", play: "swarm/play",
+  search: "swarm/search", filter: "swarm/filter",
   close: "files/x", file: "files/file-text", edit: "files/square-pen",
   undo: "files/changes/icons/undo", diff: "files/changes/icons/diff", trash: "files/changes/icons/trash",
   up: "agents/icons/up", members: "agents/icons/members", overview: "agents/icons/overview",

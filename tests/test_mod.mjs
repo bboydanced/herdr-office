@@ -24,6 +24,10 @@ function element(tag = "div") {
       if (prop === "id") return id => { target.id = id; return proxy; };
       if (prop === "range_style") return fn => { fn(element("range")); return proxy; };
       if (prop === "on_click") return fn => { target.click = fn; return proxy; };
+      if (prop === "nodes") return target.children;
+      if (prop === "tooltip" || prop === "accessibility_label" || prop === "role") {
+        return value => { target[prop] = value; return proxy; };
+      }
       return () => proxy;
     },
   });
@@ -265,9 +269,15 @@ async function flushAsk() {
 view.approval.poll(askCx);
 await flushAsk();
 const yes = elements.find(e => e.id === "ask-key-1");
+const ask = id => elements.find(e => e.id === `ask-${id}`);
+assert(ask("keys") && ask("reply") && !ask("agents") && !ask("choices"));
+assert.equal(yes.accessibility_label, "1. Yes");
+assert.equal(ask("key-up").role, "button");
+assert.equal(ask("key-up").accessibility_label, "Move selection up");
 assert(elements.find(e => e.id === "ask-number-1").children.includes("1"));
 assert(elements.find(e => e.id === "ask-label-1").children.includes("Yes"));
 assert(elements.some(e => e.id === "ask-marker-1"));
+assert(!ask("marker-2"), "only the selected option has a chevron");
 assert(elements.some(e => e.path === "mods/office-agents/icons/prompt.svg"));
 assert(elements.some(e => e.path === "mods/office-swarm/send.svg"));
 assert(elements.some(e => e.path === "mods/office-agents/icons/members.svg"));
@@ -290,12 +300,14 @@ elements.find(e => e.id === "ask-key-y").click(null, askCx);
 screen = "A different question? [y/n]";
 await flushAsk();
 assert.equal(sent.length, 2, "a changed prompt cannot receive the old reply");
+assert(ask("status") && !ask("tools") && !ask("reply"), "changed prompt shows its warning without stale actions");
 mockTerminals[1].status = "blocked";
 view.approval.poll(askCx);
 await flushAsk();
 assert.equal(view.approval.current.address, "t12", "new waiters don't change the selected agent");
 view.approval.input.set_value("draft for t12");
 const staleButton = elements.find(e => e.id === "ask-send");
+assert(ask("agents") && ask("choices") && ask("keys"), "switcher, Y/N and navigation wrap as separate groups");
 screen = "Choose an option\n→ First\n  Second";
 elements.find(e => e.id === "ask-next").click(null, askCx);
 await flushAsk();
@@ -311,6 +323,7 @@ elements.find(e => e.id === "ask-key-enter").click(null, askCx);
 mockTerminals[1].status = "working";
 await flushAsk();
 assert.equal(sent.length, 3, "no reply to a terminal that resumed work");
+assert(ask("status") && !ask("keys") && !ask("choices") && !ask("reply"));
 
 // Board tab + search filtering
 view.tab = "board";
@@ -375,6 +388,68 @@ for (const dr of ["new-swarm", "add-member", "steer", "switch", "diff", "docs"])
 view.drawer = null;
 view.replaySeq = null;
 view.tab = "overview";
+
+// Use the full render path under zoom, rather than just invoking the card helpers.
+{
+  const ui = new SwarmPanel();
+  ui.init({}, checkCx);
+  ui.detail = structuredClone(view.detail);
+  ui.detail.swarm.post_count = 143;
+  ui.hoveredMember = "api-worker";
+  const refreshUI = () => {
+    elements = [];
+    ui.render();
+    assert(!elements.some(e => e.path?.includes("undefined")), "every shared icon is mapped");
+  };
+  const node = id => elements.find(e => e.id === id);
+  const contains = (n, value) => n === value || (n?.nodes ?? n?.children ?? []).some(ch => contains(ch, value));
+  const click = id => node(id).click(null, { ...checkCx, stop_propagation() {} });
+  const settings = sandbox.settings;
+  for (const [width, zoom] of [[280, 1], [560, 2], [420, 1], [760, 1]]) {
+    sandbox.settings = () => ({ zoom });
+    ui.width = width;
+    ui.tab = "overview";
+    refreshUI();
+    for (const id of ["overview-goal-card", "overview-tasks-card", "overview-threads-card", "overview-team-card"]) assert(node(id));
+    assert(contains(node("tab-btn-overview"), "Overview"));
+    assert.equal(contains(node("tab-btn-members"), "Members"), width / zoom >= 480);
+    assert.equal(node("tab-btn-board").tooltip, "Board · 143");
+    assert.equal(node("hdr-live-pill").role, "button");
+    assert.equal(node("hdr-live-pill").accessibility_label, "Refresh live swarm");
+    assert.equal(contains(node("jump-blocked-verifier"), "Inspect"), width / zoom >= 420);
+    assert.equal(contains(node("switch-blocked-verifier"), "Switch Engine"), width / zoom >= 520);
+    click("tab-btn-members");
+    refreshUI();
+    for (const id of ["hdr-new-swarm", "hdr-docs", "act-peek-api-worker", "act-switch-api-worker", "act-diff-api-worker"]) {
+      assert(node(id).tooltip && node(id).accessibility_label, `${id} has a pointer and screen-reader label`);
+      assert.equal(node(id).role, "button");
+    }
+    assert(contains(node("act-kill-api-worker"), "Retire"));
+    assert(contains(node("quick-complete-swarm"), "Mark Complete"));
+    assert(!node("act-kill-coordinator"));
+    click("act-handoff-api-worker");
+    refreshUI();
+    assert(node("drawer-docs"));
+    assert.equal(ui.activeDocTab, "handoffs/api-worker.md");
+    click("close-docs-drawer");
+    click("tab-btn-board");
+    refreshUI();
+    assert(node("board-composer-card"));
+    assert(contains(node("btn-post-board"), "Post"));
+    assert(node("toggle-board-filters").accessibility_label);
+  }
+  sandbox.settings = settings;
+  click("tab-btn-overview");
+  refreshUI();
+  click("overview-tasks-toggle");
+  click("thread-toggle-e2e-slice");
+  refreshUI();
+  assert(node("overview-task-t1"));
+  click("th-board-api-worker");
+  assert.equal(ui.tab, "board");
+  assert.equal(ui.memberFilter, "api-worker");
+  assert.equal(executions.length, 0, "card navigation never issues a command");
+}
 
 // 3. Managed engine presets guard both visible choices and command submission.
 const preset = new SwarmPanel();
