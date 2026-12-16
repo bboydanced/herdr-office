@@ -46,6 +46,12 @@ terminal-browser for in-pane links, and Python 3 for the Swarm panel (without
 it the Swarm tab is hidden and the installer skips merging the Swarm shortcuts
 from `keys.json`). Running `./install.sh` from the repo needs `bash`.
 
+Shared helpers live in `mods/office-agents/`. Herdr only imports files within
+a mod, so the installer copies each helper into the mods that use it. It does
+not write into this checkout. For development run `bash tools/sync-shared.sh`
+before loading a mod directly; `npm test` runs it automatically. Do not edit
+the generated copies: the next sync replaces them.
+
 ## Office Swarm roles
 
 Start new Office Swarms in Herdr with **Claude Code** (the preferred
@@ -535,7 +541,10 @@ desk-lamp mark saying what it is for (`SPACE · web-app`, `TAB`, `DESK`, `NEW TA
 keyboard-chosen line highlighted with a lamp-amber edge, keys on little tags,
 `Close` in red below a double rule. The right-click menus, tab bar `+`,
 and `+ Tab` / `Add desk` popups all live in `office-menu`. The boss's pickers
-and the group dialog use the same card style.
+and the group dialog use the same card style. A context menu keeps the chosen
+action when Git results arrive and ignores actions that are no longer available.
+The tab launcher dismisses itself when its room or machine changes, so an agent
+list from one machine cannot launch on another.
 
 **How the boss plans.** A request is sorted first — a fix, a how-to
 question, or something that needs a question or two (at most five, in one

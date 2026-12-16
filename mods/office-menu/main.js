@@ -3,7 +3,7 @@
 // names it its terminal_menu. Opened as a popup with
 // props { tab: "pane" | "tab" | "space" | "global", target }.
 // Other surfaces: { surface: "add", mode, ... } or { surface: "new" }.
-// ↑/↓ move, Enter runs, Esc closes. An item is [label, command, args];
+// ↑/↓ move, Enter runs, Esc closes. An item is [label, command, args, optional parent];
 // a command "worktree" opens the worktree dialog instead.
 //
 // Modified from Herdr's `menu` mod for the office (the items are Herdr's).
@@ -59,7 +59,7 @@ function items(p, git) {
                 : ["Send right-clicks to pane", "terminal.right_click", { terminal: term.address, to: "program" }],
             ]
           : []),
-        ...(parent ? [[`Send back to ${parent.name || parent.address}`, "terminal.park", { terminal: term.address }]] : []),
+        ...(parent ? [[`Send back to ${parent.name || parent.address}`, "terminal.park", { terminal: term.address }, parent.address]] : []),
         ...(inTab ? [["Close pane", "pane.close", { pane: tg.pane }]] : []),
       ];
     }
@@ -121,6 +121,9 @@ function shortcut(name, args) {
   return k ? k.keys : "";
 }
 
+// The Git probe and terminal list can change between paint and activation.
+// The parent is part of Send back's identity, never a command argument.
+const actionKey = ([, command, args, parent]) => JSON.stringify([command, args, parent]);
 const closes = (it) => it[1].endsWith(".close");
 
 const agentIcon = (program) => {
@@ -173,23 +176,34 @@ export default class OfficeMenu extends View {
   }
 
   initContext(cx) {
-    this.at = 0;
-    this.git = null;
+    this.selected = null;
+    this.repo = null;
     this.reframed = false;
     this.handle = cx.focus_handle();
     this.handle.focus();
     const p = props();
     const space = p?.tab === "space" && spaces().find((s) => s.id === p.target?.id);
     const folder = space && place(space);
-    if (folder)
+    if (folder) {
+      const repo = { id: space.id, machine: space.machine, folder };
+      this.repo = repo;
       cx.spawn(async (cx) => {
-        this.git = await checkout(folder, space.machine).catch(() => null);
+        repo.kind = await checkout(folder, repo.machine).catch(() => null);
         cx.notify();
       });
+    }
   }
 
-  choose(i) {
-    const it = items(props(), this.git)[i];
+  contextItems(p) {
+    const repo = this.repo;
+    // A Space can keep its ID while its live folder or machine changes.
+    const space = repo?.kind && p?.tab === "space" && repo.id === p.target?.id &&
+      spaces().find((s) => s.id === repo.id);
+    return items(p, space && space.machine === repo.machine && place(space) === repo.folder ? repo.kind : null);
+  }
+
+  choose(key) {
+    const it = this.contextItems(props()).find((item) => actionKey(item) === key);
     if (!it) return;
     closeOverlay(props()?.overlay);
     if (it[1] === "worktree") openOverlay({ mod: "worktree", kind: "dialog", ...(it[2].action === "open" ? { width: 560, height: 480 } : { width: 440, height: 260 }), props: it[2] });
@@ -208,12 +222,14 @@ export default class OfficeMenu extends View {
       }
       return div();
     }
-    const list = items(p, this.git);
+    const list = this.contextItems(p);
+    const ids = list.map(actionKey);
+    this.selected ??= ids[0];
     const c = ink();
     const rows = list.flatMap((it, i) => [
       ...(i > 0 && (closes(it) || it[1] === "app.help" || (it[1] === "app.theme" && list[i - 1][1] !== "app.theme")) ? [rule()] : []),
-      menuRow(`mi-${i}`, svg(menuIcon(it[1])).size(13).flex_none().text_color(closes(it) ? c.red : c.dim),
-        it[0], () => this.choose(i), shortcut(it[1], it[2]), { on: i === this.at, danger: closes(it) }),
+      menuRow(`mi-${ids[i]}`, svg(menuIcon(it[1])).size(13).flex_none().text_color(closes(it) ? c.red : c.dim),
+        it[0], () => this.choose(ids[i]), shortcut(it[1], it[2]), { on: ids[i] === this.selected, danger: closes(it) }),
     ]);
     return v_flex()
       .id("office-menu")
@@ -221,9 +237,12 @@ export default class OfficeMenu extends View {
       .w_full()
       .min_h(0)
       .on_key_down((e, cx) => {
-        if (e.key === "down") this.at = (this.at + 1) % list.length;
-        else if (e.key === "up") this.at = (this.at + list.length - 1) % list.length;
-        else if (e.key === "enter") this.choose(this.at);
+        if (e.key === "down" || e.key === "up") {
+          if (!ids.length) return;
+          const at = ids.indexOf(this.selected);
+          const next = e.key === "down" ? at + 1 : (at < 0 ? 0 : at) - 1;
+          this.selected = ids[(next + ids.length) % ids.length];
+        } else if (e.key === "enter") this.choose(this.selected);
         else if (e.key === "escape") closeOverlay(p.overlay);
         else return;
         cx.notify();
@@ -292,7 +311,10 @@ export default class OfficeMenu extends View {
   }
 
   initNew(cx) {
-    const machine = spaces().find((s) => s.active)?.machine;
+    const space = spaces().find((s) => s.active);
+    const machine = space?.machine;
+    this.launchSpace = space?.id;
+    this.launchMachine = machine;
     const where = machine ?? "";
     this.agents = shared(KNOWN)?.[where] ?? [];
     this.handle = cx.focus_handle();
@@ -306,12 +328,29 @@ export default class OfficeMenu extends View {
     });
   }
 
+  // A cached or pending agent list belongs to the original machine. Dismiss
+  // on a context change, including callbacks queued before the next paint.
+  currentLauncher(space) {
+    if (this.stale) return false;
+    if (space?.id === this.launchSpace && space?.machine === this.launchMachine) return true;
+    this.stale = true;
+    closeOverlay(props().overlay);
+    return false;
+  }
+
+  launch(action) {
+    if (!this.currentLauncher(spaces().find((s) => s.active))) return;
+    closeOverlay(props().overlay);
+    action();
+  }
+
   newRow(id, icon, name, action, hint = "", enabled = true) {
-    return menuRow(id, icon, name, () => { closeOverlay(props().overlay); action(); }, hint, { enabled });
+    return menuRow(id, icon, name, () => this.launch(action), hint, { enabled });
   }
 
   renderNew() {
     const space = spaces().find((s) => s.active);
+    if (!this.currentLauncher(space)) return div();
     const installed = this.agents.filter((a) => a.installed);
     const choices = this.failed ? installed : [...installed, ...this.agents.filter((a) => !a.installed).slice(0, 2)];
     const c = ink();
@@ -339,8 +378,7 @@ export default class OfficeMenu extends View {
         if (e.modifiers.control || e.modifiers.platform || e.modifiers.alt) return;
         const agent = /^[1-9]$/.test(e.key) ? installed[Number(e.key) - 1] : null;
         if (!agent) return;
-        closeOverlay(props().overlay);
-        run("tab.new", { name: agent.name, space: space?.id, argv: agent.run });
+        this.launch(() => run("tab.new", { name: agent.name, space: space?.id, argv: agent.run }));
       })
       .child(card("office-new-card", space?.name ? `NEW TAB · ${space.name}` : "NEW TAB", rows));
   }

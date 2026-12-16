@@ -6,10 +6,7 @@
 // (main.js), each door in Spaces, the side panels' buttons in the tab bar,
 // the lobby and the Swarm panel.
 //
-// A mod can't import outside its folder, so this file is the source and
-// office-spaces/neon.js, office-tabs/neon.js, office-lobby/neon.js and
-// office-swarm/neon.js are verbatim copies
-// (test/lib.test.mjs fails when they drift): edit here, then copy.
+// Canonical helper. Run bash tools/sync-shared.sh to refresh mod-local copies.
 import { div } from "gpui-kit";
 
 export const NEON = "#ff7ab6";

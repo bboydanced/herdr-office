@@ -7,7 +7,7 @@ const layout = JSON.parse(readFileSync(new URL("../layouts/office.json", import.
 const source = readFileSync(new URL(`../mods/${layout.terminal_menu}/main.js`, import.meta.url), "utf8");
 const script = source.replace(/^import .*;\n/gm, "").replace("export default class OfficeMenu", "class OfficeMenu") + "\nOfficeMenu;";
 
-async function open(p) {
+async function open(p, env = {}, wait = true) {
   const clicks = new Map(), presses = new Map(), jobs = [], calls = [], lookups = [];
   let focused = 0;
   const element = () => {
@@ -37,13 +37,15 @@ async function open(p) {
     closeOverlay: id => calls.push(["close", id]),
     openOverlay: spec => calls.push(["overlay", spec]),
     run: (command, args) => calls.push([command, args]),
+    ...env,
   });
   const menu = new Menu();
   menu.init({}, cx);
-  await Promise.all(jobs);
-  const render = () => menu.render();
+  const ready = Promise.all(jobs);
+  if (wait) await ready;
+  const render = () => { clicks.clear(); presses.clear(); return menu.render(); };
   render();
-  return { clicks, presses, calls, focused, lookups, render, cx };
+  return { clicks, presses, calls, focused, lookups, render, cx, ready };
 }
 
 const plain = value => JSON.parse(JSON.stringify(value));
@@ -79,4 +81,84 @@ test("targeted Add Desk uses target machine and pane; Add Tab uses target space"
   const tab = await open({ surface: "add", mode: "tab", space: "target", machine: "target-host" });
   tab.clicks.get("add-terminal")();
   assert.deepEqual(plain(tab.calls), [["space.select", { id: "target" }], ["tab.new", { space: "target" }], ["close", "overlay"]]);
+});
+
+const press = (m, key) => m.presses.get("office-menu")({ key }, m.cx);
+
+test("a stale Send back click or Enter cannot close a pane or park it under a replacement parent", async () => {
+  for (const parent of [null, "replacement"]) {
+    let target = "original";
+    const m = await open({ tab: "pane", target: { pane: "desk", terminal: "child" }, frameless: true }, {
+      terminals: () => [{ address: "child", parent: target }, ...(target ? [{ address: target, name: "Main" }] : [])],
+    });
+    for (let i = 0; i < 4; i++) press(m, "down");
+    const [id, sendBack] = [...m.clicks][4];
+    target = parent;
+    sendBack();
+    press(m, "enter");
+    m.render();
+    assert.ok(!m.clicks.has(id));
+    sendBack();
+    press(m, "enter");
+    assert.deepEqual(m.calls, []);
+  }
+});
+
+test("delayed Git rows cannot redirect an earlier Close click or keyboard selection", async () => {
+  for (const keyboard of [false, true]) {
+    const git = Promise.withResolvers();
+    const m = await open({ tab: "space", target: { id: "repo" }, frameless: true }, {
+      spaces: () => [{ id: "repo", folder: "/repo" }],
+      exec: async (_, args) => { await git.promise; return { code: 0, stdout: args.includes("--show-toplevel") ? "/repo" : "/repo/.git" }; },
+    }, false);
+    const [id, close] = [...m.clicks][1];
+    press(m, "down");
+    git.resolve();
+    await m.ready;
+    m.render();
+    assert.equal([...m.clicks.keys()][3], id);
+    if (keyboard) press(m, "enter"); else close();
+    assert.deepEqual(plain(m.calls), [["close", "overlay"], ["space.close", { id: "repo" }]]);
+  }
+});
+
+test("worktree actions are invalidated when the same Space changes checkout or machine", async () => {
+  for (const change of [{ folder: "/other" }, { machine: "host-B" }]) {
+    const space = { id: "repo", folder: "/repo", machine: "host-A" };
+    const m = await open({ tab: "space", target: { id: "repo" }, frameless: true }, {
+      spaces: () => [space],
+      exec: async () => ({ code: 0, stdout: "/repo" }),
+    });
+    const worktree = [...m.clicks.values()][1];
+    Object.assign(space, change);
+    worktree();
+    m.render();
+    assert.equal(m.clicks.size, 2);
+    assert.deepEqual(m.calls, []);
+  }
+});
+
+test("launcher rejects cached clicks and numeric keys if Space or machine changes during discovery", async () => {
+  for (const change of [{ id: "B" }, { machine: "host-B" }]) {
+    for (const keyboard of [false, true]) {
+      const active = { active: true, id: "A", machine: "host-A" };
+      const agent = { key: "claude", name: "Claude", installed: true, run: ["claude"] };
+      const lookup = Promise.withResolvers();
+      const m = await open({ surface: "new" }, {
+        spaces: () => [active], shared: () => ({ "host-A": [agent] }),
+        knownAgents: ({ on }) => { assert.equal(on, "host-A"); return lookup.promise; },
+      }, false);
+      const click = m.clicks.get("agent-claude");
+      const key = m.presses.get("office-new-menu");
+      Object.assign(active, change);
+      const activate = () => keyboard ? key({ key: "1", modifiers: {} }) : click();
+      activate();
+      lookup.resolve([agent]);
+      await m.ready;
+      m.render();
+      activate();
+      assert.deepEqual(m.calls, [["close", "overlay"]]);
+      assert.ok(!m.clicks.has("agent-claude"));
+    }
+  }
 });

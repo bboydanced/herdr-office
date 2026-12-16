@@ -124,6 +124,9 @@ copy_dir() { # $1: source dir under repo, $2: destination under home
   move_aside "$2"
   run mkdir -p "$home/$(dirname "$2")"
   run cp -R "$here/$1" "$home/$2"
+  # Only the installed mod copies must be writable for helper sync,
+  # preference restoration, and uninstall, even from read-only sources.
+  if [[ $2 == mods/* && ! -L $home/$2 ]]; then run chmod -R u+w "$home/$2"; fi
   if [ $dry = 1 ]; then say "  would install: $2"; else say "  installed: $2"; fi
 }
 
@@ -150,6 +153,8 @@ while IFS=: read -r src dst; do
 done <<< "$SWARM_FILES"
 [ $refused = 0 ] || { say "Nothing changed: some office-swarm companion files were refused. Fix them (or re-run with --replace) and run this again."; exit 1; }
 
+# Validate every canonical helper before moving any previous installation.
+bash "$here/tools/sync-shared.sh" --check
 say "Installing Herdr Office into $home"
 run mkdir -p "$home/layouts" "$home/themes" "$home/mods"
 
@@ -181,6 +186,9 @@ for m in $MODS; do
     copy_dir "mods/$m" "mods/$m"
   fi
 done
+
+# A pristine or read-only checkout needs no generated files and no Node.
+run bash "$here/tools/sync-shared.sh" --to "$home/mods"
 
 # office-swarm's companion files (checked before the install began) and its shortcuts.
 while IFS=: read -r src dst; do

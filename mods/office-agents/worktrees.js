@@ -3,9 +3,7 @@
 // lists them under it; it shares that as "space.trees" (room id -> the room of
 // its main checkout) so the office puts their rugs under that room's too.
 //
-// A mod can't import outside its folder, so this file is the source and
-// office-spaces/worktrees.js is a verbatim copy (test/lib.test.mjs fails when
-// they drift): edit here, then copy.
+// Canonical helper. Run bash tools/sync-shared.sh to refresh mod-local copies.
 
 // The branches a room's terminals are on, each once, in the order of its panes
 // (from panes(); a mod's pane has none).

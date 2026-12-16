@@ -81,8 +81,9 @@ libraries and checks these docs against the code.
 Run `npm test` (Node 22+, git, perl, python3): it runs the Node tests
 (`test/*.test.mjs`), the Swarm mod self-test (`tests/test_mod.mjs`) and the
 Python Swarm tests (`tests/test_*.py`). Mods run in Herdr's QuickJS and cannot
-import outside their own folder; shared helpers and effects are copied across
-mods and must be kept in sync (some are checked by tests). `test/docs.test.mjs`
+import outside their own folder. Edit shared helpers in `mods/office-agents/`
+and run `bash tools/sync-shared.sh` before checking a mod directly. Installation
+and `npm test` generate the local copies automatically. `test/docs.test.mjs`
 pins paths, identifiers, tables, disclosure and mod boundaries in the docs.
 Update README for user-visible mod changes (CI checks docs are touched); Boss
 changes touch `mods/office-agents/boss.md`, `hiring.js` (`HIRE_FLAGS`,
