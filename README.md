@@ -482,7 +482,7 @@ that takes no room from the
 layout; a hidden float in `layouts/office.json` (`mascots`) keeps them there as
 the panel, the sidebar or the window change size. Those windows catch the
 pointer over the bottom-right strip of a pane (up to 760 × 88, shrinking on
-narrow panes), over the sidebar's width × 236 above its footer, and over the
+narrow panes), over the sidebar's width × 236 with its floor level with the pane's, and over the
 open panel's width × 88 inside its padding.
 
 Each mascot strip runs at most one big mascot scene at a time. A direct

@@ -4,9 +4,14 @@
     "name": "main",
     "version": "0.1.11"
   },
-  "type": "row",
+  "type": "column",
   "terminal_menu": "office-menu",
   "children": [
+    {
+      "id": "body",
+      "type": "row",
+      "gap": 4,
+      "children": [
     {
       "id": "sidebar",
       "type": "stack",
@@ -32,6 +37,19 @@
                 "px": 54
               },
               "window_drag": true
+            },
+            {
+              "id": "sidebar-footer",
+              "type": "block",
+              "content": {
+                "mod": "office-chrome",
+                "props": {
+                  "footer": true
+                }
+              },
+              "size": {
+                "px": 69
+              }
             },
             {
               "id": "sidebar-lists",
@@ -61,19 +79,6 @@
                   "min": 160
                 }
               ]
-            },
-            {
-              "id": "sidebar-footer",
-              "type": "block",
-              "content": {
-                "mod": "office-chrome",
-                "props": {
-                  "footer": true
-                }
-              },
-              "size": {
-                "px": 69
-              }
             }
           ]
         }
@@ -207,7 +212,7 @@
                   "id": "panel-mascot-floor",
                   "type": "block",
                   "content": { "mod": "office-mascots", "props": { "spacer": true } },
-                  "size": { "px": 92 }
+                  "size": { "px": 94 }
                 }
               ],
               "size": {
@@ -225,24 +230,26 @@
               "padding": 4
             }
           ],
-          "gap": 8
-        },
-        {
-          "id": "status",
-          "type": "block",
-          "content": {
-            "mod": "office-chrome",
-            "props": {
-              "usage": true
-            }
-          },
-          "size": {
-            "px": 28
-          }
+          "gap": 4
         }
       ],
       "resizable": false,
-      "gap": 8
+      "gap": 4
+    }
+      ]
+    },
+    {
+      "id": "status",
+      "type": "block",
+      "content": {
+        "mod": "office-chrome",
+        "props": {
+          "usage": true
+        }
+      },
+      "size": {
+        "px": 28
+      }
     }
   ],
   "floating": [
@@ -271,5 +278,5 @@
   "theme": "office-night",
   "terminal_opacity": 0.56,
   "padding": 8,
-  "gap": 8
+  "gap": 4
 }

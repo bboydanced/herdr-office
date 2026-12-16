@@ -82,12 +82,13 @@ const INSTANT = { duration: 16, easing: "linear" };
 // every frame, and each move reopens that spot's window where it now belongs.
 const LOOK = 500;
 const FOLLOW = 32;
-// sessionStorage (this window only): the windows the launcher has open.
-// `shared` (every window): each spot's stage, so a window put back in place
-// picks up where it was instead of starting over.
+// shared (every window): the windows the launcher has open, so a reloaded
+// launcher closes leftovers before opening new ones; and each spot's stage,
+// so a window put back in place picks up where it was instead of starting over.
 const OPEN = "office-mascots.open";
 const STAGE = (spot) => `office-mascots.stage.${spot}`;
-const readOpen = () => { try { return JSON.parse(sessionStorage.getItem(OPEN) ?? "null"); } catch { return null; } };
+const readOpen = () => { try { return JSON.parse(shared(OPEN) ?? "null"); } catch { return null; } };
+const writeOpen = (ids) => setShared(OPEN, JSON.stringify(ids));
 const readStage = (spot) => { try { return JSON.parse(shared(STAGE(spot)) ?? "null"); } catch { return null; } };
 // `shared` (every window): the Office's open spots, who lives where, what is
 // crossing between them, and a call for the other side to send one over.
@@ -252,7 +253,7 @@ export default class Mascots extends View {
           for (const id of this.doomed.splice(0)) try { closeOverlay(id); } catch { /* already closed */ }
         });
       }
-      if (changed) sessionStorage.setItem(OPEN, JSON.stringify(Object.values(this.open).filter(Boolean).map((o) => o.id)));
+      if (changed) writeOpen(Object.values(this.open).filter(Boolean).map((o) => o.id));
       return changed;
     };
     const look = (cx) => {
@@ -267,7 +268,7 @@ export default class Mascots extends View {
         const ids = readOpen() ?? [];
         if (ids.length) {
           for (const id of ids) try { closeOverlay(id); } catch { /* already closed */ }
-          sessionStorage.setItem(OPEN, "[]");
+          writeOpen([]);
         }
         this.open = {};
         this.want = null;

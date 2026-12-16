@@ -4,7 +4,7 @@
 // whichever is open). Herdr tells no block where it is, so this works it
 // out from the layout's sizes and the window's; test/mascots.test.mjs runs it.
 import { STRIP_H } from "./lib.js";
-import { FIELD_H } from "./pipes.js";
+import { FIELD_H, GROUND_DEPTH } from "./pipes.js";
 
 /** @param {Spot} spot */
 export const stageHeight = (spot) => spot === "agents" ? FIELD_H : STRIP_H;
@@ -16,7 +16,7 @@ export const SPOTS = /** @type {const} */ (["pane", "agents", "panel"]);
 // Points in from the edges: pane's left sits flush against the sidebar (2px border)
 // and clears its right scrollbar (16px); agents' right sits flush against the divider (2px).
 // The panel's strip sits inside its 4px padding.
-const INSET = { pane: { l: 2, r: 16, y: 6 }, agents: { l: 8, r: 2, y: 3 }, panel: { l: 6, r: 6, y: 4 } };
+const INSET = { pane: { l: 2, r: 16, y: 6 }, agents: { l: 8, r: 2, y: 3 }, panel: { l: 6, r: 6, y: 6 } };
 const MIN_W = 120;   // narrower than this, no room for the shelf and its mascots
 
 /** @param {LayoutNode|null} node @param {string} id @returns {LayoutNode|null} */
@@ -54,11 +54,13 @@ export function spots(root, viewport, zoom = 1) {
     if (width >= MIN_W && x >= left && y >= 0) out[spot] = { x: Math.round(x * zoom), y: Math.round(y * zoom), w: Math.round(width * zoom) };
   };
   const main = find(root, "main");
+  const status = px(find(root, "status"));
+  const bottom = H - pad - (status ? status + gap : 0);
   if (main && !main.hidden) {
-    const panelNode = find(root, "panel"), panel = px(panelNode), status = px(find(root, "status"));
-    const left = pad + (side ? side + gap : 0);
+    const panelNode = find(root, "panel"), panel = px(panelNode);
+    const sideGap = find(root, "body")?.gap ?? gap;
+    const left = pad + (side ? side + sideGap : 0);
     const right = W - pad - (panel ? panel + (find(root, "work-body")?.gap ?? 0) : 0);
-    const bottom = H - pad - (status ? status + (find(root, "work")?.gap ?? 0) : 0);
     span("pane", right, bottom, left);
     // The panel's strip spans the panel inside its own padding, over whichever mod shows there.
     if (panel) {
@@ -68,7 +70,8 @@ export function spots(root, viewport, zoom = 1) {
   }
   const agents = find(root, "agents");
   if (agents && !agents.hidden && side) {
-    span("agents", pad + side, H - pad - px(find(root, "sidebar-footer")), pad);
+    // Level with the pane's floor: its ground depth sits below the floor line.
+    span("agents", pad + side, bottom - INSET.pane.y + GROUND_DEPTH + INSET.agents.y, pad);
   }
   return out;
 }

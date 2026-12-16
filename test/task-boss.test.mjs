@@ -138,13 +138,13 @@ test("mascots rally through the pane and stop sparring or hopping during battle"
 
 test("right panel reserves the strip without moving mascot or portal geometry", () => {
   const root = JSON.parse(readFileSync(new URL("../layouts/office.json", import.meta.url), "utf8"));
-  const panel = root.children.find((n) => n.id === "work").children.find((n) => n.id === "work-body")
-    .children.find((n) => n.id === "panel");
+  const find = (n, id) => (n.id === id ? n : (n.children ?? []).map((c) => find(c, id)).find(Boolean));
+  const panel = find(root, "panel");
   panel.hidden = false;
   const viewport = { width: 1600, height: 900 };
   const current = spots(root, viewport);
   assert.equal(panelFooterPadding(root), 0);
-  assert.equal(panel.children[1].size.px, stageHeight("panel") + 4);
+  assert.equal(panel.children[1].size.px, stageHeight("panel") + 6);
   panel.children.pop();
   assert.equal(panelFooterPadding(root), stageHeight("panel"));
   assert.deepEqual(spots(root, viewport), current);
