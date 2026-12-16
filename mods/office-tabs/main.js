@@ -8,12 +8,6 @@ import { agents, spaces, panes, run, openOverlay, theme, window, shared, layout,
 import { deskJobs, portraitPath, tabDesks } from "./lib.js";
 import { NEON, neonFrame, neonSign } from "./neon.js";
 import { lobbyTabs } from "./lobby.js";
-import { Effects, Lucky } from "./fx.js";
-
-// Now and then a click brings a little surprise (fx.js, a copy of
-// office-agents'; its effects-off switch holds here too).
-const FX_OFF = "office.fxOff";
-const zoom = () => Number(settings()?.zoom) || 1;
 
 const JOBS_FILE = `${appHome()}/mods/office-agents/jobs.json`;
 // The side panels' buttons are neon signs, each in its own colour (Office's
@@ -34,7 +28,6 @@ function find(node, id) {
 
 export default class OfficeTabs extends View {
   init(_props, cx) {
-    this.lucky = new Lucky(new Effects(() => shared(FX_OFF) === true));
     this.pressed = null;
     this.jobs = {};
     this.hasPython = true; // Swarm needs python3; default true so it doesn't flicker during the probe
@@ -108,11 +101,7 @@ export default class OfficeTabs extends View {
     localStorage.setItem("panels", JSON.stringify(this.panels));
   }
 
-  render(cx) {
-    return this.lucky.wrap(cx, this.body(), zoom());
-  }
-
-  body() {
+  render() {
     const t = theme();
     const space = spaces().find(p => p.active);
     const sp = spaces(), ps = panes(), list = agents();

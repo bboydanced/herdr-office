@@ -1,6 +1,6 @@
 import { AIM_DIRECTIONS, BOSS_AIM } from "./boss-aim.js";
 
-// Kai'Sa Q and the ice lance use the same aimed animations as the Boss.
+// Kai'Sa Q and the ice lance use pre-rendered directional animations.
 export const SPELLS = /** @type {const} */ ({
   "arcane-missiles": { sprite: "plasma-dart", icon: "plasma-dart.svg", color: "#c375ff", glow: "#9b42ff55", core: "#fff0ff", flight: BOSS_AIM["arcane-missiles"].hit },
   "chain-lightning": { sprite: "hex-spark", icon: "hex-spark.svg", color: "#ffbe55", glow: "#ff7d4755", core: "#fff6ba", flight: 820 },
@@ -36,7 +36,7 @@ export function bossAnimation({ skill, from, target }) {
   };
 }
 
-// Never the same spell twice running, as the Boss does.
+// Never the same spell twice running.
 /** @param {BossSpell | null} last @param {() => number} rand */
 export function pickSpell(last, rand = Math.random) {
   const pool = SPELL_NAMES.filter((name) => name !== last);

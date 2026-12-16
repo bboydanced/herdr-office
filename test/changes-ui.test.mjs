@@ -25,8 +25,6 @@ for (const f of readdirSync(modDir).filter((f) => f.endsWith(".js")))
   writeFileSync(join(lib, f), readFileSync(join(modDir, f), "utf8").replace(/from "(gpui-kit|gpui-base|herdr)"/g, 'from "./_stub.js"'));
 for (const f of readdirSync(filesDir).filter((f) => f.endsWith(".js")))
   writeFileSync(join(base, "mod", f), readFileSync(join(filesDir, f), "utf8").replace(/from "(gpui-kit|gpui-base|herdr)"/g, 'from "./changes/_stub.js"'));
-mkdirSync(join(base, "mod", "fx"));
-writeFileSync(join(base, "mod", "fx/assets.js"), readFileSync(join(filesDir, "fx/assets.js")));
 writeFileSync(join(lib, "_stub.js"), `
 const H = globalThis.__herdr;
 // Every element is a node that records its children, text and handlers; any builder call chains.

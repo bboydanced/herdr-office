@@ -1,12 +1,12 @@
 // Paints soft moving color along the edges of the Office panes.
 import { View, div, image } from "gpui-kit";
-import { layout, props, settings, window as appWindow } from "herdr";
+import { layout, props, settings, shared, window as appWindow } from "herdr";
 
 const ASSET = "mods/office-aurora";
 const BOTTOM_ASPECT = 432 / 144;
 const EDGE_ASPECT = 432 / 40;
 const area = () => props()?.area ?? "center";
-const animate = (win) => win.visible && win.active;
+const animate = (win) => win.visible && win.active && shared("office.fxOff") === false;
 
 /** @typedef {{ id?: string, children?: LayoutNode[], hidden?: boolean, size?: { px?: number }, padding?: number | [number, number], gap?: number }} LayoutNode */
 

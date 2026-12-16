@@ -9,15 +9,10 @@ plans, hires other agents (whichever agent CLIs you have installed) into
 Herdr terminals, follows each piece of the work on a whiteboard, checks it
 itself, and reports back to you.
 
-When the right panel is open, the active space's team lead request appears as a Task Boss
-at the bottom right. Mascots use the pipes to join the fight, line up in
-front of the boss, and pause their usual hopping and sparring until it ends.
-Direct agent turns don't trigger a fight. Reviewed pieces chip away at HP
-and `office.stage=done` triggers victory. Waiting for you raises a shield.
-The bottom status bar mirrors the boss's
-HP and colors without changing the usage indicators. If you kept a custom
-`boss.md` on update, add `waiting` and `done` from the bundled playbook for
-lead-run requests.
+The bottom status bar shows task progress for the active space's Boss request,
+including when a worker is waiting for your input. Direct agent turns do not
+show this badge. With a custom `boss.md`, add `waiting` and `done` from the
+bundled playbook so the lead can report those states explicitly.
 
 ![Herdr Office](preview.png)
 

@@ -16,7 +16,7 @@ flowchart TB
   Left --> Spaces["Spaces · room directory"]
   Left --> Staff["Office Agent · staff list"]
   Center --> Tabs["Office Tabs · active terminal"]
-  Center --> Chrome["Office Chrome · usage and Task Boss status"]
+  Center --> Chrome["Office Chrome · usage and task progress"]
   Right --> Floor["Office · rugs, cubicles, desks, Boss"]
   Right --> Files["Files · Changes and file tools"]
   Right --> Swarm["Swarm · Overview, Board, Members, Graph"]
@@ -63,7 +63,7 @@ flowchart TB
     Plan --> Hires["Hire child agent terminals"]
     Hires --> Review["Review changes and checks"]
     Review --> Report["Report"]
-    Lead -. active space's lead request .-> Raid["Task Boss · visual progress"]
+    Lead -. active space's lead request .-> Progress["Status bar · task progress"]
   end
   subgraph Swarm["Office Swarm · multi-CLI coordination"]
     Panel["Swarm panel or CLI companion"] --> Engine["Python Swarm engine"]
@@ -80,9 +80,9 @@ flowchart TB
 
 - **Office Boss** works through the [Boss playbook](../mods/office-agents/boss.md).
   It tracks a request on its whiteboard and reports through terminal labels
-  such as `office.plan` and `office.stage`. **Task Boss** is a visualization
-  of the active space's team lead request, not another agent. Direct agent
-  turns do not trigger it.
+  such as `office.plan` and `office.stage`. The bottom status bar shows task
+  progress for the active space's Boss request. Direct agent turns do not
+  trigger it.
 - **Office Swarm** uses a separate [panel](../mods/office-swarm/main.js) and
   [Python engine](../mods/office-swarm/swarm.py). The engine persists board and
   member state in SQLite and uses Herdr terminals for dispatch. Members can
@@ -92,7 +92,7 @@ flowchart TB
   Where a live coordinator is the parent of a live member and has a tab,
   Office can show that team. If the coordinator is already the room's Boss,
   members can appear as its hires; a standalone coordinator is not promoted
-  to Task Boss merely by running a Swarm.
+  to Office Boss merely by running a Swarm.
 
 ## Mods by responsibility
 

@@ -181,7 +181,7 @@ const hireOpts = new Set([...read("mods/office-agents/hire.sh").matchAll(/^\s*(-
 const usage = playbook.match(/sh <hire\.sh>[\s\S]*?<<'EOF'/)?.[0] ?? "";
 for (const [, opt] of usage.matchAll(/\s(--[\w-]+)/g)) ok(hireOpts.has(opt), `playbook passes ${opt} to hire.sh, which hire.sh does not take`);
 
-// ---- attribution and the Task Boss docs ----
+// ---- attribution and task progress docs ----
 
 const SWARM_COMMIT = "743b4d004275737c536389d9c80d315cb6d23206";
 for (const doc of ["NOTICE", "README.md"]) {
@@ -190,8 +190,8 @@ for (const doc of ["NOTICE", "README.md"]) {
     `${doc}: missing herdr-swarm attribution (shentry, MIT, pinned commit ${SWARM_COMMIT})`);
   ok(text.includes("github.com/shentry/herdr-swarm"), `${doc}: missing herdr-swarm upstream URL`);
 }
-ok(/Task Boss/.test(readme), "README does not describe the Task Boss");
-ok(/Victory/.test(readme) && /\bHP\b/.test(readme), "README does not mention Task Boss HP and Victory");
+ok(/Task progress/.test(readme), "README does not describe task progress");
+ok(/Working, Waiting, Paused and Done/.test(readme), "README does not explain the task status badge");
 
 console.log(`docs: ${pass} passed, ${fail} failed`);
 process.exit(fail ? 1 : 0);

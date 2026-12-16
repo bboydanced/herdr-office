@@ -18,8 +18,8 @@ Anything it would replace, your own `office-*` files and earlier versions' lefto
 included, goes to a timestamped `backup-office-*` folder first. Updating keeps your
 `jobs.json`, `replies.json` and `boss.md`, and it switches layouts only once
 `herdr-app check` passes for every mod. If you keep a custom `boss.md` across an
-update, add `waiting` and `done` from the bundled playbook; without them lead-run
-Task Boss requests show neither the waiting shield nor victory.
+update, add `waiting` and `done` from the bundled playbook so the badge can
+show those states when your lead reports them.
 
 Changes is the first tab of the Files panel: a fork of
 [Git Changes](https://github.com/aBER0724/herdr-git-changes) (MIT) ships in
@@ -91,11 +91,11 @@ keep the plain gray art.
   alike. The office's own backings (name plates, the boss band, the desk
   window) come from the theme's `canvas`, `chrome` and `surface`
   (`backings()` in `mods/office-agents/lib.js`).
-- **Cards on a dark frame:** a soft, animated **Aurora** rises from the bottom
+- **Cards on a dark frame:** a soft **Aurora** rises from the bottom
   of the center terminal, with lighter color around its other edges and in
   both sidebars. `mods/office-aurora/` uses stock Herdr image animation, with
-  no text or pointer tracking. It shows stills when Herdr is inactive or
-  hidden. Regenerate
+  no text or pointer tracking. It uses stills by default and only moves in a
+  visible, active Herdr window after enabling "Pixel effects: on". Regenerate
   its art with `python3 tools/build-aurora.py` (`--stills` for just the PNGs).
 - **Sidebar:** on top the **Office Agent** logo (`mods/office-chrome/logo.js`,
   a chibi in cyan headphones at a laptop in a night office, drawn in blocks), then two parts:
@@ -159,7 +159,8 @@ keep the plain gray art.
     tab bar). A room closes only when you close it: `×`, the menu's Close,
     **Close room**, or closing the lobby itself. A machine that can't hold
     one (tried three times) keeps the old way.
-  - **Closed rooms:** a room you close stays under **Closed rooms** (per machine, foldable, the last 12), its door shut
+  - **Closed rooms:** a room you close stays under **Closed rooms** (per machine, the last 12).
+    The list starts collapsed and remembers your choice. When expanded, each door is shut
     and dark: a click opens it again in the same folder, with its name and
     colour; `×` forgets it. Only the place comes back, not what was running.
     A machine that is away doesn't count as closing its rooms.
@@ -313,38 +314,13 @@ bottom:
    plays natively: one image, two renders an effect, at most four at once,
    none while Herdr is behind another app. What changed is told from the
    spaces, panes and agents between renders (`officeChanges`), not from what
-   agents do on their own. The palette has "Pixel effects: off" / "on"
-   (`FX_OFF`).
+   agents do on their own. Pixel effects are off by default. Use **Pixel effects:
+   on** in the command palette to enable them, and **Pixel effects: off** to
+   turn them back off.
 
-   **The boss's skills** (`BossSkills` in `fx.js`): on its own, at work or
-   not (only not while it waits for you), every 45 to 90 seconds while its
-   band is in view and not folded, energy gathers in the boss's hands and a
-   couple of seconds later it lets a skill go: arcane missiles, chain
-   lightning or an ice lance, never the same twice running.
-   Click the charge to let it go sooner, or right-click the boss (or "Boss:
-   cast a skill" in the palette) for one at once. Three renders a cast, none
-   in between; "Pixel effects: off" stops them too. **Boss Kudos** gives the
-   selected team a thumbs-up and a small burst when the last working member
-   finishes and nobody needs you. A free mascot in the panel can cheer along.
-
-   **Bugs** (`BugHunt` in `bugs.js`): now and then (20 to 45 seconds apart,
-   at most three at once) a bug crawls onto the panel's floor (a slime, a bat,
-   a ghost or an eyeball); left alone it leaves after a minute. Click it,
-   left or right, and the boss aims one of the same three right-click skills
-   at it, without repeating the last one. The aimed WebPs are rotated from the
-   original frames by `tools/build-boss-aim.py`; no image generation runs in
-   Herdr. The bug stays visible until the shot lands, then fades in a poof or
-   as its soul rises. The boss's line counts hits. The click stops at the bug,
-   so the desk under it stays as it was. Wandering, flight and fade animate
-   natively without script renders between frames.
-
-   **Surprises** (`Lucky` in `fx.js`): one click in four, never two within 12
-   seconds, brings a little pixelfx surprise where you clicked: confetti, an
-   achievement toast, a flower, feathers, coins or a burst. In the Office
-   panel and the sidebar's agents, and in Spaces, the tab bar, the chrome
-   and Files (each carries a copy of `fx.js`, which draws office-agents'
-   WebPs). Only one that fits the view, at half size in a
-   strip; none in the status bar.
+   **Boss Kudos** gives the selected team a thumbs-up and a small burst when
+   the last working member finishes and nobody needs you. A free mascot in
+   the panel can cheer along when pixel effects are on.
 3. **Needs you**, while an agent waits for you (see below).
 4. **The floor:** rugs, cubicles and desks. Each rug opens with its room
    number in neon, in the space's colour: the number on its door in Spaces.
@@ -413,8 +389,9 @@ react. These tricks also rotate on their own in the background:
 Keep clicking for a jiggle, a puzzled `?`, a startled `!`, then a sulk. Hold one still to pet it (hearts). Drag one anywhere on the strip and drop
 it on another's head to build a tower, up to all ten; pick one out of a tower
 and those on it come along, drop it beside another and that one jumps aside.
-Left alone they stroll, show off and nap now and then (a tower stays awake),
-and a poke wakes a sleeper grumpy. Their clips are animated WebP that Herdr
+With pixel effects on, they stroll, show off and nap now and then (a tower
+stays awake), and a poke wakes a sleeper grumpy. By default they stay still
+between interactions. Their clips are animated WebP that Herdr
 plays itself (`tools/build-mascots.mjs` draws them from `tools/mascot-art.mjs`),
 so the mod redraws only when something happens. A hidden stage skips ambient
 starts but can finish animations already in flight. The initial warmup only
@@ -426,17 +403,16 @@ briefly, then go back to roaming. The Boss sometimes gives an unarmed mascot
 one move; click its icon to cycle **Dash → Shield → Stun → Air Volley**
 yourself. A chaser spends Dash to close the gap faster or Stun to daze its
 opponent at the end of the chase. A runner spends Shield to block the hit,
-including Stun. In a Volley, both stay grounded and trade four of the Boss's
-aimed spells — Mưa Plasma, Tia Hextech, and Cầu Băng — back and forth
+including Stun. In a Volley, both stay grounded and trade four shots using the mascot
+spells — Mưa Plasma, Tia Hextech, and Cầu Băng — back and forth
 (a shield can block one). A nearby mascot holding Shield can dash in front of
 its companion, Braum-style: the shot stops at its ice shield and kicks off a
 pixel spark instead of reaching the original target. Mascots use the same spell
-art in a Volley, in the Task Boss raid, and when a mushroom charges one. Boss-vs-bug effects
-are unchanged. Each move is single-use and only affects the mascot
+art in a Volley and when a mushroom charges one. Each move is single-use and only affects the mascot
 animation. Shield draws a ring around the mascot when it blocks. Each signature
 trick shows a small icon above the mascot, with no floating text. "Pixel effects:
-off" mutes the shield ring, signature scenes and Kudos, without changing
-petting or dragging.
+off" pauses autonomous play, shield rings, signature scenes and Kudos,
+without changing petting or dragging.
 At the foot of the sidebar's Office Agent list is the **Mascot Garden**.
 It has one `?` crate, one mushroom tray and up to two shelves (one in a narrow
 sidebar), drawn directly over the sidebar without a separate backdrop. The
@@ -459,7 +435,7 @@ prismatic beam across the strip, Rocket Grab shoots a mechanical fist on an
 electric chain to yank a companion across the floor, Trueshot Barrage sends
 a golden-cyan crescent arc sweeping across the strip, and Unleashed Power gathers
 six dark spheres around the caster before firing them into a companion.
-Kai'Sa Q and Cầu Băng use the Boss's original aimed pixel animations;
+Kai'Sa Q and Cầu Băng use pre-rendered aimed pixel animations;
 Tia Hextech remains a moving amber ray (Viktor E). The icon appears
 above the mascot as soon as it gains a charge. After a short pause the mascot
 casts at an available companion; most projectiles can be launched from up to
@@ -513,28 +489,15 @@ board keeps its notes, faint and marked **`OLD REQUEST`** (hover: the request th
 were for), until the boss writes its next plan, which is fresh again. Nothing
 is cleared, so a team still working on the old pieces keeps its board.
 
-**The Task Boss** shows the active space's current work at the bottom right of
-the open right panel, mirrored in the bottom status bar as a badge (six HP
-segments, phase colour, label, and a tooltip with the request and reason).
+**Task progress** stays in the bottom status bar whether pixel effects are
+on or off. The badge shows Working, Waiting, Paused and Done, and hovering it
+shows the request and any reason the lead needs your input.
 
-- **Lead mode** (a space with a boss and a request): starts at HP 100. Pieces
-  marked `:ok`, `:merged` or `:skipped` on the whiteboard clear HP steps
-  (`hp = round(100 - 90 * cleared / pieces)`); while the boss is in `plan`, or
-  the plan is still the old request's, nothing counts. `:stuck`, a `waiting`
-  stage or a waiting/blocked agent raises the orange Waiting shield. Only an
-  explicit `office.stage=done` with no waiting or working agent drops HP to 0
-  and triggers Victory; reviewed pieces chip away at HP, but without `done` even
-  a fully cleared plan stays at 10.
-- **Direct mode** (no boss): regular agent turns don't trigger the Task Boss
-  or its status bar badge.
-- **Phases and colours:** Fighting purple `#d5a0ff`, Waiting orange `#ffc071`,
-  Paused grey `#aeb6c8`, Victory green `#a1f1bb`. When a request the panel saw
-  in progress reaches `done`, it plays a short `Final hit` then the Victory
-  burst once (burst at 470 ms, 1450 ms total); merely reopening the panel or
-  switching to an already-finished request plays nothing.
-- The mascots rally through the pipes, line up in front of it and pause their
-  hopping, sparring and volleys until it ends; Waiting raises the shield. Its
-  attacks and finish effects follow "Pixel effects: off".
+Only a space with a Boss request gets the badge. Reviewed, merged or skipped
+whiteboard items fill the progress bar; only an explicit `office.stage=done`
+with no working or waiting agent completes it. A blocked agent or stuck piece
+still takes priority and shows Waiting. Ordinary agent turns don't create
+a badge.
 
 **Menus are office cards.** Every dropdown and menu is the same card
 (`mods/office-agents/card.js`, copied into the mods that draw one), in the

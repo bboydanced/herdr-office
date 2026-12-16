@@ -6,21 +6,17 @@ export function taskBossStatus(payload, now) {
   let board;
   try { board = JSON.parse(payload ?? "null"); } catch { return null; }
   if (!board?.badge?.color) return null;
-  let { color, label } = board.badge;
+  const { color, label } = board.badge;
   let nextAt = null;
   let finished = false;
-  const hp = Math.max(0, Math.min(100, Number(board.hp) || 0));
+  // The shared work snapshot still records the amount remaining.
+  const progress = 100 - Math.max(0, Math.min(100, Number(board.hp ?? 100) || 0));
   if (board.phase === "done") {
     const finish = board.finish;
     if (!finish || now >= finish.until) return null;
     finished = true;
     nextAt = finish.until;
-    if (now < finish.burstAt) {
-      color = finish.chargeColor;
-      label = "Final hit";
-      nextAt = finish.burstAt;
-    }
   }
-  const widths = Array.from({ length: SEGMENTS }, (_, i) => Math.round(SEGMENT_W * Math.max(0, Math.min(1, hp / 100 * SEGMENTS - i))));
-  return { color, label, hp, widths, nextAt, tip: [board.request, board.reason].filter(Boolean).join(" — "), finished };
+  const widths = Array.from({ length: SEGMENTS }, (_, i) => Math.round(SEGMENT_W * Math.max(0, Math.min(1, progress / 100 * SEGMENTS - i))));
+  return { color, label, progress, widths, nextAt, tip: [board.request, board.reason].filter(Boolean).join(" — "), finished };
 }

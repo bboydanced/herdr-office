@@ -327,7 +327,7 @@ function person(look, s, g, loop, fade, id, opts = {}) {
     else b(hr(x, 8 + dy, 2.6, 3.2, INK, 1.3), hr(x + 0.4, 8.4 + dy, 1.2, 1.2, WHITE, 0.6), hr(x + 1.6, 10.2 + dy, 0.6, 0.6, WHITE, 0.3));
   }
   b(hr(15.8, 11.4 + dy, 2.6, 1.4, CHEEK, 0.7), hr(25.6, 11.4 + dy, 2.6, 1.4, CHEEK, 0.7));
-  if (s === "blocked" || s === "cast") b(hr(21.2, 11.7, 1.6, 1.8, "#7a3b3b", 0.8));
+  if (s === "blocked") b(hr(21.2, 11.7, 1.6, 1.8, "#7a3b3b", 0.8));
   else if (s === "done" || s === "bust") b(hr(20.8, 11.8, 2.4, 1.3, "#7a3b3b", 0.65), hr(21.3, 12.4, 1.4, 0.6, "#f29a9a", 0.3));
   else if (s !== "idle") b(hr(21.2, 12, 1.6, 0.7, "#7a3b3b", 0.35));
   if (has("freckles")) for (const [x, y] of [[16.6, 10.6], [17.4, 11], [26.2, 10.6], [27, 11]]) b(hr(x, y + dy, 0.5, 0.5, "#c98a6a"));
@@ -417,8 +417,7 @@ export function bustFigure(id, job, size) {
 
 // The boss, standing (the boss band), `w` x `h` points on a 32x44 grid: the
 // manager's head and suit; talking with a clipboard (working), a hand up and a
-// "!" (blocked), a thumbs up (done), arms crossed (idle), both palms pushed out
-// to the right and a shout (cast: a skill, its hands at grid (33, 18.6)).
+// "!" (blocked), a thumbs up (done), and arms crossed (idle).
 // `hat`: a Santa hat.
 export function bossFigure(id, status, w, h, { hat = false } = {}) {
   const look = LOOKS.manager;
@@ -429,7 +428,7 @@ export function bossFigure(id, status, w, h, { hat = false } = {}) {
   const { r } = g;
   const loop = motion(g, id);
   const fade = fader(id);
-  const s = ["working", "blocked", "done", "cast"].includes(status) ? status : "idle";
+  const s = ["working", "blocked", "done"].includes(status) ? status : "idle";
   const pants = mix(look.outfit, "#2b3044", 0.55);
   const suit = mix(look.outfit, "#000000", 0.08);
   const suitLine = outlineOf(suit);
@@ -450,9 +449,6 @@ export function bossFigure(id, status, w, h, { hat = false } = {}) {
     add(...armDown(14));
   } else if (s === "done") {
     add(...armDown(14), r(27, 11, 3, 6.5, suit, 1.5, suitLine), r(26.8, 8.4, 3.4, 3, skin, 1.4, skinLine), r(28, 6.8, 1.3, 2.2, skin, 0.65, skinLine));
-  } else if (s === "cast") {
-    add(r(25.4, 15.2, 7, 2.8, suit, 1.4, suitLine), r(32, 14.4, 2.6, 4.2, skin, 1.2, skinLine),
-      r(24.6, 18.4, 7.4, 2.8, suit, 1.4, suitLine), r(31.6, 17.8, 2.6, 4.2, skin, 1.2, skinLine));
   } else {
     add(r(15, 17.4, 14, 3.4, mix(suit, "#000000", 0.1), 1.7, suitLine), r(15.2, 17.6, 2.6, 3, skin, 1.3, skinLine), r(26.2, 17.6, 2.6, 3, skin, 1.3, skinLine));
   }
