@@ -1801,15 +1801,15 @@ function patrol(s, now, rand, visible) {
 // Sidebar garden: scenery and hit targets share the same point coordinates.
 const GARDEN_SPROUT = 280;
 const GARDEN_RECHARGE = 2400;
-const GARDEN_JUMP = 48;
+const GARDEN_JUMP = 150;
 const GARDEN_REACH = 12;
 
 /** @param {{width:number}} s */
 export function gardenLayout(s) {
   const w = s.width;
-  const shelves = [{ from: w * 0.49, to: w * 0.69, h: 26 }];
-  if (w >= 240) shelves.push({ from: w * 0.72, to: w * 0.84, h: 42 });
-  return { shelves, crate: { x: w * 0.36, h: 64 }, pickup: Math.min(w - 44, w * 0.72) };
+  const shelves = [{ from: w * 0.49, to: w * 0.69, h: 84 }];
+  if (w >= 240) shelves.push({ from: w * 0.72, to: w * 0.84, h: 138 });
+  return { shelves, crate: { x: w * 0.36, h: 112 }, pickup: Math.min(w - 44, w * 0.72) };
 }
 
 /** @param {*} s @param {number} now */

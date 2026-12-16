@@ -71,8 +71,9 @@ requires a new Clear confirmation for the selected swarm.
 
 All eight Office roles have distinct pixel-art cues, from the developer's mint
 headphones to the writer's plum glasses. The Boss shares the manager's look,
-with a gold-clipped checklist at work. In the Office panel the Boss stands
-next to the request form, not behind it. Spaces doors use dark inset panels with
+with a gold-clipped checklist at work. In the Office panel the Boss's band puts
+its status, controls and request form on one full-width card, while the Boss
+itself works at its desk in the Boss tab. Spaces doors use dark inset panels with
 room-color trim, keeping the neon numbers and status lamps.
 
 The Office sidebar has a moonlit mint sprout. In Swarm, stepped queen and
@@ -278,12 +279,14 @@ Office panel and the other panels each remember their own width. Top to
 bottom:
 
 1. **The header:** `▤` for a new group and the time.
-2. **The boss's office** (see below): the Boss stands beside the form. Pick a
-   **Space**, and a **Lead** if the space doesn't have a Boss yet. An existing
-   Boss shows its team count, latest line, whiteboard and progress:
+2. **The boss's office** (see below): one full-width card with the Boss's
+   status, **Space** picker, team count and **Stop** on its header row, then the
+   flow, whiteboard and request box. Pick a **Space**, and a **Lead** if the
+   space doesn't have a Boss yet. An existing Boss shows its team count, latest
+   line, whiteboard and progress:
    `Plan` → `Hired N agents · M at work` → `Review` → `Report`. The same strip
    appears on its space's rug. The step follows the Boss's report or is inferred
-   from the team's statuses. `▴` folds the Boss to one line; `▾` brings it back.
+   from the team's statuses. `▴` folds the band to one line; `▾` brings it back.
    **Seasonal hats** (`mods/office-agents/season.js`): from 1 December to
    6 January, the staff at their desks and the boss wear Santa hats
    (`tools/preview-figure.mjs --hat` draws them). The palette's "Seasonal
@@ -448,8 +451,9 @@ that takes no room from the
 layout; a hidden float in `layouts/office.json` (`mascots`) keeps them there as
 the panel, the sidebar or the window change size. Those windows catch the
 pointer over the bottom-right strip of a pane (up to 760 × 88, shrinking on
-narrow panes), over the sidebar's width × 236 with its floor level with the pane's, and over the
-open panel's width × 88 inside its padding.
+narrow panes), over the sidebar's width × 320 with its floor level with the pane's, and over the
+open panel's width × 88 inside its padding. The sidebar's Office Agent rows keep that height
+free at their foot, so they scroll above the garden.
 
 Each mascot strip runs at most one big mascot scene at a time. A direct
 mascot interaction can interrupt a scene. While a terminal has focus, its
@@ -608,13 +612,13 @@ Each space has its own, in a tab named `Boss`; the panel shows one, for the
 space picked in the first dropdown (the space you are in, until you pick
 another; the list marks the spaces that have a boss).
 
-- **The request box** gives the prompt the full row, with two lines visible
-  to start and room to grow as you type or paste. **Hire Boss** starts a new
-  lead; **Send** talks to the existing one. Use **Ctrl+Enter** to submit or
-  **Enter** for a new line. The selected Space and Lead appear above the prompt
-  while hiring. The pixel Boss stands on a separate tile, not behind the
-  controls. Later requests reach the Boss with line breaks intact; the first
-  one goes in its brief with line breaks replaced by spaces.
+- **The request box** is one card with the prompt full-width on top and the
+  shortcut hint and action in its footer; two lines show to start and it grows
+  as you type or paste. **Hire Boss** starts a new lead; **Send** talks to the
+  existing one. Use **Ctrl+Enter** to submit or **Enter** for a new line. The
+  selected Space and Lead appear above the prompt while hiring. Later requests
+  reach the Boss with line breaks intact; the first one goes in its brief with
+  line breaks replaced by spaces.
   [Preview both modes](art-preview/boss-composer.png).
 - **Which request it is on** shows under the box (`On: add Google login`), from the
   boss's `office.request` label, set each time you send one, so you can come back

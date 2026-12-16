@@ -1,6 +1,6 @@
 // Geometry shared by the sidebar playfield and mascot movement. The pane,
 // panel and desk mascots keep their separate 88-point strips.
-export const FIELD_H = 236;
+export const FIELD_H = 320;
 export const GROUND_DEPTH = 16;
 export const PIPE_W = 26;
 export const H_PIPE_LEN = 26;
@@ -17,9 +17,9 @@ const MARGIN = 18;
 const PORTS = [
   { f: 0, h: 28, base: 0 },
   { f: 1, h: PIPE_W, base: 0, horizontal: "r", len: H_PIPE_LEN },
-  { f: 0.78, h: 86, base: 58 },
-  { f: 0.50, h: 130, base: 102 },
-  { f: 0.20, h: 178, base: FIELD_H - GROUND_DEPTH, hanging: true },
+  { f: 0.78, h: 120, base: 80 },
+  { f: 0.50, h: 190, base: 140 },
+  { f: 0.20, h: FIELD_H - GROUND_DEPTH - 42, base: FIELD_H - GROUND_DEPTH, hanging: true },
 ];
 
 /** @param {number} width */

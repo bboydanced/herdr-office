@@ -461,48 +461,80 @@ def button(im, d, x, y, text) -> int:
     return w
 
 
-def flow(im, d, x, y, step, hired) -> int:
-    """The boss's flow in neon on a dark strip: steps behind ticked in green, the
-    one it is on lit in an amber tube, the rest off. Returns its width."""
+def flow_rows(d, width, step, hired, *, compact=False) -> list[list[tuple[int, str, int]]]:
+    """The boss's flow pills wrapped into rows of the available width."""
     f = font(10, bold=True)
-    notes = ["Plan", hired, "Review", "Report"]
+    notes = ["Plan", "2/4 busy" if compact else hired, "Review", "Report"]
     texts = [f"✓ {n}" if i < step else f"{n}…" if i == step else n for i, n in enumerate(notes)]
-    w = sum(round(d.textlength(tx, font=f)) + 12 for tx in texts) + 3 * len(texts) + 3
-    rfill(im, [x, y, x + w, y + 21], hexa(BOARD, 0xE6), R_CONTROL)
-    nx = x + 3
+    rows, row, used = [], [], 0
     for i, tx in enumerate(texts):
-        nw = round(d.textlength(tx, font=f)) + 12
-        if i == step:
-            rfill(im, [nx, y + 3, nx + nw, y + 18], lift("accent") + (0x1F,), R_TAG)
-            tube(im, [nx, y + 3, nx + nw, y + 18], C["accent"], R_TAG, 0xCC)
-        ink = lift("accent") if i == step else lift(DONE_NEON) if i < step else hexa(NIGHT_OFF)[:3]
-        d.text((nx + 6, y + 4), tx, font=f, fill=ink + (255,))
-        nx += nw + 3
-    return w
+        w = round(d.textlength(tx, font=f)) + 12
+        if row and used + 3 + w > width:
+            rows.append(row)
+            row, used = [], 0
+        used += (3 if row else 0) + w
+        row.append((i, tx, w))
+    if row:
+        rows.append(row)
+    return rows
 
 
-def plan_board(im, d, x, y, w) -> int:
-    """The boss's PLAN board in neon: a note per piece, edged and written in
-    the neon of where it is. Returns its height."""
-    h = 5 + 16 + 4 + 36 + 5
-    rfill(im, [x, y, x + w, y + h], hexa(BOARD, 0xF2), R_CARD)
-    tube(im, [x, y, x + w, y + h], GROUP_NEON, R_CARD, 0x66)
+def flow(im, d, x, y, step, hired, *, width=None, compact=False) -> int:
+    """The boss's flow on a dark strip: steps behind ticked in green, the
+    one it is on lit in an amber tube, the rest off. Returns its height."""
+    f = font(10, bold=True)
+    rows = flow_rows(d, width if width else 10000, step, hired, compact=compact)
+    strip_w = width or (sum(w for _, _, w in rows[0]) + 3 * (len(rows[0]) - 1) + 6)
+    h = 4 + len(rows) * 18 + (len(rows) - 1) * 3
+    rfill(im, [x, y, x + strip_w - 1, y + h - 1], hexa(BOARD, 0xCC), R_CONTROL)
+    ny = y + 2
+    for row in rows:
+        nx = x + 3
+        for i, tx, nw in row:
+            if i == step:
+                rfill(im, [nx, ny, nx + nw - 1, ny + 17], lift("accent") + (0x1F,), R_TAG)
+                tube(im, [nx, ny, nx + nw - 1, ny + 17], C["accent"], R_TAG, 0xCC)
+            ink = lift("accent") if i == step else lift(DONE_NEON) if i < step else hexa(NIGHT_OFF)[:3]
+            d.text((nx + 6, ny + 1), tx, font=f, fill=ink + (255,))
+            nx += nw + 3
+        ny += 21
+    return h
+
+
+def plan_layout(width: int, n: int = len(PLAN)) -> tuple[int, int, int]:
+    """How many notes fit on a row of the PLAN board, their width and rows."""
+    inner = max(110, width - 14)
+    cols = max(1, int((inner + 6) // 138))
+    note_w = max(110, (inner - (cols - 1) * 6) // cols)
+    return cols, note_w, (n + cols - 1) // cols
+
+
+def plan_board(im, d, x, y, w, cols: int, note_w: int, rows: int) -> int:
+    """The boss's PLAN board: a dark card under the PLAN sign, one note per
+    piece with its status colour on the left edge. Returns its height."""
+    h = 6 + 16 + 5 + rows * 40 + (rows - 1) * 6 + 6
+    rfill(im, [x, y, x + w - 1, y + h - 1], hexa(BOARD, 0xE6), R_CARD)
+    rline(im, [x, y, x + w - 1, y + h - 1], hexa(GROUP_NEON, 0x4D), R_CARD)
     sg = sign("PLAN", GROUP_NEON)
-    im.alpha_composite(sg, (x + 5, y + 5))
-    d.text((x + 11 + sg.width, y + 8), fit(d, "for: add Google login and a test · 0/3 passed review", font(9, bold=True), w - sg.width - 20),
-           font=font(9, bold=True), fill=hexa(NIGHT_TEXT))
-    nx, ny = x + 5, y + 25
-    for piece, state, who in PLAN:
+    im.alpha_composite(sg, (x + 6, y + 6))
+    d.text((x + 12 + sg.width, y + 8), fit(d, "for: add Google login and a test · 0/3 passed review", font(10), w - sg.width - 22),
+           font=font(10), fill=hexa(NIGHT_TEXT))
+    ny = y + 6 + 16 + 5
+    for idx, (piece, state, who) in enumerate(PLAN):
+        col, row = idx % cols, idx // cols
+        nx = x + 6 + col * (note_w + 6)
+        typ = ny + row * (40 + 6)
         neon, mark, text = NOTE[state]
         lit = lift(neon)
-        rfill(im, [nx, ny, nx + 131, ny + 35], lit + (0x14,), R_TAG)
-        tube(im, [nx, ny, nx + 131, ny + 35], neon, R_TAG, 0x66 if state == "todo" else 0xB3)
-        d.text((nx + 6, ny + 3), fit(d, piece, font(10.5, bold=True), 120), font=font(10.5, bold=True), fill=hexa("#eef1ff"))
+        rfill(im, [nx, typ, nx + note_w - 1, typ + 39], lit + (0x10,), R_TAG)
+        rline(im, [nx, typ, nx + note_w - 1, typ + 39], lit + (0x33 if state == "todo" else 0x66,), R_TAG)
+        rfill(im, [nx, typ + 4, nx + 1, typ + 35], lit + (255,), 1)
+        d.text((nx + 8, typ + 4), fit(d, piece, font(10.5, bold=True), note_w - 14), font=font(10.5, bold=True), fill=hexa("#eef1ff"))
         foot = f"{mark} {text}"
-        d.text((nx + 6, ny + 20), foot, font=font(9.5), fill=lit + (255,))
+        d.text((nx + 8, typ + 21), foot, font=font(10), fill=lit + (255,))
         if who:
-            d.text((nx + 12 + d.textlength(foot, font=font(9.5)), ny + 20), fit(d, who, font(9.5), 60), font=font(9.5), fill=hexa(NIGHT_TEXT))
-        nx += 136
+            fx = nx + 12 + d.textlength(foot, font=font(10))
+            d.text((fx, typ + 21), fit(d, who, font(10), nx + note_w - 6 - fx), font=font(10), fill=hexa(NIGHT_TEXT))
     return h
 
 
@@ -708,72 +740,119 @@ def chip(im, d, x, y, text, on=False, size=11, w=None) -> int:
     return w
 
 
-def draw_boss(p, d, by, pw) -> int:
-    """A plain Boss form with a separate portrait, live plan and request."""
-    left = 101
+def draw_boss(p, d, by, pw, *, hire=False, ox=0) -> int:
+    """The boss band: one full-width controls card, no separate portrait tile.
+    Returns the band's height (padding included)."""
     room, color = "web-app", "ansi6"
-    y = by + 18
-    # Destination, live team and Stop.
-    rf = font(11.5, bold=True)
-    pwid = 9 + 6 + 5 + round(d.textlength(room, font=rf)) + 6 + 10 + 9
-    board(p, [left, y, left + pwid, y + 25], color, R_CONTROL)
-    x = left + 9
-    rfill(p, [x, y + 10, x + 5, y + 15], hexa("working"), 3)
-    x += 11
-    d.text((x, y + 5), room, font=rf, fill=lift(color) + (255,))
-    d.text((left + pwid - 18, y + 5), "▾", font=font(11), fill=lift(color) + (255,))
-    team = "team 2 · 2/4 working"
-    tx = left + pwid + 8
-    tw = round(d.textlength(team, font=font(10.5))) + 12
-    rfill(p, [tx, y + 3, tx + tw, y + 22], hexa(BOARD, 0xCC), R_CONTROL)
-    d.text((tx + 6, y + 6), team, font=font(10.5), fill=hexa(NIGHT_TEXT))
+    compact = pw < 480
+    wide = pw >= 560
+    show_status = pw >= 480
+    show_space = pw >= 420
+    card_x, card_end = ox + 10, ox + pw - 11
+    left, right = card_x + 11, card_end - 11
+    inner_w = right - left + 1
+    # Measure before filling the card so its height fits its content.
+    hired = "Hired 2 agents · 2 at work"
+    rows = [] if hire else flow_rows(d, inner_w, 1, hired, compact=compact)
+    fh = 0 if hire else 4 + len(rows) * 18 + (len(rows) - 1) * 3
+    cols, note_w, prows = plan_layout(inner_w)
+    ph = 0 if hire else 6 + 16 + 5 + prows * 40 + (prows - 1) * 6 + 6
+    content_h = 26 + 8 + ((24 + 8) if hire else ((fh + 8) + (ph + 8) + (18 + 8))) + 84 + (0 if hire else (8 + 14))
+    card_top = by + 10
+    card_h = content_h + 22
+    card_bottom = card_top + card_h - 1
+    rfill(p, [card_x, card_top, card_end, card_bottom], hexa("canvas"), R_CARD)
+    rline(p, [card_x, card_top, card_end, card_bottom], hexa("#000000", 0x66), R_CARD)
+    y = card_top + 11
     stop = "■ Stop"
-    sw = round(d.textlength(stop, font=font(10.5, bold=True))) + 12
-    sx = pw - 40 - sw
-    rfill(p, [sx, y + 3, pw - 40, y + 22], hexa(BOARD, 0xE6), R_CONTROL)
-    tube(p, [sx, y + 3, pw - 40, y + 22], STOP_NEON, R_CONTROL, 0xCC)
-    d.text((sx + 6, y + 6), stop, font=font(10.5, bold=True), fill=hexa("#ffd9d2"))
-    # The flow, then the plan.
-    y += 26 + 6
-    flow(p, d, left, y, 1, "Hired 2 agents · 2 at work")
-    y += 22 + 6
-    y += plan_board(p, d, left, y, pw - 18 - left) + 6
-    # What the lead says, then a full-width editor and a fixed action row.
-    y += 4
-    d.text((left, y + 1), fit(d, "Hired frontend-nav and design-login", font(11.5), pw - left - 12), font=font(11.5), fill=hexa("foreground"))
-    y += 18 + 6
-    return draw_boss_composer(p, d, left, y, pw - 18, pw, hire=False) + 18 - by
+    sw = round(d.textlength(stop, font=font(10.5, bold=True))) + 16 if not hire else 0
+    pill_w = round(d.textlength("2/4 working", font=font(10.5))) + 24 if wide and not hire else 0
+    fold_w = 20
+    state = "idle" if hire else "working"
+    state_text = "Idle" if hire else "Working"
+    bf, sf = font(10.5, bold=True), font(10.5)
+    boss_w = round(d.textlength("BOSS", font=bf))
+    status_w = round(d.textlength(state_text, font=sf)) if show_status else 0
+    cluster_w = 13 + boss_w + ((5 + status_w) if show_status else 0)
+    label_w = 36 + 8 if show_space else 0
+    px0 = left + cluster_w + 8 + label_w
+    right_items = fold_w + 8 + (sw + 8 if sw else 0) + (pill_w + 8 if pill_w else 0)
+    max_room_w = max(64, min(240, right - px0 + 1 - right_items - 8))
+    # Header row: identity, Space picker, team pill, Stop, fold.
+    rfill(p, [left + 2, y + 10, left + 8, y + 16], hexa(state), 3)
+    d.text((left + 13, y + 6), "BOSS", font=bf, fill=hexa("foreground"))
+    if show_status:
+        d.text((left + 13 + boss_w + 5, y + 6), state_text, font=sf, fill=hexa(state))
+    x = left + cluster_w + 8
+    if show_space:
+        d.text((x, y + 7), "Space", font=font(10, bold=True), fill=hexa("muted"))
+        x += 36 + 8
+    rf = font(11, bold=True)
+    pwid = min(max_room_w, 9 + 6 + 5 + round(d.textlength(room, font=rf)) + 6 + 10 + 9)
+    pwid = max(pwid, 50)
+    board(p, [x, y, x + pwid, y + 25], color, R_CONTROL)
+    bx = x + 9
+    rfill(p, [bx, y + 10, bx + 5, y + 15], hexa("working"), 3)
+    d.text((bx + 11, y + 5), fit(d, room, rf, pwid - 32), font=rf, fill=lift(color) + (255,))
+    d.text((x + pwid - 17, y + 5), "▾", font=font(11), fill=lift(color) + (255,))
+    fx_fold = right - fold_w + 1
+    d.text((fx_fold + 5, y + 4), "▴", font=font(11), fill=hexa("dim"))
+    if not hire:
+        stop_end = fx_fold - 8
+        sx = stop_end - sw + 1
+        rfill(p, [sx, y + 2, stop_end, y + 23], hexa(BOARD, 0xE6), R_CONTROL)
+        tube(p, [sx, y + 2, stop_end, y + 23], STOP_NEON, R_CONTROL, 0xCC)
+        d.text((sx + 8, y + 6), stop, font=font(10.5, bold=True), fill=hexa("#ffd9d2"))
+        if pill_w:
+            tx = sx - 8 - pill_w
+            rfill(p, [tx, y + 2, tx + pill_w - 1, y + 23], hexa(BOARD, 0xCC), R_TAG)
+            rfill(p, [tx + 7, y + 11, tx + 12, y + 16], hexa("working"), 3)
+            d.text((tx + 17, y + 6), "2/4 working", font=font(10.5), fill=hexa(NIGHT_TEXT))
+        y += 26 + 8
+    else:
+        y += 26 + 8
+        d.text((left, y + 6), "Lead", font=font(10, bold=True), fill=hexa("muted"))
+        lx = left + 36 + 8
+        lw = round(d.textlength("Codex", font=font(11, bold=True))) + 44
+        board(p, [lx, y, lx + lw, y + 23], NEON, R_CONTROL)
+        d.text((lx + 9, y + 4), "Codex", font=font(11, bold=True), fill=lift(NEON) + (255,))
+        d.text((lx + lw - 16, y + 4), "▾", font=font(11), fill=lift(NEON) + (255,))
+        y += 24 + 8
+    if not hire:
+        y += flow(p, d, left, y, 1, hired, width=inner_w, compact=compact) + 8
+        y += plan_board(p, d, left, y, inner_w, cols, note_w, prows) + 8
+        rfill(p, [left + 2, y + 6, left + 5, y + 9], hexa("working"), 2)
+        d.text((left + 11, y + 1), fit(d, "Hired frontend-nav and design-login", font(11.5), inner_w - 11),
+               font=font(11.5), fill=hexa("foreground"))
+        y += 18 + 8
+    y = draw_boss_composer(p, d, left, y, right, hire=hire, compact=compact, empty=not hire)
+    if not hire:
+        y += 8
+        rfill(p, [left + 2, y + 5, left + 5, y + 8], hexa(GROUP_NEON), 2)
+        d.text((left + 10, y + 1), fit(d, "On: add Google login and a test", font(10), inner_w - 10),
+               font=font(10), fill=hexa(NIGHT_TEXT))
+    return card_h + 20
 
 
-def draw_boss_composer(p, d, x, y, end, panel_w, *, hire):
-    rfill(p, [x, y, end, y + 46], hexa(BOARD), R_CONTROL)
-    rline(p, [x, y, end, y + 46], hexa(GROUP_NEON, 0x66), R_CONTROL)
+def draw_boss_composer(p, d, x, y, end, *, hire, compact=False, empty=True):
+    """The request composer: one dark card with the editor and its footer
+    (hint on the left, action on the right) inside it. Returns its bottom."""
+    h = 84
+    rfill(p, [x, y, end, y + h - 1], hexa(BOARD), R_CARD)
+    rline(p, [x, y, end, y + h - 1], hexa(GROUP_NEON, 0x4D if empty else 0x99), R_CARD)
     if hire:
         for i, line in enumerate(("Add login with GitHub.", "Test rejected sign-in.")):
-            d.text((x + 9, y + 6 + i * 17), fit(d, line, font(13), end - x - 18),
-                   font=font(13), fill=hexa("foreground"))
+            d.text((x + 10, y + 7 + i * 17), fit(d, line, font(13), end - x - 20), font=font(13), fill=hexa("foreground"))
     else:
-        d.text((x + 9, y + 6), "What should the team do?", font=font(13), fill=hexa("dim"))
-    fy = y + 52
+        d.text((x + 10, y + 8), fit(d, "What should the team do?", font(13), end - x - 20), font=font(13), fill=hexa("dim"))
     label = "Hire Boss" if hire else "Send"
-    aw = round(d.textlength(label, font=font(12, bold=True))) + 24
-    hint = "Ctrl+Enter" if panel_w < 480 else "Enter: new line · Ctrl+Enter: send"
-    d.text((x, fy + 7), fit(d, hint, font(10), end - aw - x - 8), font=font(10), fill=hexa("muted"))
-    rfill(p, [end - aw, fy, end, fy + 28], hexa("accent"), R_CONTROL)
-    d.text((end - aw + 12, fy + 6), label, font=font(12, bold=True), fill=hexa("accent_foreground"))
-    if hire:
-        return fy + 28
-    d.text((x, fy + 32), fit(d, "On: add Google login and a test", font(10), end - x),
-           font=font(10), fill=hexa("#a9b8c6"))
-    return fy + 46
-
-
-def draw_boss_portrait(p, d, x, y, *, hire):
-    rfill(p, [x, y, x + 72, y + 120], hexa("surface"), R_ROOM)
-    rline(p, [x, y, x + 72, y + 120], hexa("idle" if hire else "working", 130), R_ROOM)
-    p.alpha_composite(part("boss-idle" if hire else "boss-working"), (x + 4, y + 27))
-    d.text((x + 8, y + 6), "BOSS", font=font(10, bold=True), fill=hexa("foreground"))
-    d.text((x + 52, y + 4), "▴", font=font(12), fill=hexa("muted"))
+    aw = round(d.textlength(label, font=font(12, bold=True))) + 26
+    bx, by = end - 10 - aw + 1, y + 48
+    rfill(p, [bx, by, end - 10, by + 27], hexa("accent"), R_CONTROL)
+    d.text((bx + 13, by + 6), label, font=font(12, bold=True), fill=hexa("accent_foreground"))
+    hint = "Ctrl+Enter" if compact else "Enter: new line · Ctrl+Enter: send"
+    d.text((x + 10, by + 8), fit(d, hint, font(10.5), bx - x - 24), font=font(10.5), fill=hexa(NIGHT_OFF))
+    return y + h
 
 
 def draw_floor_filters(im, d, x, y, w, counts):
@@ -795,34 +874,32 @@ def draw_floor_filters(im, d, x, y, w, counts):
 
 
 def boss_review():
-    # Two mocked states using the repo's real pixel Boss on a plain tile.
-    width, height = 640, 581
+    # Two mocked states using the repo's real pixel Boss on its own tile.
+    width, height = 640, 760
     p = Image.new("RGBA", (width, height), hexa("canvas"))
     d = ImageDraw.Draw(p, "RGBA")
-    for hire in (True, False):
-        y = 9 if hire else 211
-        d.text((12, y), "First request · compact panel" if hire else "Existing Boss · full panel", font=font(14, bold=True),
-               fill=hexa("foreground"))
-        w, by = (368 if hire else 616), y + 24
-        rfill(p, [12, by, 12+w, by+174], hexa("chrome"), R_ROOM)
-        rline(p, [12, by, 12+w, by+174], hexa("border", 90), R_ROOM)
-        rfill(p, [104, by+10, w+2, by+164], hexa("canvas"), R_CARD)
-        draw_boss_portrait(p, d, 22, by+10, hire=hire)
-        d.text((112, by+20), "Space", font=font(11, bold=True), fill=hexa("muted"))
-        d.text((158, by+20), "web-app  ▾", font=font(11), fill=hexa("foreground"))
-        if hire:
-            d.text((112, by+46), "Lead", font=font(11, bold=True), fill=hexa("muted"))
-            d.text((158, by+46), "Codex  ▾", font=font(11), fill=hexa("foreground"))
-        else:
-            d.text((112, by+46), "Hired 2 agents · 2 at work", font=font(11), fill=hexa("muted"))
-        draw_boss_composer(p, d, 113, by+68, w-7, w, hire=hire)
-    draw_floor_filters(p, d, 12, 410, 616, [8, 3, 1, 4])
-    d.text((12, 452), "Boss cubicle · smaller staff art, same label and click width",
+    scratch = Image.new("RGBA", (width, height))
+    sd = ImageDraw.Draw(scratch, "RGBA")
+    hire_h = draw_boss(scratch, sd, 0, 368, hire=True)
+    full_h = draw_boss(scratch, sd, 0, 616, hire=False)
+    cursor = 9
+    for hire, h, w in ((True, hire_h, 368), (False, full_h, 616)):
+        d.text((12, cursor), "First request · compact panel" if hire else "Existing Boss · full panel",
+               font=font(14, bold=True), fill=hexa("foreground"))
+        by = cursor + 24
+        rfill(p, [12, by, 12 + w - 1, by + h - 1], hexa("chrome"), R_ROOM)
+        rline(p, [12, by, 12 + w - 1, by + h - 1], hexa("border", 90), R_ROOM)
+        draw_boss(p, d, by, w, hire=hire, ox=12)
+        cursor = by + h + 14
+    draw_floor_filters(p, d, 12, cursor, 616, [8, 3, 1, 4])
+    cursor += 30 + 10
+    d.text((12, cursor), "Boss cubicle · smaller staff art, same label and click width",
            font=font(13, bold=True), fill=hexa("foreground"))
+    cursor += 22
     t = SPACES[0]["tabs"][0]
-    rfill(p, [12, 474, 321, 576], hexa("chrome"), R_ROOM)
-    draw_node(p, d, t, ("across", [0, 1, 2]), 22, 477, WIDE)
-    p.convert("RGB").save(os.path.join(ROOT, "art-preview/boss-composer.png"), optimize=True)
+    rfill(p, [12, cursor, 321, cursor + 102], hexa("chrome"), R_ROOM)
+    draw_node(p, d, t, ("across", [0, 1, 2]), 22, cursor + 3, WIDE)
+    p.crop((0, 0, width, cursor + 102 + 10)).convert("RGB").save(os.path.join(ROOT, "art-preview/boss-composer.png"), optimize=True)
     print("wrote art-preview/boss-composer.png")
 
 
@@ -844,13 +921,11 @@ def draw_panel(im: Image.Image, box) -> None:
     d.text((pw - 70, 4), "▤", font=font(12), fill=hexa("dim"))
     d.text((pw - 44, 6), "21:40", font=font(11), fill=hexa("dim"))
 
-    # Boss controls sit on a plain background, with the figure separate.
+    # Boss controls sit on a plain background, with the figure on its own tile.
     by = 26
     band = draw_boss(Image.new("RGBA", (pw, ph)), ImageDraw.Draw(Image.new("RGBA", (pw, ph))), by, pw)
     rfill(p, [0, by, pw - 1, by + band - 1], hexa("chrome"))
     d.line([0, by + band - 1, pw, by + band - 1], fill=hexa("border"))
-    rfill(p, [92, by + 10, pw - 10, by + band - 10], hexa("canvas"), R_CARD)
-    draw_boss_portrait(p, d, 10, by + 10, hire=False)
     draw_boss(p, d, by, pw)
 
     # Floor filters directly below Boss, with a single selected highlight.
@@ -966,13 +1041,13 @@ def _mascot_layer(width: int, height: int, kinds: list[str], floor: float, art, 
     d = ImageDraw.Draw(layer, "RGBA")
     if garden:
         d.line([(0, floor), (width - 1, floor)], fill=_rgba("#58978a", 0xA6))
-        shelves = [(width * 0.49, width * 0.69, 26)]
+        shelves = [(width * 0.49, width * 0.69, 84)]
         if width >= 240:
-            shelves.append((width * 0.72, width * 0.84, 42))
+            shelves.append((width * 0.72, width * 0.84, 138))
         for lo, hi, sh in shelves:
             d.rounded_rectangle([round(lo), round(floor - sh), round(hi), round(floor - sh + 5)], radius=2,
                                 fill=_rgba("#24423f"), outline=_rgba("#58978a"), width=1)
-        crate_x, crate_h = width * 0.36, 64
+        crate_x, crate_h = width * 0.36, 112
         d.rounded_rectangle([round(crate_x - 10), round(floor - crate_h - 20), round(crate_x + 9), round(floor - crate_h - 1)],
                             radius=3, fill=_rgba("#604923"), outline=_rgba("#fbd981"), width=1)
         d.text((round(crate_x - 4), round(floor - crate_h - 18)), "?", font=font(13, bold=True), fill=_rgba("#fff1b5"))
@@ -1022,8 +1097,8 @@ def draw_mascot_spots(im: Image.Image, pane, panel) -> None:
     p_width = round(pane[2] - 16 - (pane[0] + 2))
     p_x, p_y = round(pane[0] + 2), round(pane[3] - 8 - 6 - strip_h)
     im.alpha_composite(_mascot_layer(p_width, strip_h, by_spot.get("pane", []), strip_h, art), (p_x, p_y))
-    # Sidebar field: 290 wide, 236 high, 3 above the footer; upright pipes and garden.
-    f_w, f_h = 290, 236
+    # Sidebar field: 290 wide, 320 high, 3 above the footer; upright pipes and garden.
+    f_w, f_h = 290, 320
     f_x = 8
     f_y = round(H - 69 - 4 - 3 - f_h)
     im.alpha_composite(_mascot_layer(f_w, f_h, by_spot.get("agents", []), f_h - 16, art, garden=True, pipes=True), (f_x, f_y))

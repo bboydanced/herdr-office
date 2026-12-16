@@ -50,6 +50,8 @@ for (const kind of M.KINDS) {
 // The desk window's strip is as high as the tallest tower.
 const deskH = Number(readFileSync(join(root, "mods/office-agents/main.js"), "utf8").match(/const DESK_MASCOTS_H = (\d+);/)?.[1]);
 ok(deskH === M.STAGE_H, `office-agents' DESK_MASCOTS_H (${deskH}) is office-mascots' STAGE_H (${M.STAGE_H})`);
+const sideH = Number(readFileSync(join(root, "mods/office-agents/main.js"), "utf8").match(/const SIDEBAR_MASCOTS_H = (\d+);/)?.[1]);
+ok(sideH === P.FIELD_H, `office-agents' SIDEBAR_MASCOTS_H (${sideH}) is office-mascots' FIELD_H (${P.FIELD_H})`);
 
 // ---- what they do ----
 
@@ -670,7 +672,7 @@ const onePair = (rand) => M.stage(760, T0, rand, M.STAGE_H, ["crab", "cat"]);
   const a = S.spots(layout(283, 592), { width: 1920, height: 1001 });
   ok(a.pane?.x === 297 && a.pane?.y === 867 && a.pane?.w === 1003, `spots: the pane stage spans flush from the sidebar to clear of the panel (${JSON.stringify(a.pane)})`);
   ok(S.stageHeight("agents") === P.FIELD_H && S.stageHeight("pane") === M.STRIP_H && S.stageHeight("panel") === M.STRIP_H, "spots: only the sidebar is taller");
-  ok(a.agents?.x === 16 && a.agents?.y === 735 && a.agents?.w === 273, `spots: the Office Agent list reaches flush to the divider (${JSON.stringify(a.agents)})`);
+  ok(a.agents?.x === 16 && a.agents?.y === 651 && a.agents?.w === 273, `spots: the Office Agent list reaches flush to the divider (${JSON.stringify(a.agents)})`);
   ok(a.agents?.y + P.FIELD_H - P.GROUND_DEPTH === a.pane?.y + M.STRIP_H, "spots: the sidebar garden floor is level with the pane's");
   ok(a.panel?.x === 1330 && a.panel?.y === 867 && a.panel?.w === 572, `spots: the panel's strip spans it inside its padding (${JSON.stringify(a.panel)})`);
   ok(a.panel?.y === a.pane?.y && a.panel?.y === a.agents.y + P.FIELD_H - P.GROUND_DEPTH - M.STRIP_H, "spots: all three mascot floors are level");

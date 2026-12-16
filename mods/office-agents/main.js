@@ -41,7 +41,7 @@ import { agents, appHome, closeOverlay, commands, exec, focused, hc, home, known
 import { WORKTREE_PROBE, STAFF_CAP, acceptMessage, ago, backings, bossBrief, bossStage, bossTabOf, deskColumns, requestOf, labelOf, deskJobs, deskLabel, deskState, deskTip, filterPlan, findBosses, firstLine, fitAcross, isBossTab, isHire, isSwarmMember, localId, mixHex, officePlan, oneLine, parseProbe, parsePrompt, planAge, planNotes, portraitPath, screenLines, seatStep, shortPath, spaceColor, speechLine, splitTree, staffOf, standIn, swarmLeads, tally, teamFinished, treeWidth, underHc, uniqueFaces, withAlpha, worktreeOf } from "./lib.js";
 import { briefFiles } from "./hiring.js";
 import { Desk } from "./desk.js";
-import { LOOKS, bossFigure, deskFigure } from "./figure.js";
+import { LOOKS, deskFigure } from "./figure.js";
 import { sidebarWall } from "./room.js";
 import { holidays } from "./season.js";
 import { Effects, officeChanges, officeSnapshot } from "./fx.js";
@@ -77,6 +77,9 @@ const DESK_HEAD_H = 76;
 // The mascots' strip under the desk window's terminal, high enough for all
 // ten in a tower (office-mascots' STAGE_H; the window grows by it).
 const DESK_MASCOTS_H = 224;
+// The sidebar garden's height (office-mascots' FIELD_H): its window overlays
+// the bottom of the list, so the rows keep that much room at their foot.
+const SIDEBAR_MASCOTS_H = 320;
 // herdr-core keeps every app's shared documents here, Herdr's layout among them.
 const CORE_DOCS = ".local/state/herdr-core/default/docs.json";
 // The panel's floor: quiet carpet tiles, 912x800 points; past its bottom, its
@@ -109,8 +112,8 @@ const lively = (el, id, status) => (status === "blocked" ? el.id(id).loop("left"
 // In the sidebar, wider than this many desks a split tree falls back to rows.
 const MOST_ACROSS = 3;
 const FILTERS = [["all", "All"], ["working", "Working"], ["blocked", "Needs You"], ["done", "Done"]];
-// Keep the standing Boss (64×88) in a dedicated tile alongside the composer.
-const BOSS_TILE_W = 72, BOSS_INSET = 10, BOSS_GAP = 10;
+// The Boss band's inner margin; the controls and composer fill the rest.
+const BOSS_INSET = 10;
 // How a boss works, in order (bossStage): what each step means.
 const FLOW_TIPS = [
   "Plan: reads your request and splits it into pieces that can run side by side",
@@ -815,7 +818,7 @@ export default class Office extends View {
         .when(n.blocked > 0, (el) => el.child(div().flex_none().text_color(t.blocked).child(`${n.blocked} need${n.blocked === 1 ? "s" : ""} you ·`)))
         .child(div().flex_none().text_size(10.5).child(`${n.working}/${all.length} at work · ${this.time}`)))
       .child(this.wall())
-      .child(v_flex().id("office-agent-rows").flex_1().min_h(0).px(8).pt(4).pb(14).gap(1).bg(withAlpha(t.canvas, props()?.aurora === true ? "62" : "d9")).overflow_y_scrollbar()
+      .child(v_flex().id("office-agent-rows").flex_1().min_h(0).px(8).pt(4).pb(SIDEBAR_MASCOTS_H).gap(1).bg(withAlpha(t.canvas, props()?.aurora === true ? "62" : "d9")).overflow_y_scrollbar()
         .children(deck.flatMap((part) => (part.band ? [band(part)] : part.rows.flatMap((r) => r.staff.map((d) => row(r, d))))))
         .when(!deck.length, (el) => el.child(div().p(8).text_size(11.5).text_color(t.dim).child("Nobody in yet. Open a space to start."))));
   }
@@ -1445,20 +1448,24 @@ export default class Office extends View {
   // steps behind ticked in green, the one it is on lit in a tube (red while
   // someone waits for you, amber while at it, pale when quiet; breathing while
   // live), the rest off.
-  flowNotes(id, f, t) {
+  flowNotes(id, f, t, compact = false) {
     const labels = [
       "Plan",
-      f.hired ? `Hired ${f.hired} agent${f.hired === 1 ? "" : "s"}${f.busy ? ` · ${f.busy} at work` : ""}` : `Hire ≤${STAFF_CAP}`,
+      f.hired
+        ? (compact ? `${f.busy}/${STAFF_CAP} busy` : `Hired ${f.hired} agent${f.hired === 1 ? "" : "s"}${f.busy ? ` · ${f.busy} at work` : ""}`)
+        : `Hire ≤${STAFF_CAP}`,
       "Review",
       "Report",
     ];
     const finished = !f.live && f.stage === "report";
-    return h_flex().id(`flow-${id}`).flex_none().h(22).px(3).gap(3).items_center().rounded(R.control).bg(withAlpha(BOARD, "e6"))
+    const over = f.busy > STAFF_CAP;
+    return h_flex().id(`flow-${id}`).flex_none().flex_wrap().min_h(22).px(3).py(2).gap(3).items_center().rounded(R.control)
+      .bg(withAlpha(BOARD, "cc"))
       .children(labels.map((text, i) => {
         const past = i < f.step || (finished && i === f.step);
         const now = i === f.step && !finished;
-        const tube = f.blocked ? t.blocked : f.live ? t.accent : NIGHT_TEXT;
-        return div().id(`flow-${id}-${i}`).relative().h(16).px(6).flex().flex_none().items_center().gap(3).rounded(R.tag)
+        const tube = f.blocked || over ? t.blocked : f.live ? t.accent : NIGHT_TEXT;
+        return div().id(`flow-${id}-${i}`).relative().h(18).px(6).flex().flex_none().items_center().gap(3).rounded(R.tag)
           .text_size(10).font_semibold().text_color(now ? neonColor(tube) : past ? neonColor(DONE_NEON) : NIGHT_OFF)
           .when(now, (el) => el.bg(withAlpha(neonColor(tube), "1f"))
             .children(neonFrame(`flow-${id}-${i}-neon`, tube, R.tag, { breathe: f.live, alpha: "cc" })))
@@ -1504,7 +1511,7 @@ export default class Office extends View {
   // in the neon of where it is (breathing at work and while it waits for you);
   // a note with a hire picks its desk. A piece done in a
   // worktree shows its diff, and Accept (asked twice) tells the boss to merge it.
-  board(t, bossAddr, room, list, team) {
+  board(t, bossAddr, room, list, team, noteW = 132) {
     const hires = (team.bosses.get(bossAddr)?.staff ?? []).map((address) => ({
       address,
       name: team.names.get(address) ?? "",
@@ -1550,25 +1557,26 @@ export default class Office extends View {
         n.hire ? "Click: their desk" : "Nobody on it yet"].filter(Boolean).join("\n");
       const c = { working: t.working, blocked: t.blocked }[n.state] ?? look.neon;
       const lit = neonColor(c);
-      return v_flex().id(`wb-${i}`).relative().w(132).h(36).flex_none().px(6).py(3).gap(1).rounded(R.tag).bg(withAlpha(lit, "14"))
-        .children(neonFrame(`wb-${i}-neon`, c, R.tag, { breathe: n.state === "working" || n.state === "blocked", alpha: FAINT.has(n.state) ? "66" : "b3" }))
+      return v_flex().id(`wb-${i}`).relative().w(noteW).h(40).flex_none().py(3).pl(8).pr(6).gap(1).rounded(R.tag)
+        .bg(withAlpha(lit, "10")).border(1).border_color(withAlpha(lit, FAINT.has(n.state) ? "33" : "66"))
+        .child(div().absolute().left(0).top(4).bottom(4).w(2).rounded(1).bg(lit))
         .when(n.state === "merged" || n.state === "skipped", (el) => el.opacity(0.7))
         .tooltip(tip)
-        .when(Boolean(n.hire), (el) => el.cursor_pointer().hover((s) => s.bg(withAlpha(lit, "26"))).on_click((_e, cx) => this.pick(n.hire.address, cx)))
+        .when(Boolean(n.hire), (el) => el.cursor_pointer().hover((s) => s.bg(withAlpha(lit, "1c"))).on_click((_e, cx) => this.pick(n.hire.address, cx)))
         .child(div().min_w(0).truncate().text_size(10.5).font_semibold().text_color("#eef1ff").child(n.piece))
-        .child(h_flex().h(14).gap(4).items_center().text_size(9.5).text_color(lit).children(foot));
+        .child(h_flex().h(15).gap(4).items_center().text_size(10).text_color(lit).children(foot));
     };
     const gold = neonColor(NOTE.working.neon);
-    return v_flex().id("whiteboard").relative().flex_none().p(5).gap(4).rounded(R.card).bg(withAlpha(BOARD, "f2"))
-      .children(neonFrame("whiteboard-neon", GROUP_NEON, R.card, { breathe: false, alpha: "66" }))
-      .child(h_flex().gap(6).items_center().text_size(9).font_bold().text_color(NIGHT_TEXT)
+    return v_flex().id("whiteboard").relative().flex_none().p(6).gap(5).rounded(R.card).bg(withAlpha(BOARD, "e6"))
+      .border(1).border_color(withAlpha(GROUP_NEON, "4d"))
+      .child(h_flex().min_h(16).gap(6).items_center()
         .child(neonSign("whiteboard-sign", "PLAN", GROUP_NEON, 2))
         .when(age.stale, (el) => el.child(div().flex_none().px(4).rounded(R.tag).border(1).border_color(withAlpha(gold, "99")).text_color(gold)
           .tooltip(`Sent after this plan: the boss has not written its new one yet.\nThat plan was for: ${age.previous || "an earlier request"}`).child("OLD REQUEST")))
-        .child(div().flex_1().min_w(0).truncate().text_color(NIGHT_TEXT)
+        .child(div().flex_1().min_w(0).truncate().text_size(10).text_color(NIGHT_TEXT)
           .when(Boolean(request), (el) => el.tooltip(`The request the boss works on: ${request}`).child(`for: ${request} · `))
           .child(`${passed}/${notes.length} passed review`)))
-      .child(h_flex().flex_wrap().gap(4).children(notes.map((n, i) => note(n, i))).when(age.stale, (el) => el.opacity(0.55)));
+      .child(h_flex().flex_wrap().gap(6).children(notes.map((n, i) => note(n, i))).when(age.stale, (el) => el.opacity(0.55)));
   }
 
   // A thumbs-up only when the selected room actually finishes. Keep snapshots
@@ -1600,26 +1608,30 @@ export default class Office extends View {
     const action = bossAddr ? "Send" : "Hire Boss";
     const tip = bossAddr ? "Send to the current boss" : `Hire ${pick?.name ?? "an agent"} as the boss with this request`;
     return v_flex().min_w(0).gap(6)
-      .child(div().id("boss-request").min_h(46).px(9).py(5).rounded(R.control)
-        .bg(BOARD).border(1).border_color(withAlpha(GROUP_NEON, "66"))
-        .cursor_text().on_click(() => this.bossInput.focus())
-        .child(Textarea.new(this.bossInput).w_full().text_size(13)))
-      .child(h_flex().gap(6).items_center()
-        .child(div().flex_1().min_w(0).truncate().text_size(10.5).text_color(NIGHT_TEXT)
-          .tooltip(shortcut).child(width < 480 ? "Ctrl+Enter" : shortcut))
-        .child(div().id("boss-assign").h(28).px(12).flex().flex_none().items_center().rounded(R.control)
-          .text_size(12).font_bold().text_color(this.bossBusy ? NIGHT_TEXT : t.accent_foreground ?? BOARD)
-          .bg(this.bossBusy ? BOARD : t.accent)
-          .when(!this.bossBusy, (el) => el.cursor_pointer().hover((s) => s.bg(neonColor(t.accent)))
-            .tooltip(`${tip} (Ctrl+Enter)`).on_click((_e, cx) => this.assign(cx)))
-          .child(this.bossBusy ? (bossAddr ? "Sending…" : "Hiring…") : action)))
+      .child(v_flex().id("boss-request").min_h(48).rounded(R.card).bg(BOARD)
+        .border(1).border_color(withAlpha(GROUP_NEON, empty ? "4d" : "99"))
+        .child(div().min_h(46).px(10).py(7).cursor_text().on_click(() => this.bossInput.focus())
+          .child(Textarea.new(this.bossInput).w_full().text_size(13)))
+        .child(h_flex().px(10).pb(8).pt(2).gap(8).items_center()
+          .child(div().flex_1().min_w(0).truncate().text_size(10.5).text_color(NIGHT_OFF)
+            .tooltip(shortcut).child(width < 480 ? "Ctrl+Enter" : shortcut))
+          .child(div().id("boss-assign").h(28).px(13).flex().flex_none().items_center().rounded(R.control)
+            .text_size(12).font_semibold()
+            .text_color(this.bossBusy ? t.accent : t.accent_foreground ?? BOARD)
+            .bg(this.bossBusy ? withAlpha(t.accent, "26") : t.accent)
+            .border(1).border_color(this.bossBusy ? withAlpha(t.accent, "66") : t.accent)
+            .when(!this.bossBusy, (el) => el.cursor_pointer().hover((s) => s.bg(mixHex(t.accent, "#ffffff", 0.2)))
+              .tooltip(`${tip} (Ctrl+Enter)`).on_click((_e, cx) => this.assign(cx)))
+            .child(this.bossBusy ? (bossAddr ? "Sending…" : "Hiring…") : action))))
       .when(empty && Boolean(request), (el) => el
-        .child(div().px(2).min_w(0).truncate().text_size(10).text_color("#a9b8c6")
-          .tooltip(`The request the boss works on: ${request}`).child(`On: ${request}`)))
+        .child(h_flex().px(2).gap(5).items_center()
+          .child(div().size(4).flex_none().rounded(2).bg(GROUP_NEON))
+          .child(div().flex_1().min_w(0).truncate().text_size(10).text_color(NIGHT_TEXT)
+            .tooltip(`The request the boss works on: ${request}`).child(`On: ${request}`))))
       .when(empty && !request && Boolean(remembered), (el) => el
         .child(h_flex().px(2).gap(4).items_center()
           .child(div().flex_1().min_w(0).truncate().text_size(10).text_color(t.muted).child(`Last: ${oneLine(remembered)}`))
-          .child(div().id("boss-request-again").flex_none().text_size(11).text_color(t.accent).cursor_pointer()
+          .child(div().id("boss-request-again").flex_none().text_size(11).font_semibold().text_color(t.accent).cursor_pointer()
             .tooltip("Put your last request back in the box")
             .on_click((_e, cx) => {
               // A click from the previous render must not overwrite new typing.
@@ -1678,7 +1690,7 @@ export default class Office extends View {
       .child(this.bandFolded ? "▾" : "▴");
     // Stop, in the band and when it is folded: whoever is typing, the boss and
     // its hires. Only while there is something to stop.
-    const stopButton = stoppable.length ? div().id("boss-stop").relative().h(20).px(6).flex().flex_none().items_center().gap(4).rounded(R.control)
+    const stopButton = stoppable.length ? div().id("boss-stop").relative().h(22).px(8).flex().flex_none().items_center().gap(4).rounded(R.control)
       .text_size(10.5).font_bold().text_color("#ffd9d2").bg(withAlpha(BOARD, "e6"))
       .children(neonFrame("boss-stop-neon", STOP_NEON, R.control, { breathe: false, alpha: "cc" }))
       .cursor_pointer().hover((s) => s.bg("#3a1630"))
@@ -1699,17 +1711,26 @@ export default class Office extends View {
     const colors = shared("space.colors") ?? {};
     const swatch = (s) => div().size(8).flex_none().bg(spaceColor(t, colors, s.id));
     const roomName = (s) => div().min_w(0).truncate().child(s.name);
-    // Leave enough space for both the label and the selector at the panel minimum.
-    // Allow 10pt for the outer panel's padding/borders and 18pt for this card's.
-    const available = width - BOSS_TILE_W - 2 * BOSS_INSET - BOSS_GAP - 28;
-    const label = (text) => div().w(36).flex_none().text_size(11).font_semibold().text_color(NIGHT_TEXT).child(text);
+    const compact = width < 480;
+    const wide = width >= 560;
+    const showStatus = width >= 480;
+    const showSpaceLabel = width >= 420;
+    // Width inside the full-width controls card, after the band and card padding/border.
+    const inner = width - 2 * BOSS_INSET - 22;
+    const label = (text) => div().w(36).flex_none().text_size(10).font_semibold().text_color(t.muted).child(text);
+    // Identity, Space, team pill, Stop and fold share one row; the picker gives up width first.
+    const stopW = stoppable.length ? 72 : 0;
+    const pillW = wide && crewText ? 104 : 0;
+    const identityW = showStatus ? 100 : 46;
+    const labelW = showSpaceLabel ? 36 : 0;
+    const roomsMaxW = Math.max(64, Math.min(240, inner - identityW - labelW - stopW - pillW - 56));
     const rooms = room ? this.picker("room", t, [swatch(room), roomName(room)], `Requests go to ${room.name}`,
       sp.map((s) => ({ key: s.id, on: s.id === room.id,
         label: [swatch(s), div().flex_1().min_w(0).truncate().child(s.name),
           div().flex_none().px(4).rounded(R.tag).text_size(9.5).font_bold()
             .when(Boolean(bosses[s.id]), (el) => el.border(1).border_color(withAlpha(neonColor(NEON), "99")).text_color(neonColor(NEON)))
             .when(!bosses[s.id], (el) => el.text_color(NIGHT_OFF)).child(bosses[s.id] ? "BOSS" : "no boss")] })),
-      (id) => { this.bossRoom = id; localStorage.setItem("office.bossRoom", id); }, { title: "SPACES", color: spaceColor(t, colors, room.id), maxW: Math.min(240, available - 44) }) : null;
+      (id) => { this.bossRoom = id; localStorage.setItem("office.bossRoom", id); }, { title: "SPACES", color: spaceColor(t, colors, room.id), maxW: roomsMaxW }) : null;
     // Who leads a new team: only while the space has no boss.
     const agentsPick = bossAddr || !room ? null
       : known === undefined ? div().flex_none().text_size(10.5).text_color(t.dim).child("Looking for agents…")
@@ -1718,37 +1739,42 @@ export default class Office extends View {
         known.map((k) => ({ key: k.key, on: k.key === pick.key,
           label: [programIcon(k, t, 14), div().flex_1().min_w(0).truncate().child(k.name),
             ...(k.key === DEFAULT_BOSS ? [div().flex_none().text_size(10).text_color(t.dim).child("default")] : [])] })),
-        (key) => { this.bossPick = key; localStorage.setItem("office.bossAgent", key); }, { title: "ORCHESTRATOR", color: NEON, maxW: Math.min(170, available - 44), h: 24 });
+        (key) => { this.bossPick = key; localStorage.setItem("office.bossAgent", key); }, { title: "ORCHESTRATOR", color: NEON, maxW: Math.max(72, Math.min(170, inner - 52)), h: 24 });
     const flow = bossAddr ? this.bossFlow(room.id) : null;
-    const board = bossAddr ? this.board(t, bossAddr, room, list, team) : null;
-    const pose = kudos ? "done" : state;
-    return h_flex().id("boss-band").flex_none().items_start().p(BOSS_INSET).gap(BOSS_GAP)
+    const boardInner = Math.max(110, inner - 14);
+    const cols = Math.max(1, Math.floor((boardInner + 6) / 138));
+    const noteW = Math.max(110, Math.floor((boardInner - (cols - 1) * 6) / cols));
+    const board = bossAddr ? this.board(t, bossAddr, room, list, team, noteW) : null;
+    const stateColor = t[state] ?? t.dim;
+    const stateText = { working: "Working", blocked: "Waiting", done: "Done" }[state] ?? "Idle";
+    const lineTone = this.bossNote ? t[this.bossNote.tone] ?? t.foreground : bossAddr ? stateColor : t.dim;
+    const teamPill = crewText ? h_flex().h(22).px(7).flex_none().items_center().gap(5).rounded(R.tag)
+      .bg(withAlpha(BOARD, "cc")).text_size(10.5).text_color(over ? t.blocked : NIGHT_TEXT).tooltip(crewText)
+      .child(div().size(6).flex_none().rounded(3).bg(over ? t.blocked : busy ? t.working : t.dim))
+      .child(`${busy}/${STAFF_CAP} working`) : null;
+    return v_flex().id("boss-band").flex_none().p(BOSS_INSET)
       .bg(this.bk.panel).border_b(1).border_color(this.bk.edge)
-      .child(v_flex().id("boss-stage").w(BOSS_TILE_W).flex_none().items_center().pt(4).pb(4).gap(2)
-        .rounded(R.card).bg(this.bk.button).border(1).border_color(withAlpha(t[state] ?? t.dim, "99")).overflow_hidden()
-        .child(h_flex().w_full().h(20).px(5).items_center().justify_between()
-          .child(div().text_size(11).font_bold().text_color(t.foreground).child("BOSS"))
-          .child(fold))
-        .child(div().id("boss").relative().w(64).h(88).flex_none().cursor_pointer().tooltip(tip).on_click(onBoss)
-          .child(bossFigure("boss-fig", pose, 64, 88, { hat: this.hat }))
-          .children(boss?.pane ? this.fx.at(`pane:${boss.pane}`, { bottom: 4 }) : [])
-          .when(kudos, (el) => el.children(this.fx.at(KUDOS_FX, { x: 52, top: 36, scale: 0.5 })))))
-      .child(v_flex().id("boss-controls").flex_1().min_w(0).p(8).gap(6).rounded(R.card)
+      .child(v_flex().id("boss-controls").w_full().min_w(0).p(10).gap(8).rounded(R.card)
         .bg(t.canvas ?? BOARD).border(1).border_color(this.bk.edge)
         .child(h_flex().h(26).gap(8).items_center()
+          .child(h_flex().relative().flex_none().gap(5).items_center().cursor_pointer().tooltip(tip).on_click(onBoss)
+            .child(div().size(7).flex_none().rounded(3).bg(stateColor))
+            .child(div().text_size(10.5).font_bold().text_color(t.foreground).child("BOSS"))
+            .when(showStatus, (el) => el.child(div().text_size(10.5).font_semibold().text_color(stateColor).child(stateText)))
+            .when(kudos, (el) => el.child(div().relative().size(0).children(this.fx.at(KUDOS_FX, { top: 8, scale: 0.4 })))))
           .when(!rooms, (el) => el.child(div().text_size(11).text_color(NIGHT_TEXT).child("Open a space first")))
-          .when(Boolean(rooms), (el) => el.child(label("Space")).child(rooms)))
+          .when(Boolean(rooms), (el) => (showSpaceLabel ? el.child(label("Space")) : el).child(rooms))
+          .child(div().flex_1())
+          .when(Boolean(teamPill) && wide, (el) => el.child(teamPill))
+          .when(Boolean(stopButton), (el) => el.child(stopButton))
+          .child(fold))
         .when(Boolean(agentsPick), (el) => el.child(h_flex().h(24).gap(8).items_center()
           .child(label("Lead")).child(agentsPick)))
-        .when(Boolean(crewText || stopButton), (el) => el.child(h_flex().h(20).gap(6).items_center()
-          .child(div().flex_1().min_w(0).truncate().text_size(10.5).text_color(over ? t.blocked : NIGHT_TEXT)
-            .when(Boolean(crewText), (el) => el.tooltip(crewText).child(crewText)))
-          .when(Boolean(stopButton), (el) => el.child(stopButton))))
-        .when(Boolean(flow), (el) => el.child(h_flex().h(22).items_center().overflow_hidden()
-          .child(this.flowNotes("band", flow, t))))
+        .when(Boolean(flow), (el) => el.child(this.flowNotes("band", flow, t, compact)))
         .when(Boolean(board), (el) => el.child(board))
-        .when(Boolean(bossAddr || this.bossNote), (el) => el.child(div().h(18).mt(4).min_w(0).truncate()
-          .text_size(11.5).text_color(lineColor).tooltip(line).child(line)))
+        .when(Boolean(bossAddr || this.bossNote), (el) => el.child(h_flex().min_h(18).gap(6).items_start()
+          .child(div().size(6).mt(5).flex_none().rounded(3).bg(lineTone))
+          .child(div().flex_1().min_w(0).truncate().text_size(11.5).text_color(lineColor).tooltip(line).child(line))))
         .child(this.bossComposer(t, width, bossAddr, pick, request, remembered)));
   }
 
