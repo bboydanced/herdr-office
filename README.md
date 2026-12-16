@@ -71,8 +71,8 @@ requires a new Clear confirmation for the selected swarm.
 
 All eight Office roles have distinct pixel-art cues, from the developer's mint
 headphones to the writer's plum glasses. The Boss shares the manager's look,
-with a gold-clipped checklist at work. The skyline behind the Boss is dimmer
-so the OA sign and plan stand out. Spaces doors use dark inset panels with
+with a gold-clipped checklist at work. In the Office panel the Boss stands
+next to the request form, not behind it. Spaces doors use dark inset panels with
 room-color trim, keeping the neon numbers and status lamps.
 
 The Office sidebar has a moonlit mint sprout. In Swarm, stepped queen and
@@ -273,32 +273,13 @@ across as the panel fits. Drag its edge to widen it; the
 Office panel and the other panels each remember their own width. Top to
 bottom:
 
-1. **The header:** filters with their counts (`All` counts every desk on the
-   floor, a terminal's too; `Working`, `Needs you`, `Done` count agents;
-   remembered), `▤` for a new group, and the time.
-2. **The boss's office** (see below): a panelled room under strip lights,
-   night windows onto the city, a neon `OA` sign, a neon clock, chart and
-   plants, a printer on a cabinet, bookcases, a sideboard and a sofa (only what the panel's
-   width shows is drawn). On its wall its nameplate, which is also the
-   `SPACES` picker for where the request goes (`BOSS ● <space>` once the space has
-   a boss, else only the space), a dark board edged in a neon tube of the
-   space's colour (lit full and breathing while open), opening a dark card in
-   the same tube with `SPACES` on it as a small neon sign, the picked line lit
-   in the colour and ticked. Then the team count on a dark board and, once the
-   space has a boss, its **flow** live on a dark strip in neon:
-   `Plan` → `Hired N agents · M at work` → `Review` → `Report`, the steps
-   behind ticked in green, the one it is on lit in a tube (amber at work, red
-   while someone waits for you, breathing while live), the rest off.
-   The step is the one the boss says it is on (its `office.stage` label, set
-   back to `plan` when a request goes from the panel) while it or its hires are at
-   it; without one it is read from their statuses: working with no hire yet
-   is Plan, hires at work is Hired, hires finished while the boss works is
-   Review. All quiet is Report. The same strip sits on that space's rug on the
-   floor, and nowhere else. The boss stands on the rug by the window; on the
-   graphite floor its **whiteboard** (see below), its latest line, then, while
-   the space has no boss, the `ORCHESTRATOR` picker (the same board and card
-   in pink neon, as tall as the request box) and the request box. `▴` folds it
-   to one line (its face, its latest line, its team), `▾` brings it back.
+1. **The header:** `▤` for a new group and the time.
+2. **The boss's office** (see below): the Boss stands beside the form. Pick a
+   **Space**, and a **Lead** if the space doesn't have a Boss yet. An existing
+   Boss shows its team count, latest line, whiteboard and progress:
+   `Plan` → `Hired N agents · M at work` → `Review` → `Report`. The same strip
+   appears on its space's rug. The step follows the Boss's report or is inferred
+   from the team's statuses. `▴` folds the Boss to one line; `▾` brings it back.
    **Seasonal hats** (`mods/office-agents/season.js`): from 1 December to
    6 January, the staff at their desks and the boss wear Santa hats
    (`tools/preview-figure.mjs --hat` draws them). The palette's "Seasonal
@@ -321,8 +302,13 @@ bottom:
    **Boss Kudos** gives the selected team a thumbs-up and a small burst when
    the last working member finishes and nobody needs you. A free mascot in
    the panel can cheer along when pixel effects are on.
-3. **Needs you**, while an agent waits for you (see below).
-4. **The floor:** rugs, cubicles and desks. Each rug opens with its room
+3. **Agent filters:** directly below the Boss: `All`, `Working`, `Needs You`,
+   and `Done`. `All` counts every desk, including terminals without an agent;
+   the others count agents. The filter is remembered. The Boss's hires have
+   smaller pixel desks in its cubicle, with the same label and click width.
+
+4. **Needs you**, while an agent waits for you (see below).
+5. **The floor:** rugs, cubicles and desks. Each rug opens with its room
    number in neon, in the space's colour: the number on its door in Spaces.
    Under each desk a second line: the
    status and for how long (`● 12m`, `NEEDS YOU · 3m`, `✓ 5m`, `Idle · 1h`;
@@ -346,7 +332,7 @@ bottom:
      pane grip or the right-click swap.
    - **Put away:** tabs put away (`tab.settle`) are listed at the end of the
      floor; click one to bring it back.
-5. **The inspector**, one bar under the floor: the staff member you picked,
+6. **The inspector**, one bar under the floor: the staff member you picked,
    their name and program, space › tab, folder, branch, status and for how
    long, with `Terminal ↗` (the desk window again), `Go to desk` and `Peek`
    (look over the tab without leaving it).
@@ -618,12 +604,14 @@ Each space has its own, in a tab named `Boss`; the panel shows one, for the
 space picked in the first dropdown (the space you are in, until you pick
 another; the list marks the spaces that have a boss).
 
-- **The request box** (a dark board in a faint cyan tube) takes several lines and
-  grows to six as you type or paste (a spec, a list of steps); `Ctrl+Enter` or
-  the button (`Hire ⏎` / `Tell ⏎`, a lit amber neon sign, dim while busy)
-  sends it. Later requests
-  reach the boss as pasted, lines and all; the first one goes in the boss's
-  one-line brief, so its line breaks become spaces.
+- **The request box** gives the prompt the full row, with two lines visible
+  to start and room to grow as you type or paste. **Hire Boss** starts a new
+  lead; **Send** talks to the existing one. Use **Ctrl+Enter** to submit or
+  **Enter** for a new line. The selected Space and Lead appear above the prompt
+  while hiring. The pixel Boss stands on a separate tile, not behind the
+  controls. Later requests reach the Boss with line breaks intact; the first
+  one goes in its brief with line breaks replaced by spaces.
+  [Preview both modes](art-preview/boss-composer.png).
 - **Which request it is on** shows under the box (`On: add Google login`), from the
   boss's `office.request` label, set each time you send one, so you can come back
   later and see what the team was asked to do. The last request you sent to a space
@@ -632,7 +620,7 @@ another; the list marks the spaces that have a boss).
 - **`■ Stop`** (on the wall, and in the folded band) stops what is typing: the
   boss and its hires at work, each with `hc interrupt`. A boss waiting for your
   answer is left alone: answer it, or close its terminal.
-- **The first request** for a room hires the boss: `Hire ⏎` opens a `Boss` tab in
+- **The first request** for a room hires the boss: **Hire Boss** opens a `Boss` tab in
   that space running the orchestrator picked in the second dropdown (the
   agents installed there; Claude Code by default, shown only while the space
   has no boss) with a short brief and your request as its first message. The brief
@@ -694,7 +682,7 @@ another; the list marks the spaces that have a boss).
   team off the floor.
   A `Boss` tab with no boss running in it (still starting, or its agent gone)
   hires nobody new: wait, or close the tab to hire again.
-- **Later requests** go to the boss you already have (`Tell ⏎`, `hc send`).
+- **Later requests** go to the boss you already have (**Send**, `hc send`).
 - **Its hires** are its children in herdr-core: they get a desk in its
   cubicle at once, each with a face of its own (a hire's name says what it is
   for, never which face it wears, so four developers are four people), the
@@ -836,7 +824,7 @@ its terminal.
   interrupt` when you press Stop; what it reads is drawn, never saved. A desk
   dragged to another tab runs `pane.move`, or else `terminal.park`, `hc label`
   (`herdr.space`, `herdr.tab`) and `hc keep` on that terminal. A click
-  on a desk opens a window (`openOverlay`) showing that terminal itself. `Hire ⏎` opens a tab running the agent you picked; for a
+  on a desk opens a window (`openOverlay`) showing that terminal itself. **Hire Boss** opens a tab running the agent you picked; for a
   room on another machine it first writes the playbook and `hire.sh` there with
   `sh` (`~/.config/herdr-office/boss.md` and
   `~/.config/herdr-office/hire.sh`, their text passed as arguments). It runs
