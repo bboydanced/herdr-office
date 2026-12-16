@@ -3,7 +3,7 @@ import { readFileSync } from "node:fs";
 import test from "node:test";
 import vm from "node:vm";
 
-test("Aurora loads stills by default; movement is opt-in and foreground only", () => {
+test("Aurora moves by default; stills when inactive, hidden or effects are off", () => {
   const source = readFileSync(new URL("../mods/office-aurora/main.js", import.meta.url), "utf8")
     .replace(/^import .*;\n/gm, "")
     .replace("export default class BottomAurora", "class BottomAurora") + "\nBottomAurora";
@@ -29,6 +29,8 @@ test("Aurora loads stills by default; movement is opt-in and foreground only", (
     view.render();
     assert.deepEqual(paths, ["bottom", "top", "left", "right"].map(name => `mods/office-aurora/${name}.${ext}`));
   }
+  expect("webp");
+  backing.set("office.fxOff", true);
   expect("png");
   backing.set("office.fxOff", false);
   expect("webp");

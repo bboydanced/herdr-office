@@ -254,14 +254,15 @@ export default class OfficeSpaceNew extends View {
       .when(this.busy && primary, (el) => el.opacity(0.6))
       .hover((s) => s.opacity(0.88)).on_click(action).child(text);
     const rooms = this.recent();
-    const room = (r, i) => h_flex().id(`recent-${i}`).h(30).px(8).gap(9).items_center().flex_none().cursor_pointer()
+    const room = (r, i) => h_flex().id(`recent-${i}`).h(26).px(6).gap(6).items_center().flex_none().rounded(5).cursor_pointer()
+      .tooltip(`${this.short(r.folder)} · click to use${r.open ? "" : " (closed)"}`)
       .hover((s) => s.bg(t.hover))
       .on_click((_e, cx) => this.take(r, cx))
-      .child(div().relative().w(10).h(14).flex_none().bg(t[r.color] ?? t.muted).opacity(r.open ? 1 : 0.45)
-        .child(div().absolute().top(3).left(2).w(6).h(3).bg(r.open ? "#f0c06ecc" : "#16202b")))
-      .child(div().flex_none().max_w(150).truncate().text_size(12.5).text_color(r.open ? t.foreground : t.muted).child(r.name ?? (lastPart(r.folder) || "~")))
-      .child(div().flex_1().min_w(0).truncate().text_size(11).text_color(t.dim).child(this.short(r.folder)))
-      .child(div().flex_none().text_size(10.5).text_color(t.dim).child(r.open ? "open" : "closed"));
+      .child(div().relative().w(9).h(13).flex_none().rounded_t(2).rounded_b(1).bg(t[r.color] ?? t.muted).opacity(r.open ? 1 : 0.45)
+        .child(div().absolute().top(3).left(2).w(5).h(3).bg(r.open ? "#f0c06ecc" : "#16202b")))
+      .child(div().flex_none().max_w(140).truncate().text_size(12).text_color(r.open ? t.foreground : t.muted).child(r.name ?? (lastPart(r.folder) || "~")))
+      .child(div().flex_1().min_w(0).truncate().text_size(10.5).text_color(t.dim).child(this.short(r.folder)))
+      .child(div().flex_none().px(4).py(1).rounded(3).bg(t.raised).text_size(9.5).text_color(r.open ? t.muted : t.dim).child(r.open ? "open" : "closed"));
     return v_flex().id("office-space-new").w_full().h_full().min_h(0).p(18).gap(14).bg(t.popover).text_color(t.foreground)
       .on_key_down((e, cx) => { if (e.key === "escape") { closeOverlay(overlay); cx.stop_propagation(); } })
       .child(h_flex().gap(10).items_center().flex_none()

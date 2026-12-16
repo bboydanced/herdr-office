@@ -3,7 +3,7 @@
 // other panes, the tab you are in lit like a neon sign, and for the side panels
 // (Office: the whole office, wider) their picture and a neon sign lit while open.
 import { View, div, svg, image } from "gpui-kit";
-import { h_flex } from "gpui-base";
+import { h_flex, ScrollHandle } from "gpui-base";
 import { agents, spaces, panes, run, openOverlay, theme, window, shared, layout, settings, appHome, readTextFile, exec } from "herdr";
 import { deskJobs, portraitPath, tabDesks } from "./lib.js";
 import { NEON, neonFrame, neonSign } from "./neon.js";
@@ -29,6 +29,8 @@ function find(node, id) {
 export default class OfficeTabs extends View {
   init(_props, cx) {
     this.pressed = null;
+    this.scroll = ScrollHandle.new();
+    this.compact = false;
     this.jobs = {};
     this.hasPython = true; // Swarm needs python3; default true so it doesn't flicker during the probe
     cx.spawn(async (cx) => {
@@ -103,11 +105,27 @@ export default class OfficeTabs extends View {
 
   render() {
     const t = theme();
-    const space = spaces().find(p => p.active);
     const sp = spaces(), ps = panes(), list = agents();
+    const space = sp.find(p => p.active);
     // A room's lobby (lobby.js) is never a tab here.
     const lobbies = lobbyTabs(ps);
     const shown = (space?.tabs ?? []).filter((c) => !lobbies.has(c.id));
+    const active = shown.findIndex(c => c.active);
+    const selected = shown[active]?.id;
+    if (selected !== this.selected || active !== this.selectedIndex) {
+      this.selected = selected;
+      this.selectedIndex = active;
+      if (active >= 0) this.scroll.scroll_to_item(active);
+    }
+    const reveal = (_size, cx) => {
+      if (active < 0) return;
+      this.scroll.scroll_to_item(active);
+      cx.notify();
+    };
+    const programs = new Map();
+    for (const p of ps) {
+      if (!programs.has(p.tab) || (p.program?.agent && !programs.get(p.tab)?.agent)) programs.set(p.tab, p.program);
+    }
     const desks = tabDesks(sp, ps, list);
     // The office's own faces when it has shared them (they know the boss and its
     // hires); else the same reckoning here, with a "Boss" tab as the manager.
@@ -117,16 +135,16 @@ export default class OfficeTabs extends View {
       for (const [address, job] of Object.entries(sharedFaces)) if (typeof job === "string") roles.set(address, job);
     }
     const stop = (_e, cx) => cx.stop_propagation();
-    const button = (id, label, action) => div().id(id).size(26).flex_none().flex().items_center().justify_center().text_color(t.dim).hover(s => s.bg(t.hover).text_color(t.foreground))
+    const button = (id, label, action) => div().id(id).size(26).flex_none().flex().items_center().justify_center().rounded(5).cursor_pointer().text_color(t.dim).hover(s => s.bg(t.hover).text_color(t.foreground))
       .on_mouse_down("left", stop).on_click(action).child(label);
     // One face per agent: a lone one full size, several overlapping, each framed
     // in its status colour; past four, a count.
-    const faces = (c, staff) => {
+    const faces = (staff) => {
       if (staff.length === 1) {
         const src = portraitPath(roles.get(staff[0].address));
-        return src ? image(src).size(44).flex_none() : null;
+        return src ? image(src).size(34).flex_none() : null;
       }
-      const shown = staff.slice(0, 4), step = 22, size = 34;
+      const shown = staff.slice(0, 4), step = 18, size = 28;
       return div().relative().flex_none().w(size + step * (shown.length - 1)).h(size)
         .children(shown.map((a, n) => {
           const src = portraitPath(roles.get(a.address));
@@ -139,32 +157,38 @@ export default class OfficeTabs extends View {
       const seats = desks.get(c.id) ?? [];
       const staff = seats.filter(d => d.agent).map(d => d.agent);
       const others = seats.length - staff.length;
-      const program = ps.find(p => p.tab === c.id && p.program?.agent)?.program ?? ps.find(p => p.tab === c.id)?.program;
-      const name = /^tb\d+$/.test(c.name) ? program?.name ?? "Terminal" : c.name;
-      const people = staff.length ? faces(c, staff) : null;
-      return h_flex().id(`tab-${c.id}`).relative().h(48).px(8).gap(7).items_center().flex_none().rounded(8).text_size(12.8)
+      const program = programs.get(c.id);
+      const name = c.named === false || /^tb\d+$/.test(c.name) ? program?.name ?? "Terminal" : c.name;
+      const people = staff.length ? faces(staff) : null;
+      const close = (_e, cx) => { cx.stop_propagation(); run("tab.close", { id: c.id }); };
+      return h_flex().id(`tab-${c.id}`).relative().h(38).px(6).gap(5).items_center().flex_none().rounded(7).text_size(12)
+        .cursor_pointer().tooltip(name)
+        .when(i <= active, el => el.on_size_change(reveal))
         .border(1).border_color(c.active ? `${t.accent}99` : t.chrome).bg(c.active ? t.raised : t.chrome).text_color(c.active ? t.foreground : t.muted)
         .hover(s => s.bg(t.hover))
         // The tab you are in, lit like a neon sign: a tube round it and its glow.
         // It does not breathe: a loop repaints the whole window every frame.
-        .when(c.active, el => el.children(neonFrame(`tab-neon-${c.id}`, t.accent, 8, { width: 2, glow: "40", breathe: false })))
-        .on_mouse_down("left", (e, cx) => { cx.stop_propagation(); this.pressed = i; if (e.click_count === 2) run("tab.rename", { id: c.id }); })
+        .when(c.active, el => el.children(neonFrame(`tab-neon-${c.id}`, t.accent, 7, { width: 2, glow: "40", breathe: false })))
+        .on_mouse_down("left", (e, cx) => { cx.stop_propagation(); this.pressed = c.id; if (e.click_count === 2) run("tab.rename", { id: c.id }); })
         .on_mouse_up("left", () => {
           const from = this.pressed; this.pressed = null;
-          if (from !== null && from !== i) run("tab.move", { id: shown[from].id, index: space.tabs.findIndex(x => x.id === c.id) + 1 });
-          else run("tab.select", { id: c.id });
+          if (from === c.id) run("tab.select", { id: c.id });
+          else if (from && shown.some(tab => tab.id === from)) run("tab.move", { id: from, index: c.index });
         })
-        .on_mouse_down("right", (_e, cx) => { cx.stop_propagation(); openOverlay({ mod: "office-menu", kind: "popup", frame: "none", width: 230, height: 200, props: { tab: "tab", target: { id: c.id, space: space.id }, frameless: true } }); })
+        .on_mouse_down("middle", close)
+        .on_mouse_down("right", (_e, cx) => { cx.stop_propagation(); openOverlay({ mod: "office-menu", kind: "popup", frame: "none", width: 230, height: 230, props: { tab: "tab", target: { id: c.id, space: space.id }, frameless: true } }); })
         .when(Boolean(people), el => el.child(people))
         .when(!people && Boolean(program?.icon), el => el.child(program.tint ? svg(program.icon).size(14).text_color(t.muted) : image(program.icon).size(14)))
         .when(staff.length > 0 && others > 0, el => el.child(h_flex().flex_none().gap(2).items_center().text_size(10.5).text_color(t.dim)
           .child(svg("mods/office-chrome/terminal.svg").size(12).text_color(t.dim))
           .when(others > 1, el => el.child(String(others)))))
-        .child(div().max_w(170).truncate().child(c.zoomed ? `${name} Z` : name))
+        .child(div().max_w(148).truncate().child(c.zoomed ? `${name} Z` : name))
         // Held still: a spinning icon repaints the whole window forever.
         .when(c.status === "working", el => el.child(svg("mods/office-chrome/spinner.svg").size(12).flex_none().text_color(t.working)))
         .when(c.status === "blocked" || c.status === "done", el => el.child(div().size(6).rounded(3).bg(t[c.status])))
-        .when(c.active, el => el.child(div().id(`close-${c.id}`).text_color(t.dim).on_mouse_down("left", stop).on_click((_e, cx) => { cx.stop_propagation(); run("tab.close", { id: c.id }); }).child(svg("mods/pane/close.svg").size(12))));
+        .when(c.active, el => el.child(div().id(`close-${c.id}`).size(18).flex_none().flex().items_center().justify_center()
+          .rounded(4).text_color(t.muted).hover(s => s.bg(t.hover).text_color(t.blocked)).tooltip("Close tab")
+          .on_mouse_down("left", stop).on_click(close).child(svg("mods/pane/close.svg").size(12))));
     };
     const root = layout(), sidebar = find(root, "sidebar"), w = window();
     // Old saved rails and a dragged-narrow sidebar can be smaller than the window buttons.
@@ -179,21 +203,33 @@ export default class OfficeTabs extends View {
     this.fitPanel(panel, body);
     const panelButton = (id, label, icon) => {
       const on = Boolean(panel && !panel.hidden && body?.active === id);
-      return h_flex().id(`panel-${id}`).h(26).px(6).gap(6).flex_none().items_center().rounded(5)
+      return h_flex().id(`panel-${id}`).h(26).px(4).gap(4).flex_none().items_center().rounded(5).cursor_pointer()
+        .when(this.compact && on, el => el.bg(t.selected))
         .hover(s => s.bg(t.hover)).on_mouse_down("left", stop)
         .tooltip(on ? `Close ${label}` : `Open ${label}`)
         .on_click(() => {
           if (on) run("layout.hide", { id: "panel" });
           else { run("layout.select", { stack: "panel-body", child: id }); run("layout.show", { id: "panel" }); }
         })
-        .child((icon.endsWith(".svg") ? svg(icon).size(20).text_color(on ? t.foreground : t.muted) : image(icon).size(20)).flex_none().opacity(on ? 1 : 0.75))
-        .child(neonSign(`panel-sign-${id}`, label, SIGN[id] ?? NEON, 2, { lit: on }));
+        .child((icon.endsWith(".svg") ? svg(icon).size(18).text_color(on ? t.foreground : t.muted) : image(icon).size(18)).flex_none().opacity(on ? 1 : 0.75))
+        .when(!this.compact, el => el.child(neonSign(`panel-sign-${id}`, label, SIGN[id] ?? NEON, 2, { lit: on })));
     };
-    return h_flex().size_full().min_w(0).px(10).pl(lightsPadding).gap(3).items_center()
+    return h_flex().id("office-tabs").size_full().min_w(0).px(10).pl(lightsPadding).gap(3).items_center()
+      .on_size_change((size, cx) => {
+        const compact = size.width / settings().zoom < 680;
+        if (compact !== this.compact) { this.compact = compact; cx.notify(); }
+      })
       .on_mouse_up("left", () => { this.pressed = null; })
-      .on_scroll_wheel(e => { if (Math.abs(e.delta.y) >= 1) run(e.delta.y > 0 ? "tab.prev" : "tab.next"); })
-      .child(h_flex().id("tab-scroll").flex_1().min_w(0).h_full().items_center().gap(3).overflow_x_scrollbar().children(shown.map(item)))
-      .child(button("tab-new", "+", () => openOverlay({ mod: "office-menu", kind: "popup", frame: "none", width: 250, height: 512, props: { surface: "new" } })))
+      .on_scroll_wheel(e => {
+        const dy = e.delta_lines?.y ?? e.delta.y;
+        if (!dy || shown.length < 2 || active < 0) return;
+        if (!e.delta_lines && (Math.abs(dy) < 1 || Date.now() - this.lastWheel < 100)) return;
+        this.lastWheel = Date.now();
+        run("tab.select", { id: shown[(active + (dy > 0 ? -1 : 1) + shown.length) % shown.length].id });
+      })
+      .child(h_flex().id("tab-scroll").flex_1().min_w(0).h_full().items_center().gap(3).overflow_x_scrollbar()
+        .track_scroll(this.scroll).on_size_change(reveal).children(shown.map(item)))
+      .child(button("tab-new", "+", () => openOverlay({ mod: "office-menu", kind: "popup", frame: "none", width: 250, height: 512, props: { surface: "new" } })).tooltip("New tab"))
       .when(enabled.includes("files"), el => el.child(panelButton("files", "Files", "mods/office-tabs/art/files.png")))
       .child(panelButton("office", "Office", "mods/office-tabs/art/office.png"))
       .when(this.hasPython !== false, el => el.child(panelButton("office-swarm", "Swarm", "mods/office-swarm/swarm.svg")))

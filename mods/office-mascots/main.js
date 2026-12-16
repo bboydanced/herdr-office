@@ -60,7 +60,7 @@ const WARM_CLIPS = ["walk", "special", "happy"];
 // Throttle `STAGE(spot)` writes to `shared` (every write wakes all Herdr mods).
 const SAVE_MS = 10000;
 const KUDOS = "office.bossKudos";
-const fxOn = () => shared("office.fxOff") === false;
+const fxOn = () => shared("office.fxOff") !== true;
 const WINDOW_SHOWN = "office-mascots.windowShown";
 const TERMINAL_FOCUSED = "office-mascots.terminalFocused";
 const PANEL_STRIP = "office-mascots.strip";

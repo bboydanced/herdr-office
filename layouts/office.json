@@ -107,7 +107,7 @@
             "mod": "office-tabs"
           },
           "size": {
-            "px": 58
+            "px": 48
           },
           "window_drag": true,
           "background": "chrome",

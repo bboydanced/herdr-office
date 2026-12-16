@@ -13,6 +13,7 @@ import { View, div, image, svg } from "gpui-kit";
 import { v_flex, h_flex } from "gpui-base";
 import { closeOverlay, exec, keys, knownAgents, openOverlay, panes, props, run, setShared, shared, spaces, terminals, window } from "herdr";
 import { LAMP, caption, card, ink, keyTag, line, rule } from "./card.js";
+import { lobbyTabs } from "./lobby.js";
 
 const WIDTH = 230;
 
@@ -63,12 +64,23 @@ function items(p, git) {
         ...(inTab ? [["Close pane", "pane.close", { pane: tg.pane }]] : []),
       ];
     }
-    case "tab":
+    case "tab": {
+      const space = spaces().find(s => s.id === tg.space);
+      const lobbies = lobbyTabs(panes());
+      const ids = (space?.tabs ?? []).filter(t => !lobbies.has(t.id)).map(t => t.id);
+      const at = ids.indexOf(tg.id);
+      if (at < 0) return [];
+      const batch = (label, scope, targets) => [label, "tabs.close", { scope, ids: targets }];
       return [
         ["Rename", "tab.rename", { id: tg.id }],
         ["New tab", "tab.new", { space: tg.space }],
         ["Close", "tab.close", { id: tg.id }],
+        ...(ids.length > 1 ? [batch("Close others", "others", ids.filter(id => id !== tg.id))] : []),
+        ...(at > 0 ? [batch("Close to the left", "left", ids.slice(0, at))] : []),
+        ...(at < ids.length - 1 ? [batch("Close to the right", "right", ids.slice(at + 1))] : []),
+        ...(ids.length > 1 ? [batch("Close all", "all", ids)] : []),
       ];
+    }
     case "space":
       return [
         ["Rename", "space.rename", { id: tg.id }],
@@ -109,6 +121,7 @@ function title(p) {
 }
 
 function menuIcon(command) {
+  if (command === "cancel") return "mods/workspace-chrome/x.svg";
   const name = command.endsWith(".close") ? "x" : command.endsWith(".rename") ? "square-pen" : command.endsWith(".new") ? "plus" : command === "worktree" ? "git-branch" : command === "app.help" ? "terminal" : command === "app.theme" ? "settings" : command === "pane.split" ? "panel-right" : command === "pane.zoom" ? "square" : "terminal";
   return `mods/workspace-chrome/${name}.svg`;
 }
@@ -155,7 +168,7 @@ function formattedShortcut(name) {
 
 function menuRow(id, mark, label, action, hint, style) {
   return line(h_flex().id(id), style)
-    .on_click(() => { if (style?.enabled !== false) action(); })
+    .on_click((_e, cx) => { if (style?.enabled !== false) action(cx); })
     .child(mark)
     .child(div().flex_1().min_w(0).truncate().child(label))
     .when(Boolean(hint), (el) => el.child(keyTag(hint)));
@@ -199,13 +212,31 @@ export default class OfficeMenu extends View {
     // A Space can keep its ID while its live folder or machine changes.
     const space = repo?.kind && p?.tab === "space" && repo.id === p.target?.id &&
       spaces().find((s) => s.id === repo.id);
-    return items(p, space && space.machine === repo.machine && place(space) === repo.folder ? repo.kind : null);
+    const list = items(p, space && space.machine === repo.machine && place(space) === repo.folder ? repo.kind : null);
+    if (!this.confirming) return list;
+    // Never widen a confirmed set after a tab opens, moves or becomes a lobby.
+    const batch = list.find(it => actionKey(it) === this.confirming);
+    const cancel = ["Cancel", "cancel", {}];
+    if (!batch) return [cancel];
+    const count = batch[2].ids.length;
+    return [cancel, [`Close ${count} ${count === 1 ? "tab" : "tabs"}`, "confirmed.close", batch[2]]];
   }
 
-  choose(key) {
+  choose(key, cx) {
     const it = this.contextItems(props()).find((item) => actionKey(item) === key);
     if (!it) return;
+    if (it[1] === "tabs.close") {
+      this.confirming = key;
+      this.selected = null;
+      cx.notify();
+      return;
+    }
     closeOverlay(props()?.overlay);
+    if (it[1] === "cancel") return;
+    if (it[1] === "confirmed.close") {
+      for (const id of it[2].ids) run("tab.close", { id, confirmed: true });
+      return;
+    }
     if (it[1] === "worktree") openOverlay({ mod: "worktree", kind: "dialog", ...(it[2].action === "open" ? { width: 560, height: 480 } : { width: 440, height: 260 }), props: it[2] });
     else run(it[1], it[2]);
   }
@@ -223,14 +254,16 @@ export default class OfficeMenu extends View {
       return div();
     }
     const list = this.contextItems(p);
+    if (!list.length) { closeOverlay(p.overlay); return div(); }
     const ids = list.map(actionKey);
     this.selected ??= ids[0];
     const c = ink();
     const rows = list.flatMap((it, i) => [
-      ...(i > 0 && (closes(it) || it[1] === "app.help" || (it[1] === "app.theme" && list[i - 1][1] !== "app.theme")) ? [rule()] : []),
+      ...(i > 0 && ((closes(it) && !closes(list[i - 1])) || it[1] === "app.help" || (it[1] === "app.theme" && list[i - 1][1] !== "app.theme")) ? [rule()] : []),
       menuRow(`mi-${ids[i]}`, svg(menuIcon(it[1])).size(13).flex_none().text_color(closes(it) ? c.red : c.dim),
-        it[0], () => this.choose(ids[i]), shortcut(it[1], it[2]), { on: ids[i] === this.selected, danger: closes(it) }),
+        it[0], cx => this.choose(ids[i], cx), it[1] === "tabs.close" ? String(it[2].ids.length) : shortcut(it[1], it[2]), { on: ids[i] === this.selected, danger: closes(it) }),
     ]);
+    if (this.confirming) rows.unshift(caption(list.length > 1 ? "RUNNING TERMINALS WILL END" : "TABS CHANGED · TRY AGAIN"));
     return v_flex()
       .id("office-menu")
       .track_focus(this.handle)
@@ -242,7 +275,7 @@ export default class OfficeMenu extends View {
           const at = ids.indexOf(this.selected);
           const next = e.key === "down" ? at + 1 : (at < 0 ? 0 : at) - 1;
           this.selected = ids[(next + ids.length) % ids.length];
-        } else if (e.key === "enter") this.choose(this.selected);
+        } else if (e.key === "enter") this.choose(this.selected, cx);
         else if (e.key === "escape") closeOverlay(p.overlay);
         else return;
         cx.notify();

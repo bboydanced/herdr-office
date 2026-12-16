@@ -58,7 +58,12 @@ function harness(spot = "agents") {
 
 test("warmup renders only local mascots' likely first clips in their current facing", () => {
   const { view, render, shared } = harness();
-  assert.deepEqual(render(), [], "no preload by default");
+  assert.deepEqual(render(), [
+    "crab-walk-r.webp", "crab-special-r.webp", "crab-happy-r.webp",
+    "cat-special-l.webp", "cat-happy-l.webp",
+  ], "preload by default");
+  shared.set("office.fxOff", true);
+  assert.deepEqual(render(), [], "no preload when effects are off");
   shared.set("office.fxOff", false);
   assert.deepEqual(render(), [
     "crab-walk-r.webp", "crab-special-r.webp", "crab-happy-r.webp",
@@ -70,7 +75,6 @@ test("warmup renders only local mascots' likely first clips in their current fac
 
 test("no image warmup on a hidden, effects-off, empty or non-warming stage", () => {
   const { view, render, shared, hosts } = harness();
-  shared.set("office.fxOff", false);
   hosts.visible = false;
   assert.deepEqual(render(), []);
   hosts.visible = true;
@@ -103,6 +107,7 @@ test("an old saved roster keeps its assignments and adds Copilot to the sidebar"
 test("quiet stages finish explicit actions; task updates never wake mascot stages", () => {
   for (const spot of ["agents", "pane", "panel", null]) {
     const { Mascots, shared } = harness(spot);
+    shared.set("office.fxOff", true);
     shared.set("office-mascots.activeSpots", JSON.stringify(["agents", "pane", "panel"]));
     shared.set("office-mascots.roster", JSON.stringify({ crab: spot, cat: spot }));
     shared.set(TASK_BOSS, JSON.stringify({ id: "current", phase: "working", hp: 100 }));
@@ -139,7 +144,7 @@ test("quiet stages finish explicit actions; task updates never wake mascot stage
     };
     shared.set("office.fxOff", false);
     sync();
-    assert.ok(view.task, "opt-in wakes the stage: " + spot);
+    assert.ok(view.task, "effects on wakes the stage: " + spot);
     const active = view.task;
     const count = timers.length;
     for (const phase of ["waiting", "done"]) {

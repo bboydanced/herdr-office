@@ -6,7 +6,7 @@ reviewed without Herdr. Not part of the mods - nothing reads this file.
     python3 tools/build-preview.py --boss-review  # writes art-preview/boss-composer.png
 
 The mock follows layouts/office.json and the sizes the mods ask for: a 300 px
-sidebar (54 brand, Spaces, the Office Agent list, 69 footer), 58 px tab bar,
+sidebar (54 brand, Spaces, the Office Agent list, 69 footer), 48 px tab bar,
 8 px padding, and the side panel open on the Office tab at its first width,
 640 px. The office's night neon is the mods' own: the walls, the desks, the
 people and every neon sign (door and rug numbers, the panel buttons, PLAN)
@@ -41,7 +41,7 @@ except ImportError as e:
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 W, H = 1600, 900
 SIDEBAR = 300
-TABS = 58
+TABS = 48
 PAD = 8
 # The sidebar's Spaces part: its share (0.62 of 2) of what the logo and the footer leave.
 BRAND_H = 54
@@ -910,14 +910,14 @@ def draw_panel(im: Image.Image, box) -> None:
 
 def faces(im: Image.Image, x: int, roles: list[tuple[str, str]]) -> int:
     if len(roles) == 1:
-        im.alpha_composite(load(f"mods/office-agents/art/{roles[0][0]}.png", (44, 44)), (x, 7))
-        return 44
+        im.alpha_composite(load(f"mods/office-agents/art/{roles[0][0]}.png", (34, 34)), (x, 7))
+        return 34
     for n, (role, st) in enumerate(roles[:4]):
-        fx = x + n * 22
-        rfill(im, [fx, 12, fx + 33, 45], hexa(st), 5)
-        rfill(im, [fx + 1, 13, fx + 32, 44], hexa("raised"), 4)
-        im.alpha_composite(load(f"mods/office-agents/art/{role}.png", (32, 32)), (fx + 1, 13))
-    return 34 + 22 * (min(4, len(roles)) - 1)
+        fx = x + n * 18
+        rfill(im, [fx, 10, fx + 27, 37], hexa(st), 5)
+        rfill(im, [fx + 1, 11, fx + 26, 36], hexa("raised"), 4)
+        im.alpha_composite(load(f"mods/office-agents/art/{role}.png", (26, 26)), (fx + 1, 11))
+    return 28 + 18 * (min(4, len(roles)) - 1)
 
 
 def swarm_icon(size: int, color) -> Image.Image:
@@ -1046,28 +1046,30 @@ def draw_tabs(im: Image.Image) -> None:
     tabs = [([("manager", "working"), ("developer", "working"), ("designer", "working")], "Boss", True),
             ([("analyst", "done")], "review", False)]
     for people, name, active in tabs:
-        tw = 210 if len(people) > 1 else 150
+        tw = 154 if len(people) > 1 else 106
         box = [x, 5, x + tw, TABS - 5]
-        rfill(im, box, hexa("raised" if active else "chrome"), 8)
+        rfill(im, box, hexa("raised" if active else "chrome"), 7)
         if active:
-            rline(im, [x - 2, 3, x + tw + 2, TABS - 3], hexa("accent", 0x40), 10, 2)
-            tube(im, box, C["accent"], 8, 0xFF, 2)
-        fw = faces(im, x + 8, people)
-        td.text((x + 15 + fw, 21), name, font=font(13), fill=hexa("foreground" if active else "muted"))
+            rline(im, [x - 2, 3, x + tw + 2, TABS - 3], hexa("accent", 0x40), 9, 2)
+            tube(im, box, C["accent"], 7, 0xFF, 2)
+        fw = faces(im, x + 6, people)
+        td.text((x + 11 + fw, 16), name, font=font(12), fill=hexa("foreground" if active else "muted"))
+        if active:
+            td.text((x + tw - 20, 15), "×", font=font(13), fill=hexa("muted"))
         x += tw + 3
     signs = [(kind, sign(name.upper(), color, on), on) for kind, name, color, on in PANELS]
-    widths = [6 + 20 + 6 + sg.width + 6 for _, sg, _ in signs]
+    widths = [4 + 18 + 4 + sg.width + 4 for _, sg, _ in signs]
     bx = W - 12 - sum(widths) - 3 * (len(widths) - 1)
-    td.text((bx - 30, 18), "+", font=font(16), fill=hexa("dim"))
+    td.text((bx - 30, 13), "+", font=font(16), fill=hexa("dim"))
     for (kind, sg, on), w in zip(signs, widths):
         if kind == "swarm":
-            icon = swarm_icon(20, hexa("foreground" if on else "muted", 0xFF if on else 0xBF))
+            icon = swarm_icon(18, hexa("foreground" if on else "muted", 0xFF if on else 0xBF))
         else:
-            icon = load(f"mods/office-tabs/art/{kind}.png", (20, 20))
+            icon = load(f"mods/office-tabs/art/{kind}.png", (18, 18))
             if not on:
                 icon.putalpha(icon.getchannel("A").point(lambda a: round(a * 0.75)))
-        im.alpha_composite(icon, (bx + 6, 19))
-        im.alpha_composite(sg, (bx + 32, 21))
+        im.alpha_composite(icon, (bx + 4, 15))
+        im.alpha_composite(sg, (bx + 26, 16))
         bx += w + 3
 
 

@@ -4,7 +4,7 @@
 // someone waits for you) and its window lit while anyone is in. Worktrees under
 // their checkout, grouped by machine when more than one is known. After a space's
 // name, the repo its first terminal is in now, only where unusual: branch,
-// ahead/behind; under it git as sticky notes and the faces of the staff inside
+// ahead/behind; under it git status badges and the faces of the staff inside
 // (as the office draws them: it shares who wears which role as "office.faces").
 // Hovering a room lights its rug in the office and back ("office.hover"); a click
 // on the faces opens the Office panel. Click to switch, right-click for its menu,
@@ -18,14 +18,12 @@
 import { View, div, image, svg } from "gpui-kit";
 import { v_flex, h_flex } from "gpui-base";
 import { spaces, machines, panes, agents, run, openOverlay, exec, hc, home, theme, shared, setShared, watchFolder, window, layout } from "herdr";
-import { groupOf, loadGroups, planGroups, regroup, saveGroups } from "./groups.js";
-import { neonFrame, neonSign, signSize } from "./neon.js";
+import { groupFolds, groupOf, loadGroups, regroup, saveGroups } from "./groups.js";
+import { roomDirectory } from "./directory.js";
+import { neonSign, signSize } from "./neon.js";
 import { LOBBY_MOD, lobbyPlan, lobbyTabs } from "./lobby.js";
 import { branchesOf, roomCount } from "./worktrees.js";
 
-// Groups you make yourself (office-agents/groups.js): a way to hold spaces
-// together in this list and in the Office panel; they never change a space's
-// folder or order.
 // The group dialog: a group id to edit, "@new" to make one.
 const openGroupDialog = (group) => openOverlay({ mod: "office-space-new", kind: "popup", width: 420, height: 430, props: { group } });
 
@@ -36,9 +34,6 @@ const darken = (c, k) => (typeof c === "string" && /^#[0-9a-fA-F]{6}/.test(c)
   ? `#${[1, 3, 5].map((i) => Math.round(parseInt(c.slice(i, i + 2), 16) * (1 - k)).toString(16).padStart(2, "0")).join("")}`
   : c);
 
-const INK = "#1d2733";
-// The tube round a group of spaces (as in the office).
-const GROUP_NEON = "#7fe3f0";
 // The office's roles: only these name a portrait, whatever "office.faces" holds.
 const ROLES = new Set(["analyst", "designer", "developer", "intern", "manager", "support", "tester", "writer"]);
 const portrait = (job) => (ROLES.has(job) ? `mods/office-agents/art/${job}.png` : null);
@@ -61,6 +56,7 @@ function hoverSpace(id, on) {
 function door(id, number, color, status, occupied, t) {
   const box = (top, left, w, h, bg, r = 0) => div().absolute().top(top).left(left).w(w).h(h).bg(bg).rounded(r);
   const lamp = { working: t.working, blocked: t.blocked }[status] ?? "#3a4250";
+  const unit = number.length > 2 ? 1.5 : 2;
   return div().relative().w(30).h(34).flex_none()
     .when(status === "working", (el) => el.child(box(0, 7, 16, 6, alpha(t.working, "50"), 3).id(`${id}-halo`)))
     .child(box(0, 10, 10, 3, lamp, 1.5).id(`${id}-lamp`)
@@ -68,17 +64,15 @@ function door(id, number, color, status, occupied, t) {
     .child(box(4, 0, 30, 30, "#0e1124").rounded_t(5).rounded_b(2))
     .child(box(5, 2, 26, 29, darken(color, 0.53)).rounded_t(4).rounded_b(1))
     .child(box(8, 3, 2, 23, color, 1))
-    .child(div().absolute().top(8).left(Math.round(15 - signSize(number).w / 2)).child(neonSign(`${id}-no`, number, color, 2, { lit: occupied })))
+    .child(div().absolute().top(8).left(Math.round(15 - signSize(number, unit).w / 2)).child(neonSign(`${id}-no`, number, color, unit, { lit: occupied })))
     .child(box(25, 7, 14, 7, darken(color, 0.73), 1))
     .child(box(26, 8, 12, 1, darken(color, 0.26)))
     .child(box(25, 23, 5, 5, "#0e1124", 1))
     .child(box(26, 24, 3, 3, "#e8ba62", 1.5));
 }
 
-// A sticky note for the git summary.
-const note = (color, text) => div().relative().flex_none().h(13).px(4).flex().items_center().rounded(3).overflow_hidden().bg(color)
-  .text_size(9.5).font_semibold().text_color(INK).child(text)
-  .child(div().absolute().right(0).bottom(0).size(3).bg("#00000030"));
+const note = (color, text) => div().flex_none().h(15).px(5).flex().items_center().rounded(4)
+  .bg(alpha(color, "1f")).text_size(10.5).font_semibold().text_color(color).child(text);
 
 // A row where someone works is tinted in the working colour; one where someone
 // waits blinks red. Only the blink moves: a loop repaints the whole window
@@ -171,6 +165,7 @@ export default class Spaces extends View {
     this.over = null;
     this.machines = [];
     this.folded = new Set(JSON.parse(localStorage.getItem("machines.folded") ?? "[]"));
+    this.groupFolds = groupFolds("spaces");
     // A machine whose core was replaced (a rebuilt server, a new container) is
     // removed and added again under the same name; this is that work in flight.
     this.reconnecting = JSON.parse(localStorage.getItem("machines.reconnecting") ?? "{}");
@@ -284,6 +279,13 @@ export default class Spaces extends View {
 
   forget(r, cx) {
     this.closed = this.closed.filter((c) => roomKey(c) !== roomKey(r));
+    localStorage.setItem("rooms.closed", JSON.stringify(this.closed));
+    setShared("office.rooms", this.closed);
+    cx.notify();
+  }
+
+  forgetAll(machine, cx) {
+    this.closed = this.closed.filter((c) => (c.machine ?? null) !== (machine ?? null));
     localStorage.setItem("rooms.closed", JSON.stringify(this.closed));
     setShared("office.rooms", this.closed);
     cx.notify();
@@ -484,8 +486,8 @@ export default class Spaces extends View {
   }
 
   // Spaces in order, each worktree space moved under its main checkout's.
-  ordered() {
-    const sp = spaces(), ps = panes();
+  ordered(sp) {
+    const ps = panes();
     const ready = (w) => this.shown.has(w.id) || where(w, ps) in this.git || Date.now() - (this.born[w.id] ??= Date.now()) > 1500;
     for (const w of sp) if (!this.shown.has(w.id) && ready(w)) this.shown.add(w.id);
     const list = sp.map((w, i) => ({ w, i, g: this.git[where(w, ps)] ?? null, sum: this.sum(w, ps), branches: branchesOf(w, ps) })).filter((r) => this.shown.has(r.w.id));
@@ -511,30 +513,32 @@ export default class Spaces extends View {
       this.treesShared = shareTrees;
       setShared("space.trees", trees);
     }
-    // Herdr's order: the rooms as listed, then the worktrees' rooms (listed
-    // under theirs, with no number), so the rooms' numbers run on (01, 02…)
-    // and Alt+N is the door numbered N.
-    const herdr = [...out.filter((r) => !r.tree), ...out.filter((r) => r.tree)];
+    return out;
+  }
+
+  syncOrder(sp, target) {
+    // A newly opened room can still be waiting for git. Never move a partial list.
+    if (sp.length !== target.length) return;
+    if (sp.every((w, i) => w.id === target[i].id)) {
+      this.ordering = null;
+      return;
+    }
     // Simulate the batch so later indexes include earlier moves. An attempted
     // write can lose a sync conflict: allow the echo to settle before retrying.
     const order = sp.map(w => w.id);
-    const target = herdr.map(r => r.w.id);
-    const key = JSON.stringify([order, target, machines()]);
-    if (order.every((id, i) => id === target[i])) {
-      this.ordering = null;
-    } else if (this.ordering?.key !== key || this.orderingDue(Date.now())) {
+    const key = JSON.stringify([order, target.map(w => w.id), machines()]);
+    if (this.ordering?.key !== key || this.orderingDue(Date.now())) {
       const moved = new Set();
       this.ordering = { key, at: Date.now(), machines: [] };
-      for (let i = 0; i < herdr.length; i++) {
-        const from = order.indexOf(herdr[i].w.id);
+      for (let i = 0; i < target.length; i++) {
+        const from = order.indexOf(target[i].id, i);
         if (from === i) continue;
-        run("space.move", { id: herdr[i].w.id, index: i + 1 });
-        moved.add(herdr[i].w.machine ?? null);
+        run("space.move", { id: target[i].id, index: i + 1 });
+        moved.add(target[i].machine ?? null);
         order.splice(i, 0, order.splice(from, 1)[0]);
       }
       this.ordering.machines = [...moved];
     }
-    return out.filter((r) => this.shown.has(r.w.id));
   }
 
   // The groups you made, as kept.
@@ -543,29 +547,58 @@ export default class Spaces extends View {
   }
 
   // The rows, under a header per machine once one isn't this computer.
-  grouped(t, collapsed) {
-    const rows = this.ordered();
-    const groups = this.groups();
+  grouped(t, collapsed, sp) {
+    const rows = this.ordered(sp);
+    const groups = this.groupFolds.apply(this.groups());
     const draw = (r) => (collapsed ? this.compact(r, t) : this.row(r, t));
-    // A machine's rows as groups you made, then the loose ones. A group with
-    // spaces on two machines draws a band under each, so its ids carry the one.
-    const parts = (mine, m) => planGroups(mine, groups, (r) => r.w.id)
-      .flatMap((part) => (part.band
-        ? [this.groupBand(part.band, part.rows.filter((r) => !r.tree).length, t, collapsed, m, part.rows.filter((r) => r.tree).length)]
-          .concat(part.band.folded ? [] : part.rows.map(draw))
-        : part.rows.map(draw)));
     const remote = [...new Set([...rows.map(r => r.w.machine).filter(Boolean), ...this.machines.map(m => m.name), ...Object.keys(this.reconnecting)])].sort();
+    const machineNames = [null, ...remote];
+    const { directory, numbers, order } = roomDirectory(rows, groups, machineNames);
+    this.numbers = numbers;
+    const snapshot = JSON.stringify(numbers);
+    if (snapshot !== this.numbersShared) {
+      this.numbersShared = snapshot;
+      setShared("space.numbers", numbers);
+    }
+    this.syncOrder(sp, order);
+    const divider = (boundary) => {
+      const gap = collapsed ? 2 : boundary ? 6 : 2;
+      return div().flex_none().h(1).ml(collapsed ? 10 : boundary ? 6 : 56).mr(collapsed ? 10 : 6)
+        .mt(gap).mb(gap).bg(t.border).opacity(boundary ? 1 : 0.65);
+    };
+    const parts = (m) => {
+      const items = [];
+      let afterGroup = false;
+      for (const part of directory.get(m)) {
+        if (part.band) {
+          items.push(this.groupBand(part, t, collapsed, m));
+          if (!part.band.folded) {
+            const body = v_flex().flex_none().when(!collapsed, el => el.ml(20).pl(3).mt(3).border_l(1).border_color(t.border));
+            for (const row of part.rows) {
+              if (row !== part.rows[0] && !row.tree) body.child(divider(false));
+              body.child(draw(row));
+            }
+            items.push(body);
+          }
+        } else {
+          const row = part.rows[0];
+          if (afterGroup || (items.length && !row.tree)) items.push(divider(afterGroup));
+          items.push(draw(row));
+        }
+        afterGroup = Boolean(part.band);
+      }
+      return items;
+    };
     const loading = m => {
       const layout = machines().find(k => k.name === m)?.layout;
       return layout === "loading" || (!layout && this.machines.some(k => k.name === m && k.state === "connected"))
-        || spaces().some(s => (s.machine ?? null) === m && !this.shown.has(s.id));
+        || sp.some(s => (s.machine ?? null) === m && !this.shown.has(s.id));
     };
     const shut = (m) => (collapsed ? [] : this.closedRooms(m, t));
     const loadingRow = m => h_flex().id(`machine-loading-${m ?? "local"}`).h(28).flex_none().px(collapsed ? 0 : 8).items_center().when(collapsed, el => el.justify_center()).text_size(12).text_color(t.dim).child(collapsed ? "…" : "Loading…");
-    if (!remote.length) return loading(null) && !rows.length ? [loadingRow(null)] : [...parts(rows, null), ...shut(null)];
-    const machineNames = [null, ...remote];
+    if (!remote.length) return loading(null) && !rows.length ? [loadingRow(null)] : [...parts(null), ...shut(null)];
     return machineNames.flatMap((m) => {
-      const mine = rows.filter((r) => (r.w.machine ?? null) === m);
+      const mine = directory.get(m);
       const repair = this.reconnecting[m];
       const machine = this.machines.find(k => k.name === m) ?? repair?.machine;
       const connected = !m || machine?.state === "connected";
@@ -617,7 +650,7 @@ export default class Spaces extends View {
             .text_size(11).text_color(t.foreground).bg(t.raised).cursor_pointer().hover(s => s.bg(t.hover))
             .on_click((_e, cx) => { cx.stop_propagation(); cx.write_to_clipboard(login); this.copiedLogin = login; cx.notify(); })
             .child(this.copiedLogin === login ? "Copied" : "Copy")))] : [];
-      return [cell(head), ...guidance, ...(folded ? [] : [...(mine.length ? parts(mine, m) : [loading(m) ? loadingRow(m) : cell(empty)]), ...shut(m)])];
+      return [cell(head), ...guidance, ...(folded ? [] : [...(mine.length ? parts(m) : [loading(m) ? loadingRow(m) : cell(empty)]), ...shut(m)])];
     });
   }
 
@@ -671,7 +704,7 @@ export default class Spaces extends View {
       : div().relative().size(6).flex_none().child(lively(div().absolute().top(0).left(0).size(6).rounded(3).bg(t[a.status] ?? t.dim)));
   }
 
-  // One line: git as sticky notes, then the faces of the staff in the room
+  // One line: git status badges, then the faces of the staff in the room
   // (a dot each until the office has said who is who). A click on the faces
   // opens the Office panel.
   summary(w, sum, mine, t) {
@@ -697,47 +730,38 @@ export default class Spaces extends View {
   // staff in them and their status, then the rows of the spaces you put in it.
   // No door, git or actions of its own: the rows carry those. `count`: its
   // rooms; `trees`: its worktrees' rooms, counted apart (they have no number).
-  groupBand(g, count, t, collapsed, m = null, trees = 0) {
-    const staff = this.staff.filter((a) => g.spaces.includes(a.space));
+  groupBand({ band: g, rows, count, range }, t, collapsed, m) {
+    const staff = this.staff.filter(a => rows.some(r => r.w.id === a.space));
+    const active = rows.some(r => r.w.active);
+    const label = roomCount(count, rows.length - count);
+    const tint = active ? t.accent : t.ansi6;
     const status = urgent(staff);
     const waiting = staff.filter((a) => a.status === status).length;
     const id = `group-${g.id}-${m ?? "local"}`;
     return v_flex()
       .id(id)
-      .mt(collapsed ? 4 : 6)
-      .h(collapsed ? 22 : 30)
-      .flex_none()
-      .when(collapsed, (el) => el.w(RAIL_CELL).self_center().rounded(6))
-      .when(!collapsed, (el) => el.mx(6).rounded(6))
-      .px(collapsed ? 0 : 8)
-      .justify_center()
-      .relative()
-      .bg(t.surface)
-      // Edged in a cyan tube that holds still, as the office's group bands are.
-      .children(neonFrame(`${id}-neon`, GROUP_NEON, 6, { breathe: false, alpha: "59" }))
-      .when(collapsed, (el) => el.items_center())
-      .when(!collapsed, (el) => el.hover((s) => s.bg(t.hover)))
-      .child(h_flex().gap(8).items_center()
-        .child(div().id(`group-fold-${id}`).size(14).flex_none().flex().items_center().justify_center()
-          .cursor_pointer().hover((s) => s.opacity(0.7))
-          .tooltip(g.folded ? "Show its spaces" : "Fold its spaces away")
-          .on_click((_e, cx) => { this.foldGroup(g.id, cx); })
-          .child(collapsed
-            ? div().text_size(11).text_color(t.muted).child(String(count))
-            : svg(`mods/office-chrome/chevron-${g.folded ? "right" : "down"}.svg`).size(10).text_color(t.muted)))
+      .mt(collapsed ? 4 : 6).h(collapsed ? 24 : 30).flex_none().rounded(6)
+      .when(collapsed, el => el.w(RAIL_CELL).self_center().items_center())
+      .when(!collapsed, el => el.mx(6).px(7))
+      .justify_center().bg(active && g.folded ? alpha(t.accent, "18") : t.surface)
+      .border(1).border_color(alpha(tint, active ? "80" : "36"))
+      .cursor_pointer().hover(s => s.bg(t.hover).border_color(alpha(tint, "88")))
+      .tooltip(`${g.name} · ${label}${range ? ` · ${range}` : ""}`)
+      .on_click((_e, cx) => this.foldGroup(g.id, cx))
+      .child(h_flex().gap(collapsed ? 3 : 7).items_center()
+        .child(svg(`mods/office-chrome/chevron-${g.folded ? "right" : "down"}.svg`).size(10).flex_none().text_color(tint))
+        .when(collapsed, el => el.child(div().text_size(11).text_color(t.muted).child(String(count))))
         .when(!collapsed, (el) => el
-          // The name first; the count gives way (truncated) when the band is short of room.
-          .child(div().flex_none().max_w(120).truncate().text_size(12).font_semibold().text_color(t.foreground).child(g.name))
-          .child(div().id(`${id}-count`).min_w(0).px(6).rounded(5).bg(t.raised).text_size(9.5).text_color(t.muted).truncate()
-            .tooltip(roomCount(count, trees)).child(roomCount(count, trees)))
-          .child(div().flex_1().min_w(0))
+          .child(div().min_w(0).flex_1().truncate().text_size(12.5).font_semibold().text_color(t.foreground).child(g.name))
           .when(status === "blocked", (el) => el.child(div().flex_none().px(4).rounded(3).bg("#c8392f").text_size(10).font_bold()
             .text_color("#ffffff").child(`! ${waiting}`)))
           .when(status === "working", (el) => el.child(div().flex_none().text_size(10).text_color(t.ansi4)
             .child(`\u25cf ${waiting}`)))
-          .when(staff.length > 0, (el) => el.child(h_flex().flex_none().gap(2).items_center()
-            .children(staff.slice(0, 4).map((a) => this.face(a, t, `face-${id}`)))))
-          .child(div().id(`group-menu-${id}`).flex_none().px(4).rounded(4).text_size(11).text_color(t.dim)
+          .when(staff.length > 0 && g.folded, (el) => el.child(h_flex().min_w(0).overflow_hidden().gap(2).items_center()
+            .children(staff.slice(0, 3).map((a) => this.face(a, t, `face-${id}`)))))
+          .child(div().flex_none().px(6).py(2).rounded(4).bg(alpha(tint, "17")).text_size(11).font_semibold()
+            .text_color(tint).child(range ?? `${rows.length} WT`))
+          .child(div().id(`group-menu-${id}`).flex_none().size(20).flex().items_center().justify_center().rounded(4).text_size(13).text_color(t.muted)
             .hover((s) => s.bg(t.raised).text_color(t.foreground))
             .on_click((_e, cx) => { cx.stop_propagation(); this.groupMenu(g); })
             .child("\u22ef"))));
@@ -749,8 +773,7 @@ export default class Spaces extends View {
   }
 
   foldGroup(id, cx) {
-    const groups = this.groups().map((g) => (g.id === id ? { ...g, folded: !g.folded } : g));
-    saveGroups(groups, setShared);
+    this.groupFolds.toggle(id);
     cx.notify();
   }
 
@@ -816,15 +839,16 @@ export default class Spaces extends View {
           .gap(10)
           .items_center()
           .when(Boolean(tree), el => el.pl(22).child(svg("mods/office-chrome/branch.svg").size(13).text_color(t.dim)))
-          .when(!tree, el => el.pl(2).child(door(`door-${w.id}`, String(i + 1).padStart(2, "0"), color, status, mine.length > 0, t)))
+          .when(!tree, el => el.pl(2).child(door(`door-${w.id}`, this.numbers[w.id], color, status, mine.length > 0, t)))
           .child(v_flex().flex_1().min_w(0).gap(3)
             .child(h_flex().gap(9).items_center()
-              .child(div().id(`name-${w.id}`).flex_shrink(1).min_w(0).max_w(150).truncate().text_color(t.foreground)
+              .child(div().id(`name-${w.id}`).flex_shrink(1).min_w(0).truncate().text_color(t.foreground)
+                .when(on, el => el.font_semibold())
                 .tooltip(this.short(place(w, panes()), w.machine) || "~").child(w.name))
               .when(status === "blocked", el => el.child(div().flex_none().px(4).rounded(3).bg("#c8392f").text_size(10).font_bold().text_color("#ffffff").child("!")))
-              .child(g ? this.gitTail(g, tree, w.name, t, branches, w.id) : div().flex_1())
+              .child(g && this.hovering !== w.id ? this.gitTail(g, tree, w.name, t, branches, w.id) : div().flex_1())
               .when(this.hovering === w.id && this.pressed === null, (el) => el.child(this.actions(w, t))))
-            .when(!tree, el => el.child(this.summary(w, sum, mine, t)))),
+            .when(!tree && (sum.dirty || sum.ahead || sum.local || mine.length), el => el.child(this.summary(w, sum, mine, t)))),
       )
       .children(shown.over);
   }
@@ -850,35 +874,41 @@ export default class Spaces extends View {
     return path && h && (path === h || path.startsWith(`${h}/`)) ? `~${path.slice(h.length)}` : path || "";
   }
 
-  // The closed rooms of a machine: a fold, then each with its door shut.
+  // The closed rooms of a machine: a compact fold, then one-line rows with their door shut.
   closedRooms(m, t) {
     const mine = this.closed.filter((r) => (r.machine ?? null) === (m ?? null));
     if (!mine.length) return [];
-    const head = h_flex().id(`rooms-closed-${m ?? "local"}`).h(24).mt(4).flex_none().px(8).gap(7).items_center()
+    const clear = h_flex().id(`rooms-closed-clear-${m ?? "local"}`).flex_none().h(18).px(5).rounded(4)
+      .text_size(10).text_color(t.dim).hover((s) => s.text_color(t.foreground).bg(t.hover))
+      .tooltip(`Forget all closed rooms on ${m ?? "this computer"}`)
+      .on_click((_e, cx) => { cx.stop_propagation(); this.forgetAll(m, cx); })
+      .child("Clear");
+    const head = h_flex().id(`rooms-closed-${m ?? "local"}`).h(26).mt(4).pt(4).border_t(1).border_color(t.border)
+      .flex_none().mx(6).px(6).gap(5).items_center()
       .text_size(11).text_color(t.dim).cursor_pointer().hover((s) => s.text_color(t.muted))
       .on_click((_e, cx) => {
         this.closedOpen = !this.closedOpen;
         localStorage.setItem("rooms.folded", this.closedOpen ? "0" : "1");
         cx.notify();
       })
-      .child(svg(`mods/office-chrome/chevron-${this.closedOpen ? "down" : "right"}.svg`).size(10).flex_none())
-      .child(div().flex_1().child(`Closed rooms · ${mine.length}`));
+      .child(svg(`mods/office-chrome/chevron-${this.closedOpen ? "down" : "right"}.svg`).size(9).flex_none())
+      .child(div().flex_1().min_w(0).truncate().child(`Closed rooms · ${mine.length}`))
+      .when(this.closedOpen, (el) => el.child(clear));
     if (!this.closedOpen) return [head];
     return [head, ...mine.map((r, n) => {
       const id = `closed-${m ?? "local"}-${n}`;
       const color = darken(t[r.color] ?? t.muted, 0.35);
-      return h_flex().id(id).h(32).flex_none().mx(6).pl(6).pr(8).gap(10).items_center().rounded(6).cursor_pointer().opacity(0.8)
+      return h_flex().id(id).h(26).flex_none().mx(6).pl(5).pr(3).gap(6).items_center().rounded(5).cursor_pointer().opacity(0.82)
         .hover((s) => s.bg(t.hover).opacity(1))
         .tooltip(`Open again in ${this.short(r.folder, r.machine)}`)
         .on_click(() => this.reopen(r))
-        .child(div().relative().w(18).h(22).flex_none().rounded_t(4).rounded_b(1).overflow_hidden().bg(darken(color, 0.4))
-          .child(div().absolute().top(1).left(1).w(16).h(21).rounded_t(3).bg(color))
-          .child(div().absolute().top(4).left(4).w(10).h(4).rounded(1.5).bg("#16202b"))
-          .child(div().absolute().top(12).left(13).size(2).rounded(1).bg("#8a7a5a")))
-        .child(v_flex().flex_1().min_w(0)
-          .child(div().truncate().text_size(12.5).text_color(t.muted).child(r.name || base(r.folder)))
-          .child(div().truncate().text_size(10.5).text_color(t.dim).child(this.short(r.folder, r.machine))))
-        .child(div().id(`${id}-forget`).size(20).flex_none().flex().items_center().justify_center().text_size(12).text_color(t.dim)
+        .child(div().relative().w(13).h(17).flex_none().rounded_t(3).rounded_b(1).overflow_hidden().bg(darken(color, 0.4))
+          .child(div().absolute().top(1).left(1).w(11).h(16).rounded_t(2).bg(color))
+          .child(div().absolute().top(3).left(3).w(7).h(3).rounded(1).bg("#16202b"))
+          .child(div().absolute().top(9).left(9).size(2).rounded(1).bg("#8a7a5a")))
+        .child(div().flex_shrink(1).min_w(0).max_w(112).truncate().text_size(12).text_color(t.muted).child(r.name || base(r.folder)))
+        .child(div().flex_1().min_w(0).truncate().text_size(10.5).text_color(t.dim).child(this.short(r.folder, r.machine)))
+        .child(div().id(`${id}-forget`).size(18).flex_none().flex().items_center().justify_center().rounded(4).text_size(12).text_color(t.dim)
           .hover((s) => s.text_color(t.foreground).bg(t.raised)).tooltip("Forget this room")
           .on_click((_e, cx) => { cx.stop_propagation(); this.forget(r, cx); }).child("×"));
     })];
@@ -886,7 +916,7 @@ export default class Spaces extends View {
 
   // The rail: each room by its door, as in the full list (a worktree by its
   // branch); the one you are in lit; a dot when something there needs you.
-  compact({ w, i, tree }, t) {
+  compact({ w, tree }, t) {
     const mine = this.staff.filter((a) => a.space === w.id);
     const color = t[this.colors[w.id]] ?? t.muted;
     const hot = this.hot === w.id && !w.active;
@@ -906,7 +936,7 @@ export default class Spaces extends View {
       .on_click(() => run("space.select", { id: w.id }))
       .child(tree
         ? svg("mods/office-chrome/branch.svg").size(12).text_color(w.active ? t.foreground : t.dim)
-        : door(`rail-door-${w.id}`, String(i + 1).padStart(2, "0"), color, urgent(mine), mine.length > 0, t))
+        : door(`rail-door-${w.id}`, this.numbers[w.id], color, urgent(mine), mine.length > 0, t))
       .when(glyph(w.status) === "●", (el) => el.child(div().absolute().top(2).right(2).size(6).rounded(3).bg(tone(t, w.status)))));
   }
 
@@ -940,9 +970,9 @@ export default class Spaces extends View {
     this.faces = faces && typeof faces === "object" && !Array.isArray(faces) ? faces : {};
     this.hot = shared("office.hover") ?? null;
     return v_flex().size_full().min_h(0).text_size(13)
-      .child(h_flex().h(31).pl(16).pr(10).gap(2).items_center().justify_between().text_size(11.5).text_color(t.dim)
+      .child(h_flex().h(31).flex_none().pl(16).pr(10).gap(2).items_center().justify_between().text_size(12).text_color(t.muted)
         .when(collapsed, el => el.pl(0).pr(0).justify_center())
-        .when(!collapsed, el => el.child("Spaces"))
+        .when(!collapsed, el => el.child(div().font_semibold().child("Spaces")))
         .when(!collapsed, el => el.child(div().flex_1()))
         .when(!collapsed, el => el.child(div().id("group-new").size(26).flex_none().flex().items_center().justify_center().rounded(6)
           .hover(s => s.bg(t.hover).text_color(t.foreground)).tooltip("New group of spaces")
@@ -953,6 +983,6 @@ export default class Spaces extends View {
           .child(svg("mods/office-chrome/plus.svg").size(14))))
       .child(v_flex().flex_1().min_h(0).px(collapsed ? 0 : 8).pb(14).overflow_y_scrollbar().mode("always")
         .on_mouse_up("left", (_e, cx) => { this.pressed = null; cx.notify(); })
-        .children(this.grouped(t, collapsed)));
+        .children(this.grouped(t, collapsed, sp)));
   }
 }

@@ -48,7 +48,7 @@ import { Effects, officeChanges, officeSnapshot } from "./fx.js";
 import { presentTaskBoss, TASK_BOSS, taskBoard } from "./encounter.js";
 import { BOARD, NEON, neonColor, neonFrame, neonSign } from "./neon.js";
 import { lobbyTabs } from "./lobby.js";
-import { groupOf, loadGroups, planGroups, saveGroups } from "./groups.js";
+import { groupFolds, groupOf, loadGroups, planGroups, saveGroups } from "./groups.js";
 import { branchesOf, nestRows, roomCount } from "./worktrees.js";
 import { LAMP } from "./card.js";
 import { usageBar } from "./usage.js";
@@ -67,7 +67,7 @@ const zoom = () => Number(settings()?.zoom) || 1;
 const SEASON_OFF = "office.seasonOff";
 const seasonOn = () => shared(SEASON_OFF) !== true;
 const holidaysNow = () => seasonOn() && holidays(new Date());
-// Pixel effects are opt-in. Only an explicit false enables them in any mod.
+// Pixel effects are on by default. Only an explicit true turns them off in any mod.
 const FX_OFF = "office.fxOff", FX_WARM = 8000;
 const KUDOS = "office.bossKudos", KUDOS_FX = "boss-kudos";
 // The desk window: one, replaced in place when another desk is picked; its
@@ -291,6 +291,7 @@ export default class Office extends View {
     this.marked = new Set(); // bosses this copy has labelled office.role=boss
     this.requests = readJson(REQUESTS, {}); // space id -> the requests given there, newest first
     this.boards = readJson(BOARDS, {}); // boss address -> the plan its last request left
+    this.groupFolds = groupFolds(props()?.wide ? "boss" : "agents");
     if (props()?.wide) {
       this.selected = localStorage.getItem("office.selected") || null; // a terminal's address
       this.deskWindow = null; // the open desk window's overlay id
@@ -343,8 +344,11 @@ export default class Office extends View {
       this.collectUsage(cx);
     }
     // A new Office view must never override the current session's choice.
-    if (shared(FX_OFF) == null && readJson(FX_OFF, true) === false) setShared(FX_OFF, false);
-    this.fx = new Effects((asked) => shared(FX_OFF) !== false || (!asked && away()));
+    if (shared(FX_OFF) == null) {
+      const saved = readJson(FX_OFF, null);
+      if (typeof saved === "boolean") setShared(FX_OFF, saved);
+    }
+    this.fx = new Effects((asked) => shared(FX_OFF) === true || (!asked && away()));
     this.fxSeen = null;
     this.fxLoad = null;
     this.fxReadyAt = Date.now() + FX_WARM; // ignore changes while Office is still loading
@@ -658,13 +662,13 @@ export default class Office extends View {
       .child(h_flex().h(this.wide ? 18 : 15).gap(6).items_center()
         // Wide, its room number in neon in its colour: the number on its door in
         // Spaces; a worktree's room, a branch, as its line in Spaces.
-        .child(parent
+        .child(this.worktrees[row.space.id]
           ? div().id(`rug-tree-${row.space.id}`).flex_none()
-            .tooltip(`A worktree of ${parent.space.name}'s repo: a space of its own, with no room number`)
+            .tooltip(parent ? `A worktree of ${parent.space.name}'s repo: a space of its own, with no room number` : "Worktree · no room number")
             .child(svg("mods/office-chrome/branch.svg").size(this.wide ? 13 : 11).text_color(neonColor(color)))
-          : this.wide
-          ? neonSign(`rug-no-${row.space.id}`, this.roomNo.get(row.space.id) ?? "", color).id(`rug-no-${row.space.id}`)
-            .tooltip(`Room ${this.roomNo.get(row.space.id) ?? ""}: the same number is on its door in Spaces`)
+          : this.wide && this.roomNo[row.space.id]
+          ? neonSign(`rug-no-${row.space.id}`, this.roomNo[row.space.id], color).id(`rug-no-${row.space.id}`)
+            .tooltip(`Room ${this.roomNo[row.space.id]}: the same number is on its door in Spaces`)
           : div().size(7).flex_none().rounded(2).bg(color))
         .child(div().min_w(0).truncate().text_size(this.wide ? 12.5 : 11).font_semibold().text_color(t.foreground).child(row.space.name))
         .child(div().id(`rug-where-${row.space.id}`).flex_1().min_w(0).truncate().text_size(10.5).text_color(t.dim)
@@ -736,7 +740,7 @@ export default class Office extends View {
   }
 
   foldGroup(id, cx) {
-    saveGroups(this.groups().map((g) => (g.id === id ? { ...g, folded: !g.folded } : g)), setShared);
+    this.groupFolds.toggle(id);
     cx.notify();
   }
 
@@ -1824,7 +1828,7 @@ export default class Office extends View {
   }
 
   // Off means no effect-only snapshot/diff or preload nodes.
-  // Take a fresh baseline on opt-in, never replay work done while muted.
+  // Take a fresh baseline when effects come back on, never replay work done while muted.
   syncEffects(cx, sp, ps, live) {
     if (this.fx.quiet(true)) {
       if (this.fxLoad !== null) {
@@ -1907,7 +1911,7 @@ export default class Office extends View {
         order(plan.flatMap((row) => row.tabs.flatMap((c) => c.desks.filter((d) => d.agent).map((d) => d.agent))));
         return this.rail(plan, roles, t);
       }
-      const deck = listDeck(plan, this.groups());
+      const deck = listDeck(plan, this.groupFolds.apply(this.groups()));
       order(deck.flatMap((part) => part.rows.flatMap((r) => r.staff.map((d) => d.agent))));
       return this.list(deck, roles, list, t);
     }
@@ -1920,7 +1924,8 @@ export default class Office extends View {
     // Each space's own folder, as a desk shows one (shortPath), and its room
     // number, as Spaces numbers its doors.
     this.roots = new Map(sp.map((s) => [s.id, shortPath(s.folder || spaceFolder(s, ps))]));
-    this.roomNo = new Map(sp.map((s, i) => [s.id, String(i + 1).padStart(2, "0")]));
+    this.roomNo = shared("space.numbers") ?? {};
+    this.worktrees = shared("space.trees") ?? {};
     // The branches each room's terminals are on (worktrees.js): several, each desk says its own.
     this.branches = new Map(sp.map((s) => [s.id, branchesOf(s, ps)]));
     // All counts what the floor shows: every desk, a terminal's too.
@@ -1930,10 +1935,10 @@ export default class Office extends View {
     const trees = filter === "all" ? this.treesFor(plan) : new Map();
     const shown = filterPlan(plan, filter);
     // Groups you made yourself: each band holds the spaces you put in it.
-    const groups = this.groups();
+    const groups = this.groupFolds.apply(this.groups());
     // A worktree's room under its repo's, as Spaces lists it ("space.trees",
     // worktrees.js), when the two are in the same group.
-    const nest = Object.fromEntries(Object.entries(shared("space.trees") ?? {})
+    const nest = Object.fromEntries(Object.entries(this.worktrees)
       .filter(([kid, top]) => groupOf(groups, kid) === groupOf(groups, top)));
     const deck = planGroups(nestRows(shown, nest), groups);
     const colors = shared("space.colors") ?? {};

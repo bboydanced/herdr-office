@@ -6,7 +6,7 @@ const ASSET = "mods/office-aurora";
 const BOTTOM_ASPECT = 432 / 144;
 const EDGE_ASPECT = 432 / 40;
 const area = () => props()?.area ?? "center";
-const animate = (win) => win.visible && win.active && shared("office.fxOff") === false;
+const animate = (win) => win.visible && win.active && shared("office.fxOff") !== true;
 
 /** @typedef {{ id?: string, children?: LayoutNode[], hidden?: boolean, size?: { px?: number }, padding?: number | [number, number], gap?: number }} LayoutNode */
 

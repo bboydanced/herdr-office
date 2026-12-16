@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import test from "node:test";
 import vm from "node:vm";
+import { groupFolds } from "../mods/office-spaces/groups.js";
 
 test("closed rooms start folded, retain their history and remember expansion", () => {
   const source = readFileSync(new URL("../mods/office-spaces/main.js", import.meta.url), "utf8")
@@ -18,10 +19,11 @@ test("closed rooms start folded, retain their history and remember expansion", (
     }});
     return proxy;
   };
+  const localStorage = { getItem: key => local.get(key), setItem: (key, value) => local.set(key, value) };
   const Spaces = vm.runInNewContext(source, {
     View: class {},
     spaces: () => [], shared: key => globals.get(key), setShared: (key, value) => globals.set(key, value),
-    localStorage: { getItem: key => local.get(key), setItem: (key, value) => local.set(key, value) },
+    localStorage, groupFolds: view => groupFolds(view, localStorage),
     div: element, h_flex: element, v_flex: element, svg: element,
   });
   const start = () => {

@@ -94,9 +94,9 @@ keep the plain gray art.
 - **Cards on a dark frame:** a soft **Aurora** rises from the bottom
   of the center terminal, with lighter color around its other edges and in
   both sidebars. `mods/office-aurora/` uses stock Herdr image animation, with
-  no text or pointer tracking. It uses stills by default and only moves in a
-  visible, active Herdr window after enabling "Pixel effects: on". Regenerate
-  its art with `python3 tools/build-aurora.py` (`--stills` for just the PNGs).
+  no text or pointer tracking. It moves in a visible, active Herdr window,
+  and uses stills while hidden, inactive, or with "Pixel effects: off".
+  Regenerate its art with `python3 tools/build-aurora.py` (`--stills` for just the PNGs).
 - **Sidebar:** on top the **Office Agent** logo (`mods/office-chrome/logo.js`,
   a chibi in cyan headphones at a laptop in a night office, drawn in blocks), then two parts:
   - **Spaces, the room directory:** a row per space. Its door in the
@@ -106,7 +106,7 @@ keep the plain gray art.
     across its top, lit while any agent is in and off when the room is empty,
     and a lamp over it (off; breathing while an agent works; blinking while
     one waits for you). Then the name,
-    the branch when unusual, and one line: git as sticky notes (`3 changed`
+    the branch when unusual, and one line: git status badges (`3 changed`
     yellow, `↑2 unpushed` green, `no remote` red) and the faces of the staff in
     the room, framed in their status colour, the same faces as at their desks
     (five, then `+n`; click them to open the Office panel). The room you are in
@@ -126,15 +126,13 @@ keep the plain gray art.
     many (`2 branches`, each in the tooltip), here and on its rug.
   - **Groups you make:** `▤` by the header names a **group**
     and ticks the spaces in it, so a project whose sources are separate rooms
-    reads as one block. A group only holds spaces together in this list and on
-    the Office floor; it never changes a space's folder or order. The band sits
-    where its first space is, with its name, `N spaces` (worktrees' rooms,
-    which have no number of their own, counted apart: `1 space · 2 worktrees`,
-    here and on the Office floor), the faces of everyone in
-    them and their status count — no door, git or actions of its own. Its spaces
-    follow as ordinary rows, each still marked with its own number. `▾` on the
-    band folds them away (kept, and the Office panel folds the same way), `▸`
-    brings them back; `⋯` edits the group. A space sits in one group: ticking
+    reads as one block. A group sits where its first space is. Herdr keeps
+    its rooms together in shortcut order without changing their folders.
+    The band shows the room range (`01–04`), with room and worktree counts
+    in its tooltip. A folded group keeps its numbers reserved, so the next
+    room is still `05`. Click the band to fold or expand it; Spaces, the
+    agent list and the Office panel remember their folds independently.
+    `⋯` edits the group. A space sits in one group: ticking
     one that is in another moves it. A space closed and opened again (from
     here, the dialog, or after a restart) goes back in its group. Groups live in
     `mods/office-agents/groups.js`; a mod can't import outside its folder, so
@@ -155,14 +153,20 @@ keep the plain gray art.
     and **Close room**, on the terminals' background at their opacity, like
     the panes beside it. Spaces keeps one in every room (made where missing,
     a second one closed, left for your nearest tab when the room shows it
-    beside others: `mods/office-agents/lobby.js`, copied into Spaces and the
-    tab bar). A room closes only when you close it: `×`, the menu's Close,
+    beside others: `mods/office-agents/lobby.js`, copied into Spaces, the
+    tab bar and the menu). A room closes only when you close it: `×`, the menu's Close,
     **Close room**, or closing the lobby itself. A machine that can't hold
     one (tried three times) keeps the old way.
+  - **Tabs:** middle-click to close one, double-click to rename, or drag to
+    reorder. Right-click a tab to close the others, those to its left or right,
+    or all tabs in that room. The count excludes the lobby. Confirm to end
+    those terminals, or press `Esc` to cancel. In a narrow window the panel
+    buttons show just their icons.
   - **Closed rooms:** a room you close stays under **Closed rooms** (per machine, the last 12).
-    The list starts collapsed and remembers your choice. When expanded, each door is shut
-    and dark: a click opens it again in the same folder, with its name and
-    colour; `×` forgets it. Only the place comes back, not what was running.
+    The list starts collapsed and remembers your choice. When expanded, each room is one
+    compact row with its shut door, name and folder: a click opens it again in the same
+    folder, with its name and colour; `×` forgets it, and **Clear** forgets all closed
+    rooms on that machine. Only the place comes back, not what was running.
     A machine that is away doesn't count as closing its rooms.
   - **Machines:** a machine whose core was replaced (a rebuilt server, a new
     container) says so where its name is, with **Connect**: the machine is
@@ -295,9 +299,9 @@ bottom:
    plays natively: one image, two renders an effect, at most four at once,
    none while Herdr is behind another app. What changed is told from the
    spaces, panes and agents between renders (`officeChanges`), not from what
-   agents do on their own. Pixel effects are off by default. Use **Pixel effects:
-   on** in the command palette to enable them, and **Pixel effects: off** to
-   turn them back off.
+   agents do on their own. Pixel effects are on by default. Use **Pixel effects:
+   off** in the command palette to turn them off, and **Pixel effects: on** to
+   turn them back on.
 
    **Boss Kudos** gives the selected team a thumbs-up and a small burst when
    the last working member finishes and nobody needs you. A free mascot in
@@ -375,9 +379,9 @@ react. These tricks also rotate on their own in the background:
 Keep clicking for a jiggle, a puzzled `?`, a startled `!`, then a sulk. Hold one still to pet it (hearts). Drag one anywhere on the strip and drop
 it on another's head to build a tower, up to all ten; pick one out of a tower
 and those on it come along, drop it beside another and that one jumps aside.
-With pixel effects on, they stroll, show off and nap now and then (a tower
-stays awake), and a poke wakes a sleeper grumpy. By default they stay still
-between interactions. Their clips are animated WebP that Herdr
+With pixel effects on (the default), they stroll, show off and nap now and then
+(a tower stays awake), and a poke wakes a sleeper grumpy. With pixel effects off
+they stay still between interactions. Their clips are animated WebP that Herdr
 plays itself (`tools/build-mascots.mjs` draws them from `tools/mascot-art.mjs`),
 so the mod redraws only when something happens. A hidden stage skips ambient
 starts but can finish animations already in flight. The initial warmup only

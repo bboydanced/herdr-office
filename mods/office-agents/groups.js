@@ -37,6 +37,29 @@ export function saveGroups(list, setShared) {
   return clean;
 }
 
+// Project folds only onto fresh loadGroups results, not the shared store.
+export function groupFolds(view, storage = globalThis.localStorage) {
+  const key = `office.${view}.folded`;
+  let ids;
+  try { ids = JSON.parse(storage.getItem(key)); } catch { ids = null; }
+  let folded = Array.isArray(ids) ? new Set(ids) : null;
+  const save = () => storage.setItem(key, JSON.stringify([...folded]));
+  return {
+    apply(groups) {
+      if (!folded && groups.length) {
+        folded = new Set(groups.filter(g => g.folded).map(g => g.id));
+        save();
+      }
+      for (const g of groups) g.folded = folded.has(g.id);
+      return groups;
+    },
+    toggle(id) {
+      if (!folded.delete(id)) folded.add(id);
+      save();
+    },
+  };
+}
+
 export const newGroupId = () => `g${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`;
 
 // Rows folded into groups: a group appears where its first space is, holding its

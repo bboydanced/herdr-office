@@ -118,6 +118,24 @@ ok(Gr.readGroups(null).length === 0 && Gr.readGroups("x").length === 0 && Gr.rea
 ok(Gr.readGroups([G("g1", "  Checkout  ", ["s1", "s1", 7]), G("g1", "dup"), { name: "no id" }]).length === 1, "one per id, spaces deduped, junk dropped");
 const g1 = Gr.readGroups([G("g1", "  Checkout  ", ["s1", "s1", 7])])[0];
 ok(g1.name === "Checkout" && g1.spaces.join() === "s1" && g1.folded === false, "group read clean");
+{
+  const store = new Map();
+  const storage = { getItem: key => store.get(key), setItem: (key, value) => store.set(key, value) };
+  const shared = [G("a", "A", ["s1"], true), G("b", "B", ["s2"])];
+  const views = ["spaces", "agents", "boss"];
+  const folds = views.map(view => Gr.groupFolds(view, storage));
+  const state = (view, groups) => view.apply(Gr.readGroups(groups)).filter(g => g.folded).map(g => g.id).join();
+  for (const view of folds) {
+    view.apply([]);
+    ok(state(view, shared) === "a", "inherit legacy folds after groups load");
+  }
+  folds[0].toggle("a");
+  folds[1].toggle("b");
+  const edited = Gr.putGroup(shared, { id: "a", name: "Renamed", spaces: ["s2"] });
+  const restored = views.map(view => Gr.groupFolds(view, storage));
+  ok(restored.map(view => state(view, edited)).join("|") === "|a,b|a", "independent folds survive restart and group edits");
+  ok(restored.every(view => view.apply(Gr.readGroups(edited))[0].name === "Renamed"), "all views see group edits");
+}
 const deck = Gr.planGroups(plan, [G("g1", "One", ["s2"]), G("g2", "Empty", [])]);
 ok(deck.map((d) => d.band?.name ?? "-").join() === "-,One", "a group sits where its first space is, an empty one nowhere");
 ok(deck[0].rows.length === 1 && deck[0].rows[0].space.id === "s1" && deck[1].rows[0].space.id === "s2", "its spaces in the floor's order");
