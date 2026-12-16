@@ -1709,6 +1709,7 @@ export default class SwarmPanel extends View {
   renderHeader(c, members) {
     const sw = this.detail?.swarm;
     const isReplaying = this.replaySeq !== null;
+    const liveAction = isReplaying ? "Return to live swarm" : "Refresh live swarm";
     const isBlocked = members.some(m => m.state === "blocked");
     const docsCount = (this.detail?.docs?.handoffs?.length || 0) + (this.detail?.docs?.context_md ? 2 : 0);
     const compactHdr = this.logicalWidth < 500;
@@ -1811,7 +1812,7 @@ export default class SwarmPanel extends View {
                 .items_center()
                 .flex_none()
                 .cursor_pointer()
-                .tooltip(isReplaying ? "Return to Live" : "Live · refresh swarm")
+                .role("button").accessibility_label(liveAction).tooltip(liveAction)
                 .on_click((_e, cx) => {
                   if (this.replaySeq !== null) {
                     this.stopPlayback();

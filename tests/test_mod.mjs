@@ -414,6 +414,8 @@ view.tab = "overview";
     assert(contains(node("tab-btn-overview"), "Overview"));
     assert.equal(contains(node("tab-btn-members"), "Members"), width / zoom >= 480);
     assert.equal(node("tab-btn-board").tooltip, "Board · 143");
+    assert.equal(node("hdr-live-pill").role, "button");
+    assert.equal(node("hdr-live-pill").accessibility_label, "Refresh live swarm");
     assert.equal(contains(node("jump-blocked-verifier"), "Inspect"), width / zoom >= 420);
     assert.equal(contains(node("switch-blocked-verifier"), "Switch Engine"), width / zoom >= 520);
     click("tab-btn-members");

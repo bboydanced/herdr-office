@@ -328,7 +328,7 @@ export default class Office extends View {
       this.boardNow = null; // the whiteboard in view: { boss, machine, notes }
       this.diffs = new Map(); // a hire in a worktree -> { cwd, at, branch, files, add, del, dirty } | { err }
       this.probing = false;
-      this.accepting = null; // the hire whose Accept asks "Merge?"
+      this.accepting = null; // the exact worktree whose Accept asks "Merge?"
       cx.timer.every(READ_EVERY, (cx) => this.poll(cx));
     } else {
       // The sidebar's office is always there, so it runs the hires' seating.
@@ -1036,19 +1036,32 @@ export default class Office extends View {
     });
   }
 
-  // Accept on the whiteboard: the boss is told you agree to merge that branch.
-  accept(n, cx) {
+  // A confirmation names the room, Boss, hire, piece and branch shown to the
+  // user. A refreshed diff is OK only while that same worktree is still clean.
+  mergeTarget(n, board = this.boardNow) {
+    if (!board?.boss || !n.wt || !["done", "ok"].includes(n.state)) return null;
+    const { address, cwd } = n.hire;
+    const d = this.diffs.get(address);
+    if (!d?.branch || d.cwd !== cwd || d.err || !(d.files > 0) || d.dirty !== 0) return null;
+    return { key: JSON.stringify([board.room, board.boss, address, n.piece, cwd, d.branch]), branch: d.branch };
+  }
+
+  // Accept on the whiteboard: tell only the confirmed Boss about that branch.
+  accept(confirmation, cx) {
+    if (!confirmation || confirmation !== this.accepting) return;
     this.accepting = null;
-    const boss = this.boardNow?.boss;
-    const d = this.diffs.get(n.hire.address);
-    if (!boss || !d?.branch) return;
+    const board = this.boardNow;
+    const n = board?.notes.find(note => this.mergeTarget(note, board)?.key === confirmation.key);
+    if (!n) return;
+    const { boss } = board;
+    const { branch } = confirmation;
     if (this.listNow?.find((a) => a.address === boss)?.status === "blocked") {
       return this.flash("The boss waits for your answer first", "blocked", cx, "bossNote");
     }
     cx.spawn(async (cx) => {
-      const r = await hc(["send", boss, "--", acceptMessage({ piece: n.piece, name: n.hire.name || n.hire.address, branch: d.branch, root: n.wt.root })])
+      const r = await hc(["send", boss, "--", acceptMessage({ piece: n.piece, name: n.hire.name || n.hire.address, branch, root: n.wt.root })])
         .catch((e) => ({ code: 1, stderr: String(e?.message ?? e) }));
-      if (r.code === 0) this.flash(`Sent to the boss: merge ${d.branch}`, "done", cx, "bossNote");
+      if (r.code === 0) this.flash(`Sent to the boss: merge ${branch}`, "done", cx, "bossNote");
       else this.flash(firstLine(r.stderr) || firstLine(r.stdout) || "Couldn't reach the boss", "blocked", cx, "bossNote");
       cx.notify();
     });
@@ -1380,6 +1393,7 @@ export default class Office extends View {
 
   foldBand(folded) {
     this.bandFolded = folded;
+    if (folded) this.accepting = null;
     localStorage.setItem("office.bossBand", folded ? "folded" : "open");
   }
 
@@ -1505,7 +1519,8 @@ export default class Office extends View {
     }));
     const plan = team.plans?.get(bossAddr) ?? "";
     const notes = planNotes(plan, hires).map((n) => ({ ...n, wt: n.hire ? worktreeOf(n.hire.cwd) : null }));
-    this.boardNow = { boss: bossAddr, machine: room.machine ?? null, notes };
+    this.boardNow = { boss: bossAddr, room: room.id, machine: room.machine ?? null, notes };
+    if (this.accepting && !notes.some(n => this.mergeTarget(n)?.key === this.accepting.key)) this.accepting = null;
     if (!notes.length) return null;
     // A request sent after this plan was written leaves it behind: it is still on
     // the board, faint, labelled with the request it was for (planAge).
@@ -1522,18 +1537,23 @@ export default class Office extends View {
       const who = n.hire?.name || "";
       const ready = n.wt && (n.state === "done" || n.state === "ok") ? this.diffs.get(n.hire.address) : null;
       const diff = ready && ready.cwd === n.hire.cwd && !ready.err ? ready : null;
-      const can = diff && diff.files > 0 && diff.dirty === 0;
+      const target = this.mergeTarget(n);
       const c = { working: t.working, blocked: t.blocked }[n.state] ?? look.neon;
       const lit = neonColor(c);
       let foot;
-      if (can && this.accepting === n.hire.address) {
-        foot = [div().flex_1().min_w(0).truncate().tooltip(diff.branch).child(diff.branch),
-          chip(`wb-${i}-yes`, "Merge", DONE_NEON, `Tell the boss to merge ${diff.branch}`, cx => this.accept(n, cx)),
-          chip(`wb-${i}-no`, officeIcon("close", NIGHT_TEXT, 12), NIGHT_TEXT, "Cancel merge", () => { this.accepting = null; })];
+      const confirmation = this.accepting;
+      if (target && confirmation?.key === target.key) {
+        foot = [div().flex_1().min_w(0).truncate().tooltip(target.branch).child(target.branch),
+          chip(`wb-${i}-yes`, "Merge", DONE_NEON, `Tell the boss to merge ${target.branch}`, cx => this.accept(confirmation, cx)),
+          chip(`wb-${i}-no`, officeIcon("close", NIGHT_TEXT, 12), NIGHT_TEXT, "Cancel merge", () => {
+            if (this.accepting === confirmation) this.accepting = null;
+          })];
       } else if (diff) {
         foot = [div().min_w(0).truncate().text_color(DONE_NEON).child(`+${diff.add}`), div().min_w(0).truncate().text_color(STOP_NEON).child(`−${diff.del}`),
           div().flex_1().min_w(0).truncate().child(diff.dirty ? `${diff.dirty} not committed` : diff.files ? "" : "no changes"),
-          ...(can ? [chip(`wb-${i}-accept`, "Accept", GROUP_NEON, `Accept: the boss merges ${diff.branch} (asks once more)`, () => { this.accepting = n.hire.address; })] : [])];
+          ...(target ? [chip(`wb-${i}-accept`, "Accept", GROUP_NEON, `Accept: the boss merges ${target.branch} (asks once more)`, () => {
+            if (this.boardNow?.notes.some(note => this.mergeTarget(note)?.key === target.key)) this.accepting = target;
+          })] : [])];
       } else {
         foot = [officeIcon(look.icon, lit, 12), div().flex_none().child(look.text), div().flex_1().min_w(0).truncate().text_color(NIGHT_TEXT).child(who)];
       }
@@ -1637,6 +1657,7 @@ export default class Office extends View {
     const room = this.room(sp);
     const bosses = this.bosses();
     const bossAddr = room ? bosses[room.id] ?? null : null;
+    if (!bossAddr || this.bandFolded) this.accepting = null;
     const boss = bossAddr ? list.find((a) => a.address === bossAddr) ?? null : null;
     const hires = bossAddr ? team.bosses.get(bossAddr)?.staff ?? [] : [];
     const crew = list.filter((a) => hires.includes(a.address));
@@ -1677,17 +1698,21 @@ export default class Office extends View {
       .child(officeIcon(this.bandFolded ? "down" : "up", t.foreground, 13));
     // Stop, in the band and when it is folded: whoever is typing, the boss and
     // its hires. Only while there is something to stop.
+    const hireStops = stoppable.length - Number(bossStoppable);
+    const targets = [bossStoppable && "the boss", hireStops && `${hireStops} ${hireStops === 1 ? "hire" : "hires"}`].filter(Boolean);
+    const stopTip = `Stop ${targets.join(" and ")}`;
     const stopButton = stoppable.length ? h_flex().id("boss-stop").h(26).px(7).flex_none().items_center().gap(4).rounded(R.card)
       .text_size(11).font_semibold().text_color("#ffd9d2").bg("#381e2c")
       .border(1).border_color(withAlpha(STOP_NEON, "66"))
       .cursor_pointer().hover((s) => s.bg("#3a1630"))
-      .tooltip(`Stop ${stoppable.length === 1 ? "the one at work" : `${stoppable.length} at work`} (hc interrupt): the boss${stoppable.length > 1 || stoppable[0] !== bossAddr ? " and its hires" : ""}`)
+      .role("button").accessibility_label(stopTip).tooltip(stopTip)
       .on_click((_e, cx) => this.stop(stoppable, cx))
       .child(officeIcon(this.stopping ? "spinner" : "stop", "#ffd9d2", 12))
       .child(this.stopping ? "Stopping…" : "Stop") : null;
     if (this.bandFolded) {
       return h_flex().id("boss-band").h(BAND_FOLDED_H).flex_none().px(10).gap(8).items_center().bg(this.bk.panel).border_b(1).border_color(this.bk.edge)
-        .child(div().id("boss").size(24).flex_none().border(1).border_color(t[state] ?? t.dim).bg(t.raised).cursor_pointer().tooltip(tip).on_click(onBoss)
+        .child(div().id("boss").size(24).flex_none().border(1).border_color(t[state] ?? t.dim).bg(t.raised)
+          .cursor_pointer().role("button").accessibility_label(tip).tooltip(tip).on_click(onBoss)
           .child(image(portraitPath("manager")).size(22)))
         .child(div().flex_1().min_w(0).truncate().text_size(11.5).text_color(lineColor).child(line))
         .when(Boolean(crewText) && width >= 480, el => el.child(div().max_w(150).truncate().text_size(10.5).text_color(over ? t.blocked : t.dim).tooltip(crewText).child(crewText)))
@@ -1714,7 +1739,11 @@ export default class Office extends View {
           div().flex_none().px(4).rounded(R.tag).text_size(9.5).font_bold()
             .when(Boolean(bosses[s.id]), (el) => el.border(1).border_color(withAlpha(neonColor(NEON), "99")).text_color(neonColor(NEON)))
             .when(!bosses[s.id], (el) => el.text_color(NIGHT_OFF)).child(bosses[s.id] ? "BOSS" : "no boss")] })),
-      (id) => { this.bossRoom = id; localStorage.setItem("office.bossRoom", id); }, { title: "SPACES", color: spaceColor(t, colors, room.id), maxW: roomsMaxW }) : null;
+      (id) => {
+        if (this.bossRoom !== id) this.accepting = null;
+        this.bossRoom = id;
+        localStorage.setItem("office.bossRoom", id);
+      }, { title: "SPACES", color: spaceColor(t, colors, room.id), maxW: roomsMaxW }) : null;
     // Who leads a new team: only while the space has no boss.
     const agentsPick = bossAddr || !room ? null
       : known === undefined ? div().flex_none().text_size(10.5).text_color(t.dim).child("Looking for agents…")

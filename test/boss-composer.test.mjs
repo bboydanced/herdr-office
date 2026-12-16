@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import test from "node:test";
 import vm from "node:vm";
-import { bossStage, planNotes, planAge, worktreeOf, portraitPath, spaceColor } from "../mods/office-agents/lib.js";
+import { bossStage, planNotes, planAge, worktreeOf, portraitPath, spaceColor, acceptMessage } from "../mods/office-agents/lib.js";
 
 const source = readFileSync(new URL("../mods/office-agents/main.js", import.meta.url), "utf8")
   .replace(/^import .*;\n/gm, "").replace("export default class Office", "class Office") + "\nOffice";
@@ -85,7 +85,7 @@ test("blocked Boss and empty drafts never dispatch", () => {
   assert.match(c.status.at(-1), /wait/i);
 });
 
-function composerUI() {
+function composerUI(bindings = {}) {
   function element() {
     const data = { _kids: [] };
     const proxy = new Proxy(data, { get(obj, key) {
@@ -119,6 +119,7 @@ function composerUI() {
     LOOKS: { developer: true }, deskLabel: d => d.agent?.title, deskTip: () => "",
     deskState: () => ({ status: "idle", text: "Idle" }), shortPath: x => x, mixHex: x => x,
     deskFigure: (id, role, status, w, h) => { art.push({ id, role, w, h }); return element(); },
+    ...bindings,
   });
   const view = new Office();
   const t = { accent: "#fab", dim: "#777", muted: "#aaa" };
@@ -259,6 +260,8 @@ test("Boss card keeps Space, Lead, Stop, fold and four stages reachable at narro
   c.view.bandFolded = true;
   const folded = render(280);
   assert.equal(find(folded, "boss-fold").accessibility_label, "Show the boss");
+  assert.match(find(folded, "boss").accessibility_label, /boss.*details/i);
+  assert.equal(find(folded, "boss-stop").accessibility_label, "Stop the boss and 1 hire");
   find(folded, "boss-stop").on_click(null, c.cx);
   assert.deepEqual(stopped, ["boss", "dev"]);
 });
@@ -281,4 +284,52 @@ test("plan card: a desk selects its agent, worktree Accept still needs explicit 
   get("wb-0-accept").press(null, c.cx);
   get("wb-0-yes").press(null, c.cx);
   assert.deepEqual(actions, ["dev", "merge"]);
+});
+
+test("Merge confirmation expires on another room, Boss, branch, or dirty diff and can only send once", async () => {
+  const sent = [], jobs = [];
+  const c = composerUI({ acceptMessage, hc: async args => { sent.push(Array.from(args)); return { code: 0 }; } });
+  c.cx.spawn = fn => jobs.push(fn(c.cx));
+  c.view.flash = () => {};
+  const cwd = "/src/.worktrees/ui";
+  const diff = (branch, dirty = 0) => ({ cwd, branch, add: 5, del: 2, dirty, files: 1 });
+  const team = { bosses: new Map([["boss-a", { staff: ["dev"] }], ["boss-b", { staff: ["dev"] }]]),
+    names: new Map([["dev", "developer-ui"]]), tasks: new Map(), plans: new Map([["boss-a", "ui"], ["boss-b", "ui"]]),
+    cwds: new Map([["dev", cwd]]) };
+  Object.assign(c.view, { boards: {}, diffs: new Map([["dev", diff("office/ui")]]) });
+  const list = [{ address: "dev", status: "done" }];
+  const button = (id, boss = "boss-a", room = hostRoom) =>
+    [...c.nodes(c.view.board(c.t, boss, room, list, team))].find(n => n?.id === `wb-0-${id}`);
+  const press = node => node.press(null, c.cx);
+  press(button("accept"));
+  const oldBranch = button("yes");
+  c.view.diffs.set("dev", diff("office/other"));
+  assert.equal(button("yes"), undefined);
+  press(oldBranch);
+
+  press(button("accept"));
+  const oldRoom = button("yes");
+  const nextRoom = { ...hostRoom, id: "other-room" };
+  assert.equal(button("yes", "boss-a", nextRoom), undefined);
+  press(oldRoom);
+
+  press(button("accept"));
+  const oldBoss = button("yes");
+  assert.equal(button("yes", "boss-b"), undefined);
+  press(button("accept", "boss-b"));
+  const newBoss = button("yes", "boss-b");
+  press(oldBoss); // must not consume the new Boss's pending approval
+  c.view.diffs.set("dev", diff("office/other", 1));
+  press(newBoss); // reject even when the board has not rerendered yet
+  assert.equal(sent.length, 0);
+
+  c.view.diffs.set("dev", diff("office/other"));
+  press(button("accept", "boss-b"));
+  const valid = button("yes", "boss-b");
+  press(valid);
+  press(valid);
+  await Promise.all(jobs);
+  assert.equal(sent.length, 1);
+  assert.deepEqual(sent[0].slice(0, 3), ["send", "boss-b", "--"]);
+  assert.match(sent[0][3], /office\/other/);
 });
