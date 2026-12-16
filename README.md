@@ -392,7 +392,7 @@ Under the terminal, by the prompt, live **ten mascots** (`mods/office-mascots`),
 each with its own look: Claude (crab), Gemini (cat), Codex (robot),
 DeepSeek (whale), a white llama (local LLM), MiniMax (pink-red octopus), Jolly
 (Muse), Kiro (moon ghost), OpenClaw (red lobster) and GitHub Copilot
-(a black cat with violet highlights), in pixel art. The Copilot character is original
+(a black-and-violet cat with a cream face), in pixel art. The Copilot character is original
 Office artwork, not the official GitHub mascot or GIF.
 Hover to see their names. The first
 click on an awake mascot standing alone plays its **signature trick**, with a

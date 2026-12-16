@@ -399,27 +399,37 @@ export const SPECIES = {
   },
   copilot: {
     label: "GitHub Copilot",
-    // A black plum coat, violet ear rims, big lilac eyes and one curled tail.
-    // Drawn independently of the official Octocat, without goggles or a mask.
-    pal: { "#": "#332243", o: "#170f24", s: "#211529", h: "#7753a8", l: "#b68be9",
-      i: "#e9d9ff", p: "#a264ac", f: "#9d76b8", v: "#5d3b83", q: "#d5a9ff", t: "#9867cd" },
-    tiles: { ...gloss, e: ".lhl", j: "l.lh", L: "#iiW", l: "ii#i",
-      H: "#i#i", B: "ioio", D: "o#Wi", d: "oio#", C: "p#p#", m: "ff#s",
-      a: "hh#v", b: "#vss", z: ".tsh", t: "thvs", U: "#qi#", V: "iq##" },
+    // Black plum cap, cream cheeks, violet eyes and one curled tail.
+    pal: { "#": "#2c1e3d", o: "#281732", s: "#1f162b", h: "#7753a8", l: "#b68be9",
+      i: "#9d6bc8", p: "#f1a4ad", f: "#fff0df", w: "#fff9ef", u: "#e5bdbf",
+      v: "#5d3b83", q: "#d5a9ff", t: "#9867cd" },
+    tiles: { e: ".lhl", j: "l.lh", L: "fooW", l: "oofi", H: "fofo", B: "ofof", D: "ofWo", d: "ooif",
+      r: "###f", k: "##f#", n: "##ww", M: "#fff", N: "f#ff", C: "pp#f", K: "ppf#",
+      x: "foff", y: "offf", U: "offo", V: "foof", g: "uuss", S: "ff#u", T: "ffu#",
+      a: "hh#v", b: "#vss", z: ".tsh", t: "thvs" },
     body: [
       "..e......j....",
       ".ah#....#ha...",
-      ".a###hh###a...",
-      ".h########h...",
-      ".h########h..z",
-      ".vC##ff##Cs..t",
-      "..s#fmmf#s..t.",
-      "...b####vbtt..",
+      ".a#rnnnnk#a...",
+      ".hMffffffNh...",
+      ".hffffffffh..z",
+      ".vCffxyffKs..t",
+      "..sSffffTs..t.",
+      "...b#gg#vbtt..",
     ],
     variants: {
-      flourish: [null, null, null, null, ".h########h...", ".vC######Cs..z", "..s##mm##s..tz", "...b####vbtt.."],
-      highfive: [null, ".ah#....#ha.q.", ".a###hh###a.q.", ".h########hqqq",
-        ".h########h.vq", ".vC##ff##Csvv.", "..s#fmmf#svs..", "...b####vb...."],
+      flourish: [null, null, null, null, ".hffffffffh...", ".vCffxyffKs..z", "..sSffffTs..tz", "...b#gg#vbtt.."],
+      highfive: [null, ".ah#....#ha.q.", ".a#rnnnnk#a.q.", ".hMffffffNhqqq",
+        ".hffffffffh.vq", ".vCffxyffKsvv.", "..sSffffTsvs..", "...b#gg#vb...."],
+    },
+    faceRows: 3,
+    face(body, x, y, o) {
+      if (!o.eyes || o.eyes === "open") stamp(body, ["LB..HD", "lB..Hd"], x, y);
+      if (o.mouth) stamp(body, [o.mouth === "o" ? "oo" : "UV"], x + 2, y + 2);
+      // Keep the curl attached when the last body row is removed.
+      if (o.squash) body[y + 3].splice(10, 2, "t", "t");
+      // The head tilts a cell; keep the end of the tail in frame.
+      if (o.tilt) for (const row of [y + 1, y + 2]) body[row][12] = body[row][13];
     },
     legs: {
       stand: ["...a#..#a.....", "...bz..zb....."],
