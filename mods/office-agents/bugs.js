@@ -36,6 +36,7 @@ export class BugHunt {
     /** @type {Bug[]} */
     this.bugs = [];
     this.n = 0;
+    this.gen = 0;
     /** @type {BossSkill | null} */
     this.lastSkill = null;
     /** @type {import("gpui-kit").Size | null} */
@@ -48,7 +49,18 @@ export class BugHunt {
   /** @param {Context} cx */
   start(cx) {
     const [lo, hi] = BUG_EVERY;
-    cx.timer.after(lo + this.rand() * (hi - lo), (cx) => this.spawn(cx));
+    const gen = ++this.gen;
+    this.timer = cx.timer.after(lo + this.rand() * (hi - lo), (cx) => {
+      if (gen === this.gen) this.spawn(cx);
+    });
+  }
+
+  stop() {
+    this.gen++;
+    this.timer?.cancel?.();
+    this.bugs.length = 0; // outstanding hit/fade callbacks now see an inactive bug
+    this.picked = null;
+    this.hit = false;
   }
 
   /** @param {(keyof FX)[]} list */

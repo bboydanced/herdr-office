@@ -62,7 +62,7 @@ function place(follow) {
 
 export default class OfficeFiles extends View {
   init(_props, cx) {
-    this.lucky = new Lucky(new Effects(() => shared(FX_OFF) === true));
+    this.lucky = new Lucky(new Effects(() => shared(FX_OFF) !== false));
     const p = props();
     const role = p?.role;
     if (p?.viewer || role === "file") { this.viewer = new Viewer(cx, role === "file" ? p : null); return; }

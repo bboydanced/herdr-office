@@ -113,6 +113,13 @@ export class BossSkills {
     this.gen = 0; // the one timer that counts; a newer one drops the rest
   }
 
+  // Cancel pending charges on opt-out, including one already waiting to fire.
+  stop() {
+    this.gen++;
+    this.timer?.cancel?.();
+    this.charging = false;
+  }
+
   // The next charge, BOSS_EVERY from now.
   /** @param {import("gpui-kit").Context} cx */
   start(cx) {
@@ -123,7 +130,8 @@ export class BossSkills {
   /** @param {import("gpui-kit").Context} cx @param {number} ms @param {(cx: import("gpui-kit").AsyncContext) => void} then */
   after(cx, ms, then) {
     const gen = ++this.gen;
-    cx.timer.after(ms, (cx) => { if (gen === this.gen) then(cx); });
+    this.timer?.cancel?.();
+    this.timer = cx.timer.after(ms, (cx) => { if (gen === this.gen) then(cx); });
   }
 
   /** @param {import("gpui-kit").Context} cx */
@@ -143,7 +151,7 @@ export class BossSkills {
   // off, nobody looking unless `asked`, one playing).
   /** @param {import("gpui-kit").Context} cx @param {typeof BOSS_SKILLS[number] | null} name */
   cast(cx, name = null, asked = false) {
-    if (name !== null && !BOSS_SKILLS.includes(name)) return false;
+    if (this.fx.quiet(true) || (name !== null && !BOSS_SKILLS.includes(name))) return false;
     const pick = name ?? pickBossSkill(this.last, this.rand());
     const was = this.charging;
     this.charging = false;
@@ -192,6 +200,7 @@ export class Lucky {
   // A click, as the root's on_mouse_up has it (`local_position`, `bounds`:
   // the root's, in window px: `zoom` of a point). True when one plays.
   press(cx, e, zoom = 1) {
+    if (this.fx.quiet()) return false;
     const at = e?.local_position, b = e?.bounds;
     if (!at || !b || this.now() - this.when < LUCK_GAP || this.rand() * LUCK_ODDS >= 1) return false;
     const p = { x: at.x / zoom, y: at.y / zoom }, box = { width: b.width / zoom, height: b.height / zoom };
@@ -213,12 +222,13 @@ export class Lucky {
 
   // The one playing, for the root's `.children()`: [] or one node.
   at() {
-    return this.spot ? this.fx.at(LUCK_KEY, this.spot) : [];
+    return this.spot && !this.fx.quiet() ? this.fx.at(LUCK_KEY, this.spot) : [];
   }
 
   // From the first render for LUCK_LOAD ms, each one loading unseen (a view
   // that preloads every effect already doesn't need it).
   preload(cx) {
+    if (this.fx.quiet()) return [];
     if (this.load === null) {
       this.load = true;
       cx.timer.after(LUCK_LOAD, (cx) => { this.load = false; cx.notify(); });

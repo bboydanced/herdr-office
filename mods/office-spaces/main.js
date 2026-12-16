@@ -159,7 +159,7 @@ export function tone(t, status) {
 
 export default class Spaces extends View {
   init(_props, cx) {
-    this.lucky = new Lucky(new Effects(() => shared(FX_OFF) === true));
+    this.lucky = new Lucky(new Effects(() => shared(FX_OFF) !== false));
     this.colors = {};
     this.staff = [];
     this.git = {}; // where() -> { name, branch, ahead, behind, repo, linked }, null: not a repo
@@ -188,7 +188,7 @@ export default class Spaces extends View {
     // and the closed ones, newest first.
     this.known = JSON.parse(localStorage.getItem("rooms.known") ?? "{}");
     this.closed = JSON.parse(localStorage.getItem("rooms.closed") ?? "[]");
-    this.closedOpen = localStorage.getItem("rooms.folded") !== "1";
+    this.closedOpen = localStorage.getItem("rooms.folded") === "0";
     // Groups you made (shared with the Office panel), started from what was kept.
     if (!Array.isArray(shared("office.groups"))) {
       setShared("office.groups", loadGroups(null));

@@ -36,7 +36,7 @@ function toggleSidebar() {
 
 export default class WorkspaceChrome extends View {
   init(_props, _cx) {
-    this.lucky = new Lucky(new Effects(() => shared(FX_OFF) === true));
+    this.lucky = new Lucky(new Effects(() => shared(FX_OFF) !== false));
   }
   button(id, label, action) {
     const t = theme();
@@ -48,7 +48,8 @@ export default class WorkspaceChrome extends View {
   }
 
   bossBadge(cx) {
-    const state = taskBossStatus(shared(TASK_BOSS), Date.now());
+    const effects = shared(FX_OFF) === false;
+    const state = taskBossStatus(shared(TASK_BOSS), Date.now(), effects);
     const at = state?.nextAt ?? null;
     if (this.bossWakeAt !== at) {
       this.bossWake?.cancel();
@@ -62,7 +63,7 @@ export default class WorkspaceChrome extends View {
     const { color, hp, label, tip, widths, finished } = state;
     return h_flex().id("status-task-boss").flex_none().h(19).px(7).gap(5).items_center().rounded(5)
       .bg(`${color}17`).border(1).border_color(`${color}70`).text_color(color).tooltip(tip)
-      .child(div().text_size(10).font_semibold().child(label === "Victory" ? "✓ Task Boss" : "Task Boss"))
+      .child(div().text_size(10).font_semibold().child(effects ? (label === "Victory" ? "✓ Task Boss" : "Task Boss") : "Task"))
       .child(div().text_size(10).child(label))
       .when(!finished, (el) => el
         .child(h_flex().gap(2).items_center().children(widths.map((width) =>

@@ -236,6 +236,23 @@ ok(fx.playing("pane:p1") === "poof" && fx.playing("pane:p9") === null, "what pla
   ok(F.BOSS_SKILLS.every((s) => seen.has(s)), "each skill comes up");
 }
 
+{
+  timers = []; renders = 0;
+  const boss = new F.BossSkills(new F.Effects(), () => true);
+  const hunt = new H.BugHunt(() => true);
+  hunt.box = { width: 400, height: 300 };
+  boss.start(cx);
+  timers.shift().f(cx);
+  hunt.spawn(cx);
+  ok(boss.charging && hunt.bugs.length === 1, "a charge and a bug are in progress");
+  boss.stop();
+  hunt.stop();
+  const before = renders;
+  for (const t of timers.splice(0)) t.f(cx);
+  ok(!boss.doing() && !hunt.bugs.length && timers.length === 0 && renders === before,
+    "after opt-out, stale callbacks neither draw nor rearm");
+}
+
 // ---- surprises and bugs (a table of its own: what they do, built or not) ----
 
 const SYN = {
@@ -291,6 +308,9 @@ const call = (n, k, arg) => n.calls.find((c) => c[0] === k && (arg === undefined
     const quietLuck = new S.Lucky(new S.Effects(() => true), () => 0, () => now);
     const m = renders;
     ok(quietLuck.press(cx, ev(100, 300)) === false && renders === m && quietLuck.when === -Infinity, "effects off: none, and the next click may still bring one");
+    const before = timers.length;
+    ok(quietLuck.preload(cx).length === 0 && timers.length === before && quietLuck.load === null,
+      "effects off: no surprise images or preload timer; later opt-in can still warm up");
   }
   timers = []; renders = 0;
   const fresh = new S.Lucky(new S.Effects(() => false));

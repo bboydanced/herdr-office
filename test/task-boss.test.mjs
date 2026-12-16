@@ -90,6 +90,21 @@ test("status-bar segments and boss share HP, colors, and the finishing cue", () 
   assert.equal(followTask(followTask(null, waiting, 10, true), done, 40, true).defeatedAt, done.finish.at);
 });
 
+test("quiet task status stays useful without a fight or a finisher phase", () => {
+  const working = presentTaskBoss(board({ term: plan("search:ok;tests") }), null, 10);
+  const waiting = presentTaskBoss(board({ crew: ["blocked"] }), working, 11);
+  const done = presentTaskBoss(board({ stage: "done", status: "done" }), waiting, 20);
+  const quiet = (snapshot, now) => taskBossStatus(JSON.stringify(snapshot), now, false);
+  assert.equal(quiet(working, 10).label, "Working");
+  assert.equal(quiet(working, 10).hp, working.hp);
+  assert.equal(quiet(waiting, 11).label, "Waiting");
+  assert.match(quiet(waiting, 11).tip, /An agent needs your input/);
+  assert.equal(quiet(done, 20).label, "Done");
+  assert.equal(quiet(done, 20).nextAt, done.finish.until);
+  assert.deepEqual(quiet(done, 20), quiet(done, done.finish.burstAt));
+  assert.equal(quiet(done, done.finish.until), null);
+});
+
 test("without a boss request, clear the fight and status badge even during active turns", () => {
   const active = presentTaskBoss(board(), null, 10);
   for (const status of ["working", "blocked"]) {

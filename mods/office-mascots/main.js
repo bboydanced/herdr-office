@@ -61,7 +61,7 @@ const WARM_CLIPS = ["walk", "special", "happy"];
 // Throttle `STAGE(spot)` writes to `shared` (every write wakes all Herdr mods).
 const SAVE_MS = 10000;
 const KUDOS = "office.bossKudos";
-const FX_OFF = "office.fxOff";
+const fxOn = () => shared("office.fxOff") === false;
 const WINDOW_SHOWN = "office-mascots.windowShown";
 const TERMINAL_FOCUSED = "office-mascots.terminalFocused";
 const PANEL_STRIP = "office-mascots.strip";
@@ -191,7 +191,7 @@ export default class Mascots extends View {
     this.task = null;
     this.hold = null;
     // A window put back in place by a move has its art loaded already.
-    this.warm = !p.quick;
+    this.warm = !p.quick && fxOn();
     if (this.warm) cx.timer.after(WARM, (cx) => { this.warm = false; cx.notify(); });
     this.schedule(cx);
     // `office-mascots.poke-<kind>`, `pet-<kind>`, `grant-<kind>`, `nap`, `wake`, `tower`, `volley`.
@@ -210,7 +210,7 @@ export default class Mascots extends View {
         else if (c === "nap" && !this.s.taskMarch) M.napAll(this.s, now);
         else if (c === "wake") M.wakeAll(this.s, now);
         else if (c === "tower" && !this.s.taskMarch) { M.interruptScene(this.s, now); M.towerAll(this.s, now); }
-        else if (c === "volley" && !this.s.taskMarch) { if (!M.forceVolley(this.s, now)) continue; }
+        else if (c === "volley" && fxOn() && !this.s.taskMarch) { if (!M.forceVolley(this.s, now)) continue; }
         else continue;
         this.schedule(cx);
         cx.notify();
@@ -339,13 +339,15 @@ export default class Mascots extends View {
     }
     this.task?.cancel();
     this.task = null;
-    const shown = this.shown();
-    this.scheduledShown = shown;
+    // The hidden-stage path finishes a drag, reaction or pipe trip without
+    // scheduling new patrols, encounters, spells or garden runs.
+    const shown = this.shown(), ambient = shown && fxOn();
+    this.scheduledAmbient = ambient;
     // Wait for on_size_change before starting a trip on a fresh stage.
     if (this.s.width <= 0 || this.s.h <= 0) return;
-    const social = !this.s.taskMarch && shown && !this.quiet() && shared(FX_OFF) !== true && this.s.list.length > 0;
+    const social = !this.s.taskMarch && ambient && !this.quiet() && this.s.list.length > 0;
     const now = Date.now();
-    const at = Math.min(M.nextAt(this.s, now, shown), social ? this.socialAt : Infinity, this.raidNext());
+    const at = Math.min(M.nextAt(this.s, now, ambient), social ? this.socialAt : Infinity, this.raidNext());
     if (!Number.isFinite(at)) return;
     // Native GPUI transitions carry smooth motion; 33ms floor avoids redundant JS wakeups.
     const delay = Math.max(shown ? 33 : LOOK, Math.round(at - now));
@@ -364,13 +366,14 @@ export default class Mascots extends View {
   quiet() { return this.spot === "pane" && shared(TERMINAL_FOCUSED) === true; }
 
   tickStage(now) {
-    this.s.quiet = this.quiet() || Boolean(this.press) || (agents() ?? []).some((a) => a.status === "blocked");
-    this.s.muteMushroomFX = shared(FX_OFF) === true;
+    const effects = fxOn();
+    this.s.quiet = !effects || this.quiet() || Boolean(this.press) || (agents() ?? []).some((a) => a.status === "blocked");
+    this.s.muteMushroomFX = !effects;
     const changed = this.tickTaskBoss(now);
-    const board = this.spot === "panel" ? this.raid?.board : readShared(TASK_BOSS, null);
+    const board = !effects ? null : this.spot === "panel" ? this.raid?.board : readShared(TASK_BOSS, null);
     const march = board && marchFor(this.spot, readShared(ACTIVE_SPOTS, []), board, this.raidTarget().x, this.raid?.defeatedAt != null);
     const rallied = M.setTaskMarch(this.s, march, now);
-    const moved = M.tick(this.s, now, Math.random, this.shown() && !(march && this.press));
+    const moved = M.tick(this.s, now, Math.random, effects && this.shown() && !(march && this.press));
     return changed || rallied || moved;
   }
 
@@ -413,11 +416,11 @@ export default class Mascots extends View {
 
   tickTaskBoss(now) {
     if (this.spot !== "panel") return false;
-    const effects = this.shown() && shared(FX_OFF) !== true;
-    const payload = shared(TASK_BOSS);
+    const effects = this.shown() && fxOn();
+    const payload = fxOn() ? shared(TASK_BOSS) : null;
     let changed = payload !== this.raidPayload;
     if (changed) {
-      const board = readShared(TASK_BOSS, null);
+      const board = payload == null ? null : readShared(TASK_BOSS, null);
       const prev = this.raid;
       this.raidPayload = payload;
       this.raid = followTask(prev, board, now, effects);
@@ -470,7 +473,7 @@ export default class Mascots extends View {
 
   /** @param {number} now */
   tryAmbientSignature(now) {
-    if (this.s.taskMarch || now < this.socialAt || shared(FX_OFF) === true || !this.s.list.length) return false;
+    if (this.s.taskMarch || now < this.socialAt || !fxOn() || !this.s.list.length) return false;
     const kind = this.canCelebrate() ? M.ambientSignature(this.s, now, this.socialCursor) : null;
     this.socialAt = now + (kind ? SOCIAL_GAP : SOCIAL_RETRY);
     if (kind) this.socialCursor = (M.KINDS.indexOf(kind) + 1) % M.KINDS.length;
@@ -478,23 +481,23 @@ export default class Mascots extends View {
   }
 
   canCelebrate() {
-    return !this.press && !this.quiet() && this.shown() && shared(FX_OFF) !== true
+    return !this.press && !this.quiet() && this.shown() && fxOn()
       && !(agents() ?? []).some((a) => a.status === "blocked");
   }
 
   sharedSignature() {
     const kudos = this.spot === "panel" ? shared(KUDOS) : "";
-    const task = shared(TASK_BOSS);
-    return `${shared(ACTIVE_SPOTS) ?? ""}|${shared(ROSTER) ?? ""}|${shared(TRANSIT(this.spot)) ?? ""}|${shared(SUMMON) ?? ""}|${kudos ?? ""}|${shared(FX_OFF) === true}|${this.shown()}|${shared(TERMINAL_FOCUSED) === true}|${task ?? ""}`;
+    const task = fxOn() ? shared(TASK_BOSS) : null;
+    return `${shared(ACTIVE_SPOTS) ?? ""}|${shared(ROSTER) ?? ""}|${shared(TRANSIT(this.spot)) ?? ""}|${shared(SUMMON) ?? ""}|${kudos ?? ""}|${!fxOn()}|${this.shown()}|${shared(TERMINAL_FOCUSED) === true}|${task ?? ""}`;
   }
 
   // Cross-window state lives in `shared`; apply it a frame later, so render()
   // never writes it and wakes every window again from inside a render.
   sync(cx) {
     if (!this.spot) {
-      const shown = this.shown();
-      if (this.scheduledShown !== shown) {
-        this.scheduledShown = shown;
+      const ambient = this.shown() && fxOn();
+      if (this.scheduledAmbient !== ambient) {
+        this.scheduledAmbient = ambient;
         cx.timer.after(0, (cx) => this.schedule(cx));
       }
       return;
@@ -504,7 +507,7 @@ export default class Mascots extends View {
     this.sig = sig;
     cx.timer.after(0, (cx) => {
       const now = Date.now(), hidden = !this.shown();
-      const interrupted = (hidden || shared(FX_OFF) === true) && M.interruptScene(this.s, now, hidden);
+      const interrupted = (hidden || !fxOn()) && M.interruptScene(this.s, now);
       const reacted = this.react();
       const changed = this.tickStage(now) || reacted || interrupted;
       const charmed = this.tryAutoCharm(now);
@@ -614,7 +617,7 @@ export default class Mascots extends View {
   poke(m, now) {
     const previous = this.s.signature;
     if (this.s.taskMarch) { M.pet(this.s, m, now); return; }
-    M.poke(this.s, m, now, Math.random, shared(FX_OFF) !== true);
+    M.poke(this.s, m, now, Math.random, fxOn());
     if (this.s.signature !== previous) this.socialAt = now + SOCIAL_GAP;
   }
 
@@ -634,7 +637,7 @@ export default class Mascots extends View {
   // Keep the cue above the sprite (and behind its hit target). One native
   // pulse, tied to the clip's lifetime; no per-frame script work.
   signatureBadge() {
-    if (shared(FX_OFF) === true) return [];
+    if (!fxOn()) return [];
     const now = Date.now();
     const trick = M.activeSignature(this.s, now);
     if (!trick) return [];
@@ -658,7 +661,7 @@ export default class Mascots extends View {
   // The same element moves from the mascot to the landing point natively.
   charmEffect() {
     const shot = this.s.charm;
-    if (!shot || shared(FX_OFF) === true || shot.spell === "wave" || shot.spell === "portal") return [];
+    if (!shot || !fxOn() || shot.spell === "wave" || shot.spell === "portal") return [];
     if (shot.spell === "lantern") return this.soulLantern(shot);
     if (shot.spell === "grab") return this.rocketGrab(shot);
     if (shot.spell === "spark") return this.sparkHits(shot);
@@ -847,7 +850,7 @@ export default class Mascots extends View {
 
   areaSpell() {
     const shot = this.s.charm;
-    if (!shot || shared(FX_OFF) === true) return [];
+    if (!shot || !fxOn()) return [];
     if (shot.spell === "wave") return this.tidalWave(shot);
     if (shot.spell === "portal") return this.magicGates(shot);
     if (shot.spell === "spark") return this.finalSpark(shot);
@@ -994,7 +997,7 @@ export default class Mascots extends View {
 
   /** @param {*} m @param {number} centre @param {number} h @param {number} scale */
   mascotArt(m, centre, h, scale) {
-    const effects = shared(FX_OFF) !== true, now = Date.now();
+    const effects = fxOn(), now = Date.now();
     if (effects && M.frogForm(this.s, m, now)) return this.frogSprite(m, centre, h, scale);
     const art = image(m.clip === "idle" ? still(m.kind, m.face) : src(m.kind, m.clip, m.face))
       .id(`mascot-${m.kind}-${m.serial}`).absolute().left(0).top(0).w(ART.w * scale).h(h);
@@ -1013,7 +1016,7 @@ export default class Mascots extends View {
 
   // Volleys use the same aimed effects as mushroom casts; a shield mutes the impact.
   volleyEffect() {
-    if (shared(FX_OFF) === true) return [];
+    if (!fxOn()) return [];
     const out = [];
     const floor = M.floorHeight(this.s);
     for (const e of this.s.encounters ?? (this.s.encounter ? [this.s.encounter] : [])) {
@@ -1048,7 +1051,7 @@ export default class Mascots extends View {
 
   taskBossArt() {
     const raid = this.raid;
-    if (!raid || (raid.board.phase === "done" && raid.defeatedAt == null)) return [];
+    if (!fxOn() || !raid || (raid.board.phase === "done" && raid.defeatedAt == null)) return [];
     const { board } = raid, shield = board.phase === "waiting", burst = this.raidBurst;
     const finalHit = board.phase === "done" && !burst;
     const hue = finalHit ? board.finish?.chargeColor ?? "#d5a0ff"
@@ -1071,7 +1074,7 @@ export default class Mascots extends View {
   }
 
   taskBossShot() {
-    if (!this.raidShot || shared(FX_OFF) === true) return [];
+    if (!this.raidShot || !fxOn()) return [];
     const { shot, at, phase } = this.raidShot;
     return bossSpellEffect(`task-${at}`, shot, phase);
   }
@@ -1079,6 +1082,7 @@ export default class Mascots extends View {
   // Subtle neon sparkle pops when a mascot eats a mushroom or mini bug.
   popEffects() {
     const now = Date.now();
+    if (!fxOn()) return [];
     return (this.s.pops ?? []).filter((p) => now < p.at + M.POP_MS).map((p) =>
       div().id(`mascot-pop-${p.id}`).absolute().left(p.x - 5).top(Math.max(2, p.y - 10)).w(10).h(10)
         .rounded(5).border(1).border_color("#ffffff").bg(p.color).opacity(0.9)
@@ -1120,7 +1124,7 @@ export default class Mascots extends View {
     const top = horiz ? Math.max(0, edge - h)
       : inverted ? (submerged ? -h : edge - h - clipTop)
       : submerged ? edge : Math.max(0, edge - h);
-    const now = Date.now(), effects = shared(FX_OFF) !== true;
+    const now = Date.now(), effects = fxOn();
     const charged = effects && M.charmReady(m, now) && !clipped && !base.held;
     const chargeFx = MUSHROOM_FX[M.mushroomSpellOf(m)];
     const freshCharge = charged && now < (m.charmShowUntil ?? 0);
@@ -1274,7 +1278,7 @@ export default class Mascots extends View {
   }
 
   warmArt() {
-    if (!this.warm || !this.s.list.length || !this.shown() || shared(FX_OFF) === true) return null;
+    if (!this.warm || !this.s.list.length || !this.shown() || !fxOn()) return null;
     const images = this.s.list.flatMap(({ kind, face, clip: active }) =>
       WARM_CLIPS.filter((clip) => clip !== active).map((clip) => image(src(kind, clip, face)).w(1).h(1)));
     return div().absolute().left(0).top(0).w(1).h(1).overflow_hidden().opacity(0).children(images);

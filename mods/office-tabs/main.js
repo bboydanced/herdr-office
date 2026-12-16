@@ -34,7 +34,7 @@ function find(node, id) {
 
 export default class OfficeTabs extends View {
   init(_props, cx) {
-    this.lucky = new Lucky(new Effects(() => shared(FX_OFF) === true));
+    this.lucky = new Lucky(new Effects(() => shared(FX_OFF) !== false));
     this.pressed = null;
     this.jobs = {};
     this.hasPython = true; // Swarm needs python3; default true so it doesn't flicker during the probe

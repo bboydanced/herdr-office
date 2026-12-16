@@ -91,11 +91,11 @@ keep the plain gray art.
   alike. The office's own backings (name plates, the boss band, the desk
   window) come from the theme's `canvas`, `chrome` and `surface`
   (`backings()` in `mods/office-agents/lib.js`).
-- **Cards on a dark frame:** a soft, animated **Aurora** rises from the bottom
+- **Cards on a dark frame:** a soft **Aurora** rises from the bottom
   of the center terminal, with lighter color around its other edges and in
   both sidebars. `mods/office-aurora/` uses stock Herdr image animation, with
-  no text or pointer tracking. It shows stills when Herdr is inactive or
-  hidden. Regenerate
+  no text or pointer tracking. It uses stills by default and only moves in a
+  visible, active Herdr window after enabling "Pixel effects: on". Regenerate
   its art with `python3 tools/build-aurora.py` (`--stills` for just the PNGs).
 - **Sidebar:** on top the **Office Agent** logo (`mods/office-chrome/logo.js`,
   a chibi in cyan headphones at a laptop in a night office, drawn in blocks), then two parts:
@@ -159,7 +159,8 @@ keep the plain gray art.
     tab bar). A room closes only when you close it: `×`, the menu's Close,
     **Close room**, or closing the lobby itself. A machine that can't hold
     one (tried three times) keeps the old way.
-  - **Closed rooms:** a room you close stays under **Closed rooms** (per machine, foldable, the last 12), its door shut
+  - **Closed rooms:** a room you close stays under **Closed rooms** (per machine, the last 12).
+    The list starts collapsed and remembers your choice. When expanded, each door is shut
     and dark: a click opens it again in the same folder, with its name and
     colour; `×` forgets it. Only the place comes back, not what was running.
     A machine that is away doesn't count as closing its rooms.
@@ -313,8 +314,9 @@ bottom:
    plays natively: one image, two renders an effect, at most four at once,
    none while Herdr is behind another app. What changed is told from the
    spaces, panes and agents between renders (`officeChanges`), not from what
-   agents do on their own. The palette has "Pixel effects: off" / "on"
-   (`FX_OFF`).
+   agents do on their own. Pixel effects are off by default. Use **Pixel effects:
+   on** in the command palette to enable them, and **Pixel effects: off** to
+   turn them back off.
 
    **The boss's skills** (`BossSkills` in `fx.js`): on its own, at work or
    not (only not while it waits for you), every 45 to 90 seconds while its
@@ -327,7 +329,7 @@ bottom:
    selected team a thumbs-up and a small burst when the last working member
    finishes and nobody needs you. A free mascot in the panel can cheer along.
 
-   **Bugs** (`BugHunt` in `bugs.js`): now and then (20 to 45 seconds apart,
+   **Bugs** (`BugHunt` in `bugs.js`): with pixel effects on, now and then (20 to 45 seconds apart,
    at most three at once) a bug crawls onto the panel's floor (a slime, a bat,
    a ghost or an eyeball); left alone it leaves after a minute. Click it,
    left or right, and the boss aims one of the same three right-click skills
@@ -338,7 +340,7 @@ bottom:
    so the desk under it stays as it was. Wandering, flight and fade animate
    natively without script renders between frames.
 
-   **Surprises** (`Lucky` in `fx.js`): one click in four, never two within 12
+   **Surprises** (`Lucky` in `fx.js`): with pixel effects on, one click in four, never two within 12
    seconds, brings a little pixelfx surprise where you clicked: confetti, an
    achievement toast, a flower, feathers, coins or a burst. In the Office
    panel and the sidebar's agents, and in Spaces, the tab bar, the chrome
@@ -413,8 +415,9 @@ react. These tricks also rotate on their own in the background:
 Keep clicking for a jiggle, a puzzled `?`, a startled `!`, then a sulk. Hold one still to pet it (hearts). Drag one anywhere on the strip and drop
 it on another's head to build a tower, up to all ten; pick one out of a tower
 and those on it come along, drop it beside another and that one jumps aside.
-Left alone they stroll, show off and nap now and then (a tower stays awake),
-and a poke wakes a sleeper grumpy. Their clips are animated WebP that Herdr
+With pixel effects on, they stroll, show off and nap now and then (a tower
+stays awake), and a poke wakes a sleeper grumpy. By default they stay still
+between interactions. Their clips are animated WebP that Herdr
 plays itself (`tools/build-mascots.mjs` draws them from `tools/mascot-art.mjs`),
 so the mod redraws only when something happens. A hidden stage skips ambient
 starts but can finish animations already in flight. The initial warmup only
@@ -435,8 +438,8 @@ art in a Volley, in the Task Boss raid, and when a mushroom charges one. Boss-vs
 are unchanged. Each move is single-use and only affects the mascot
 animation. Shield draws a ring around the mascot when it blocks. Each signature
 trick shows a small icon above the mascot, with no floating text. "Pixel effects:
-off" mutes the shield ring, signature scenes and Kudos, without changing
-petting or dragging.
+off" pauses autonomous play, shield rings, signature scenes and Kudos,
+without changing petting or dragging.
 At the foot of the sidebar's Office Agent list is the **Mascot Garden**.
 It has one `?` crate, one mushroom tray and up to two shelves (one in a narrow
 sidebar), drawn directly over the sidebar without a separate backdrop. The
@@ -513,9 +516,10 @@ board keeps its notes, faint and marked **`OLD REQUEST`** (hover: the request th
 were for), until the boss writes its next plan, which is fresh again. Nothing
 is cleared, so a team still working on the old pieces keeps its board.
 
-**The Task Boss** shows the active space's current work at the bottom right of
-the open right panel, mirrored in the bottom status bar as a badge (six HP
-segments, phase colour, label, and a tooltip with the request and reason).
+**The Task Boss**, with effects on, shows the active space's current work at
+the bottom right of the open right panel. The bottom status bar shows progress
+in either mode, with six segments, a phase label, and a tooltip with the
+request and reason.
 
 - **Lead mode** (a space with a boss and a request): starts at HP 100. Pieces
   marked `:ok`, `:merged` or `:skipped` on the whiteboard clear HP steps
@@ -533,8 +537,10 @@ segments, phase colour, label, and a tooltip with the request and reason).
   burst once (burst at 470 ms, 1450 ms total); merely reopening the panel or
   switching to an already-finished request plays nothing.
 - The mascots rally through the pipes, line up in front of it and pause their
-  hopping, sparring and volleys until it ends; Waiting raises the shield. Its
-  attacks and finish effects follow "Pixel effects: off".
+  hopping, sparring and volleys until it ends; Waiting raises the shield. The
+  rally, attacks and finish effects only run with "Pixel effects: on". With
+  effects off, the status bar still shows Working, Waiting, Paused and Done
+  without the fight. The real Boss, whiteboard and Swarm are not affected.
 
 **Menus are office cards.** Every dropdown and menu is the same card
 (`mods/office-agents/card.js`, copied into the mods that draw one), in the

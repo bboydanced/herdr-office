@@ -68,8 +68,7 @@ const zoom = () => Number(settings()?.zoom) || 1;
 const SEASON_OFF = "office.seasonOff";
 const seasonOn = () => shared(SEASON_OFF) !== true;
 const holidaysNow = () => seasonOn() && holidays(new Date());
-// Pixel effects (fx.js): FX_OFF, shared, turns them off everywhere (the
-// palette's "Pixel effects: off" / "on").
+// Pixel effects are opt-in. Only an explicit false enables them in any mod.
 const FX_OFF = "office.fxOff", FX_WARM = 8000;
 const KUDOS = "office.bossKudos", KUDOS_FX = "boss-kudos";
 // The palette's "Boss: cast a skill" (any copy may get it), for the panel's: when.
@@ -350,17 +349,14 @@ export default class Office extends View {
       });
       this.collectUsage(cx);
     }
-    // Pixel effects on what you do (fx.js): none while off or nobody looks.
-    // For its first FX_WARM ms nothing plays (the office is still being read
-    // in); for FX_WARM ms from when this copy first shows (fxLoad), each one
-    // loads unseen.
-    this.fx = new Effects((asked) => shared(FX_OFF) === true || (!asked && away()));
+    // A new Office view must never override the current session's choice.
+    if (shared(FX_OFF) == null && readJson(FX_OFF, true) === false) setShared(FX_OFF, false);
+    this.fx = new Effects((asked) => shared(FX_OFF) !== false || (!asked && away()));
     // Now and then a press brings a surprise (fx.js; this copy preloads them with the rest).
     this.lucky = new Lucky(this.fx);
     this.fxSeen = null;
     this.fxLoad = null;
-    this.fxWarm = true;
-    cx.timer.after(FX_WARM, (cx) => { this.fxWarm = false; cx.notify(); });
+    this.fxReadyAt = Date.now() + FX_WARM; // ignore changes while Office is still loading
     // The boss's skills on its own (fx.js), while the band shows it free.
     // Only the wide copy draws the band (this.wide is set in render, not yet here).
     if (props()?.wide) {
@@ -368,7 +364,6 @@ export default class Office extends View {
       this.castSeen = shared(BOSS_CAST) ?? null;
       this.skills = new BossSkills(this.fx, () => this.bandFree && !this.bandFolded && !this.fx.quiet()
         && !this.fx.playing(KUDOS_FX) && this.shown());
-      this.skills.start(cx);
       // Bugs on the floor (fx.js): a press on one, either button, and the
       // boss squashes it; the band keeps the count.
       this.squashed = Number(localStorage.getItem("office.bugs")) || 0;
@@ -384,7 +379,6 @@ export default class Office extends View {
       this.bugSprites = cx.new(class BugSprites extends View {
         render() { return div().absolute().left(0).top(0).size_full().children(hunt.sprites()); }
       });
-      hunt.start(cx);
     }
     // `office-agents.season-off` / `season-on` (the palette, or herdr-app do):
     // hide or show holiday hats (SEASON_OFF); `fx-off` / `fx-on`: no
@@ -394,8 +388,11 @@ export default class Office extends View {
       for (;;) {
         const c = String(await nextCommand()).replace(/^.*\./, "");
         if (c === "season-off" || c === "season-on") setShared(SEASON_OFF, c === "season-off");
-        else if (c === "fx-off" || c === "fx-on") setShared(FX_OFF, c === "fx-off");
-        else if (c === "boss-cast") setShared(BOSS_CAST, Date.now());
+        else if (c === "fx-off" || c === "fx-on") {
+          const off = c === "fx-off";
+          try { localStorage.setItem(FX_OFF, String(off)); } catch { /* session only */ }
+          setShared(FX_OFF, off);
+        } else if (c === "boss-cast" && !this.fx.quiet(true)) setShared(BOSS_CAST, Date.now());
       }
     });
     cx.spawn(async (cx) => {
@@ -1600,7 +1597,7 @@ export default class Office extends View {
       && this.fx.play(cx, "collect-burst", KUDOS_FX)) {
       this.kudosFor = key;
       const at = Date.now();
-      cx.timer.after(0, () => { if (this.kudosFor === key && shared(FX_OFF) !== true) setShared(KUDOS, at); });
+      cx.timer.after(0, () => { if (this.kudosFor === key && !this.fx.quiet(true)) setShared(KUDOS, at); });
     }
     return this.kudosFor === key && Boolean(this.fx.playing(KUDOS_FX));
   }
@@ -1643,7 +1640,7 @@ export default class Office extends View {
       && (boss?.status === "working" || (boss?.status == null && activeStage));
     const stoppable = [...(bossStoppable ? [bossAddr] : []),
       ...crew.filter((a) => a.status === "working" || a.standIn).map((a) => a.address)];
-    const tip = `${bossAddr ? "The boss · click for details, double-click for its terminal" : "The boss: give it a request and it hires the team"} · right-click: a skill`;
+    const tip = `${bossAddr ? "The boss · click for details, double-click for its terminal" : "The boss: give it a request and it hires the team"}${this.fx.quiet(true) ? "" : " · right-click: a skill"}`;
     const onBoss = (e, cx) => {
       if (bossAddr) return e.click_count >= 2 ? run("agent.focus", { terminal: bossAddr }) : this.pick(bossAddr, cx);
       if (this.bandFolded) { this.foldBand(false); cx.notify(); }
@@ -1838,6 +1835,37 @@ export default class Office extends View {
         .when(Boolean(this.askNote), (el) => el.child(div().text_size(11).text_color(t[this.askNote.tone] ?? t.muted).child(this.askNote.text))));
   }
 
+  // Off means no effect-only snapshot/diff, preload nodes or ambient timers.
+  // Take a fresh baseline on opt-in, never replay work done while muted.
+  syncEffects(cx, sp, ps, live) {
+    if (this.fx.quiet(true)) {
+      if (this.fxLoad !== null) {
+        this.fxTimer?.cancel();
+        this.fxTimer = this.fxLoad = this.fxSeen = null;
+        this.fx.on.clear();
+        this.skills?.stop();
+        this.hunt?.stop();
+      }
+      return;
+    }
+    if (this.fxLoad === null) {
+      if (this.wide && !this.shown()) return;
+      this.fxLoad = true;
+      const warm = this.fxTimer = cx.timer.after(FX_WARM, (cx) => {
+        if (this.fxTimer !== warm) return;
+        this.fxLoad = false;
+        cx.notify();
+      });
+      this.skills?.start(cx);
+      this.hunt?.start(cx);
+    }
+    const seen = officeSnapshot(sp, ps, live, focused()?.pane ?? null, machines());
+    if (this.fxSeen && Date.now() >= this.fxReadyAt) {
+      for (const e of officeChanges(this.fxSeen, seen)) this.fx.play(cx, e.name, e.key);
+    }
+    this.fxSeen = seen;
+  }
+
   render(cx) {
     if (this.deskHead) return this.deskHead.render(cx);
     const t = theme();
@@ -1850,24 +1878,12 @@ export default class Office extends View {
     // Only the panel lays desks out the way a tab is split (Herdr's layout document).
     if (this.wide) this.watchShape(cx, sp, ps);
     const live = agents();
-    // What you did since the last render (a space, tab or terminal opened or
-    // closed, an agent started, quit or sent to work, a desk gone to): its
-    // pixel effect, drawn in this render.
-    const seen = officeSnapshot(sp, ps, live, focused()?.pane ?? null, machines());
-    if (this.fxSeen && !this.fxWarm) for (const e of officeChanges(this.fxSeen, seen)) this.fx.play(cx, e.name, e.key);
-    this.fxSeen = seen;
-    // The effects' images, loaded unseen once this copy shows (the panel's
-    // only once its Office tab is open): one first loaded as it plays (a
-    // second or more) shows late, or not before it is taken down.
-    if (this.fxLoad === null && (!this.wide || this.shown())) {
-      this.fxLoad = true;
-      cx.timer.after(FX_WARM, (cx) => { this.fxLoad = false; cx.notify(); });
-    }
+    this.syncEffects(cx, sp, ps, live);
     // "Boss: cast a skill" from the palette, whichever copy got it.
     const castAsk = this.wide ? shared(BOSS_CAST) ?? null : null;
     if (this.wide && castAsk !== this.castSeen) {
       this.castSeen = castAsk;
-      cx.timer.after(0, (cx) => this.skills.cast(cx, null, true));
+      if (this.fxLoad !== null) cx.timer.after(0, (cx) => this.skills.cast(cx, null, true));
     }
     this.shareBosses(findBosses({ spaces: sp, panes: ps, terminals: terms, agents: live, prev: this.bosses() }), terms, cx);
     // A boss's hires without a pane of their own sit in the boss's tab.
@@ -1988,7 +2004,8 @@ export default class Office extends View {
         .when(deck.length === 0, (el) => el.child(div().p(8).text_size(12).text_color(t.dim).child(empty ?? "Nobody here.")))
         .when(Boolean(away), (el) => el.child(away))
         .when(this.wide, (el) => el.child(h_flex().flex_none().child(this.button("office-new-space", "+ New space", "A new space where you are now, or in a folder you pick", t, () => openOverlay({ mod: "office-space-new", kind: "dialog", width: 480, height: 480, props: { machine: spaces().find((s) => s.active)?.machine ?? null } }))))))
-      .when(this.wide, (el) => el.child(this.inspector(roles, t)).children(this.hunt.draw(
+      .when(this.wide, (el) => el.child(this.inspector(roles, t)))
+      .when(this.wide && this.fxLoad !== null, (el) => el.children(this.hunt.draw(
         this.bandFolded ? { x: 22, y: OFFICE_HEADER_H + BAND_FOLDED_H / 2 }
           : { x: BOSS_HAND.x, y: OFFICE_HEADER_H + BOSS_HAND.top }, zoom(), this.bugSprites)))
       .children(this.lucky.at());

@@ -2082,7 +2082,7 @@ export function tick(s, now, rand = Math.random, visible = true) {
       changed = true;
     }
     if (m.bigUntil && now >= m.bigUntil) { m.scale = 1; m.bigUntil = 0; m.charmReady = false; changed = true; }
-    if (!s.bounce && !s.patrol && !m.asleep && !m.walk && m.clip === "idle" && alone(s, m) && now >= m.napAt) {
+    if (visible && !s.bounce && !s.patrol && !m.asleep && !m.walk && m.clip === "idle" && alone(s, m) && now >= m.napAt) {
       m.asleep = true; m.wakeAt = now + between(NAP, rand()); play(m, "sleep", now); changed = true;
     } else if (m.asleep && m.clip === "sleep" && now >= m.wakeAt) {
       awake(m, now, rand); play(m, "land", now); changed = true;
@@ -2310,7 +2310,7 @@ export function nextAt(s, now = Date.now(), visible = true) {
     if ((m.scale ?? 1) > 1 && m.bigUntil) at = Math.min(at, m.bigUntil);
     if (m.until) at = Math.min(at, m.until);
     else if (m.asleep && m.clip === "sleep") at = Math.min(at, m.wakeAt);
-    else if (!s.bounce && !s.patrol && !m.asleep && !m.walk && m.clip === "idle" && alone(s, m)) at = Math.min(at, m.napAt);
+    else if (visible && !s.bounce && !s.patrol && !m.asleep && !m.walk && m.clip === "idle" && alone(s, m)) at = Math.min(at, m.napAt);
     if (s.panePipe && m.warp) at = Math.min(at, m.warp.at);
     if (s.patrol && !m.warp && !encounterRole(s, m) && (m.hop || (visible && patrolReady(s, m, pair)))) at = Math.min(at, m.hopAt);
   }
