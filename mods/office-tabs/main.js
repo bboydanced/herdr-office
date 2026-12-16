@@ -129,7 +129,7 @@ export default class OfficeTabs extends View {
     const desks = tabDesks(sp, ps, list);
     // The office's own faces when it has shared them (they know the boss and its
     // hires); else the same reckoning here, with a "Boss" tab as the manager.
-    const roles = deskJobs(sp, ps, list, { Boss: "manager", ...this.jobs });
+    const roles = deskJobs(sp, ps, list, { Boss: "manager", ...this.jobs }, desks);
     const sharedFaces = shared("office.faces");
     if (sharedFaces && typeof sharedFaces === "object" && !Array.isArray(sharedFaces)) {
       for (const [address, job] of Object.entries(sharedFaces)) if (typeof job === "string") roles.set(address, job);

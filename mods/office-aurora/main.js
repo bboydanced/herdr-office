@@ -17,22 +17,25 @@ function verticalPadding(node) {
 
 // The top and bottom bars are the other children of the work column. Sizes
 // in the layout are unzoomed; the GPUI viewport and size events are zoomed.
-function stageHeight() {
-  const zoom = Number(settings().zoom) || 1;
+function stageHeight(side = area(), zoom = Number(settings().zoom) || 1) {
   const height = globalThis.window.viewport_size().height / zoom;
   const root = /** @type {LayoutNode | null} */ (layout());
   if (!root) return height;
   const inner = height - 2 * verticalPadding(root);
-  if (area() === "left") return Math.max(0, inner);
+  if (side === "left") return Math.max(0, inner);
   const work = root.children?.find((node) => node.id === "work");
   if (!work) return Math.max(0, inner);
-  const shown = (work.children ?? []).filter((node) => !node.hidden);
-  const body = shown.find((node) => node.id === "work-body");
-  const panel = body?.children?.find((node) => node.id === "panel");
-  const fixed = shown.filter((node) => node !== body).reduce((sum, node) => sum + (node.size?.px ?? 0), 0);
-  const gaps = Math.max(0, shown.length - 1) * (work.gap ?? 0);
+  let body, fixed = 0, shown = 0;
+  for (const node of work.children ?? []) {
+    if (node.hidden) continue;
+    shown++;
+    if (!body && node.id === "work-body") body = node;
+    else fixed += node.size?.px ?? 0;
+  }
+  const panel = side === "right" && body?.children?.find((node) => node.id === "panel");
+  const gaps = Math.max(0, shown - 1) * (work.gap ?? 0);
   const padding = verticalPadding(work) + (body ? verticalPadding(body) : 0)
-    + (area() === "right" && panel ? verticalPadding(panel) : 0);
+    + (panel ? verticalPadding(panel) : 0);
   return Math.max(0, inner - fixed - gaps - 2 * padding);
 }
 
@@ -58,10 +61,11 @@ export default class BottomAurora extends View {
     const win = appWindow();
     if (!win) return div();
     this.animated = animate(win);
-    this.height = stageHeight();
+    const side = area(), zoom = Number(settings().zoom) || 1;
+    this.height = stageHeight(side, zoom);
     const height = this.height;
-    const width = this.width / (Number(settings().zoom) || 1);
-    const center = area() === "center";
+    const width = this.width / zoom;
+    const center = side === "center";
     const bottom = Math.max(width / BOTTOM_ASPECT, height * (center ? 0.50 : 0.42));
     const top = Math.max(width / EDGE_ASPECT, height * 0.14);
     const edge = Math.max(height / EDGE_ASPECT, width * 0.055);

@@ -938,12 +938,13 @@ function advanceGrab(s, shot, now) {
 
 /** @param {*} s @param {*} mover @param {*} partner @param {number} fromMid @param {number} toMid @param {number} now */
 function groundPathClear(s, mover, partner, fromMid, toMid, now) {
-  return !grounded(s).some((/** @type {*} */ other) => {
-    if (other === mover || other === partner || other.lift || other.warp) return false;
+  const left = Math.min(fromMid, toMid), right = Math.max(fromMid, toMid);
+  const width = box(mover).w * mascotScale(s, mover);
+  return !s.list.some((/** @type {*} */ other) => {
+    if (other.on || other === mover || other === partner || other.lift || other.warp) return false;
     const end = mid(other), start = end - other.x + xAt(other, now);
-    const pad = (box(mover).w * mascotScale(s, mover) + box(other).w * mascotScale(s, other)) / 2 + GAP;
-    return Math.max(fromMid, toMid) > Math.min(start, end) - pad
-      && Math.min(fromMid, toMid) < Math.max(start, end) + pad;
+    const pad = (width + box(other).w * mascotScale(s, other)) / 2 + GAP;
+    return right > Math.min(start, end) - pad && left < Math.max(start, end) + pad;
   });
 }
 
@@ -1904,20 +1905,25 @@ function gardenJump(s, m, now) {
 /** @param {*} s @param {*} m @param {number} now @param {() => number} rand */
 function advanceGardenHop(s, m, now, rand) {
   if (!m.hop || m.held || now < m.hopAt) return false;
-  const g = s.garden, { crate, shelves } = gardenLayout(s);
+  const g = s.garden;
   switch (m.hop) {
     case "to":
       if (m.gardenTarget === "pickup") { m.hop = null; gardenPickup(s, m, now, rand); }
       else gardenJump(s, m, now);
       break;
     case "rise": {
-      const head = gardenHead(s, m);
+      const { crate, shelves } = gardenLayout(s);
+      const head = gardenHead(s, m), center = mid(m);
       if (m.gardenTarget === "crate" && !g.crateAt && !g.mushroomAt
           && Math.abs(mid(m) - crate.x) <= GARDEN_REACH && m.lift + head >= crate.h - 0.01) {
         g.mushroomAt = now + GARDEN_SPROUT;
         play(m, "happy", now);
       }
-      m.lift = shelves.filter((sh) => m.lift >= sh.h && mid(m) >= sh.from && mid(m) <= sh.to).reduce((h, sh) => Math.max(h, sh.h), 0);
+      let landing = 0;
+      for (const sh of shelves) {
+        if (m.lift >= sh.h && center >= sh.from && center <= sh.to) landing = Math.max(landing, sh.h);
+      }
+      m.lift = landing;
       m.hop = "fall";
       m.hopAt = now + HOP_MS;
       break;

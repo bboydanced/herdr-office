@@ -84,15 +84,21 @@ export function place(name, id, { x = null, top = null, bottom = 0, scale = 1 } 
 // with their tabs, the panes, the agents, the pane you are in, and the
 // machines whose spaces are all read.
 export function officeSnapshot(spaces, panes, agents, focus, machines) {
-  return {
-    spaces: new Map((spaces ?? []).map((s) => [s.id, s.machine ?? null])),
-    tabs: new Map((spaces ?? []).flatMap((s) => (s.tabs ?? []).map((c) => [c.id, s.id]))),
-    panes: new Map((panes ?? []).filter((p) => p.terminal).map((p) => [p.pane, p.tab])),
-    agents: new Map((agents ?? []).map((a) => [a.address, { pane: a.pane, status: a.status }])),
-    focus: focus ?? null,
-    known: new Set((machines ?? []).map((m) => m.name ?? null)),
-    ready: new Set((machines ?? []).filter((m) => m.layout === "ready").map((m) => m.name ?? null)),
+  const snapshot = {
+    spaces: new Map(), tabs: new Map(), panes: new Map(), agents: new Map(),
+    focus: focus ?? null, known: new Set(), ready: new Set(),
   };
+  for (const s of spaces ?? []) {
+    snapshot.spaces.set(s.id, s.machine ?? null);
+    for (const c of s.tabs ?? []) snapshot.tabs.set(c.id, s.id);
+  }
+  for (const p of panes ?? []) if (p.terminal) snapshot.panes.set(p.pane, p.tab);
+  for (const a of agents ?? []) snapshot.agents.set(a.address, { pane: a.pane, status: a.status });
+  for (const m of machines ?? []) {
+    snapshot.known.add(m.name ?? null);
+    if (m.layout === "ready") snapshot.ready.add(m.name ?? null);
+  }
+  return snapshot;
 }
 
 // What you did between two snapshots, as effects: [{ name, key }]. A space's

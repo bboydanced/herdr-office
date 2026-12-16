@@ -24,8 +24,7 @@ export function ink() {
 }
 
 // The folder tab on top of a card: a lamp mark, then the title.
-export const cardTab = (title) => {
-  const c = ink();
+export const cardTab = (title, c = ink()) => {
   return h_flex().flex_none()
     .child(h_flex().h(20).max_w(210).px(9).gap(6).items_center().rounded_t(6).bg(c.tab).border_t(1).border_l(1).border_r(1).border_color(c.edge)
       .child(div().w(7).h(4).flex_none().rounded(2).bg(LAMP))
@@ -33,15 +32,17 @@ export const cardTab = (title) => {
 };
 
 // The sheet under the tab: dresses a v_flex.
-export const sheet = (el) => {
-  const c = ink();
+export const sheet = (el, c = ink()) => {
   return el.rounded_b(8).rounded_tr(8).bg(c.sheet).border(1).border_color(c.edge);
 };
 
 // A whole card: tab, then the sheet holding `rows`.
-export const card = (id, title, rows) => v_flex().id(id).w_full().flex_none()
-  .child(cardTab(title))
-  .child(sheet(v_flex().py(3)).children(rows));
+export const card = (id, title, rows) => {
+  const c = ink();
+  return v_flex().id(id).w_full().flex_none()
+    .child(cardTab(title, c))
+    .child(sheet(v_flex().py(3), c).children(rows));
+};
 
 // One ruled line (dresses an h_flex with an id): `on` is the picked or
 // keyboard-chosen one (highlighted, a lamp-amber edge on its left), `danger`

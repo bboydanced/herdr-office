@@ -8,8 +8,22 @@
 // The branches a room's terminals are on, each once, in the order of its panes
 // (from panes(); a mod's pane has none).
 export function branchesOf(space, panes) {
-  const tabs = new Set((space?.tabs ?? []).map((c) => c.id));
-  return [...new Set((panes ?? []).filter((p) => tabs.has(p.tab) && p.terminal && p.branch).map((p) => p.branch))];
+  return space ? branchesBySpace([space], panes).get(space.id) : [];
+}
+
+// Tab ids are global. Walk panes in host order once for the entire office.
+export function branchesBySpace(spaces, panes) {
+  const byTab = new Map(), result = new Map();
+  for (const space of spaces ?? []) {
+    const branches = new Set();
+    result.set(space.id, branches);
+    for (const tab of space.tabs ?? []) byTab.set(tab.id, branches);
+  }
+  for (const p of panes ?? []) {
+    if (p.terminal && p.branch) byTab.get(p.tab)?.add(p.branch);
+  }
+  for (const [id, branches] of result) result.set(id, [...branches]);
+  return result;
 }
 
 // A group's count: its rooms (the ones with a number), then its worktrees'
@@ -27,11 +41,14 @@ export function nestRows(rows, trees) {
     return typeof p === "string" && p !== r.space.id && ids.has(p) ? p : null;
   };
   const tops = new Set((rows ?? []).filter((r) => !want(r)).map((r) => r.space.id));
-  const parentOf = (r) => (tops.has(want(r)) ? want(r) : null);
-  const kids = new Map();
+  const kids = new Map(), roots = [];
   for (const r of rows ?? []) {
-    const p = parentOf(r);
-    if (p) kids.set(p, [...(kids.get(p) ?? []), r]);
+    const p = want(r);
+    if (!p || !tops.has(p)) roots.push(r);
+    else {
+      if (!kids.has(p)) kids.set(p, []);
+      kids.get(p).push(r);
+    }
   }
-  return (rows ?? []).filter((r) => !parentOf(r)).map((r) => ({ ...r, kids: kids.get(r.space.id) ?? [] }));
+  return roots.map((r) => ({ ...r, kids: kids.get(r.space.id) ?? [] }));
 }

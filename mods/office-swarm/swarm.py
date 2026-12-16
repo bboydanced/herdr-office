@@ -17,7 +17,7 @@ import sys
 import tempfile
 import time
 import uuid
-from typing import Any
+from typing import Any, Collection
 
 NAME_RE = re.compile(r"^[a-z0-9][a-z0-9_-]{0,23}$")
 MENTION_RE = re.compile(r"(?<![A-Za-z0-9._%+-])@([a-z0-9][a-z0-9_-]{0,23})\b")
@@ -571,7 +571,7 @@ def parse_mentions(body: str, roster_names: list[str], explicit_to: list[str] | 
     return found
 
 
-def expand_recipients(mentions: list[str], roster_names: list[str], sender: str) -> list[str]:
+def expand_recipients(mentions: list[str], roster_names: Collection[str], sender: str) -> list[str]:
     if "all" in mentions:
         return [name for name in roster_names if name != sender]
     return [name for name in mentions if name in roster_names and name != sender]
@@ -1293,7 +1293,21 @@ def dispatch_unread_for_swarm(conn: sqlite3.Connection, swarm_id: str, live_map:
     if live_map is None:
         live_map = list_hc_terminals()
 
-    roster_names = [m["name"] for m in members if m["lifecycle"] != "killed"]
+    # Only active non-human terminals can receive a wake. Walk the unread
+    # suffix once, keeping each member's messages in ascending sequence order.
+    readers = {m["name"]: int(m["last_read_seq"]) for m in members
+               if m["lifecycle"] == "active" and m["agent_key"] != "human" and m["terminal_address"]}
+    max_seq = int(posts[-1]["seq"])
+    oldest_read = min(readers.values(), default=max_seq)
+    mentions_by_name: dict[str, list[sqlite3.Row]] = {}
+    for p in reversed(posts):
+        seq = int(p["seq"])
+        if seq <= oldest_read:
+            break
+        recipients = json.loads(p["recipients_json"] or "[]")
+        for name in set(expand_recipients(recipients, readers.keys(), p["sender"])):
+            if seq > readers[name]:
+                mentions_by_name.setdefault(name, []).append(p)
     now = time.time()
     deliveries: list[dict[str, Any]] = []
     delivery_errors: list[dict[str, Any]] = []
@@ -1302,22 +1316,11 @@ def dispatch_unread_for_swarm(conn: sqlite3.Connection, swarm_id: str, live_map:
         if m["lifecycle"] != "active" or m["agent_key"] == "human" or not m["terminal_address"]:
             continue
         unread_since = int(m["last_read_seq"])
-        relevant_mentions: list[sqlite3.Row] = []
-        unread_context: list[sqlite3.Row] = []
-        for p in posts:
-            if int(p["seq"]) <= unread_since:
-                continue
-            unread_context.append(p)
-            if p["sender"] == m["name"]:
-                continue
-            recips = expand_recipients(json.loads(p["recipients_json"] or "[]"), roster_names, p["sender"])
-            if m["name"] in recips:
-                relevant_mentions.append(p)
-
+        relevant_mentions = mentions_by_name.get(m["name"])
         if not relevant_mentions:
             continue
+        relevant_mentions.reverse()
 
-        max_seq = int(unread_context[-1]["seq"])
         prev_delivery_seq = int(m["last_delivery_seq"])
         prev_delivery_at = float(m["last_delivery_at"])
         # Cooldown so we never double-send before a terminal flips from idle to working
@@ -1906,7 +1909,6 @@ def serialize_swarm_detail(
         (swarm_id,),
     ).fetchall()
     max_seq = int(post_rows[-1]["seq"]) if post_rows else 0
-    roster_names = [m["name"] for m in member_rows]
 
     members_out: list[dict[str, Any]] = []
     counts = {"working": 0, "blocked": 0, "waiting": 0, "stopped": 0, "killed": 0}
@@ -1915,13 +1917,6 @@ def serialize_swarm_detail(
         t_state, hc_status, hc_app = normalize_hc_status(live_item)
         state = compute_member_display_state(m, live_item)
         counts[state] = counts.get(state, 0) + 1
-        unread = sum(
-            1
-            for p in post_rows
-            if int(p["seq"]) > int(m["last_read_seq"])
-            and p["sender"] != m["name"]
-            and m["name"] in expand_recipients(json.loads(p["recipients_json"] or "[]"), roster_names, p["sender"])
-        )
         summary = m["last_summary"] or summarize_line(m["brief"])
         members_out.append({
             "name": m["name"],
@@ -1956,19 +1951,27 @@ def serialize_swarm_detail(
             "last_post_at": m["last_post_at"],
             "last_summary": summary,
             "lastSummary": summary,
-            "unread_mentions": unread,
-            "unreadCount": unread,
+            "unread_mentions": 0,
+            "unreadCount": 0,
             "delivery_error": m["delivery_error"],
             "created_at": m["created_at"],
             "killed_at": m["killed_at"],
         })
 
+    by_name = {m["name"]: m for m in members_out}
     posts_out: list[dict[str, Any]] = []
     edge_map: dict[tuple[str, str], dict[str, Any]] = {}
     for p in post_rows:
         recips = json.loads(p["recipients_json"] or "[]")
-        expanded = expand_recipients(recips, roster_names, p["sender"])
+        expanded = expand_recipients(recips, by_name.keys(), p["sender"])
         seq = int(p["seq"])
+        # Count a post once per recipient, even for repeated mentions. Replay
+        # limits the graph, not the unread counts for the live board.
+        for target in set(expanded):
+            member = by_name[target]
+            if seq > member["last_read_seq"]:
+                member["unread_mentions"] += 1
+                member["unreadCount"] = member["unread_mentions"]
         posts_out.append({
             "seq": seq,
             "sender": p["sender"],
@@ -2002,7 +2005,7 @@ def serialize_swarm_detail(
 
     reader_last_seq = max_seq
     if reader:
-        rm = next((m for m in members_out if m["name"] == reader), None)
+        rm = by_name.get(reader)
         if rm:
             reader_last_seq = rm["last_read_seq"]
 

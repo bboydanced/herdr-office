@@ -17,15 +17,16 @@ function find(node, id) {
 }
 
 // The sidebar's rail goes by its width, not a flag: dragging its edge narrows it too.
-const narrow = () => (find(layout(), "sidebar")?.size?.px ?? Infinity) < 160;
+const narrow = (width) => (width ?? Infinity) < 160;
 
 // To the rail (on macOS wide enough for the traffic lights), or back to the width it had.
 function toggleSidebar() {
   const width = find(layout(), "sidebar")?.size?.px;
-  if (!narrow()) setShared("sidebar.width", width);
+  const collapsed = narrow(width);
+  if (!collapsed) setShared("sidebar.width", width);
   // Mods edited before the rail went by width still read the flag.
-  setShared("sidebar.collapsed", !narrow());
-  run("layout.resize", { id: "sidebar", px: narrow() ? (shared("sidebar.width") ?? 268) : window()?.platform === "macos" ? 76 : 44 });
+  setShared("sidebar.collapsed", !collapsed);
+  run("layout.resize", { id: "sidebar", px: collapsed ? (shared("sidebar.width") ?? 268) : window()?.platform === "macos" ? 76 : 44 });
 }
 
 export default class WorkspaceChrome extends View {
@@ -61,8 +62,8 @@ export default class WorkspaceChrome extends View {
 
   render(cx) {
     const t = theme();
-    const collapsed = narrow();
-    if (props()?.usage) {
+    const options = props();
+    if (options?.usage) {
       // The usage bar: the office's block in the status bar, right of workspace-status.
       // Fed by office-agents' collector through the shared "office.usageBar"
       // (pre-formatted there, detail and all — this block only draws it).
@@ -88,7 +89,8 @@ export default class WorkspaceChrome extends View {
           .when(!it.quota, (el) => el.child(div().text_size(10.5).text_color(t.dim).child(it.text)))));
       return frame.child(usage).when(Boolean(badge), (el) => el.child(badge));
     }
-    if (props()?.footer) {
+    const collapsed = narrow(find(layout(), "sidebar")?.size?.px);
+    if (options?.footer) {
       const row = (id, icon, label, dim, action) => h_flex().id(id).h(28).px(8).gap(9).items_center().rounded(8)
         .text_color(dim ? t.dim : t.muted).hover(s => s.bg(t.hover).text_color(t.foreground)).cursor_pointer()
         .on_click(action).child(svg(`mods/office-chrome/${icon}.svg`).size(14))

@@ -127,10 +127,11 @@ function menuIcon(command) {
 }
 
 // The key bound to a command, for the tag on the right.
-function shortcut(name, args) {
+function shortcut(name, args, bindings) {
   // `pane.split:right` binds pane.split with { direction: "right" }.
   const value = args && Object.values(args)[0];
-  const k = keys().find((b) => b.section === "global" && (b.action === name || b.action === `${name}:${value}`));
+  const specific = `${name}:${value}`;
+  const k = bindings.find((b) => b.action === name || b.action === specific);
   return k ? k.keys : "";
 }
 
@@ -258,10 +259,11 @@ export default class OfficeMenu extends View {
     const ids = list.map(actionKey);
     this.selected ??= ids[0];
     const c = ink();
+    const bindings = keys().filter((b) => b.section === "global");
     const rows = list.flatMap((it, i) => [
       ...(i > 0 && ((closes(it) && !closes(list[i - 1])) || it[1] === "app.help" || (it[1] === "app.theme" && list[i - 1][1] !== "app.theme")) ? [rule()] : []),
       menuRow(`mi-${ids[i]}`, svg(menuIcon(it[1])).size(13).flex_none().text_color(closes(it) ? c.red : c.dim),
-        it[0], cx => this.choose(ids[i], cx), it[1] === "tabs.close" ? String(it[2].ids.length) : shortcut(it[1], it[2]), { on: ids[i] === this.selected, danger: closes(it) }),
+        it[0], cx => this.choose(ids[i], cx), it[1] === "tabs.close" ? String(it[2].ids.length) : shortcut(it[1], it[2], bindings), { on: ids[i] === this.selected, danger: closes(it) }),
     ]);
     if (this.confirming) rows.unshift(caption(list.length > 1 ? "RUNNING TERMINALS WILL END" : "TABS CHANGED · TRY AGAIN"));
     return v_flex()

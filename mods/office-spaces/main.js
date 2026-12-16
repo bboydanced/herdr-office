@@ -22,7 +22,7 @@ import { groupFolds, groupOf, loadGroups, regroup, saveGroups } from "./groups.j
 import { roomDirectory } from "./directory.js";
 import { neonSign, signSize } from "./neon.js";
 import { LOBBY_MOD, lobbyPlan, lobbyTabs } from "./lobby.js";
-import { branchesOf, roomCount } from "./worktrees.js";
+import { branchesBySpace, roomCount } from "./worktrees.js";
 
 // The group dialog: a group id to edit, "@new" to make one.
 const openGroupDialog = (group) => openOverlay({ mod: "office-space-new", kind: "popup", width: 420, height: 430, props: { group } });
@@ -490,19 +490,32 @@ export default class Spaces extends View {
     const ps = panes();
     const ready = (w) => this.shown.has(w.id) || where(w, ps) in this.git || Date.now() - (this.born[w.id] ??= Date.now()) > 1500;
     for (const w of sp) if (!this.shown.has(w.id) && ready(w)) this.shown.add(w.id);
-    const list = sp.map((w, i) => ({ w, i, g: this.git[where(w, ps)] ?? null, sum: this.sum(w, ps), branches: branchesOf(w, ps) })).filter((r) => this.shown.has(r.w.id));
-    const mains = new Set(list.filter((r) => r.g && !r.g.linked).map((r) => r.g.repo));
-    const nested = (r) => r.g?.linked && mains.has(r.g.repo);
+    const branches = branchesBySpace(sp, ps);
+    const list = [];
+    for (const [i, w] of sp.entries()) {
+      if (!this.shown.has(w.id)) continue;
+      list.push({ w, i, g: this.git[where(w, ps)] ?? null, sum: this.sum(w, ps), branches: branches.get(w.id) });
+    }
+    // Keep the first main space as parent, even when its worktrees appear earlier.
+    const mains = new Map();
+    for (const r of list) {
+      if (r.g && !r.g.linked && !mains.has(r.g.repo)) mains.set(r.g.repo, r);
+    }
+    const children = new Map();
+    for (const r of list) {
+      if (!r.g?.linked) continue;
+      const parent = mains.get(r.g.repo);
+      if (!parent) continue;
+      if (!children.has(parent)) children.set(parent, []);
+      children.get(parent).push(r);
+    }
     const out = [];
-    const placed = new Set(); // repos whose worktrees are listed (under the first of its spaces)
     const trees = {}; // a worktree's space -> the space it is listed under
     for (const r of list) {
-      if (nested(r)) continue;
+      if (r.g?.linked && mains.has(r.g.repo)) continue;
       out.push({ ...r, tree: null });
-      if (!r.g || r.g.linked || placed.has(r.g.repo)) continue;
-      placed.add(r.g.repo);
-      const kids = list.filter((k) => nested(k) && k.g.repo === r.g.repo);
-      kids.forEach((k, n) => {
+      const kids = children.get(r);
+      kids?.forEach((k, n) => {
         trees[k.w.id] = r.w.id;
         out.push({ ...k, tree: n === kids.length - 1 ? "└─" : "├─" });
       });

@@ -38,7 +38,7 @@
 import { View, div, image, svg } from "gpui-kit";
 import { Input, InputState, Popover, Textarea, TextareaState, h_flex, v_flex } from "gpui-base";
 import { agents, appHome, closeOverlay, commands, exec, focused, hc, home, knownAgents, layout, machines, nextCommand, openOverlay, panes, props, readTextFile, run, setAgentOrder, setShared, settings, shared, spaces, terminals, theme, window as appWindow } from "herdr";
-import { WORKTREE_PROBE, STAFF_CAP, acceptMessage, ago, backings, bossBrief, bossStage, bossTabOf, deskColumns, requestOf, labelOf, deskJobs, deskLabel, deskState, deskTip, filterPlan, findBosses, firstLine, fitAcross, isBossTab, isHire, isSwarmMember, localId, mixHex, officePlan, oneLine, parseProbe, parsePrompt, planAge, planNotes, portraitPath, screenLines, seatStep, shortPath, spaceColor, speechLine, splitTree, staffOf, standIn, swarmLeads, tally, teamFinished, treeWidth, underHc, uniqueFaces, withAlpha, worktreeOf } from "./lib.js";
+import { WORKTREE_PROBE, STAFF_CAP, acceptMessage, ago, backings, bossBrief, bossStage, bossTabOf, deskColumns, requestOf, labelOf, deskJobs, deskLabel, deskState, deskTip, filterPlan, findBosses, firstLine, fitAcross, isBossTab, isHire, isSwarmMember, localId, mixHex, officePlan, oneLine, parseProbe, parsePrompt, planAge, planNotes, portraitPath, screenLines, seatStep, shortPath, spaceColor, speechLine, splitTree, staffOf, standIn, swarmLeads, tabDesks, tally, teamFinished, treeWidth, underHc, uniqueFaces, withAlpha, worktreeOf } from "./lib.js";
 import { briefFiles } from "./hiring.js";
 import { Desk } from "./desk.js";
 import { LOOKS, deskFigure } from "./figure.js";
@@ -49,7 +49,7 @@ import { presentTaskBoss, TASK_BOSS, taskBoard } from "./encounter.js";
 import { BOARD, NEON, neonColor, neonFrame, neonSign } from "./neon.js";
 import { lobbyTabs } from "./lobby.js";
 import { groupFolds, groupOf, loadGroups, planGroups, saveGroups } from "./groups.js";
-import { branchesOf, nestRows, roomCount } from "./worktrees.js";
+import { branchesBySpace, nestRows, roomCount } from "./worktrees.js";
 import { LAMP } from "./card.js";
 import { usageBar } from "./usage.js";
 
@@ -1078,14 +1078,9 @@ export default class Office extends View {
 
   // The picked staff member, in one bar: who and where, their status, and the
   // ways to their terminal (the desk window, their desk, a peek over the tab).
-  inspector(roles, t) {
-    const target = this.target();
+  inspector(target, roles, t) {
     const frame = h_flex().id("office-inspector").h(INSPECT_H).flex_none().px(12).gap(10).items_center()
       .bg(this.bk.panel).border_t(2).border_color(t.accent);
-    if (!target) {
-      return frame.child(div().flex_1().min_w(0).truncate().text_size(11.5).text_color(t.dim)
-        .child("Click a desk: their terminal opens in a window. Double-click goes to it."));
-    }
     const { key, agent: a, pane, space, tab } = target;
     const job = a ? roles.get(a.address) : null;
     const src = portraitPath(job);
@@ -1918,11 +1913,12 @@ export default class Office extends View {
     });
     this.teamNow = team; // the rugs read their space's boss flow from these
     this.listNow = list;
-    const plan = officePlan(sp, ps, list);
+    const byTab = tabDesks(sp, ps, list);
+    const plan = officePlan(sp, ps, list, byTab);
     // A face each: the boss keeps the manager's, and its hires take the room's
     // free ones, so a team of developers is a team of different people (their
     // names say what they do; a name no longer picks a face).
-    const seats = deskJobs(sp, ps, list, { Boss: "manager", ...this.jobs });
+    const seats = deskJobs(sp, ps, list, { Boss: "manager", ...this.jobs }, byTab);
     const bosses = [...team.bosses.keys()];
     for (const boss of bosses) seats.set(boss, "manager");
     const roles = uniqueFaces(seats, bosses);
@@ -1953,7 +1949,7 @@ export default class Office extends View {
     this.roomNo = shared("space.numbers") ?? {};
     this.worktrees = shared("space.trees") ?? {};
     // The branches each room's terminals are on (worktrees.js): several, each desk says its own.
-    this.branches = new Map(sp.map((s) => [s.id, branchesOf(s, ps)]));
+    this.branches = branchesBySpace(sp, ps);
     // All counts what the floor shows: every desk, a terminal's too.
     const desks = plan.reduce((sum, row) => sum + row.tabs.reduce((k, c) => k + c.desks.length, 0), 0);
     const filter = this.wide ? this.filter : "all";
@@ -1985,6 +1981,7 @@ export default class Office extends View {
       : { working: "Nobody at work right now.", blocked: "Nobody needs you.", done: "Nothing finished yet." }[filter];
     const aurora = props()?.aurora === true;
     const floorOpacity = aurora ? 0.3 : 1;
+    const target = this.wide ? this.target() : null;
     return v_flex()
       .id("office")
       .size_full()
@@ -2013,6 +2010,6 @@ export default class Office extends View {
         .when(deck.length === 0, (el) => el.child(div().p(8).text_size(12).text_color(t.dim).child(empty ?? "Nobody here.")))
         .when(Boolean(away), (el) => el.child(away))
         .when(this.wide, (el) => el.child(h_flex().flex_none().child(this.button("office-new-space", "+ New space", "A new space where you are now, or in a folder you pick", t, () => openOverlay({ mod: "office-space-new", kind: "dialog", width: 480, height: 480, props: { machine: spaces().find((s) => s.active)?.machine ?? null } }))))))
-      .when(this.wide, (el) => el.child(this.inspector(roles, t)));
+      .when(Boolean(target), (el) => el.child(this.inspector(target, roles, t)));
   }
 }

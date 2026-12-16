@@ -809,8 +809,12 @@ export default class SwarmPanel extends View {
   enrichedMembers() {
     const raw = this.detail?.members ?? [];
     if (!raw.length) return [];
-    const liveTermMap = new Map(terminals().map(t => [t.address, t]));
-    const paneByTerm = new Map(panes().filter(p => p.terminal).map(p => [p.terminal, p]));
+    const liveTermMap = new Map();
+    const paneByTerm = new Map();
+    if (raw.some(m => m.terminal_address)) {
+      for (const t of terminals()) liveTermMap.set(t.address, t);
+      for (const p of panes()) if (p.terminal) paneByTerm.set(p.terminal, p);
+    }
     return raw.map(m => {
       const term = m.terminal_address ? liveTermMap.get(m.terminal_address) : null;
       const pane = m.terminal_address ? paneByTerm.get(m.terminal_address) : null;

@@ -176,6 +176,15 @@ H.currentProps = {};
 try { panel.init(cx); } catch (e) { console.log("init threw", e); }
 await settle();
 
+await test("replacing diff rows resets counts, width and split pairs together", async () => {
+  const view = new DiffView();
+  view.setRows([{ kind: "+", text: "x".repeat(100) }, { kind: "-", text: "old" }, { kind: "+", text: "new" }]);
+  assert.deepEqual([view.added, view.deleted, view.width], [2, 1, 720]);
+  view.pairs = [];
+  view.setRows([]);
+  assert.deepEqual([view.added, view.deleted, view.width, view.pairs], [0, 0, 300, null]);
+});
+
 await test("the panel reads the repository and renders the tree", async () => {
   const tree = panel.render(cx);
   const all = texts(tree);

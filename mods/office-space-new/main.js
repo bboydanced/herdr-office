@@ -79,8 +79,9 @@ export default class OfficeSpaceNew extends View {
   recent() {
     const closed = (shared("office.rooms") ?? []).filter((r) => (r.machine ?? null) === this.machine && r.folder);
     const ps = panes();
+    const colors = shared("space.colors");
     const open = spaces().filter((s) => (s.machine ?? null) === this.machine)
-      .map((s) => ({ folder: place(s, ps), name: s.named ? s.name : null, color: shared("space.colors")?.[s.id], open: true }))
+      .map((s) => ({ folder: place(s, ps), name: s.named ? s.name : null, color: colors?.[s.id], open: true }))
       .filter((r) => r.folder);
     const seen = new Set();
     return [...closed, ...open].filter((r) => {

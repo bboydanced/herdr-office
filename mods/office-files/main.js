@@ -50,8 +50,9 @@ function place(follow) {
     const file = p?.mod === "office-files" ? fileTabSource(f.tab) : null;
     return file ? { on: file.on, folder: file.root } : { on, folder: p?.cwd || f?.cwd || space?.folder || "" };
   }
-  const tabs = new Set((space?.tabs ?? []).map((c) => c.id));
-  return { on, folder: space?.folder || panes().find((p) => tabs.has(p.tab) && p.cwd)?.cwd || "" };
+  if (space?.folder || !space?.tabs?.length) return { on, folder: space?.folder || "" };
+  const tabs = new Set(space.tabs.map((c) => c.id));
+  return { on, folder: panes().find((p) => tabs.has(p.tab) && p.cwd)?.cwd || "" };
 }
 
 export default class OfficeFiles extends View {

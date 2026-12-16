@@ -98,7 +98,7 @@ export class DiffView {
   init(cx) {
     this.space = props().space;
     this.listId = `gc-diff-${Math.random().toString(36).slice(2)}`;
-    this.rows = []; this.pairs = null; this.width = 300; this.offset = 0;
+    this.setRows([]); this.offset = 0;
     this.sync(cx);
     // Picks arrive through shared state, which re-renders this copy; files change under it.
     cx.timer.every(10000, (cx) => this.reload(cx));
@@ -127,10 +127,10 @@ export class DiffView {
     if (this.doc?.dirty) return;
     this.endEdit();
     this.seen = id;
-    if (!e) { this.item = null; this.rows = []; this.pairs = null; return; }
+    if (!e) { this.item = null; this.setRows([]); return; }
     if (!e.tab) cx.spawn(async () => this.claim());
     this.item = e.item; this.root = e.source.root; this.on = e.source.on ?? null; this.wantEdit = Boolean(e.edit);
-    this.rows = []; this.pairs = null; this.offset = 0; this.error = null;
+    this.setRows([]); this.offset = 0; this.error = null;
     this.picture = null; this.pictureError = null; this.asDiff = false;
     if (this.root !== this.watched && !this.on) this.watch(this.root, cx);
     this.reload(cx);
@@ -166,8 +166,8 @@ export class DiffView {
           catch (e) { this.picture = null; this.pictureError = String(e?.message ?? e); }
           if (seen !== this.seen) return;
         }
-        this.rows = G.diffRows(lines, { headers: item.area !== "file" }); this.pairs = null;
-        this.width = Math.max(300, ...this.rows.map((r) => r.text.length * 7 + 20)); this.error = null;
+        this.setRows(G.diffRows(lines, { headers: item.area !== "file" }));
+        this.error = null;
         if (this.wantEdit) { this.wantEdit = false; this.startEdit(cx, this.firstChange()); }
       } catch (e) { if (seen === this.seen) { this.error = String(e?.message ?? e); this.wantEdit = false; } }
       // A pick that came in meanwhile asked for another load (`again`), or changed `seen`: load it now.
@@ -189,6 +189,18 @@ export class DiffView {
   // --- editing ----------------------------------------------------------------
 
   editable() { return canEdit(this.item, null); }
+
+  setRows(rows) {
+    this.rows = rows;
+    this.pairs = null;
+    this.width = 300;
+    this.added = this.deleted = 0;
+    for (const row of rows) {
+      this.width = Math.max(this.width, row.text.length * 7 + 20);
+      if (row.kind === "+") this.added++;
+      else if (row.kind === "-") this.deleted++;
+    }
+  }
 
   firstChange() { return this.lineOf(this.rows, Math.max(0, this.rows.findIndex((r) => r.kind === "+" || r.kind === "-"))); }
 
@@ -305,7 +317,7 @@ export class DiffView {
   }
 
   header(t, layout) {
-    const add = this.rows.filter((r) => r.kind === "+").length, del = this.rows.filter((r) => r.kind === "-").length;
+    const { added: add, deleted: del } = this;
     const what = this.item.area === "commit" ? `Commit ${this.item.short} · ${this.item.author} · ${this.item.when}`
       : this.item.area === "stash" ? `Stash ${this.item.ref}` : "Working tree and index against HEAD";
     return v_flex().flex_none().border_b(1).border_color(t.border)

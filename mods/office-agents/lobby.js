@@ -13,7 +13,8 @@ export const LOBBY_MOD = "office-lobby";
 export function lobbyTabs(panes) {
   const lobby = new Set(), other = new Set();
   for (const p of panes ?? []) (p.mod === LOBBY_MOD ? lobby : other).add(p.tab);
-  return new Set([...lobby].filter((tab) => !other.has(tab)));
+  for (const tab of lobby) if (other.has(tab)) lobby.delete(tab);
+  return lobby;
 }
 
 // What keeps every room's lobby right, from spaces() and lobbyTabs():
@@ -25,14 +26,17 @@ export function lobbyPlan(spaces, lobbies) {
   const add = [], close = [], settle = [], leave = [];
   for (const s of spaces ?? []) {
     const tabs = s.tabs ?? [];
-    const mine = tabs.filter((c) => lobbies.has(c.id));
-    const others = tabs.filter((c) => !lobbies.has(c.id));
-    if (!mine.length) {
+    let keep = null;
+    const others = [];
+    for (const c of tabs) {
+      if (!lobbies.has(c.id)) others.push(c);
+      else if (!keep) keep = c;
+      else close.push(c.id);
+    }
+    if (!keep) {
       if (others.length) add.push(s.id);
       continue;
     }
-    const [keep, ...extra] = mine;
-    for (const c of extra) close.push(c.id);
     if (!others.length) continue;
     if (keep.active) {
       if (s.active) {

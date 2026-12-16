@@ -8,7 +8,7 @@
 import { View, div, image, svg } from "gpui-kit";
 import { h_flex, v_flex } from "gpui-base";
 import { theme, shared, setShared } from "herdr";
-import { card, ink } from "./card.js";
+import { card } from "./card.js";
 
 const METER_W = 168;
 // The refresh button asks the sidebar's collector for a run now, quota caches skipped
@@ -17,15 +17,12 @@ const ASK = "office.usageRefresh";
 const DONE = "office.usageRefreshed";
 const GIVE_UP = 60000;
 const p = (n) => String(n).padStart(2, "0");
-const clock = (iso) => {
-  const d = new Date(iso);
-  if (!iso || Number.isNaN(d.getTime())) return "";
-  return `${p(d.getHours())}:${p(d.getMinutes())}`;
-};
+const clock = (d) => Number.isNaN(d.getTime()) ? "" : `${p(d.getHours())}:${p(d.getMinutes())}`;
 const resetText = (iso) => {
-  const when = clock(iso);
-  if (!when) return "";
+  if (!iso) return "";
   const d = new Date(iso);
+  const when = clock(d);
+  if (!when) return "";
   const now = new Date();
   if (d.toDateString() === now.toDateString()) return `resets ${when}`;
   // Within the week a weekday reads best; a monthly window's reset needs its date.
@@ -65,7 +62,7 @@ export default class OfficeUsage extends View {
         .child(it.account.email ? `${it.account.name ? `${it.account.name} · ` : ""}${it.account.email}` : it.account.provider ? `via ${it.account.provider}` : "")))
       .when(Boolean(q?.plan), (el) => el.child(div().text_size(10).text_color(t.dim).child(q.plan)))
       .child(div().flex_1())
-      .when(Boolean(q?.asOf), (el) => el.child(div().text_size(9).text_color(t.dim).child(`as of ${clock(q.asOf)}`)));
+      .when(Boolean(q?.asOf), (el) => el.child(div().text_size(9).text_color(t.dim).child(`as of ${clock(new Date(q.asOf))}`)));
 
     if (!q || !q.windows.length) {
       return v_flex().flex_none().border_b(1).border_color(t.border)
@@ -134,7 +131,7 @@ export default class OfficeUsage extends View {
     return v_flex().size_full().p(8).gap(6).rounded(10).overflow_hidden()
       .bg(t.popover ?? t.chrome ?? t.background).border(1).border_color(t.border)
       .child(h_flex().flex_none().px(2).items_center()
-        .child(div().flex_1().text_size(11).font_bold().text_color(ink().text).child("USAGE & QUOTA"))
+        .child(div().flex_1().text_size(11).font_bold().text_color(t.foreground).child("USAGE & QUOTA"))
         .child(this.refreshButton(t)))
       .child(card("usage-quota", "TIGHTEST LIMIT FIRST", body));
   }

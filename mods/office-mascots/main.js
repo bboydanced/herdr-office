@@ -104,10 +104,8 @@ const normalizeRoster = (raw, active = []) => {
   }
   return out;
 };
-const rosterFor = (spot) => {
-  const roster = normalizeRoster(readShared(ROSTER, DEFAULT_ROSTER), readShared(ACTIVE_SPOTS, []));
-  return M.KINDS.filter((kind) => roster[kind] === spot);
-};
+const currentRoster = (active = readShared(ACTIVE_SPOTS, [])) => normalizeRoster(readShared(ROSTER, DEFAULT_ROSTER), active);
+const rosterFor = (spot, roster = currentRoster()) => M.KINDS.filter((kind) => roster[kind] === spot);
 // The mascots' pipe network: the pane is the hub, the sidebar lists and the
 // right panel each hang off it, so a mascot reaches any other side in two hops.
 const LINKS = { pane: ["agents", "panel"], agents: ["pane"], panel: ["pane"] };
@@ -432,8 +430,9 @@ export default class Mascots extends View {
       this.s.rightPipe = right;
       changed = true;
     }
-    const residents = right ? rosterFor("panel").length : 0;
-    const paneResidents = right ? rosterFor("pane").length : 0;
+    const roster = right ? currentRoster(active) : undefined;
+    const residents = right ? rosterFor("panel", roster).length : 0;
+    const paneResidents = right ? rosterFor("pane", roster).length : 0;
     const needsMascot = right && paneResidents >= 2 && residents < (paneResidents + residents >= 3 ? 2 : 1);
     if (needsMascot && !this.s.fillPanel) this.s.crossWarpAt = Math.min(this.s.crossWarpAt, now + 600);
     this.s.fillPanel = needsMascot;
@@ -451,7 +450,9 @@ export default class Mascots extends View {
       // are gone; normalizeRoster hands them to a spot still open.
       for (const p of prev) if (!peers.includes(p) && readShared(TRANSIT(p), []).length) setShared(TRANSIT(p), "[]");
       // Self-heal: ensure every mascot assigned to this spot in ROSTER is present here.
-      const missing = rosterFor(this.spot).filter((kind) => !this.s.list.some((m) => m.kind === kind));
+      // Arrivals may have changed the shared roster since the resident count.
+      const owned = rosterFor(this.spot, mine.length || !roster ? currentRoster(active) : roster);
+      const missing = owned.filter((kind) => !this.s.list.some((m) => m.kind === kind));
       if (missing.length && M.reclaimMascots(this.s, missing, now, Math.random)) changed = true;
     }
     const summon = readShared(SUMMON, null);

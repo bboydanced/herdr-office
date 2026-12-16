@@ -22,13 +22,22 @@ export default class Lobby extends View {
     const p = props() ?? {};
     const sp = spaces();
     const pane = p.pane ? panes().find((x) => x.pane === p.pane) : null;
-    return (pane && sp.find((s) => (s.tabs ?? []).some((c) => c.id === pane.tab))) || sp.find((s) => s.id === p.space) || null;
+    let fallback = null;
+    for (const s of sp) {
+      if (s.id === p.space) {
+        if (!pane) return s;
+        fallback ??= s;
+      }
+      if (pane && s.tabs?.some((c) => c.id === pane.tab)) return s;
+    }
+    return fallback;
   }
 
   short(path, machine) {
+    if (!path || machine) return path || "";
     let h = null;
-    try { h = machine ? null : home(); } catch {}
-    return path && h && (path === h || path.startsWith(`${h}/`)) ? `~${path.slice(h.length)}` : path || "";
+    try { h = home(); } catch {}
+    return h && (path === h || path.startsWith(`${h}/`)) ? `~${path.slice(h.length)}` : path || "";
   }
 
   // A button as a lit neon sign: a dark board, its tube and its words in `color`.

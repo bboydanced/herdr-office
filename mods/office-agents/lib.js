@@ -90,13 +90,17 @@ export function tabDesks(spaces, panes, agents) {
   const extra = new Map();
   for (const a of agents ?? []) {
     if (a.pane && paneIds.has(a.pane)) byPane.set(a.pane, a);
-    else extra.set(a.tab, [...(extra.get(a.tab) ?? []), a]);
+    else {
+      if (!extra.has(a.tab)) extra.set(a.tab, []);
+      extra.get(a.tab).push(a);
+    }
   }
   const out = new Map();
   for (const p of panes ?? []) {
     // A mod's pane (git-changes' diff, a commit view) is a view, not a desk.
     if (p.mod || p.terminal === null) continue;
-    out.set(p.tab, [...(out.get(p.tab) ?? []), { pane: p, agent: byPane.get(p.pane) ?? null }]);
+    if (!out.has(p.tab)) out.set(p.tab, []);
+    out.get(p.tab).push({ pane: p, agent: byPane.get(p.pane) ?? null });
   }
   for (const [tab, list] of extra) out.set(tab, [...(out.get(tab) ?? []), ...list.map((agent) => ({ pane: null, agent }))]);
   return out;
@@ -105,8 +109,7 @@ export function tabDesks(spaces, panes, agents) {
 // Every agent's role, by address. A tab's first agent keeps the tab's role (the
 // role jobs.json gives its name); the others get roles of their own, so a tab's
 // agents don't share a face while roles last.
-export function deskJobs(spaces, panes, agents, jobs) {
-  const desks = tabDesks(spaces, panes, agents);
+export function deskJobs(spaces, panes, agents, jobs, desks = tabDesks(spaces, panes, agents)) {
   const seated = [];
   for (const s of spaces ?? []) {
     for (const tab of s.tabs ?? []) {
@@ -127,8 +130,7 @@ export function deskColumns(n) {
 // The office plan: a rug per space in the Spaces list's order, a cubicle per tab,
 // its desks from tabDesks. Put-away tabs stay out unless someone in them needs
 // you; empty cubicles and rugs go.
-export function officePlan(spaces, panes, agents) {
-  const desks = tabDesks(spaces, panes, agents);
+export function officePlan(spaces, panes, agents, desks = tabDesks(spaces, panes, agents)) {
   return (spaces ?? [])
     .map((space) => ({
       space,

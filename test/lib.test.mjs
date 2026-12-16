@@ -170,6 +170,14 @@ ok(readFileSync(new URL("../mods/office-spaces/worktrees.js", import.meta.url), 
   ]);
   ok(br.join() === "office/x,office/y", "branchesOf: each once, in pane order, only its own terminals");
   ok(Wt.branchesOf(null, null).length === 0, "branchesOf: nothing, none");
+  const rooms = [{ id: "a", tabs: [{ id: 1 }, { id: 2 }] }, { id: "b", tabs: [{ id: 3 }] }, { id: "c" }];
+  const byRoom = Wt.branchesBySpace(rooms, [
+    { tab: 2, terminal: "p2", branch: "dev" }, { tab: 3, terminal: "p3", branch: "main" },
+    { tab: 1, terminal: "p1", branch: "main" }, { tab: 2, terminal: "p4", branch: "dev" },
+    { tab: 3, mod: "view", branch: "ignored" }, { tab: 4, terminal: "p5", branch: "outside" },
+  ]);
+  ok(byRoom.get("a").join() === "dev,main" && byRoom.get("b").join() === "main" && byRoom.get("c").length === 0,
+    "branchesBySpace: pane order across tabs, isolated rooms, no duplicates or mod panes");
   const R = (id) => ({ space: { id } });
   const nested = Wt.nestRows([R("a"), R("b"), R("c"), R("d")], { b: "a", d: "a", c: "zz" });
   ok(nested.map((r) => `${r.space.id}:${r.kids.map((k) => k.space.id).join("+")}`).join() === "a:b+d,c:", "nestRows: worktrees under their room, an absent room leaves it on its own");

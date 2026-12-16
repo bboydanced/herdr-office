@@ -59,7 +59,7 @@ const GLYPHS = {
 const glyphW = (ch) => GLYPHS[ch]?.[0].length ?? 2;
 const caps = (text) => [...String(text).toUpperCase()];
 // How wide `text` is in tube cells, a cell between glyphs.
-const textW = (text) => caps(text).reduce((s, ch) => s + glyphW(ch) + 1, 0) - 1;
+const textW = (letters) => letters.reduce((s, ch) => s + glyphW(ch) + 1, 0) - 1;
 // A glyph's tubes: runs along its rows, merged down them where they line up.
 function runsOf(rows) {
   const runs = [];
@@ -75,6 +75,14 @@ function runsOf(rows) {
     }
   });
   return runs;
+}
+// Cache geometry only, never UI elements. The glyph alphabet bounds the cache.
+const tubeRuns = new Map();
+function glyphRuns(ch) {
+  const rows = GLYPHS[ch];
+  if (!rows) return [];
+  if (!tubeRuns.has(ch)) tubeRuns.set(ch, runsOf(rows));
+  return tubeRuns.get(ch);
 }
 // Blocks on a grid of `u` points a cell, every edge on a whole point (as figure.js's grid).
 function blocks(u) {
@@ -126,7 +134,8 @@ export function neonBoard(u, id, x, y, text, { unit = 1, color = NEON, pad = 1, 
   const c = neonColor(color);
   // Lit, a white-hot core; off, the bare tube.
   const ink = lit ? whiter(c, 0.22) : `${c}b3`;
-  const tw = textW(text) * unit;
+  const letters = caps(text);
+  const tw = textW(letters) * unit;
   const w = tw + 2 * pad * unit, h = (6 + 2 * padY) * unit;
   const tx = x + pad * unit, ty = y + padY * unit;
   const ms = pace(`${id}${text}`);
@@ -134,9 +143,9 @@ export function neonBoard(u, id, x, y, text, { unit = 1, color = NEON, pad = 1, 
   const box = (bx, by, bw, bh) => r(bx, by, bw, bh, "#00000000");
   const glyphs = [];
   let at = 0;
-  caps(text).forEach((ch, i) => {
+  letters.forEach((ch, i) => {
     const gw = glyphW(ch) * unit;
-    const tubes = (ox) => runsOf(GLYPHS[ch] ?? []).map(([rx, ry, rw, rh]) => r(ox + rx * unit, ry * unit, rw * unit, rh * unit, ink, unit * 0.3));
+    const tubes = (ox) => glyphRuns(ch).map(([rx, ry, rw, rh]) => r(ox + rx * unit, ry * unit, rw * unit, rh * unit, ink, unit * 0.3));
     if (lit && i === flicker) {
       // Off for a moment now and then (a slow dip that drops fast), humming as it comes back.
       const hum = loop(box(0, 0, gw, 6 * unit).children(tubes(0)), "hum", 1, 0.75, 180, "linear");
@@ -156,7 +165,7 @@ export function neonBoard(u, id, x, y, text, { unit = 1, color = NEON, pad = 1, 
 
 // A neon sign on its own, `u` points a tube cell: { w, h } in points, then the
 // element (`opts` as neonBoard's: `lit`, `flicker`…).
-export const signSize = (text, u = 2) => ({ w: (textW(text) + 2) * u, h: 8 * u });
+export const signSize = (text, u = 2) => ({ w: (textW(caps(text)) + 2) * u, h: 8 * u });
 export function neonSign(id, text, color = NEON, u = 2, opts = {}) {
   const sign = neonBoard(u, id, 0, 0, text, { ...opts, color });
   return div().relative().w(sign.w * u).h(sign.h * u).flex_none().children(sign.parts);
