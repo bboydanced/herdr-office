@@ -1,7 +1,8 @@
 // The mascots under the Office's desk window terminal (mods/office-mascots):
 // a crab (Claude), a cat (Gemini), a robot (Codex), a whale (DeepSeek), a
 // white llama (local LLM), a red octopus (MiniMax Code), Jolly (Muse), a
-// moon ghost (Kiro) and a lobster (OpenClaw). tools/build-mascots.mjs plays each
+// moon ghost (Kiro), a lobster (OpenClaw) and a black-and-violet cat (GitHub Copilot).
+// tools/build-mascots.mjs plays each
 // clip into an animated WebP. After obsidian-prism's "All Four" companions
 // (github.com/RMvdesi/obsidian-prism, GPL-3.0): the idea and the reactions
 // only, none of its code or art is copied.
@@ -396,6 +397,49 @@ export const SPECIES = {
     eyes: { x: [4, 9], y: 4 }, squash: 8,
     idle: { len: 48, blink: [18, 19], flourish: [30, 31, 34, 35] },
   },
+  copilot: {
+    label: "GitHub Copilot",
+    // Black plum cap, cream cheeks, violet eyes and one curled tail.
+    pal: { "#": "#2c1e3d", o: "#281732", s: "#1f162b", h: "#7753a8", l: "#b68be9",
+      i: "#9d6bc8", p: "#f1a4ad", f: "#fff0df", w: "#fff9ef", u: "#e5bdbf",
+      v: "#5d3b83", q: "#d5a9ff", t: "#9867cd" },
+    tiles: { e: ".lhl", j: "l.lh", L: "fooW", l: "oofi", H: "fofo", B: "ofof", D: "ofWo", d: "ooif",
+      r: "###f", k: "##f#", n: "##ww", M: "#fff", N: "f#ff", C: "pp#f", K: "ppf#",
+      x: "foff", y: "offf", U: "offo", V: "foof", g: "uuss", S: "ff#u", T: "ffu#",
+      a: "hh#v", b: "#vss", z: ".tsh", t: "thvs" },
+    body: [
+      "..e......j....",
+      ".ah#....#ha...",
+      ".a#rnnnnk#a...",
+      ".hMffffffNh...",
+      ".hffffffffh..z",
+      ".vCffxyffKs..t",
+      "..sSffffTs..t.",
+      "...b#gg#vbtt..",
+    ],
+    variants: {
+      flourish: [null, null, null, null, ".hffffffffh...", ".vCffxyffKs..z", "..sSffffTs..tz", "...b#gg#vbtt.."],
+      highfive: [null, ".ah#....#ha.q.", ".a#rnnnnk#a.q.", ".hMffffffNhqqq",
+        ".hffffffffh.vq", ".vCffxyffKsvv.", "..sSffffTsvs..", "...b#gg#vb...."],
+    },
+    faceRows: 3,
+    face(body, x, y, o) {
+      if (!o.eyes || o.eyes === "open") stamp(body, ["LB..HD", "lB..Hd"], x, y);
+      if (o.mouth) stamp(body, [o.mouth === "o" ? "oo" : "UV"], x + 2, y + 2);
+      // Keep the curl attached when the last body row is removed.
+      if (o.squash) body[y + 3].splice(10, 2, "t", "t");
+      // The head tilts a cell; keep the end of the tail in frame.
+      if (o.tilt) for (const row of [y + 1, y + 2]) body[row][12] = body[row][13];
+    },
+    legs: {
+      stand: ["...a#..#a.....", "...bz..zb....."],
+      a: ["..a#...#a.....", "..bz....zb...."],
+      b: ["...a#...#a....", "..bz....zb...."],
+      dangle: ["....v..v......", "....b..b......"],
+    },
+    eyes: { x: [3, 8], y: 3 }, squash: 7,
+    idle: { len: 40, blink: [21, 22], flourish: [31, 32, 33] },
+  },
 };
 
 // ---- drawing ----
@@ -491,6 +535,13 @@ const SPECIAL = {
     variant: "flourish", eyes: t < 3 ? "closed" : "happy", mouth: "smile",
     fx: t >= 3 && t < 6 ? (g) => g.forEach((row) => row.fill(".")) : undefined,
     sym: t >= 3 && t < 9 ? twinkle(t, 2) : undefined,
+  })),
+  copilot: () => range(9).map((t) => ({
+    squash: t < 2, dy: [0, 0, 1, 2, 2, 1, 1, 0, 0][t],
+    eyes: t < 2 ? "closed" : t === 6 ? "happy" : "open",
+    mouth: t < 7 && t >= 2 ? "smile" : undefined,
+    variant: t >= 2 && t <= 6 ? "highfive" : undefined,
+    sym: t >= 3 && t <= 5 ? twinkle(t, 0) : undefined,
   })),
   openclaw: () => range(12).map((t) => ({
     squash: t < 2, dy: t >= 2 && t < 8 ? 1 : 0, eyes: t < 2 ? "closed" : "happy",

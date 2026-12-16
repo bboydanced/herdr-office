@@ -1,6 +1,6 @@
 // The mascots: a crab (Claude), a cat (Gemini), a robot (Codex), a whale
 // (DeepSeek), a white llama (local LLM), a red octopus (MiniMax Code) Jolly (Muse),
-// a moon ghost (Kiro) and a lobster (OpenClaw):
+// a moon ghost (Kiro), a lobster (OpenClaw) and a black cat (GitHub Copilot):
 // on a strip under the terminal of the Office's desk window (office-agents puts
 // this mod there), and in frameless windows over the bottom right of the tab's
 // panes and of the sidebar's Office Agent list, which the copy the Office
@@ -30,6 +30,7 @@ const DIR = "mods/office-mascots/art";
 const MASCOT_NAMES = {
   crab: "Claude", cat: "Gemini", dragon: "Codex", whale: "DeepSeek",
   llama: "Llama", minimax: "MiniMax", muse: "Jolly", kiro: "Kiro", openclaw: "OpenClaw",
+  copilot: "GitHub Copilot",
 };
 const ICONS = "mods/office-mascots/icons";
 const MUSHROOM_FX = /** @type {const} */ ({
@@ -96,7 +97,7 @@ const TRANSIT = (spot) => `office-mascots.transit.${spot}`;
 const SUMMON = "office-mascots.summon";
 const DEFAULT_ROSTER = {
   crab: "agents", cat: "agents", dragon: "pane", whale: "pane", llama: "agents",
-  minimax: "pane", muse: "agents", kiro: "pane", openclaw: "pane",
+  minimax: "pane", muse: "agents", kiro: "pane", openclaw: "pane", copilot: "agents",
 };
 const readShared = (key, fallback) => { try { return JSON.parse(shared(key) ?? "null") ?? fallback; } catch { return fallback; } };
 const normalizeRoster = (raw, active = []) => {
