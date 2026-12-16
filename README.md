@@ -383,9 +383,10 @@ for an answer refuses them. Drag the window by its header. It closes by itself
 when the terminal ends, and on a layout switch.
 
 Under the terminal, by the prompt, live **nine mascots** (`mods/office-mascots`),
-each in its model's colours: a crab (Claude), a cat (Gemini), a robot (Codex),
-a whale (DeepSeek), a white llama (local LLM), a red octopus (MiniMax Code), Jolly (Muse),
-a moon ghost (Kiro) and a lobster (OpenClaw), in pixel art. The first
+each in its model's colours: Claude (crab), Gemini (cat), Codex (robot),
+DeepSeek (whale), a white llama (local LLM), MiniMax (pink-red octopus), Jolly
+(Muse), Kiro (moon ghost) and OpenClaw (red lobster), in pixel art.
+Hover to see their names. The first
 click on an awake mascot standing alone plays its **signature trick**, with a
 coloured icon and name above it. If another mascot is nearby and free, it can
 react. These tricks also rotate on their own in the background:
@@ -406,7 +407,9 @@ and those on it come along, drop it beside another and that one jumps aside.
 Left alone they stroll, show off and nap now and then (a tower stays awake),
 and a poke wakes a sleeper grumpy. Their clips are animated WebP that Herdr
 plays itself (`tools/build-mascots.mjs` draws them from `tools/mascot-art.mjs`),
-so the mod redraws only when something happens. Six more stand over the
+so the mod redraws only when something happens. A hidden stage skips ambient
+starts but can finish animations already in flight. The initial warmup only
+loads common clips for visible mascots on that stage. Six more stand over the
 bottom right of the tab's terminals, walking and hopping back and forth on
 an empty strip. Icons above their heads show what they're doing; hover over
 one to see its name and status. Now and then two chase each other and spar
@@ -452,6 +455,9 @@ Tia Hextech remains a moving amber ray (Viktor E). The icon appears
 above the mascot as soon as it gains a charge. After a short pause the mascot
 casts at an available companion; most projectiles can be launched from up to
 340 points away, and the three Boss spells leave extra space when there is room.
+Tidal Wave and Dark Spheres use still sprites during their fading tails. Their
+flight, impacts, and fade durations stay the same.
+
 The lantern arcs to a companion and pauses. The companion takes it on its own,
 or you can click to pull it back early. A blocked return path cancels the ride.
 A solo mascot holds its charge until it meets a companion or the growth wears

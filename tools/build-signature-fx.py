@@ -83,6 +83,9 @@ def build():
         sides={'-r':seq,'-l':[ImageOps.mirror(im) for im in seq]} if name in ('jet','tidal') else {'':seq}
         for side, ims in sides.items():
             ims[0].save(ART/f'signature-{name}{side}.webp',save_all=True,append_images=ims[1:],lossless=True,method=2,duration=55 if name=='lux' else 75,loop=1 if name=='lux' else 0)
+            if name in ('tidal', 'sphere'):
+                # Fade the same artwork without keeping an animated image alive.
+                ims[0].save(ART/f'signature-{name}{side}-still.png', optimize=True)
     labels=['Tidal Wave','Rocket Grab','Magic Gate','Soul Lantern','Dark Sphere','Charm','Polymorph','Final Spark']
     for i in range(8):
         im=Image.new('RGBA',(608,212),'#242033'); d=ImageDraw.Draw(im)

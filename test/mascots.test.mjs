@@ -981,5 +981,63 @@ const onePair = (rand) => M.stage(760, T0, rand, M.STAGE_H, ["crab", "cat"]);
   ok(M.nextAt(emptyPane) === Infinity, "auto cross-warp: empty stage omits crossWarpAt from nextAt");
 }
 
+// Display labels change, but kind keys in saved rosters and paths remain stable.
+for (const [kind, label] of Object.entries({ crab: "Claude", cat: "Gemini", dragon: "Codex", whale: "DeepSeek" })) {
+  ok(M.KINDS.includes(kind) && SPECIES[kind]?.label === label, `${kind}: stable kind and new display name`);
+}
+
+// Hidden stages finish in-flight work without waking for ambient starts.
+{
+  const rand = seq(0.5);
+  const pane = M.stage(760, T0, rand, M.STAGE_H, ["dragon"]);
+  pane.spot = "pane";
+  pane.patrol = pane.panePipe = pane.combat = true;
+  pane.peerSpot = "agents";
+  pane.crossWarpAt = pane.bossAt = pane.nextEncounterAt = pane.fieldMushroomAt = T0 - 1;
+  ok(M.nextAt(pane, T0, false) === Infinity, "hidden pane: overdue ambient work leaves no scheduled deadline");
+  ok(!M.tick(pane, T0, rand, false) && !pane.list[0].hop, "hidden pane: ambient actions do not start");
+  ok(M.nextAt(pane, T0) <= T0, "visible pane: ambient actions are due again");
+
+  pane.crossWarpAt = pane.bossAt = pane.nextEncounterAt = pane.encounterAt = pane.fieldMushroomAt = Infinity;
+  M.tick(pane, T0, rand, true);
+  const dragon = pane.list[0];
+  ok(dragon.hop === "to", "revealed pane: the patrol starts again");
+  let now = T0;
+  for (const phase of ["rise", "fall", null]) {
+    const at = M.nextAt(pane, now, false);
+    ok(at === dragon.hopAt, "hidden pane: preserve the in-flight hop deadline");
+    M.tick(pane, now = at, rand, false);
+    ok(dragon.hop === phase, "hidden pane: hop progresses through landing");
+  }
+  ok(M.nextAt(pane, now, false) === Infinity, "hidden pane: no follow-up timer after landing");
+
+  ok(M.sendToSpot(pane, "agents", P.SIDEBAR_PORTAL_PORT, now, rand), "pane: portal transfer starts");
+  M.setTaskMarch(pane, { id: "raid", to: "panel", x: 500 }, now, rand);
+  for (let i = 0; dragon.warp && i < 8; i++) {
+    const at = M.nextAt(pane, now, false);
+    ok(at === dragon.warp.at, "hidden pane: preserve in-flight transfer deadline");
+    M.tick(pane, now = at, rand, false);
+  }
+  const departures = M.drainDepartures(pane);
+  ok(departures.length === 1 && departures[0].toSpot === "agents", "hidden pane: transfer reaches original destination");
+
+  const garden = M.stage(260, T0, rand, P.FIELD_H, ["crab"]);
+  garden.bounce = garden.warpPipes = true;
+  M.openGarden(garden, T0);
+  garden.warpAt = garden.garden.next = T0 - 1;
+  garden.garden.crateAt = T0 + 100;
+  garden.garden.mushroomAt = T0 + 200;
+  ok(M.nextAt(garden, T0, false) === T0 + 100, "hidden garden: crate cooldown finishes");
+  M.tick(garden, T0 + 100, rand, false);
+  ok(M.nextAt(garden, T0, false) === T0 + 200, "hidden garden: planted mushroom sprouts");
+  M.tick(garden, T0 + 200, rand, false);
+  ok(garden.garden.mushroomAt === -1 && M.nextAt(garden, T0, false) === Infinity,
+    "hidden garden: ready mushroom does not keep polling");
+}
+
+ok(SPECIES.openclaw.pal["#"] === "#ff4d4d" && SPECIES.openclaw.pal.k === "#991b1b"
+  && SPECIES.openclaw.pal.c === "#00e5cc" && M.SIGNATURES.openclaw.color === SPECIES.openclaw.pal["#"],
+  "OpenClaw keeps the official red, maroon, and teal accents");
+
 console.log(`mascots: ${pass} passed, ${fail} failed`);
 process.exit(fail ? 1 : 0);
