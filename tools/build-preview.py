@@ -3,6 +3,7 @@
 reviewed without Herdr. Not part of the mods - nothing reads this file.
 
     python3 tools/build-preview.py     # writes preview.png and layouts/office.png
+    python3 tools/build-preview.py --boss-review  # writes art-preview/boss-composer.png
 
 The mock follows layouts/office.json and the sizes the mods ask for: a 300 px
 sidebar (54 brand, Spaces, the Office Agent list, 69 footer), 58 px tab bar,
@@ -14,7 +15,7 @@ around them follows main.js. Spaces are rooms (a door with its number in
 neon, its lamp, sticky notes, faces), a group a band in a cyan tube; Office
 Agent is one row per agent under the sidebar's wall. In the panel's office:
 the header with the filters; the boss's office with its neon pickers, its
-flow and its PLAN board, the goal box and Tell; a Needs you card; the floor,
+flow and its PLAN board, and the request composer; a Needs you card; the floor,
 the group band and each space a rug (its number in neon), each tab a cubicle,
 each pane a desk; and the inspector bar on the picked staff member. A tab
 with a `tree` shows its split; others, rows. The panel reserves 92 px at the
@@ -738,21 +739,65 @@ def draw_boss(p, d, by, pw) -> int:
     flow(p, d, left, y, 1, "Hired 2 agents · 2 at work")
     y += 22 + 6
     y += plan_board(p, d, left, y, pw - 12 - left) + 6
-    # On the floor: what it says, the goal box and Tell.
+    # What the lead says, then a full-width editor and a fixed action row.
     y += 4
     d.text((left, y + 1), fit(d, "Hired frontend-nav and design-login", font(11.5), pw - left - 12), font=font(11.5), fill=hexa("foreground"))
     y += 18 + 6
-    tell = "Tell ⏎"
-    aw = round(d.textlength(tell, font=font(12, bold=True))) + 24
-    gx1 = pw - 12 - aw - 6
-    rfill(p, [left, y, gx1, y + 27], hexa(BOARD, 0xE6), R_CONTROL)
-    tube(p, [left, y, gx1, y + 27], GROUP_NEON, R_CONTROL, 0x66)
-    d.text((left + 9, y + 6), fit(d, "What should the team do? Type or paste a spec · Ctrl+Enter", font(12), gx1 - left - 16),
-           font=font(12), fill=hexa("dim"))
-    d.text((left + 2, y + 31), fit(d, "On: add Google login and a test", font(10), gx1 - left), font=font(10), fill=hexa("#a9b8c6"))
-    board(p, [pw - 12 - aw, y, pw - 12, y + 27], C["accent"], R_CONTROL, alpha=0xFF, glow=0x2E)
-    d.text((pw - 12 - aw + 12, y + 6), tell, font=font(12, bold=True), fill=lift("accent") + (255,))
-    return y + 27 + 2 + 13 + 10 - by
+    return draw_boss_composer(p, d, left, y, pw - 12, pw, hire=False) + 10 - by
+
+
+def draw_boss_composer(p, d, x, y, end, panel_w, *, hire):
+    rfill(p, [x, y, end, y + 46], hexa(BOARD, 0xF2), R_CONTROL)
+    rline(p, [x, y, end, y + 46], hexa(GROUP_NEON, 0x99), R_CONTROL)
+    if hire:
+        for i, line in enumerate(("Add login with GitHub.", "Test rejected sign-in.")):
+            d.text((x + 9, y + 6 + i * 17), fit(d, line, font(13), end - x - 18),
+                   font=font(13), fill=hexa("foreground"))
+    else:
+        d.text((x + 9, y + 6), "What should the team do?", font=font(13), fill=hexa("dim"))
+    fy = y + 52
+    label = "Hire Boss" if hire else "Send"
+    aw = round(d.textlength(label, font=font(12, bold=True))) + 24
+    hint = "Ctrl+Enter" if panel_w < 480 else "Enter: new line · Ctrl+Enter: send"
+    template_w = 65 if not hire and panel_w >= 352 else 0
+    d.text((x, fy + 7), fit(d, hint, font(10), end - aw - x - template_w - 8), font=font(10), fill=hexa(NIGHT_TEXT))
+    if template_w:
+        tx1 = end - aw - 6
+        tx0 = tx1 - template_w + 6
+        rfill(p, [tx0, fy + 3, tx1, fy + 25], hexa(BOARD, 0xE6), R_CONTROL)
+        d.text((tx0 + 8, fy + 6), "Template", font=font(11), fill=hexa("accent"))
+    rfill(p, [end - aw, fy, end, fy + 28], hexa("accent"), R_CONTROL)
+    d.text((end - aw + 12, fy + 6), label, font=font(12, bold=True), fill=hexa("accent_foreground"))
+    if hire:
+        return fy + 28
+    d.text((x, fy + 32), fit(d, "On: add Google login and a test", font(10), end - x),
+           font=font(10), fill=hexa("#a9b8c6"))
+    return fy + 46
+
+
+def boss_review():
+    # Two mocked states using the real Office background and pixel Boss.
+    width, height = 640, 405
+    p = Image.new("RGBA", (width, height), hexa("canvas"))
+    d = ImageDraw.Draw(p, "RGBA")
+    for i, hire in enumerate((True, False)):
+        y = 9 if hire else 211
+        d.text((12, y), "First request · compact panel" if hire else "Existing Boss · full panel", font=font(14, bold=True),
+               fill=hexa("foreground"))
+        w, by = (390 if hire else 616), y + 24
+        rfill(p, [12, by, 12+w, by+164], hexa("#242738"), R_ROOM)
+        p.alpha_composite(part("boss-office").crop((0, 0, w, 136)), (12, by))
+        p.alpha_composite(part("boss-idle" if hire else "boss-working"), (24, by + 38))
+        d.text((100, by+8), "Space" if hire else "BOSS · web-app", font=font(11, bold=True), fill=hexa("foreground"))
+        if hire:
+            d.text((146, by+8), "web-app  ▾", font=font(11), fill=hexa(GROUP_NEON))
+            d.text((100, by+32), "Lead", font=font(11, bold=True), fill=hexa("foreground"))
+            d.text((146, by+32), "Codex  ▾", font=font(11), fill=hexa(GROUP_NEON))
+        else:
+            d.text((100, by+32), "Hired 2 agents · 2 at work", font=font(11), fill=hexa(NIGHT_TEXT))
+        draw_boss_composer(p, d, 100, by+53, w, w, hire=hire)
+    p.convert("RGB").save(os.path.join(ROOT, "art-preview/boss-composer.png"), optimize=True)
+    print("wrote art-preview/boss-composer.png")
 
 
 def draw_panel(im: Image.Image, box) -> None:
@@ -1079,4 +1124,7 @@ def main() -> None:
 
 
 if __name__ == "__main__":
-    main()
+    if "--boss-review" in sys.argv[1:]:
+        boss_review()
+    else:
+        main()

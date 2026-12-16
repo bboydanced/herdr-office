@@ -155,6 +155,7 @@ const COLLECTOR = `${appHome()}/mods/office-agents/usage-collect.mjs`;
 const readJson = (key, fallback) => { try { return JSON.parse(localStorage.getItem(key)) ?? fallback; } catch { return fallback; } };
 // The orchestrator picked by default, when it is installed.
 const DEFAULT_BOSS = "claude";
+const BOSS_TEMPLATE = "Goal:\nScope:\nDone when:";
 const BAND_FOLDED_H = 34;
 // The requests recently given, per space, so a request you sent is still there when
 // you come back (and a long spec can be pasted again): { [space id]: [request] }.
@@ -314,8 +315,14 @@ export default class Office extends View {
       this.known = {}; // machine ("" here) -> installed agents (knownAgents)
       this.loadingKnown = new Set();
       // Multi-line, so a pasted spec keeps its lines (hc send pastes it whole).
-      this.bossInput = TextareaState.new({ placeholder: "What should the team do? Type or paste a spec · Ctrl+Enter" });
-      this.bossInput.set_auto_grow(1, 6);
+      this.bossInput = TextareaState.new({ placeholder: "What should the team do?" });
+      this.bossInput.set_auto_grow(2, 6);
+      // Redraw the history hint only when the box becomes empty or stops being empty.
+      let empty = true;
+      this.bossInput.on("change", (_e, cx) => {
+        const next = !this.bossInput.value();
+        if (empty !== next) { empty = next; cx.notify(); }
+      });
       this.bossInput.on("submit", (e, cx) => { if (e?.secondary) this.assign(cx); });
       this.bossSay = null; // { key, seq, at, line }: the boss's latest line
       this.bossNote = null;
@@ -1257,13 +1264,25 @@ export default class Office extends View {
   // Worked out afresh rather than read from what was last shared, so a request never
   // goes to a boss that is gone and never hires a second one.
   assign(cx) {
-    const request = (this.bossInput?.value() ?? "").replace(/\r\n?/g, "\n").replace(/[ \t]+$/gm, "").replace(/\n{3,}/g, "\n\n").trim();
-    if (!request || this.bossBusy) return;
+    if (this.bossBusy) return;
+    const draft = this.bossInput.value();
+    const request = draft.replace(/\r\n?/g, "\n").replace(/[ \t]+$/gm, "").replace(/\n{3,}/g, "\n\n").trim();
+    if (!request || request === BOSS_TEMPLATE) {
+      this.bossInput.focus();
+      this.flash(request ? "Add a goal to the template first" : "Type or paste a request first", "muted", cx, "bossNote");
+      cx.notify();
+      return;
+    }
     const sp = spaces();
     const ps = panes();
     const list = agents();
     const room = this.room(sp);
     if (!room) return this.flash("Open a space first", "blocked", cx, "bossNote");
+    // You can start the next request while this one is on its way.
+    const sent = () => {
+      if (this.bossInput.value() === draft) this.bossInput.set_value("");
+      this.rememberRequest(room.id, request);
+    };
     const boss = findBosses({ spaces: sp, panes: ps, terminals: terminals() ?? [], agents: list, prev: this.bosses() })[room.id];
     if (boss) {
       if (list.find((a) => a.address === boss)?.status === "blocked") {
@@ -1274,12 +1293,12 @@ export default class Office extends View {
       const term = (terminals() ?? []).find((t) => t?.address === boss);
       const was = labelOf(term, "office.plan", 400);
       this.bossBusy = true;
+      cx.notify();
       cx.spawn(async (cx) => {
         try {
           const r = await hc(["send", boss, "--", request]);
           if (r.code === 0) {
-            this.bossInput.set_value("");
-            this.rememberRequest(room.id, request);
+            sent();
             this.markPlan(boss, was ? { plan: was, request: requestOf(term) } : null);
             this.flash("Sent to the boss", "done", cx, "bossNote");
             // A request from here starts the flow over: Plan, until the boss says otherwise.
@@ -1307,13 +1326,12 @@ export default class Office extends View {
     this.bossBusy = true;
     this.flash(`Hiring a boss (${pick.name})…`, "done", cx, "bossNote");
     cx.spawn(async (cx) => {
-      const hires = known.map((k) => k.run);
-      const { playbook, hire, templates } = await briefFiles(room.machine ?? null, [pick.run, ...hires], appHome(), { exec, readTextFile });
       // The request stays in the box until the tab is open.
       try {
+        const hires = known.map((k) => k.run);
+        const { playbook, hire, templates } = await briefFiles(room.machine ?? null, [pick.run, ...hires], appHome(), { exec, readTextFile });
         run("tab.new", { space: room.id, name: "Boss", argv: underHc(pick.run), task: bossBrief({ request, playbook, argv: pick.run, hires, templates, folder, space: room.name, hire, most: STAFF_CAP }) });
-        this.bossInput.set_value("");
-        this.rememberRequest(room.id, request);
+        sent();
       } catch (e) {
         this.flash(firstLine(String(e?.message ?? e)) || "Couldn't open the Boss tab", "blocked", cx, "bossNote");
       }
@@ -1568,10 +1586,53 @@ export default class Office extends View {
     return this.kudosFor === key && Boolean(this.fx.playing(KUDOS_FX));
   }
 
-  // The boss's office: its back wall with its nameplate (where the request goes)
-  // and what it does pinned on it, the boss standing on the left; on the floor
-  // what it says, then who leads a new team and the request itself. Folded: its
-  // face and its line. `width`: the panel's, what shows of the room.
+  // Keep the editor on its own row: at the panel's minimum width (280), the
+  // agent picker and action together used to leave no space to type.
+  bossComposer(t, width, bossAddr, pick, request, remembered) {
+    const empty = !this.bossInput.value();
+    // Recheck the draft at click time: never overwrite typing between renders.
+    const fill = (text, cx) => {
+      if (!this.bossInput.value()) {
+        this.bossInput.set_value(text);
+        if (text === BOSS_TEMPLATE) this.bossInput.set_selected_range?.({ start: 5, end: 5 });
+      }
+      this.bossInput.focus();
+      cx.notify();
+    };
+    const shortcut = "Enter: new line · Ctrl+Enter: send";
+    const action = bossAddr ? "Send" : "Hire Boss";
+    const tip = bossAddr ? "Send to the current boss" : `Hire ${pick?.name ?? "an agent"} as the boss with this request`;
+    return v_flex().min_w(0).gap(6)
+      .child(div().id("boss-request").relative().min_h(46).px(9).py(5).rounded(R.control).bg(withAlpha(BOARD, "f2"))
+        .children(neonFrame("boss-request-neon", GROUP_NEON, R.control, { breathe: false, alpha: "99" }))
+        .cursor_text().on_click(() => this.bossInput.focus())
+        .child(Textarea.new(this.bossInput).w_full().text_size(13)))
+      .child(h_flex().gap(6).items_center()
+        .child(div().flex_1().min_w(0).truncate().text_size(10.5).text_color(NIGHT_TEXT)
+          .tooltip(shortcut).child(width < 480 ? "Ctrl+Enter" : shortcut))
+        .when(empty && !this.bossBusy && width >= 352, (el) => el.child(
+          this.small("boss-template", "Template", "Add a goal, scope and definition of done", t,
+            (_e, cx) => fill(BOSS_TEMPLATE, cx), t.accent)))
+        .child(div().id("boss-assign").h(28).px(12).flex().flex_none().items_center().rounded(R.control)
+          .text_size(12).font_bold().text_color(this.bossBusy ? NIGHT_TEXT : t.accent_foreground ?? BOARD)
+          .bg(this.bossBusy ? BOARD : t.accent)
+          .when(!this.bossBusy, (el) => el.cursor_pointer().hover((s) => s.bg(neonColor(t.accent)))
+            .tooltip(`${tip} (Ctrl+Enter)`).on_click((_e, cx) => this.assign(cx)))
+          .child(this.bossBusy ? (bossAddr ? "Sending…" : "Hiring…") : action)))
+      .when(empty && Boolean(request), (el) => el
+        .child(div().px(2).min_w(0).truncate().text_size(10).text_color("#a9b8c6")
+          .tooltip(`The request the boss works on: ${request}`).child(`On: ${request}`)))
+      .when(empty && !request && Boolean(remembered), (el) => el
+        .child(h_flex().px(2).gap(4).items_center()
+          .child(div().flex_1().min_w(0).truncate().text_size(10).text_color(t.muted).child(`Last: ${oneLine(remembered)}`))
+          .child(div().id("boss-request-again").flex_none().text_size(11).text_color(t.accent).cursor_pointer()
+            .tooltip("Put your last request back in the box")
+            .on_click((_e, cx) => { cx.stop_propagation(); fill(remembered, cx); })
+            .child("Use it"))));
+  }
+
+  // On the wall: where the request goes and who leads, or the live team's
+  // progress. On the floor: the boss's line and composer. Folded: face and line.
   /** @param {import("gpui-kit").Context} cx */
   bossBand(t, sp, list, team, width, cx) {
     this.boardNow = null;
@@ -1640,8 +1701,13 @@ export default class Office extends View {
     const roomName = (s) => div().min_w(0).truncate().child(s.name);
     // Where the request goes, on the boss's nameplate: BOSS and its status when the
     // space has one, else only the space. Open, every space, the ones with a boss marked.
-    const plate = bossAddr
-      ? [div().flex_none().font_bold().text_color(neonColor(NEON)).child("BOSS"), div().size(6).flex_none().rounded(3).bg(t[state] ?? t.dim), roomName(room)]
+    // Budget the room picker around the fold and Stop controls, even with a long name.
+    const available = width - 110; // panel insets, figure and right margin
+    const roomW = Math.min(240, available - 28 - (stopButton ? 82 : bossAddr ? 0 : 44));
+    const label = (text) => div().w(36).flex_none().text_size(11).font_semibold().text_color(NIGHT_TEXT).child(text);
+    const plate = !room ? [] : bossAddr
+      ? [...(roomW >= 130 ? [div().flex_none().font_bold().text_color(neonColor(NEON)).child("BOSS")] : []),
+        div().size(6).flex_none().rounded(3).bg(t[state] ?? t.dim), roomName(room)]
       : [swatch(room), roomName(room)];
     const rooms = room ? this.picker("room", t, plate, bossAddr ? "The space the request goes to, and its boss" : "The space the request goes to: no boss there yet",
       sp.map((s) => ({ key: s.id, on: s.id === room.id,
@@ -1649,16 +1715,16 @@ export default class Office extends View {
           div().flex_none().px(4).rounded(R.tag).text_size(9.5).font_bold()
             .when(Boolean(bosses[s.id]), (el) => el.border(1).border_color(withAlpha(neonColor(NEON), "99")).text_color(neonColor(NEON)))
             .when(!bosses[s.id], (el) => el.text_color(NIGHT_OFF)).child(bosses[s.id] ? "BOSS" : "no boss")] })),
-      (id) => { this.bossRoom = id; localStorage.setItem("office.bossRoom", id); }, { title: "SPACES", color: spaceColor(t, colors, room.id), maxW: 240 }) : null;
+      (id) => { this.bossRoom = id; localStorage.setItem("office.bossRoom", id); }, { title: "SPACES", color: spaceColor(t, colors, room.id), maxW: roomW }) : null;
     // Who leads a new team: only while the space has no boss.
-    const agentsPick = bossAddr ? null
+    const agentsPick = bossAddr || !room ? null
       : known === undefined ? div().flex_none().text_size(10.5).text_color(t.dim).child("Looking for agents…")
       : !known.length ? div().flex_none().text_size(10.5).text_color(t.blocked).child("No agent installed")
       : this.picker("agent", t, [programIcon(pick, t, 13), div().min_w(0).truncate().child(pick.name)], "The agent that leads the team (the orchestrator)",
         known.map((k) => ({ key: k.key, on: k.key === pick.key,
           label: [programIcon(k, t, 14), div().flex_1().min_w(0).truncate().child(k.name),
             ...(k.key === DEFAULT_BOSS ? [div().flex_none().text_size(10).text_color(t.dim).child("default")] : [])] })),
-        (key) => { this.bossPick = key; localStorage.setItem("office.bossAgent", key); }, { title: "ORCHESTRATOR", color: NEON, h: 28 });
+        (key) => { this.bossPick = key; localStorage.setItem("office.bossAgent", key); }, { title: "ORCHESTRATOR", color: NEON, maxW: Math.min(170, available - 44), h: 24 });
     const flow = bossAddr ? this.bossFlow(room.id) : null;
     const board = bossAddr ? this.board(t, bossAddr, room, list, team) : null;
     const left = 88;
@@ -1670,46 +1736,23 @@ export default class Office extends View {
         .child(bossFigure("boss-fig", pose, 64, 88, { hat: this.hat }))
         .children(boss?.pane ? this.fx.at(`pane:${boss.pane}`, { bottom: 4 }) : []))
       .child(v_flex().relative().pl(left).pr(12).pt(9).pb(10).gap(6)
-        // On the wall: whose office (the nameplate picks it), its team, how it works, and Stop.
         .child(h_flex().h(26).pr(28).gap(8).items_center().overflow_hidden()
+          .when(!rooms, (el) => el.child(div().text_size(11).text_color(NIGHT_TEXT).child("Open a space first")))
+          .when(Boolean(rooms) && !bossAddr, (el) => el.child(label("Space")))
           .when(Boolean(rooms), (el) => el.child(rooms))
-          .when(Boolean(crewText), (el) => el.child(div().flex_none().h(20).px(6).flex().items_center().rounded(R.control).bg(withAlpha(BOARD, "cc"))
-            .text_size(10.5).text_color(over ? t.blocked : NIGHT_TEXT).child(crewText)))
-          .child(div().flex_1())
+          .child(div().flex_1().min_w(0).overflow_hidden()
+            .when(Boolean(crewText), (el) => el.child(div().h(20).px(6).flex().items_center().rounded(R.control).bg(withAlpha(BOARD, "cc"))
+              .text_size(10.5).text_color(over ? t.blocked : NIGHT_TEXT).tooltip(crewText)
+              .child(div().min_w(0).truncate().child(crewText)))))
           .when(Boolean(stopButton), (el) => el.child(stopButton)))
-        .child(h_flex().h(22).items_center().overflow_hidden()
-          .when(Boolean(flow), (el) => el.child(this.flowNotes("band", flow, t))))
+        .when(Boolean(agentsPick), (el) => el.child(h_flex().h(24).gap(8).items_center()
+          .child(label("Lead")).child(agentsPick)))
+        .when(Boolean(flow), (el) => el.child(h_flex().h(22).items_center().overflow_hidden()
+          .child(this.flowNotes("band", flow, t))))
         .when(Boolean(board), (el) => el.child(board))
-        // On the floor: what it says, then the request.
-        .child(div().h(18).mt(4).min_w(0).truncate().text_size(11.5).text_color(lineColor).child(line))
-        .child(h_flex().gap(6).items_start()
-          .when(Boolean(agentsPick), (el) => el.child(agentsPick))
-          .child(v_flex().flex_1().min_w(120).gap(2)
-            .child(div().id("boss-request").relative().min_h(28).px(8).py(3).rounded(R.control).bg(withAlpha(BOARD, "e6"))
-              .children(neonFrame("boss-request-neon", GROUP_NEON, R.control, { breathe: false, alpha: "66" }))
-              .cursor_text().on_click(() => this.bossInput.focus())
-              .child(Textarea.new(this.bossInput).w_full().text_size(12)))
-            // The request it works on now (its office.request label); the box empty,
-            // your last request for this space waits here to be sent again.
-            .when(Boolean(request) && !(this.bossInput?.value() ?? "").trim(), (el) => el
-              .child(div().px(2).min_w(0).truncate().text_size(10).text_color("#a9b8c6")
-                .tooltip(`The request the boss works on: ${request}`).child(`On: ${request}`)))
-            .when(Boolean(remembered) && !request && !(this.bossInput?.value() ?? "").trim(), (el) => el
-              .child(h_flex().px(2).gap(4).items_center()
-                .child(div().flex_1().min_w(0).truncate().text_size(10).text_color(t.dim).child(`Last: ${oneLine(remembered)}`))
-                .child(div().id("boss-request-again").flex_none().text_size(10).text_color(t.accent).cursor_pointer()
-                  .tooltip("Put your last request back in the box")
-                  .on_click((_e, cx) => { this.bossInput?.set_value(remembered); cx.stop_propagation(); cx.notify(); })
-                  .child("Use it")))))
-          // Hire / Tell: a lit sign in the accent (amber), dim while it is busy.
-          .child(div().id("boss-assign").relative().h(28).px(12).flex().flex_none().items_center().rounded(R.control).bg(withAlpha(BOARD, "f2"))
-            .child(dropShadow(R.control))
-            .child(div().absolute().top(0).left(0).right(0).bottom(0).rounded(R.control).bg(withAlpha(neonColor(t.accent), this.bossBusy ? "0d" : "2e")))
-            .children(neonFrame("boss-assign-neon", t.accent, R.control, { breathe: false, alpha: this.bossBusy ? "59" : "ff" }))
-            .hover((s) => s.bg(NIGHT_HOVER))
-            .text_size(12).font_bold().text_color(this.bossBusy ? NIGHT_OFF : neonColor(t.accent)).cursor_pointer()
-            .tooltip(bossAddr ? "Send the request to the boss (Ctrl+Enter)" : `Hire ${pick?.name ?? "an agent"} as the boss with this request (Ctrl+Enter)`)
-            .on_click((_e, cx) => this.assign(cx)).child(bossAddr ? "Tell ⏎" : "Hire ⏎"))))
+        .when(Boolean(bossAddr || this.bossNote), (el) => el.child(div().h(18).mt(4).min_w(0).truncate()
+          .text_size(11.5).text_color(lineColor).tooltip(line).child(line)))
+        .child(this.bossComposer(t, width, bossAddr, pick, request, remembered)))
       .when(kudos, (el) => el.children(this.fx.at(KUDOS_FX, { x: BOSS_X + 52, top: BOSS_Y + 36, scale: 0.5 })));
   }
 

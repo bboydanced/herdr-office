@@ -618,12 +618,15 @@ Each space has its own, in a tab named `Boss`; the panel shows one, for the
 space picked in the first dropdown (the space you are in, until you pick
 another; the list marks the spaces that have a boss).
 
-- **The request box** (a dark board in a faint cyan tube) takes several lines and
-  grows to six as you type or paste (a spec, a list of steps); `Ctrl+Enter` or
-  the button (`Hire ⏎` / `Tell ⏎`, a lit amber neon sign, dim while busy)
-  sends it. Later requests
-  reach the boss as pasted, lines and all; the first one goes in the boss's
-  one-line brief, so its line breaks become spaces.
+- **The request box** gives the prompt the full row, with two lines visible
+  to start and room to grow as you type or paste. **Hire Boss** starts a new
+  lead; **Send** talks to the existing one. Use **Ctrl+Enter** to submit or
+  **Enter** for a new line. The selected Space and Lead appear above the prompt
+  while hiring. **Template** (when the panel is wide enough and the box is
+  empty) inserts Goal, Scope and Done when without submitting anything. Later
+  requests reach the boss with line breaks intact; the first one goes in its
+  brief with line breaks replaced by spaces.
+  [Preview both modes](art-preview/boss-composer.png).
 - **Which request it is on** shows under the box (`On: add Google login`), from the
   boss's `office.request` label, set each time you send one, so you can come back
   later and see what the team was asked to do. The last request you sent to a space
@@ -632,7 +635,7 @@ another; the list marks the spaces that have a boss).
 - **`■ Stop`** (on the wall, and in the folded band) stops what is typing: the
   boss and its hires at work, each with `hc interrupt`. A boss waiting for your
   answer is left alone: answer it, or close its terminal.
-- **The first request** for a room hires the boss: `Hire ⏎` opens a `Boss` tab in
+- **The first request** for a room hires the boss: **Hire Boss** opens a `Boss` tab in
   that space running the orchestrator picked in the second dropdown (the
   agents installed there; Claude Code by default, shown only while the space
   has no boss) with a short brief and your request as its first message. The brief
@@ -694,7 +697,7 @@ another; the list marks the spaces that have a boss).
   team off the floor.
   A `Boss` tab with no boss running in it (still starting, or its agent gone)
   hires nobody new: wait, or close the tab to hire again.
-- **Later requests** go to the boss you already have (`Tell ⏎`, `hc send`).
+- **Later requests** go to the boss you already have (**Send**, `hc send`).
 - **Its hires** are its children in herdr-core: they get a desk in its
   cubicle at once, each with a face of its own (a hire's name says what it is
   for, never which face it wears, so four developers are four people), the
@@ -836,7 +839,7 @@ its terminal.
   interrupt` when you press Stop; what it reads is drawn, never saved. A desk
   dragged to another tab runs `pane.move`, or else `terminal.park`, `hc label`
   (`herdr.space`, `herdr.tab`) and `hc keep` on that terminal. A click
-  on a desk opens a window (`openOverlay`) showing that terminal itself. `Hire ⏎` opens a tab running the agent you picked; for a
+  on a desk opens a window (`openOverlay`) showing that terminal itself. **Hire Boss** opens a tab running the agent you picked; for a
   room on another machine it first writes the playbook and `hire.sh` there with
   `sh` (`~/.config/herdr-office/boss.md` and
   `~/.config/herdr-office/hire.sh`, their text passed as arguments). It runs

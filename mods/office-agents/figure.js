@@ -416,8 +416,8 @@ export function bustFigure(id, job, size) {
 }
 
 // The boss, standing (the boss band), `w` x `h` points on a 32x44 grid: the
-// manager's head and suit; talking with a clipboard (working), a hand up and a
-// "!" (blocked), a thumbs up (done), and arms crossed (idle).
+// manager's head and suit; a blank brief (idle), a filled brief and a point
+// to the task (working), a hand up and a "!" (blocked), a thumbs up (done).
 // `hat`: a Santa hat.
 export function bossFigure(id, status, w, h, { hat = false } = {}) {
   const look = LOOKS.manager;
@@ -440,17 +440,25 @@ export function bossFigure(id, status, w, h, { hat = false } = {}) {
   add(r(16, 20, 12, 7.5, suit, 2.4, suitLine), r(21.6, 20.5, 0.8, 6.5, suitLine));
   add(...person(look, s === "idle" || s === "working" ? "bust" : s, g, loop, fade, id, { standing: true, hat }));
   const armDown = (x) => [r(x, 15, 3, 7.5, suit, 1.5, suitLine), r(x, 21.6, 3, 2.6, skin, 1.3, skinLine)];
-  if (s === "working") {
-    add(...armDown(14), r(11.4, 18.6, 5.2, 6.6, "#c9a26a", 0.65, "#7a5a30"),
-      r(12.4, 19.8, 3.2, 4.4, WHITE, 0.3), r(12.8, 20.8, 2.3, 0.65, "#5b6f9e"),
-      r(12.8, 22.1, 1.8, 0.65, "#8295be"), r(13, 18.2, 2, 1.1, "#f8d987", 0.35));
-    add(r(27, 15.6, 5.6, 2.8, suit, 1.4, suitLine), loop(r(32, 15.6, 2.8, 2.8, skin, 1.4, skinLine), "point", "top", 15.6, 14.8, 700));
+  if (s === "idle" || s === "working") {
+    const working = s === "working";
+    const x = working ? 12.5 : 18.5;
+    // A single clipboard, held out in both hands until there's a task.
+    add(r(working ? 13.5 : 14, 15, 3.5, 8, suit, 1.5, suitLine),
+      r(x, 20, 7, 8, "#c9a26a", 1, "#7a5a30"), r(x + 1, 21, 5, 6, WHITE, 0.5),
+      r(x + 2, 20, 3, 1.5, "#f8d987", 0.5),
+      r(working ? 11.5 : 16.5, 22, 3, 3, skin, 1.5, skinLine));
+    if (working) {
+      add(r(x + 2, 22.5, 3, 1, look.outfit), r(x + 2, 24.5, 2, 1, "#8295be"),
+        r(27, 16, 6, 3, suit, 1.5, suitLine), r(32, 16, 3, 3, skin, 1.5, skinLine),
+        r(34, 16.5, 2.5, 1, skin, 0.5));
+    } else {
+      add(r(26.5, 15, 3.5, 8, suit, 1.5, suitLine), r(24.5, 22, 3, 3, skin, 1.5, skinLine));
+    }
   } else if (s === "blocked") {
     add(...armDown(14));
   } else if (s === "done") {
     add(...armDown(14), r(27, 11, 3, 6.5, suit, 1.5, suitLine), r(26.8, 8.4, 3.4, 3, skin, 1.4, skinLine), r(28, 6.8, 1.3, 2.2, skin, 0.65, skinLine));
-  } else {
-    add(r(15, 17.4, 14, 3.4, mix(suit, "#000000", 0.1), 1.7, suitLine), r(15.2, 17.6, 2.6, 3, skin, 1.3, skinLine), r(26.2, 17.6, 2.6, 3, skin, 1.3, skinLine));
   }
   return div().relative().w(w).h(h).flex_none().children(out);
 }
