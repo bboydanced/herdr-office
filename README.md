@@ -622,10 +622,9 @@ another; the list marks the spaces that have a boss).
   to start and room to grow as you type or paste. **Hire Boss** starts a new
   lead; **Send** talks to the existing one. Use **Ctrl+Enter** to submit or
   **Enter** for a new line. The selected Space and Lead appear above the prompt
-  while hiring. **Template** (when the panel is wide enough and the box is
-  empty) inserts Goal, Scope and Done when without submitting anything. Later
-  requests reach the boss with line breaks intact; the first one goes in its
-  brief with line breaks replaced by spaces.
+  while hiring. The pixel Boss stands on a separate tile, not behind the
+  controls. Later requests reach the Boss with line breaks intact; the first
+  one goes in its brief with line breaks replaced by spaces.
   [Preview both modes](art-preview/boss-composer.png).
 - **Which request it is on** shows under the box (`On: add Google login`), from the
   boss's `office.request` label, set each time you send one, so you can come back

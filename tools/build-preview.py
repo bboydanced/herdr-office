@@ -348,7 +348,7 @@ def draw_spaces(sb: Image.Image, top: int) -> None:
         for color, text in s["git"]:
             w = round(d.textlength(text, font=nf)) + 8
             rfill(sb, [x, y + 26, x + w - 1, y + 38], hexa(color), 3)
-            d.text((x + 4, y + 26), text, font=nf, fill=hexa(INK))
+            d.text((x + 4, y + 27), text, font=nf, fill=hexa(INK))
             x += w + 4
         fx = box[2] - 8 - min(5, len(people)) * 16 + 2
         for role, st in people[:5]:
@@ -703,20 +703,15 @@ def chip(im, d, x, y, text, on=False, size=11, w=None) -> int:
 
 
 def draw_boss(p, d, by, pw) -> int:
-    """The boss's office (room.js, 136 high, the band growing under it): on the
-    wall the space picker (BOSS · its space) in the space's neon, the team,
-    Stop in red neon, the flow, the PLAN board; on the floor what it says, the
-    goal box and Tell. Returns the band's height."""
-    left = 88
+    """A plain Boss form with a separate portrait, live plan and request."""
+    left = 101
     room, color = "web-app", "ansi6"
-    y = by + 9
-    # The wall row: the picker, the team, Stop.
-    pf, rf = font(11.5, bold=True), font(11.5, bold=True)
-    pwid = 9 + round(d.textlength("BOSS", font=pf)) + 5 + 6 + 5 + round(d.textlength(room, font=rf)) + 6 + 10 + 9
+    y = by + 18
+    # Destination, live team and Stop.
+    rf = font(11.5, bold=True)
+    pwid = 9 + 6 + 5 + round(d.textlength(room, font=rf)) + 6 + 10 + 9
     board(p, [left, y, left + pwid, y + 25], color, R_CONTROL)
     x = left + 9
-    d.text((x, y + 5), "BOSS", font=pf, fill=lift(NEON) + (255,))
-    x += round(d.textlength("BOSS", font=pf)) + 5
     rfill(p, [x, y + 10, x + 5, y + 15], hexa("working"), 3)
     x += 11
     d.text((x, y + 5), room, font=rf, fill=lift(color) + (255,))
@@ -732,23 +727,21 @@ def draw_boss(p, d, by, pw) -> int:
     rfill(p, [sx, y + 3, pw - 40, y + 22], hexa(BOARD, 0xE6), R_CONTROL)
     tube(p, [sx, y + 3, pw - 40, y + 22], STOP_NEON, R_CONTROL, 0xCC)
     d.text((sx + 6, y + 6), stop, font=font(10.5, bold=True), fill=hexa("#ffd9d2"))
-    rfill(p, [pw - 30, by + 12, pw - 11, by + 31], hexa("#0d131b", 204), R_CONTROL)
-    d.text((pw - 25, by + 14), "▴", font=font(11), fill=hexa("dim"))
     # The flow, then the plan.
     y += 26 + 6
     flow(p, d, left, y, 1, "Hired 2 agents · 2 at work")
     y += 22 + 6
-    y += plan_board(p, d, left, y, pw - 12 - left) + 6
+    y += plan_board(p, d, left, y, pw - 18 - left) + 6
     # What the lead says, then a full-width editor and a fixed action row.
     y += 4
     d.text((left, y + 1), fit(d, "Hired frontend-nav and design-login", font(11.5), pw - left - 12), font=font(11.5), fill=hexa("foreground"))
     y += 18 + 6
-    return draw_boss_composer(p, d, left, y, pw - 12, pw, hire=False) + 10 - by
+    return draw_boss_composer(p, d, left, y, pw - 18, pw, hire=False) + 18 - by
 
 
 def draw_boss_composer(p, d, x, y, end, panel_w, *, hire):
-    rfill(p, [x, y, end, y + 46], hexa(BOARD, 0xF2), R_CONTROL)
-    rline(p, [x, y, end, y + 46], hexa(GROUP_NEON, 0x99), R_CONTROL)
+    rfill(p, [x, y, end, y + 46], hexa(BOARD), R_CONTROL)
+    rline(p, [x, y, end, y + 46], hexa(GROUP_NEON, 0x66), R_CONTROL)
     if hire:
         for i, line in enumerate(("Add login with GitHub.", "Test rejected sign-in.")):
             d.text((x + 9, y + 6 + i * 17), fit(d, line, font(13), end - x - 18),
@@ -759,13 +752,7 @@ def draw_boss_composer(p, d, x, y, end, panel_w, *, hire):
     label = "Hire Boss" if hire else "Send"
     aw = round(d.textlength(label, font=font(12, bold=True))) + 24
     hint = "Ctrl+Enter" if panel_w < 480 else "Enter: new line · Ctrl+Enter: send"
-    template_w = 65 if not hire and panel_w >= 352 else 0
-    d.text((x, fy + 7), fit(d, hint, font(10), end - aw - x - template_w - 8), font=font(10), fill=hexa(NIGHT_TEXT))
-    if template_w:
-        tx1 = end - aw - 6
-        tx0 = tx1 - template_w + 6
-        rfill(p, [tx0, fy + 3, tx1, fy + 25], hexa(BOARD, 0xE6), R_CONTROL)
-        d.text((tx0 + 8, fy + 6), "Template", font=font(11), fill=hexa("accent"))
+    d.text((x, fy + 7), fit(d, hint, font(10), end - aw - x - 8), font=font(10), fill=hexa("muted"))
     rfill(p, [end - aw, fy, end, fy + 28], hexa("accent"), R_CONTROL)
     d.text((end - aw + 12, fy + 6), label, font=font(12, bold=True), fill=hexa("accent_foreground"))
     if hire:
@@ -775,27 +762,36 @@ def draw_boss_composer(p, d, x, y, end, panel_w, *, hire):
     return fy + 46
 
 
+def draw_boss_portrait(p, d, x, y, *, hire):
+    rfill(p, [x, y, x + 72, y + 120], hexa("surface"), R_ROOM)
+    rline(p, [x, y, x + 72, y + 120], hexa("idle" if hire else "working", 130), R_ROOM)
+    p.alpha_composite(part("boss-idle" if hire else "boss-working"), (x + 4, y + 27))
+    d.text((x + 8, y + 6), "BOSS", font=font(10, bold=True), fill=hexa("foreground"))
+    d.text((x + 52, y + 4), "▴", font=font(12), fill=hexa("muted"))
+
+
 def boss_review():
-    # Two mocked states using the real Office background and pixel Boss.
-    width, height = 640, 405
+    # Two mocked states using the repo's real pixel Boss on a plain tile.
+    width, height = 640, 422
     p = Image.new("RGBA", (width, height), hexa("canvas"))
     d = ImageDraw.Draw(p, "RGBA")
-    for i, hire in enumerate((True, False)):
+    for hire in (True, False):
         y = 9 if hire else 211
         d.text((12, y), "First request · compact panel" if hire else "Existing Boss · full panel", font=font(14, bold=True),
                fill=hexa("foreground"))
-        w, by = (390 if hire else 616), y + 24
-        rfill(p, [12, by, 12+w, by+164], hexa("#242738"), R_ROOM)
-        p.alpha_composite(part("boss-office").crop((0, 0, w, 136)), (12, by))
-        p.alpha_composite(part("boss-idle" if hire else "boss-working"), (24, by + 38))
-        d.text((100, by+8), "Space" if hire else "BOSS · web-app", font=font(11, bold=True), fill=hexa("foreground"))
+        w, by = (368 if hire else 616), y + 24
+        rfill(p, [12, by, 12+w, by+174], hexa("chrome"), R_ROOM)
+        rline(p, [12, by, 12+w, by+174], hexa("border", 90), R_ROOM)
+        rfill(p, [104, by+10, w+2, by+164], hexa("canvas"), R_CARD)
+        draw_boss_portrait(p, d, 22, by+10, hire=hire)
+        d.text((112, by+20), "Space", font=font(11, bold=True), fill=hexa("muted"))
+        d.text((158, by+20), "web-app  ▾", font=font(11), fill=hexa("foreground"))
         if hire:
-            d.text((146, by+8), "web-app  ▾", font=font(11), fill=hexa(GROUP_NEON))
-            d.text((100, by+32), "Lead", font=font(11, bold=True), fill=hexa("foreground"))
-            d.text((146, by+32), "Codex  ▾", font=font(11), fill=hexa(GROUP_NEON))
+            d.text((112, by+46), "Lead", font=font(11, bold=True), fill=hexa("muted"))
+            d.text((158, by+46), "Codex  ▾", font=font(11), fill=hexa("foreground"))
         else:
-            d.text((100, by+32), "Hired 2 agents · 2 at work", font=font(11), fill=hexa(NIGHT_TEXT))
-        draw_boss_composer(p, d, 100, by+53, w, w, hire=hire)
+            d.text((112, by+46), "Hired 2 agents · 2 at work", font=font(11), fill=hexa("muted"))
+        draw_boss_composer(p, d, 113, by+68, w-7, w, hire=hire)
     p.convert("RGB").save(os.path.join(ROOT, "art-preview/boss-composer.png"), optimize=True)
     print("wrote art-preview/boss-composer.png")
 
@@ -834,13 +830,13 @@ def draw_panel(im: Image.Image, box) -> None:
     d.text((pw - 70, 8), "▤", font=font(12), fill=hexa("dim"))
     d.text((pw - 44, 10), "21:40", font=font(11), fill=hexa("dim"))
 
-    # The boss's office: the picture, the carpet under it as the band grows.
+    # Boss controls sit on a plain background, with the figure separate.
     by = 34
     band = draw_boss(Image.new("RGBA", (pw, ph)), ImageDraw.Draw(Image.new("RGBA", (pw, ph))), by, pw)
-    rfill(p, [0, by, pw - 1, by + band - 1], hexa("#242738"))
-    p.alpha_composite(part("boss-office").crop((0, 0, pw, 136)), (0, by))
-    d.line([0, by + band - 1, pw, by + band - 1], fill=hexa("#11161f"))
-    p.alpha_composite(part("boss-working"), (12, by + 136 - 98))
+    rfill(p, [0, by, pw - 1, by + band - 1], hexa("chrome"))
+    d.line([0, by + band - 1, pw, by + band - 1], fill=hexa("border"))
+    rfill(p, [92, by + 10, pw - 10, by + band - 10], hexa("canvas"), R_CARD)
+    draw_boss_portrait(p, d, 10, by + 10, hire=False)
     draw_boss(p, d, by, pw)
 
     # Needs you: a waiting agent's question and its choices.

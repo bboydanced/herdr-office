@@ -137,26 +137,19 @@ test("composer separates prompt and action, including at the 280-point minimum",
   assert.equal(c.submits, 1);
 });
 
-test("Template is optional, focuses without submitting and cannot replace a draft", () => {
+test("composer has no template and the last request never replaces a newer draft", () => {
   const c = composerUI();
-  assert.ok(!c.render(280, null).some(n => n.id === "boss-template"));
-  const template = c.render(368, null).find(n => n.id === "boss-template");
-  assert.ok(template);
+  for (const width of [280, 368, 640]) {
+    assert.ok(!c.render(width, null).some(n => n.id === "boss-template"));
+  }
+  const restore = c.render(368, null, "Reviewed login tests").find(n => n.id === "boss-request-again");
+  assert.ok(restore);
   c.view.bossInput.set_value("Keep this draft");
-  template.on_click(null, c.cx); // stale event after the input changed
+  restore.on_click(null, c.cx);
   assert.equal(c.draft, "Keep this draft");
   c.view.bossInput.set_value("");
-  template.on_click(null, c.cx);
-  assert.equal(c.draft.trim(), "Goal:\nScope:\nDone when:");
+  restore.on_click(null, c.cx);
+  assert.equal(c.draft, "Reviewed login tests");
   assert.equal(c.focused, true);
   assert.equal(c.submits, 0);
-  assert.ok(!c.render(640, null).some(n => n.id === "boss-template"));
-});
-
-test("the untouched template cannot start a Boss", () => {
-  const c = composer();
-  c.setValue("Goal:\nScope:\nDone when:");
-  c.view.assign(c.cx);
-  assert.deepEqual(c.calls, []);
-  assert.deepEqual(c.jobs, []);
 });
