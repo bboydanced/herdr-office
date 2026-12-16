@@ -11,7 +11,7 @@
 // (side by side or one above the other, read from Herdr's layout document), else
 // in pane order. Desks at 2 points an art pixel (3 with "+"), as many across as fit,
 // each with its status and for how long, a live board on the wall
-// and filters, "+" buttons for a new tab, desk or space (the office-add popup)
+// and filters, "+" buttons for a new tab, desk or space (the Office add popup)
 // and the tabs put away. A desk dragged onto another tab's Move here spot moves there,
 // its terminal still running (moveTerminal). Only the sidebar's office sets the agent.next /
 // agent.prev order. In both, right-click opens Herdr's own menu for a desk, a
@@ -644,7 +644,7 @@ export default class Office extends View {
       })
       .when(this.wide, (el) => el.on_hover((on, cx) => this.hoverCubicle(c.tab.id, on, cx)))
       // Its name; wide, under the pointer, a small taped "+" at the end of the
-      // row: Add desk, a split beside the tab's last pane (the office-add popup).
+      // row: Add desk, a split beside the tab's last pane (the Office add popup).
       .child(h_flex().w(width).h(this.wide ? 16 : z.text + 4).gap(4).items_center()
         .child(div().flex_1().min_w(0).pt(1).truncate().text_size(z.text).text_color(here ? t.accent : t.muted).child(c.tab.name))
         .when(Boolean(adding), (el) => el.child(this.spot(`add-desk-${c.tab.id}`, 16, 16, withAlpha(TAPE, "cc"), withAlpha(this.bk.shade, "99"), withAlpha(TAPE, "40"))
@@ -912,9 +912,9 @@ export default class Office extends View {
     openOverlay({ mod: "office-menu", kind: "popup", frame: "none", width: 230, height: 260, props: { tab, target, frameless: true } });
   }
 
-  // The office-add popup: a new tab or desk, with a shell or an agent.
+  // The Office add popup: a new tab or desk, with a shell or an agent.
   add(spec) {
-    openOverlay({ mod: "office-add", kind: "popup", frame: "none", width: 250, height: 380, props: spec });
+    openOverlay({ mod: "office-menu", kind: "popup", frame: "none", width: 250, height: 380, props: { ...spec, surface: "add" } });
   }
 
   // A held desk becomes a drag once the pointer moves over another desk or an

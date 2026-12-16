@@ -28,10 +28,10 @@ done
 say() { printf '%s\n' "$*"; }
 run() { if [ $dry = 1 ]; then say "  would: $*"; else "$@"; fi; }
 
-MODS="office-agents office-chrome office-spaces office-tabs office-files office-lobby office-add office-menu office-new-menu office-space-new office-usage office-mascots office-swarm office-aurora"
+MODS="office-agents office-chrome office-spaces office-tabs office-files office-lobby office-menu office-space-new office-usage office-mascots office-swarm office-aurora"
 DATA="$MODS office"                     # each mod's data folder, plus the layout's own ("office")
 KEEP="jobs.json replies.json boss.md"   # per-user files inside mods/office-agents, never overwritten on update
-OBSOLETE="mods/office-inbox data/office-inbox mods/office-workflows data/office-workflows"   # what earlier versions installed and nothing reads now
+OBSOLETE="mods/office-inbox data/office-inbox mods/office-workflows data/office-workflows mods/office-add data/office-add mods/office-new-menu data/office-new-menu"   # what earlier versions installed and nothing reads now
 # office-swarm's companion files, as "repo source:destination under $HOME". They live outside the
 # Herdr home, in other tools' own folders: one skill for the agent CLIs (the shared ~/.agents and
 # Antigravity's ~/.gemini/config), the Pi extension and the Claude command.
@@ -124,6 +124,9 @@ copy_dir() { # $1: source dir under repo, $2: destination under home
   move_aside "$2"
   run mkdir -p "$home/$(dirname "$2")"
   run cp -R "$here/$1" "$home/$2"
+  # Only the installed mod copies must be writable for helper sync,
+  # preference restoration, and uninstall, even from read-only sources.
+  if [[ $2 == mods/* && ! -L $home/$2 ]]; then run chmod -R u+w "$home/$2"; fi
   if [ $dry = 1 ]; then say "  would install: $2"; else say "  installed: $2"; fi
 }
 
@@ -150,6 +153,8 @@ while IFS=: read -r src dst; do
 done <<< "$SWARM_FILES"
 [ $refused = 0 ] || { say "Nothing changed: some office-swarm companion files were refused. Fix them (or re-run with --replace) and run this again."; exit 1; }
 
+# Validate every canonical helper before moving any previous installation.
+bash "$here/tools/sync-shared.sh" --check
 say "Installing Herdr Office into $home"
 run mkdir -p "$home/layouts" "$home/themes" "$home/mods"
 
@@ -181,6 +186,9 @@ for m in $MODS; do
     copy_dir "mods/$m" "mods/$m"
   fi
 done
+
+# A pristine or read-only checkout needs no generated files and no Node.
+run bash "$here/tools/sync-shared.sh" --to "$home/mods"
 
 # office-swarm's companion files (checked before the install began) and its shortcuts.
 while IFS=: read -r src dst; do

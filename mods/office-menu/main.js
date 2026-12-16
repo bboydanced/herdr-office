@@ -2,16 +2,17 @@
 // office's mods open it for a pane, a tab or a space, and the office layout
 // names it its terminal_menu. Opened as a popup with
 // props { tab: "pane" | "tab" | "space" | "global", target }.
-// ↑/↓ move, Enter runs, Esc closes. An item is [label, command, args];
+// Other surfaces: { surface: "add", mode, ... } or { surface: "new" }.
+// ↑/↓ move, Enter runs, Esc closes. An item is [label, command, args, optional parent];
 // a command "worktree" opens the worktree dialog instead.
 //
 // Modified from Herdr's `menu` mod for the office (the items are Herdr's).
 // Upstream: https://github.com/herdrdev/herdr-app (Apache-2.0).
 
-import { View, div, svg } from "gpui-kit";
+import { View, div, image, svg } from "gpui-kit";
 import { v_flex, h_flex } from "gpui-base";
-import { run, props, closeOverlay, openOverlay, keys, terminals, spaces, panes, exec } from "herdr";
-import { card, ink, keyTag, line, rule } from "./card.js";
+import { closeOverlay, exec, keys, knownAgents, openOverlay, panes, props, run, setShared, shared, spaces, terminals, window } from "herdr";
+import { LAMP, caption, card, ink, keyTag, line, rule } from "./card.js";
 
 const WIDTH = 230;
 
@@ -58,7 +59,7 @@ function items(p, git) {
                 : ["Send right-clicks to pane", "terminal.right_click", { terminal: term.address, to: "program" }],
             ]
           : []),
-        ...(parent ? [[`Send back to ${parent.name || parent.address}`, "terminal.park", { terminal: term.address }]] : []),
+        ...(parent ? [[`Send back to ${parent.name || parent.address}`, "terminal.park", { terminal: term.address }, parent.address]] : []),
         ...(inTab ? [["Close pane", "pane.close", { pane: tg.pane }]] : []),
       ];
     }
@@ -120,34 +121,96 @@ function shortcut(name, args) {
   return k ? k.keys : "";
 }
 
+// The Git probe and terminal list can change between paint and activation.
+// The parent is part of Send back's identity, never a command argument.
+const actionKey = ([, command, args, parent]) => JSON.stringify([command, args, parent]);
 const closes = (it) => it[1].endsWith(".close");
+
+const agentIcon = (program) => {
+  if (!program?.icon) return div().size(14).flex_none();
+  return (program.tint ? svg(program.icon).text_color(ink().text) : image(program.icon)).size(14).flex_none();
+};
+
+// Tab launcher adapted from Herdr new-menu (Apache-2.0).
+// The last agents each machine reported, shown at once while knownAgents() checks again
+// (the same key as Herdr's new-menu, so both start from what either saw).
+const KNOWN = "new-menu.agents";
+
+function formattedShortcut(name) {
+  const k = keys().find((b) => b.section === "global" && b.action === name);
+  if (!k?.keys.trim()) return "";
+  const mac = window()?.platform === "macos";
+  const names = mac ? { ctrl: "⌃", alt: "⌥", shift: "⇧", cmd: "⌘", fn: "fn" } : { ctrl: "Ctrl", alt: "Alt", shift: "Shift", cmd: "Super", fn: "Fn" };
+  const alias = { secondary: mac ? "cmd" : "ctrl", super: "cmd", win: "cmd" };
+  return k.keys.trim().split(/\s+/).map((stroke) => {
+    const parts = stroke.split("-");
+    let key = parts.pop();
+    if (key === "") { key = "-"; parts.pop(); }
+    const held = new Set(parts.map((m) => alias[m.toLowerCase()] ?? m.toLowerCase()));
+    if (/^[A-Z]$/.test(key)) held.add("shift");
+    const label = key.length === 1 ? key.toUpperCase() : key[0].toUpperCase() + key.slice(1).toLowerCase();
+    return [...Object.keys(names).filter((m) => held.has(m)).map((m) => names[m]), label].join(mac ? "" : "+");
+  }).join(" ");
+}
+
+function menuRow(id, mark, label, action, hint, style) {
+  return line(h_flex().id(id), style)
+    .on_click(() => { if (style?.enabled !== false) action(); })
+    .child(mark)
+    .child(div().flex_1().min_w(0).truncate().child(label))
+    .when(Boolean(hint), (el) => el.child(keyTag(hint)));
+}
 
 export default class OfficeMenu extends View {
   init(_props, cx) {
-    this.at = 0;
-    this.git = null;
+    this.surface = props()?.surface;
+    if (this.surface === "add") return this.initAdd(cx);
+    if (this.surface === "new") return this.initNew(cx);
+    this.initContext(cx);
+  }
+
+  render() {
+    if (this.surface === "add") return this.renderAdd();
+    if (this.surface === "new") return this.renderNew();
+    return this.renderContext();
+  }
+
+  initContext(cx) {
+    this.selected = null;
+    this.repo = null;
     this.reframed = false;
     this.handle = cx.focus_handle();
     this.handle.focus();
     const p = props();
     const space = p?.tab === "space" && spaces().find((s) => s.id === p.target?.id);
     const folder = space && place(space);
-    if (folder)
+    if (folder) {
+      const repo = { id: space.id, machine: space.machine, folder };
+      this.repo = repo;
       cx.spawn(async (cx) => {
-        this.git = await checkout(folder, space.machine).catch(() => null);
+        repo.kind = await checkout(folder, repo.machine).catch(() => null);
         cx.notify();
       });
+    }
   }
 
-  choose(i) {
-    const it = items(props(), this.git)[i];
+  contextItems(p) {
+    const repo = this.repo;
+    // A Space can keep its ID while its live folder or machine changes.
+    const space = repo?.kind && p?.tab === "space" && repo.id === p.target?.id &&
+      spaces().find((s) => s.id === repo.id);
+    return items(p, space && space.machine === repo.machine && place(space) === repo.folder ? repo.kind : null);
+  }
+
+  choose(key) {
+    const it = this.contextItems(props()).find((item) => actionKey(item) === key);
     if (!it) return;
     closeOverlay(props()?.overlay);
     if (it[1] === "worktree") openOverlay({ mod: "worktree", kind: "dialog", ...(it[2].action === "open" ? { width: 560, height: 480 } : { width: 440, height: 260 }), props: it[2] });
     else run(it[1], it[2]);
   }
 
-  render() {
+  renderContext() {
     const p = props();
     // Herdr opens a terminal_menu with its frame: open again without it, so
     // the card is all there is. The office's own mods open it frameless.
@@ -159,15 +222,14 @@ export default class OfficeMenu extends View {
       }
       return div();
     }
-    const list = items(p, this.git);
+    const list = this.contextItems(p);
+    const ids = list.map(actionKey);
+    this.selected ??= ids[0];
     const c = ink();
     const rows = list.flatMap((it, i) => [
       ...(i > 0 && (closes(it) || it[1] === "app.help" || (it[1] === "app.theme" && list[i - 1][1] !== "app.theme")) ? [rule()] : []),
-      line(h_flex().id(`mi-${i}`), { on: i === this.at, danger: closes(it) })
-        .on_click(() => this.choose(i))
-        .child(svg(menuIcon(it[1])).size(13).flex_none().text_color(closes(it) ? c.red : c.dim))
-        .child(div().flex_1().min_w(0).truncate().child(it[0]))
-        .when(Boolean(shortcut(it[1], it[2])), (el) => el.child(keyTag(shortcut(it[1], it[2])))),
+      menuRow(`mi-${ids[i]}`, svg(menuIcon(it[1])).size(13).flex_none().text_color(closes(it) ? c.red : c.dim),
+        it[0], () => this.choose(ids[i]), shortcut(it[1], it[2]), { on: ids[i] === this.selected, danger: closes(it) }),
     ]);
     return v_flex()
       .id("office-menu")
@@ -175,13 +237,149 @@ export default class OfficeMenu extends View {
       .w_full()
       .min_h(0)
       .on_key_down((e, cx) => {
-        if (e.key === "down") this.at = (this.at + 1) % list.length;
-        else if (e.key === "up") this.at = (this.at + list.length - 1) % list.length;
-        else if (e.key === "enter") this.choose(this.at);
+        if (e.key === "down" || e.key === "up") {
+          if (!ids.length) return;
+          const at = ids.indexOf(this.selected);
+          const next = e.key === "down" ? at + 1 : (at < 0 ? 0 : at) - 1;
+          this.selected = ids[(next + ids.length) % ids.length];
+        } else if (e.key === "enter") this.choose(this.selected);
         else if (e.key === "escape") closeOverlay(p.overlay);
         else return;
         cx.notify();
       })
       .child(card("office-menu-card", title(p), rows));
+  }
+
+  initAdd(cx) {
+    const p = props() ?? {};
+    this.dir = "right";
+    this.agents = null; // null: still asking
+    cx.spawn(async (cx) => {
+      try {
+        const known = await knownAgents(p.machine ? { on: p.machine } : undefined);
+        this.agents = (known ?? []).filter((a) => a.installed && Array.isArray(a.run) && a.run.length > 0);
+      } catch {
+        this.agents = [];
+      }
+      cx.notify();
+    });
+  }
+
+  // There first, so what opens is in view: its space, its tab (a desk: its pane,
+  // since terminal.open opens beside the focused one), then the new terminal.
+  startAdd(argv) {
+    const p = props() ?? {};
+    if (p.space) run("space.select", { id: p.space });
+    if (p.mode === "pane") {
+      if (p.tab) run("tab.select", { id: p.tab });
+      if (argv) {
+        run("pane.focus", { pane: p.pane });
+        run("terminal.open", { argv, place: this.dir, ...(p.cwd ? { folder: p.cwd } : {}) });
+      } else {
+        run("pane.split", { direction: this.dir, pane: p.pane });
+      }
+    } else {
+      run("tab.new", { ...(p.space ? { space: p.space } : {}), ...(argv ? { argv } : {}) });
+    }
+    if (p.overlay) closeOverlay(p.overlay);
+  }
+
+  renderAdd() {
+    const p = props() ?? {};
+    const desk = p.mode === "pane";
+    const c = ink();
+    // Which way the new desk goes: two buttons, the chosen one highlighted and lamp-edged.
+    const way = (dir, label) => {
+      const on = this.dir === dir;
+      return div().id(`dir-${dir}`).flex_1().h(24).flex().items_center().justify_center().text_size(11.5)
+        .border(1).border_color(on ? LAMP : c.edge).text_color(on ? c.text : c.dim)
+        .bg(on ? c.pick : c.tag).when(on, (el) => el.font_semibold())
+        .cursor_pointer().hover((s) => s.bg(on ? c.pick : c.hover))
+        .on_click((_e, cx) => { this.dir = dir; cx.notify(); })
+        .child(label);
+    };
+    const rows = [
+      ...(p.where ? [div().px(10).pt(2).pb(4).flex_none().truncate().text_size(11).text_color(c.dim).child(p.where)] : []),
+      ...(desk ? [h_flex().px(10).pb(6).gap(5).flex_none().child(way("right", "→ Split right")).child(way("down", "↓ Split down"))] : []),
+      rule(),
+      menuRow("add-terminal", svg("mods/office-chrome/terminal.svg").size(14).flex_none().text_color(c.dim), "Terminal", () => this.startAdd(null), "shell"),
+      caption("OR AN AGENT"),
+      ...(this.agents === null ? [div().h(28).px(10).flex().items_center().text_size(11.5).text_color(c.dim).child("Looking for agents…")] : []),
+      ...(this.agents ?? []).map((a, i) => menuRow(`add-agent-${i}`, agentIcon(a), a.name, () => this.startAdd(a.run), a.run[0])),
+    ];
+    return v_flex().w_full().min_h(0).child(card("office-add-card", desk ? "ADD A DESK" : "NEW TAB", rows));
+  }
+
+  initNew(cx) {
+    const space = spaces().find((s) => s.active);
+    const machine = space?.machine;
+    this.launchSpace = space?.id;
+    this.launchMachine = machine;
+    const where = machine ?? "";
+    this.agents = shared(KNOWN)?.[where] ?? [];
+    this.handle = cx.focus_handle();
+    this.handle.focus();
+    cx.spawn(async (cx) => {
+      try {
+        this.agents = await knownAgents({ on: machine });
+        setShared(KNOWN, { ...shared(KNOWN), [where]: this.agents });
+      } catch { this.failed = true; }
+      cx.notify();
+    });
+  }
+
+  // A cached or pending agent list belongs to the original machine. Dismiss
+  // on a context change, including callbacks queued before the next paint.
+  currentLauncher(space) {
+    if (this.stale) return false;
+    if (space?.id === this.launchSpace && space?.machine === this.launchMachine) return true;
+    this.stale = true;
+    closeOverlay(props().overlay);
+    return false;
+  }
+
+  launch(action) {
+    if (!this.currentLauncher(spaces().find((s) => s.active))) return;
+    closeOverlay(props().overlay);
+    action();
+  }
+
+  newRow(id, icon, name, action, hint = "", enabled = true) {
+    return menuRow(id, icon, name, () => this.launch(action), hint, { enabled });
+  }
+
+  renderNew() {
+    const space = spaces().find((s) => s.active);
+    if (!this.currentLauncher(space)) return div();
+    const installed = this.agents.filter((a) => a.installed);
+    const choices = this.failed ? installed : [...installed, ...this.agents.filter((a) => !a.installed).slice(0, 2)];
+    const c = ink();
+    const folder = () => panes().find((p) => p.focused)?.cwd;
+    const branch = svg("mods/office-chrome/branch.svg").size(13).flex_none().text_color(c.dim);
+    const rows = [
+      this.newRow("terminal", svg("mods/office-chrome/terminal.svg").size(13).flex_none().text_color(c.dim), "Terminal",
+        () => run("tab.new", { space: space?.id }), formattedShortcut("tab.new")),
+      caption("START AN AGENT"),
+      v_flex().id("office-new-agents").flex_none().h(Math.min(308, Math.max(1, choices.length + (this.failed ? 1 : 0)) * 28)).overflow_y_scrollbar()
+        .children(choices.map((a, i) => this.newRow(`agent-${a.key}`,
+          (a.tint ? svg(a.icon).text_color(c.text) : image(a.icon)).size(13).flex_none(), a.name,
+          () => run("tab.new", { name: a.name, space: space?.id, argv: a.run }),
+          a.installed ? (i < 9 ? String(i + 1) : "") : "not installed", a.installed)))
+        .when(this.failed || this.agents.length === 0, (el) => el.child(div().h(28).px(10).flex().items_center().text_size(11.5)
+          .text_color(c.dim).child(this.failed ? "Could not check installed agents" : "Checking installed agents…"))),
+      rule(),
+      this.newRow("space", svg("mods/office-chrome/plus.svg").size(13).flex_none().text_color(c.dim), "New space", () => run("space.new"), formattedShortcut("space.new")),
+      this.newRow("worktree", branch, "New worktree…", () => openOverlay({ mod: "worktree", kind: "dialog", width: 460, height: 280, props: { space: space?.id, folder: folder(), action: "new" } }), "", Boolean(space)),
+      this.newRow("worktree-open", svg("mods/office-chrome/branch.svg").size(13).flex_none().text_color(c.dim), "Open worktree…", () => openOverlay({ mod: "worktree", kind: "dialog", width: 560, height: 480, props: { space: space?.id, folder: folder(), action: "open" } }), "", Boolean(space)),
+    ];
+    return v_flex().id("office-new-menu").w_full().min_h(0).track_focus(this.handle)
+      .on_key_down((e) => {
+        if (e.key === "escape") return closeOverlay(props().overlay);
+        if (e.modifiers.control || e.modifiers.platform || e.modifiers.alt) return;
+        const agent = /^[1-9]$/.test(e.key) ? installed[Number(e.key) - 1] : null;
+        if (!agent) return;
+        this.launch(() => run("tab.new", { name: agent.name, space: space?.id, argv: agent.run }));
+      })
+      .child(card("office-new-card", space?.name ? `NEW TAB · ${space.name}` : "NEW TAB", rows));
   }
 }

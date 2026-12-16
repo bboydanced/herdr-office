@@ -836,7 +836,7 @@ export default class Spaces extends View {
       .children(shown.over);
   }
 
-  // On a hovered room: a new tab (the office-add popup), rename, close.
+  // On a hovered room: a new tab (the Office add popup), rename, close.
   actions(w, t) {
     const act = (id, label, tip, fn) => div().id(`${id}-${w.id}`).size(20).flex_none().flex().items_center().justify_center()
       .text_size(12).text_color(t.muted).rounded(5).bg(t.raised).border(1).border_color(t.border)
@@ -845,8 +845,8 @@ export default class Spaces extends View {
       .on_mouse_up("left", (_e, cx) => { cx.stop_propagation(); fn(); });
     const folder = place(w, panes());
     return h_flex().flex_none().gap(3)
-      .child(act("space-tab", "+", "New tab here", () => openOverlay({ mod: "office-add", kind: "popup", frame: "none", width: 250, height: 380,
-        props: { mode: "tab", space: w.id, machine: w.machine ?? null, where: `${w.name} · ${this.short(folder, w.machine) || "~"}` } })).child("+"))
+      .child(act("space-tab", "+", "New tab here", () => openOverlay({ mod: "office-menu", kind: "popup", frame: "none", width: 250, height: 380,
+        props: { surface: "add", mode: "tab", space: w.id, machine: w.machine ?? null, where: `${w.name} · ${this.short(folder, w.machine) || "~"}` } })).child("+"))
       .child(act("space-rename", "✎", "Rename", () => run("space.rename", { id: w.id })).child("✎"))
       .child(act("space-close", "×", "Close space (it stays under Closed rooms)", () => run("space.close", { id: w.id })).child("×"));
   }

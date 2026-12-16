@@ -2,9 +2,7 @@
 // the Spaces list and the group dialog. Pure, so node can test it; the store
 // helpers take Herdr's setShared rather than importing it.
 //
-// A mod can't import outside its folder, so this file is the source and
-// office-spaces/groups.js and office-space-new/groups.js are verbatim copies
-// (test/lib.test.mjs fails when they drift): edit here, then copy.
+// Canonical helper. Run bash tools/sync-shared.sh to refresh mod-local copies.
 //
 // shared("office.groups") (and localStorage "office.groups", its kept copy):
 // [{ id, name, spaces, folded }]. A space sits in one group at most.

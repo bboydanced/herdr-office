@@ -204,7 +204,7 @@ export default class OfficeTabs extends View {
       .on_mouse_up("left", () => { this.pressed = null; })
       .on_scroll_wheel(e => { if (Math.abs(e.delta.y) >= 1) run(e.delta.y > 0 ? "tab.prev" : "tab.next"); })
       .child(h_flex().id("tab-scroll").flex_1().min_w(0).h_full().items_center().gap(3).overflow_x_scrollbar().children(shown.map(item)))
-      .child(button("tab-new", "+", () => openOverlay({ mod: "office-new-menu", kind: "popup", frame: "none", width: 250, height: 512 })))
+      .child(button("tab-new", "+", () => openOverlay({ mod: "office-menu", kind: "popup", frame: "none", width: 250, height: 512, props: { surface: "new" } })))
       .when(enabled.includes("files"), el => el.child(panelButton("files", "Files", "mods/office-tabs/art/files.png")))
       .child(panelButton("office", "Office", "mods/office-tabs/art/office.png"))
       .when(this.hasPython !== false, el => el.child(panelButton("office-swarm", "Swarm", "mods/office-swarm/swarm.svg")))

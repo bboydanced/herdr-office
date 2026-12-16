@@ -46,6 +46,12 @@ terminal-browser for in-pane links, and Python 3 for the Swarm panel (without
 it the Swarm tab is hidden and the installer skips merging the Swarm shortcuts
 from `keys.json`). Running `./install.sh` from the repo needs `bash`.
 
+Shared helpers live in `mods/office-agents/`. Herdr only imports files within
+a mod, so the installer copies each helper into the mods that use it. It does
+not write into this checkout. For development run `bash tools/sync-shared.sh`
+before loading a mod directly; `npm test` runs it automatically. Do not edit
+the generated copies: the next sync replaces them.
+
 ## Office Swarm roles
 
 Start new Office Swarms in Herdr with **Claude Code** (the preferred
@@ -533,9 +539,12 @@ theme's popover colours like the New space dialog: a folder tab with a lit
 desk-lamp mark saying what it is for (`SPACE · web-app`, `TAB`, `DESK`, `NEW TAB`,
 `ADD A DESK`, `SPACES`, `ORCHESTRATOR`), one ruled line per item, the picked or
 keyboard-chosen line highlighted with a lamp-amber edge, keys on little tags,
-`Close` in red below a double rule. That covers the right-click menus
-(`office-menu`), the tab bar's `+` (`office-new-menu`), `+ Tab` / `Add desk`
-(`office-add`), the boss's pickers and the group dialog's list.
+`Close` in red below a double rule. The right-click menus, tab bar `+`,
+and `+ Tab` / `Add desk` popups all live in `office-menu`. The boss's pickers
+and the group dialog use the same card style. A context menu keeps the chosen
+action when Git results arrive and ignores actions that are no longer available.
+The tab launcher dismisses itself when its room or machine changes, so an agent
+list from one machine cannot launch on another.
 
 **How the boss plans.** A request is sorted first — a fix, a how-to
 question, or something that needs a question or two (at most five, in one
@@ -875,11 +884,12 @@ its terminal.
   --shortstat` and `git status --porcelain` there (with `sh`, at most every
   15 seconds a piece, only while it waits for review), and `hc send` when you
   accept it.
-- `office-add` asks Herdr which agents are installed (`knownAgents`: Herdr looks
-  in the shell agents start in, at most once a minute per machine) and runs
+- The Add Desk / Tab popup in `office-menu` asks Herdr which agents are
+  installed (`knownAgents` checks the agent shell at most once a minute per machine) and runs
   `tab.new`, `pane.split` or `terminal.open` only for what you pick.
-- `office-menu` and `office-new-menu` are Herdr's own `menu` and `new-menu`
-  (Apache-2.0) drawn as office cards, with the same items and keys: the
+- The right-click and tab launcher surfaces in `office-menu` adapt Herdr's
+  own `menu` and `new-menu` (Apache-2.0) as office cards with the same items and
+  keys: the
   right-click menu of a desk, a tab, a space and a terminal (the office layout
   names it `terminal_menu`), and the tab bar's `+`. They run only the commands
   Herdr's menus run.

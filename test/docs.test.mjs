@@ -37,6 +37,11 @@ const sourceText = Object.fromEntries(sources.map((f) => [f, read(f)]));
 const TOP = /(?:^|[\s`("'])((?:mods|tools|test|layouts|themes|docs)\/[\w./<>*{}-]*[\w>*}])/g;
 const names = new Set(files.map((f) => basename(f)));
 const EXTERNAL = new Set(["HC_SESSION", "XDG_STATE_HOME"]); // herdr-core's; the office does not read them
+// These inputs are supplied by the caller to the examples, not read by a mod.
+const EXAMPLE_INPUTS = new Map([
+  ["adapters/claude/commands/office-swarm.md", new Set(["SWARM_TITLE", "SWARM_GOAL"])],
+  ["skills/office-swarm/SKILL.md", new Set(["SWARM_COORDINATOR", "SWARM_TITLE", "SWARM_GOAL"])],
+]);
 for (const doc of docs) {
   const text = read(doc);
   for (const [, p] of text.matchAll(TOP)) {
@@ -46,7 +51,7 @@ for (const doc of docs) {
   for (const [, span] of text.matchAll(/`([^`\n]+)`/g)) {
     if (/^[\w.-]+\.(js|mjs|py|sh)$/.test(span)) ok(names.has(span), `${doc}: names \`${span}\`, no such file in the repo`);
     const id = span.match(/^([A-Za-z_][\w]*)(\(\))?$/);
-    if (id && !EXTERNAL.has(id[1]) && (/[a-z][A-Z]/.test(id[1]) || /^[A-Z][A-Z0-9]*_[A-Z0-9_]+$/.test(id[1]) || id[2])) {
+    if (id && !EXTERNAL.has(id[1]) && !EXAMPLE_INPUTS.get(doc)?.has(id[1]) && (/[a-z][A-Z]/.test(id[1]) || /^[A-Z][A-Z0-9]*_[A-Z0-9_]+$/.test(id[1]) || id[2])) {
       const re = new RegExp(`\\b${id[1]}\\b`);
       ok(Object.values(sourceText).some((t) => re.test(t)), `${doc}: names \`${span}\`, which no source file defines or uses`);
     }

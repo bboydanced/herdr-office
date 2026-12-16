@@ -5,9 +5,7 @@
 // bar and the floor never show it; it is put away (tab.settle) while the room
 // has other tabs. Office Spaces keeps one in every room (lobbyPlan).
 //
-// A mod can't import outside its folder, so this file is the source and
-// office-spaces/lobby.js and office-tabs/lobby.js are verbatim copies
-// (test/lib.test.mjs fails when they drift): edit here, then copy.
+// Canonical helper. Run bash tools/sync-shared.sh to refresh mod-local copies.
 
 export const LOBBY_MOD = "office-lobby";
 

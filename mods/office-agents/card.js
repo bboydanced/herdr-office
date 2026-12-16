@@ -1,14 +1,10 @@
 // The office's menus: a card in the theme's popover colours, like the New space
 // dialog, with a folder tab saying what it is for (a lit desk-lamp mark on it),
 // one ruled line per item, the picked line highlighted with a lamp-amber edge.
-// Used by the boss's pickers, the right-click menus (office-menu), the tab bar's
-// "+" (office-new-menu), the add menu (office-add), the Files panel
+// Used by the boss's pickers, the Office menus (office-menu), the Files panel
 // (office-files) and the usage meter (office-usage).
 //
-// A mod can't import outside its folder, so this file is the source and
-// office-menu/card.js, office-new-menu/card.js, office-add/card.js,
-// office-files/card.js and office-usage/card.js are verbatim copies
-// (test/lib.test.mjs fails when they drift): edit here, then copy.
+// Canonical helper. Run bash tools/sync-shared.sh to refresh mod-local copies.
 import { div } from "gpui-kit";
 import { h_flex, v_flex } from "gpui-base";
 import { theme } from "herdr";
