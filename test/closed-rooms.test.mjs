@@ -19,7 +19,7 @@ test("closed rooms start folded, retain their history and remember expansion", (
     return proxy;
   };
   const Spaces = vm.runInNewContext(source, {
-    View: class {}, Lucky: class {}, Effects: class {},
+    View: class {},
     spaces: () => [], shared: key => globals.get(key), setShared: (key, value) => globals.set(key, value),
     localStorage: { getItem: key => local.get(key), setItem: (key, value) => local.set(key, value) },
     div: element, h_flex: element, v_flex: element, svg: element,

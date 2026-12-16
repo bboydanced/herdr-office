@@ -6,7 +6,7 @@ const RAY = [0, -4, 3, -2, 5, 0];
 const EMBERS = [[-16, -5], [-10, -15], [3, -18], [14, -10], [17, 3], [10, 13], [-6, 16], [-15, 10]];
 
 /**
- * One set of visuals for mushroom casts, Volleys and the Task Boss raid.
+ * One set of visuals for mushroom casts and Volleys.
  * Stable ids and native transitions keep flight in sync with the hit timer.
  * @param {string} id
  * @param {ReturnType<import('./spells.js').aimSpell>} shot

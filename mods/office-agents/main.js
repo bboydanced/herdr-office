@@ -44,8 +44,7 @@ import { Desk } from "./desk.js";
 import { LOOKS, bossFigure, deskFigure } from "./figure.js";
 import { bossOffice, sidebarWall } from "./room.js";
 import { holidays } from "./season.js";
-import { BOSS_CHARGE, BOSS_FX, BossSkills, Effects, Lucky, officeChanges, officeSnapshot, place } from "./fx.js";
-import { BugHunt } from "./bugs.js";
+import { Effects, officeChanges, officeSnapshot } from "./fx.js";
 import { presentTaskBoss, TASK_BOSS, taskBoard } from "./encounter.js";
 import { BOARD, NEON, neonColor, neonFrame, neonSign } from "./neon.js";
 import { lobbyTabs } from "./lobby.js";
@@ -71,8 +70,6 @@ const holidaysNow = () => seasonOn() && holidays(new Date());
 // Pixel effects are opt-in. Only an explicit false enables them in any mod.
 const FX_OFF = "office.fxOff", FX_WARM = 8000;
 const KUDOS = "office.bossKudos", KUDOS_FX = "boss-kudos";
-// The palette's "Boss: cast a skill" (any copy may get it), for the panel's: when.
-const BOSS_CAST = "office.bossCast";
 // The desk window: one, replaced in place when another desk is picked; its
 // header (this mod with props { desk }) over the terminal itself.
 const DESK_WINDOW = "office-desk";
@@ -122,7 +119,6 @@ const WALL_H = 64;
 // Where the boss stands in its band: its 64x88 box's top left.
 const BOSS_X = 12, BOSS_Y = BAND_H - 98;
 const OFFICE_HEADER_H = 34;
-const BOSS_HAND = { x: BOSS_X + 54, top: BOSS_Y + 42 };
 const BOSS_FLOOR = CARPET;
 // How a boss works, in order (bossStage): what each step means.
 const FLOW_TIPS = [
@@ -352,38 +348,10 @@ export default class Office extends View {
     // A new Office view must never override the current session's choice.
     if (shared(FX_OFF) == null && readJson(FX_OFF, true) === false) setShared(FX_OFF, false);
     this.fx = new Effects((asked) => shared(FX_OFF) !== false || (!asked && away()));
-    // Now and then a press brings a surprise (fx.js; this copy preloads them with the rest).
-    this.lucky = new Lucky(this.fx);
     this.fxSeen = null;
     this.fxLoad = null;
     this.fxReadyAt = Date.now() + FX_WARM; // ignore changes while Office is still loading
-    // The boss's skills on its own (fx.js), while the band shows it free.
-    // Only the wide copy draws the band (this.wide is set in render, not yet here).
-    if (props()?.wide) {
-      this.bandFree = false;
-      this.castSeen = shared(BOSS_CAST) ?? null;
-      this.skills = new BossSkills(this.fx, () => this.bandFree && !this.bandFolded && !this.fx.quiet()
-        && !this.fx.playing(KUDOS_FX) && this.shown());
-      // Bugs on the floor (fx.js): a press on one, either button, and the
-      // boss squashes it; the band keeps the count.
-      this.squashed = Number(localStorage.getItem("office.bugs")) || 0;
-      const hunt = this.hunt = new BugHunt(() => !this.fx.quiet() && this.shown(), (cx) => {
-        this.squashed++;
-        localStorage.setItem("office.bugs", String(this.squashed));
-        this.flash(`Bug squashed · ${this.squashed} so far`, "done", cx, "bossNote");
-      }, Math.random, (cx, bossChanged) => {
-        cx.notify(this.bugSprites);
-        if (bossChanged) cx.notify();
-      });
-      // Moving, fading and cleaning up sprites don't need a fresh Office plan.
-      this.bugSprites = cx.new(class BugSprites extends View {
-        render() { return div().absolute().left(0).top(0).size_full().children(hunt.sprites()); }
-      });
-    }
-    // `office-agents.season-off` / `season-on` (the palette, or herdr-app do):
-    // hide or show holiday hats (SEASON_OFF); `fx-off` / `fx-on`: no
-    // pixel effects (FX_OFF), or again; `boss-cast`: the boss lets a skill go
-    // (BOSS_CAST: the copy that gets it may be the sidebar's).
+    // Palette commands toggle holiday hats and the optional pixel effects.
     cx.spawn(async (cx) => {
       for (;;) {
         const c = String(await nextCommand()).replace(/^.*\./, "");
@@ -392,7 +360,7 @@ export default class Office extends View {
           const off = c === "fx-off";
           try { localStorage.setItem(FX_OFF, String(off)); } catch { /* session only */ }
           setShared(FX_OFF, off);
-        } else if (c === "boss-cast" && !this.fx.quiet(true)) setShared(BOSS_CAST, Date.now());
+        }
       }
     });
     cx.spawn(async (cx) => {
@@ -834,8 +802,7 @@ export default class Office extends View {
         .children(part.rows.flatMap((r) => r.staff.map((d) => row(r, d))))));
     };
     return v_flex().id("office-agent-list").relative().size_full().min_h(0).text_size(11.5)
-      .on_mouse_up("left", (e, cx) => { this.lucky.press(cx, e, zoom()); })
-      .when(this.fxLoad === true, (el) => el.children(this.fx.preload(this.wide ? [] : BOSS_FX)))
+      .when(this.fxLoad === true, (el) => el.children(this.fx.preload()))
       .child(h_flex().h(28).flex_none().pl(16).pr(12).gap(6).items_center().bg(t.chrome).text_size(11.5).text_color(t.dim)
         .child(div().flex_none().font_semibold().text_color(t.foreground).child("Office Agent"))
         .child(div().flex_1())
@@ -844,8 +811,7 @@ export default class Office extends View {
       .child(this.wall())
       .child(v_flex().id("office-agent-rows").flex_1().min_h(0).px(8).pt(4).pb(14).gap(1).bg(withAlpha(t.canvas, props()?.aurora === true ? "62" : "d9")).overflow_y_scrollbar()
         .children(deck.flatMap((part) => (part.band ? [band(part)] : part.rows.flatMap((r) => r.staff.map((d) => row(r, d))))))
-        .when(!deck.length, (el) => el.child(div().p(8).text_size(11.5).text_color(t.dim).child("Nobody in yet. Open a space to start."))))
-      .children(this.lucky.at());
+        .when(!deck.length, (el) => el.child(div().p(8).text_size(11.5).text_color(t.dim).child("Nobody in yet. Open a space to start."))));
   }
 
   // A rail too narrow for the list: one face per agent, framed in its status colour.
@@ -1593,7 +1559,7 @@ export default class Office extends View {
     this.kudosTeam = { key, statuses };
     const quiet = !key || needsYou || this.drag?.moved || this.bandFolded || !this.shown() || this.fx.quiet();
     if (quiet) { this.kudosFor = null; return false; }
-    if (before && before.key === key && teamFinished(before.statuses, statuses) && !this.skills.doing() && !this.hunt.firing()
+    if (before && before.key === key && teamFinished(before.statuses, statuses)
       && this.fx.play(cx, "collect-burst", KUDOS_FX)) {
       this.kudosFor = key;
       const at = Date.now();
@@ -1622,8 +1588,6 @@ export default class Office extends View {
     const state = boss?.status ?? "idle";
     const kudos = this.trackKudos(cx, bossAddr ? `${room.id}:${bossAddr}` : null, boss, hires, crew,
       list.some((a) => a.status === "blocked"));
-    // Its skills come at work too; not while it waits for you.
-    this.bandFree = state !== "blocked";
     // What it says: its office.say label, else its screen's last line.
     const said = (bossAddr && team.say.get(bossAddr)) || (bossAddr && this.bossSay?.key === bossAddr ? this.bossSay.line : "");
     const line = this.bossNote?.text ?? (said || (bossAddr ? (boss ? deskLabel({ agent: boss }) : "Getting ready…") : "No boss here yet · a request below hires one"));
@@ -1640,7 +1604,7 @@ export default class Office extends View {
       && (boss?.status === "working" || (boss?.status == null && activeStage));
     const stoppable = [...(bossStoppable ? [bossAddr] : []),
       ...crew.filter((a) => a.status === "working" || a.standIn).map((a) => a.address)];
-    const tip = `${bossAddr ? "The boss · click for details, double-click for its terminal" : "The boss: give it a request and it hires the team"}${this.fx.quiet(true) ? "" : " · right-click: a skill"}`;
+    const tip = bossAddr ? "The boss · click for details, double-click for its terminal" : "The boss: give it a request and it hires the team";
     const onBoss = (e, cx) => {
       if (bossAddr) return e.click_count >= 2 ? run("agent.focus", { terminal: bossAddr }) : this.pick(bossAddr, cx);
       if (this.bandFolded) { this.foldBand(false); cx.notify(); }
@@ -1698,21 +1662,12 @@ export default class Office extends View {
     const flow = bossAddr ? this.bossFlow(room.id) : null;
     const board = bossAddr ? this.board(t, bossAddr, room, list, team) : null;
     const left = 88;
-    // Its skills, over all of the band: from its hands (bossFigure's cast), and
-    // while it charges, the charge in them to click.
-    const doing = this.hunt.firing() ? "bug-bolt" : this.skills.doing();
-    const restingPose = kudos ? "done" : state;
-    const hand = BOSS_HAND;
-    const skill = this.skills.at(hand);
-    const charge = doing === BOSS_CHARGE ? div().id("boss-charge").absolute().left(hand.x - 16).top(hand.top - 16).size(32).cursor_pointer()
-      .tooltip("The boss is charged up · click: a skill").on_click((_e, cx) => { cx.stop_propagation(); this.skills.cast(cx, null, true); })
-      .child(place(BOSS_CHARGE, "boss-charge-fx", { x: 16, top: 16 })) : null;
+    const pose = kudos ? "done" : state;
     return div().id("boss-band").relative().min_h(BAND_H).flex_none().overflow_hidden().bg(BOSS_FLOOR).border_b(1).border_color(this.bk.edge)
       .child(div().absolute().top(0).left(0).w(900).h(BAND_H).child(bossOffice("boss-room", 900, BAND_H, WALL_H, width)))
       .child(div().absolute().top(12).right(10).child(fold))
       .child(div().id("boss").absolute().left(BOSS_X).top(BOSS_Y).w(64).h(88).cursor_pointer().tooltip(tip).on_click(onBoss)
-        .on_mouse_down("right", (_e, cx) => { this.skills.cast(cx, null, true); })
-        .child(bossFigure("boss-fig", doing ? "cast" : restingPose, 64, 88, { hat: this.hat }))
+        .child(bossFigure("boss-fig", pose, 64, 88, { hat: this.hat }))
         .children(boss?.pane ? this.fx.at(`pane:${boss.pane}`, { bottom: 4 }) : []))
       .child(v_flex().relative().pl(left).pr(12).pt(9).pb(10).gap(6)
         // On the wall: whose office (the nameplate picks it), its team, how it works, and Stop.
@@ -1755,9 +1710,7 @@ export default class Office extends View {
             .text_size(12).font_bold().text_color(this.bossBusy ? NIGHT_OFF : neonColor(t.accent)).cursor_pointer()
             .tooltip(bossAddr ? "Send the request to the boss (Ctrl+Enter)" : `Hire ${pick?.name ?? "an agent"} as the boss with this request (Ctrl+Enter)`)
             .on_click((_e, cx) => this.assign(cx)).child(bossAddr ? "Tell ⏎" : "Hire ⏎"))))
-      .children(skill)
-      .when(kudos && !doing, (el) => el.children(this.fx.at(KUDOS_FX, { x: BOSS_X + 52, top: BOSS_Y + 36, scale: 0.5 })))
-      .when(Boolean(charge), (el) => el.child(charge));
+      .when(kudos, (el) => el.children(this.fx.at(KUDOS_FX, { x: BOSS_X + 52, top: BOSS_Y + 36, scale: 0.5 })));
   }
 
   // ---- needs you ----
@@ -1835,7 +1788,7 @@ export default class Office extends View {
         .when(Boolean(this.askNote), (el) => el.child(div().text_size(11).text_color(t[this.askNote.tone] ?? t.muted).child(this.askNote.text))));
   }
 
-  // Off means no effect-only snapshot/diff, preload nodes or ambient timers.
+  // Off means no effect-only snapshot/diff or preload nodes.
   // Take a fresh baseline on opt-in, never replay work done while muted.
   syncEffects(cx, sp, ps, live) {
     if (this.fx.quiet(true)) {
@@ -1843,8 +1796,6 @@ export default class Office extends View {
         this.fxTimer?.cancel();
         this.fxTimer = this.fxLoad = this.fxSeen = null;
         this.fx.on.clear();
-        this.skills?.stop();
-        this.hunt?.stop();
       }
       return;
     }
@@ -1856,8 +1807,6 @@ export default class Office extends View {
         this.fxLoad = false;
         cx.notify();
       });
-      this.skills?.start(cx);
-      this.hunt?.start(cx);
     }
     const seen = officeSnapshot(sp, ps, live, focused()?.pane ?? null, machines());
     if (this.fxSeen && Date.now() >= this.fxReadyAt) {
@@ -1879,12 +1828,6 @@ export default class Office extends View {
     if (this.wide) this.watchShape(cx, sp, ps);
     const live = agents();
     this.syncEffects(cx, sp, ps, live);
-    // "Boss: cast a skill" from the palette, whichever copy got it.
-    const castAsk = this.wide ? shared(BOSS_CAST) ?? null : null;
-    if (this.wide && castAsk !== this.castSeen) {
-      this.castSeen = castAsk;
-      if (this.fxLoad !== null) cx.timer.after(0, (cx) => this.skills.cast(cx, null, true));
-    }
     this.shareBosses(findBosses({ spaces: sp, panes: ps, terminals: terms, agents: live, prev: this.bosses() }), terms, cx);
     // A boss's hires without a pane of their own sit in the boss's tab.
     const team = this.team(sp, ps, live, terms);
@@ -1985,14 +1928,13 @@ export default class Office extends View {
       .bg(aurora ? "#00000000" : CARPET)
       .text_color(t.foreground)
       // Letting go anywhere but a lit Add desk (which stops this) drops a drag.
-      // A click anywhere may bring a surprise (fx.js), but not the press that squashed a bug.
-      .on_mouse_up("left", (e, cx) => {
-        if (this.wide) { const was = this.drag?.moved; this.drag = null; if (was) cx.notify(); }
-        if (!this.hunt?.swallow()) this.lucky.press(cx, e, zoom());
-      })
-      .when(this.wide, (el) => el.on_size_change((size) => { this.hunt.box = { width: size.width / zoom(), height: size.height / zoom() }; }))
+      .when(this.wide, (el) => el.on_mouse_up("left", (_e, cx) => {
+        const was = this.drag?.moved;
+        this.drag = null;
+        if (was) cx.notify();
+      }))
       .child(div().absolute().top(0).left(0).opacity(floorOpacity).child(image(FLOOR).w(912).h(800)))
-      .when(this.fxLoad === true, (el) => el.children(this.fx.preload(this.wide ? [] : BOSS_FX)))
+      .when(this.fxLoad === true, (el) => el.children(this.fx.preload()))
       .when(this.wide, (el) => {
         const ask = this.needsYou(list, roles, sp, t, mono);
         return el.child(this.header(n, desks, t)).child(this.bossBand(t, sp, list, team, width, cx))
@@ -2004,10 +1946,6 @@ export default class Office extends View {
         .when(deck.length === 0, (el) => el.child(div().p(8).text_size(12).text_color(t.dim).child(empty ?? "Nobody here.")))
         .when(Boolean(away), (el) => el.child(away))
         .when(this.wide, (el) => el.child(h_flex().flex_none().child(this.button("office-new-space", "+ New space", "A new space where you are now, or in a folder you pick", t, () => openOverlay({ mod: "office-space-new", kind: "dialog", width: 480, height: 480, props: { machine: spaces().find((s) => s.active)?.machine ?? null } }))))))
-      .when(this.wide, (el) => el.child(this.inspector(roles, t)))
-      .when(this.wide && this.fxLoad !== null, (el) => el.children(this.hunt.draw(
-        this.bandFolded ? { x: 22, y: OFFICE_HEADER_H + BAND_FOLDED_H / 2 }
-          : { x: BOSS_HAND.x, y: OFFICE_HEADER_H + BOSS_HAND.top }, zoom(), this.bugSprites)))
-      .children(this.lucky.at());
+      .when(this.wide, (el) => el.child(this.inspector(roles, t)));
   }
 }

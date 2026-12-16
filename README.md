@@ -18,8 +18,8 @@ Anything it would replace, your own `office-*` files and earlier versions' lefto
 included, goes to a timestamped `backup-office-*` folder first. Updating keeps your
 `jobs.json`, `replies.json` and `boss.md`, and it switches layouts only once
 `herdr-app check` passes for every mod. If you keep a custom `boss.md` across an
-update, add `waiting` and `done` from the bundled playbook; without them lead-run
-Task Boss requests show neither the waiting shield nor victory.
+update, add `waiting` and `done` from the bundled playbook so the badge can
+show those states when your lead reports them.
 
 Changes is the first tab of the Files panel: a fork of
 [Git Changes](https://github.com/aBER0724/herdr-git-changes) (MIT) ships in
@@ -318,35 +318,9 @@ bottom:
    on** in the command palette to enable them, and **Pixel effects: off** to
    turn them back off.
 
-   **The boss's skills** (`BossSkills` in `fx.js`): on its own, at work or
-   not (only not while it waits for you), every 45 to 90 seconds while its
-   band is in view and not folded, energy gathers in the boss's hands and a
-   couple of seconds later it lets a skill go: arcane missiles, chain
-   lightning or an ice lance, never the same twice running.
-   Click the charge to let it go sooner, or right-click the boss (or "Boss:
-   cast a skill" in the palette) for one at once. Three renders a cast, none
-   in between; "Pixel effects: off" stops them too. **Boss Kudos** gives the
-   selected team a thumbs-up and a small burst when the last working member
-   finishes and nobody needs you. A free mascot in the panel can cheer along.
-
-   **Bugs** (`BugHunt` in `bugs.js`): with pixel effects on, now and then (20 to 45 seconds apart,
-   at most three at once) a bug crawls onto the panel's floor (a slime, a bat,
-   a ghost or an eyeball); left alone it leaves after a minute. Click it,
-   left or right, and the boss aims one of the same three right-click skills
-   at it, without repeating the last one. The aimed WebPs are rotated from the
-   original frames by `tools/build-boss-aim.py`; no image generation runs in
-   Herdr. The bug stays visible until the shot lands, then fades in a poof or
-   as its soul rises. The boss's line counts hits. The click stops at the bug,
-   so the desk under it stays as it was. Wandering, flight and fade animate
-   natively without script renders between frames.
-
-   **Surprises** (`Lucky` in `fx.js`): with pixel effects on, one click in four, never two within 12
-   seconds, brings a little pixelfx surprise where you clicked: confetti, an
-   achievement toast, a flower, feathers, coins or a burst. In the Office
-   panel and the sidebar's agents, and in Spaces, the tab bar, the chrome
-   and Files (each carries a copy of `fx.js`, which draws office-agents'
-   WebPs). Only one that fits the view, at half size in a
-   strip; none in the status bar.
+   **Boss Kudos** gives the selected team a thumbs-up and a small burst when
+   the last working member finishes and nobody needs you. A free mascot in
+   the panel can cheer along when pixel effects are on.
 3. **Needs you**, while an agent waits for you (see below).
 4. **The floor:** rugs, cubicles and desks. Each rug opens with its room
    number in neon, in the space's colour: the number on its door in Spaces.
@@ -429,13 +403,12 @@ briefly, then go back to roaming. The Boss sometimes gives an unarmed mascot
 one move; click its icon to cycle **Dash → Shield → Stun → Air Volley**
 yourself. A chaser spends Dash to close the gap faster or Stun to daze its
 opponent at the end of the chase. A runner spends Shield to block the hit,
-including Stun. In a Volley, both stay grounded and trade four of the Boss's
-aimed spells — Mưa Plasma, Tia Hextech, and Cầu Băng — back and forth
+including Stun. In a Volley, both stay grounded and trade four shots using the mascot
+spells — Mưa Plasma, Tia Hextech, and Cầu Băng — back and forth
 (a shield can block one). A nearby mascot holding Shield can dash in front of
 its companion, Braum-style: the shot stops at its ice shield and kicks off a
 pixel spark instead of reaching the original target. Mascots use the same spell
-art in a Volley, in the Task Boss raid, and when a mushroom charges one. Boss-vs-bug effects
-are unchanged. Each move is single-use and only affects the mascot
+art in a Volley and when a mushroom charges one. Each move is single-use and only affects the mascot
 animation. Shield draws a ring around the mascot when it blocks. Each signature
 trick shows a small icon above the mascot, with no floating text. "Pixel effects:
 off" pauses autonomous play, shield rings, signature scenes and Kudos,
@@ -462,7 +435,7 @@ prismatic beam across the strip, Rocket Grab shoots a mechanical fist on an
 electric chain to yank a companion across the floor, Trueshot Barrage sends
 a golden-cyan crescent arc sweeping across the strip, and Unleashed Power gathers
 six dark spheres around the caster before firing them into a companion.
-Kai'Sa Q and Cầu Băng use the Boss's original aimed pixel animations;
+Kai'Sa Q and Cầu Băng use pre-rendered aimed pixel animations;
 Tia Hextech remains a moving amber ray (Viktor E). The icon appears
 above the mascot as soon as it gains a charge. After a short pause the mascot
 casts at an available companion; most projectiles can be launched from up to
@@ -516,31 +489,15 @@ board keeps its notes, faint and marked **`OLD REQUEST`** (hover: the request th
 were for), until the boss writes its next plan, which is fresh again. Nothing
 is cleared, so a team still working on the old pieces keeps its board.
 
-**The Task Boss**, with effects on, shows the active space's current work at
-the bottom right of the open right panel. The bottom status bar shows progress
-in either mode, with six segments, a phase label, and a tooltip with the
-request and reason.
+**Task progress** stays in the bottom status bar whether pixel effects are
+on or off. The badge shows Working, Waiting, Paused and Done, and hovering it
+shows the request and any reason the lead needs your input.
 
-- **Lead mode** (a space with a boss and a request): starts at HP 100. Pieces
-  marked `:ok`, `:merged` or `:skipped` on the whiteboard clear HP steps
-  (`hp = round(100 - 90 * cleared / pieces)`); while the boss is in `plan`, or
-  the plan is still the old request's, nothing counts. `:stuck`, a `waiting`
-  stage or a waiting/blocked agent raises the orange Waiting shield. Only an
-  explicit `office.stage=done` with no waiting or working agent drops HP to 0
-  and triggers Victory; reviewed pieces chip away at HP, but without `done` even
-  a fully cleared plan stays at 10.
-- **Direct mode** (no boss): regular agent turns don't trigger the Task Boss
-  or its status bar badge.
-- **Phases and colours:** Fighting purple `#d5a0ff`, Waiting orange `#ffc071`,
-  Paused grey `#aeb6c8`, Victory green `#a1f1bb`. When a request the panel saw
-  in progress reaches `done`, it plays a short `Final hit` then the Victory
-  burst once (burst at 470 ms, 1450 ms total); merely reopening the panel or
-  switching to an already-finished request plays nothing.
-- The mascots rally through the pipes, line up in front of it and pause their
-  hopping, sparring and volleys until it ends; Waiting raises the shield. The
-  rally, attacks and finish effects only run with "Pixel effects: on". With
-  effects off, the status bar still shows Working, Waiting, Paused and Done
-  without the fight. The real Boss, whiteboard and Swarm are not affected.
+Only a space with a Boss request gets the badge. Reviewed, merged or skipped
+whiteboard items fill the progress bar; only an explicit `office.stage=done`
+with no working or waiting agent completes it. A blocked agent or stuck piece
+still takes priority and shows Waiting. Ordinary agent turns don't create
+a badge.
 
 **Menus are office cards.** Every dropdown and menu is the same card
 (`mods/office-agents/card.js`, copied into the mods that draw one), in the

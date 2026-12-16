@@ -2,27 +2,24 @@ import { labelOf, parsePlan } from "./plan.js";
 
 export const TASK_BOSS = "office.taskBoss";
 const BADGE = {
-  working: { color: "#d5a0ff", label: "Fighting", title: "TASK BOSS" },
-  waiting: { color: "#ffc071", label: "Waiting", title: "WAITING" },
-  paused: { color: "#aeb6c8", label: "Paused", title: "PAUSED" },
-  done: { color: "#a1f1bb", label: "Victory", title: "VICTORY" },
+  working: { color: "#d5a0ff", label: "Working" },
+  waiting: { color: "#ffc071", label: "Waiting" },
+  paused: { color: "#aeb6c8", label: "Paused" },
+  done: { color: "#a1f1bb", label: "Done" },
 };
 
-// Both panels read this single palette and victory clock. An old completed
-// request without a matching active snapshot doesn't replay its victory.
+// Show a short completion badge only on a transition we actually observed.
 export function presentTaskBoss(board, previous, now) {
   if (!board) return null;
   let finish = null;
   if (board.phase === "done" && previous?.id === board.id) {
-    // Timings mirror mods/office-mascots/task-boss.js BURST_AT/FINISH_MS; pinned by test/task-boss.test.mjs.
-    finish = previous.phase === "done" ? previous.finish
-      : { at: now, burstAt: now + 470, until: now + 1450, chargeColor: BADGE.working.color };
+    finish = previous.phase === "done" ? previous.finish : { until: now + 1450 };
   }
   return { ...board, badge: BADGE[board.phase], finish };
 }
 
 // No turn/status heuristic can prove a request is finished: only the lead's
-// explicit `done` stage can. Reviewed pieces chip away at HP but leave the KO.
+// explicit `done` stage can. Reserve the last progress step for that signal.
 export function taskBoard({ space, address, request, stage, status, crew = [], term, oldPlan }) {
   if (!space || !address || !request) return null;
   if (!["plan", "hire", "review", "report", "waiting", "done"].includes(stage)

@@ -3,7 +3,7 @@ import { readFileSync } from "node:fs";
 import { test } from "node:test";
 import vm from "node:vm";
 import * as M from "../mods/office-mascots/lib.js";
-import * as Task from "../mods/office-mascots/task-boss.js";
+import { TASK_BOSS } from "../mods/office-agents/encounter.js";
 
 const source = readFileSync(new URL("../mods/office-mascots/main.js", import.meta.url), "utf8");
 const script = source.replace(/^import .*;\n/gm, "").replace("export default class Mascots", "class Mascots") + "\n({ Mascots, rosterFor });";
@@ -34,7 +34,7 @@ function harness(spot = "agents") {
     setShared: (key, value) => shared.set(key, value),
     props: () => ({ spot }),
     agents: () => [],
-    M, ...Task,
+    M,
     SPELLS, S,
   });
   const view = new Mascots();
@@ -100,12 +100,12 @@ test("an old saved roster keeps its assignments and adds Copilot to the sidebar"
   assert.ok(rosterFor("pane").includes("copilot"));
 });
 
-test("quiet stages ignore ambient deadlines and raids, but explicit actions still finish", () => {
+test("quiet stages finish explicit actions; task updates never wake mascot stages", () => {
   for (const spot of ["agents", "pane", "panel", null]) {
     const { Mascots, shared } = harness(spot);
     shared.set("office-mascots.activeSpots", JSON.stringify(["agents", "pane", "panel"]));
     shared.set("office-mascots.roster", JSON.stringify({ crab: spot, cat: spot }));
-    shared.set(Task.TASK_BOSS, JSON.stringify({ id: "current", phase: "working", hp: 100 }));
+    shared.set(TASK_BOSS, JSON.stringify({ id: "current", phase: "working", hp: 100 }));
     const view = new Mascots(), now = Date.now();
     const timers = [];
     const cx = { notify() {}, spawn() {}, timer: { after(ms, fn) {
@@ -118,7 +118,7 @@ test("quiet stages ignore ambient deadlines and raids, but explicit actions stil
     view.tickStage(now + 300_000);
     view.schedule(cx);
     assert.equal(timers.length, 0, "no idle wakeup or warm timer: " + spot);
-    assert.ok(!view.s.taskMarch && !view.raid && !view.s.encounters.length);
+    assert.equal(view.s.encounters.length, 0);
     assert.ok(view.s.list.every(m => m.clip === "idle" && !m.bossMove));
     const m = view.s.list[0];
     view.poke(m, now);
@@ -139,17 +139,17 @@ test("quiet stages ignore ambient deadlines and raids, but explicit actions stil
     };
     shared.set("office.fxOff", false);
     sync();
-    if (spot) assert.ok(view.s.taskMarch, "opt-in restores the current raid");
-    else assert.ok(view.task, "opt-in wakes the standalone desk");
-    if (spot === "panel") {
-      assert.equal(view.taskBossArt().length, 1);
-      assert.ok(Number.isFinite(view.raidCastAt));
+    assert.ok(view.task, "opt-in wakes the stage: " + spot);
+    const active = view.task;
+    const count = timers.length;
+    for (const phase of ["waiting", "done"]) {
+      shared.set(TASK_BOSS, JSON.stringify({ id: "current", phase, hp: phase === "done" ? 0 : 100 }));
+      view.sync(cx);
+      assert.equal(timers.length, count);
+      assert.equal(view.task, active);
     }
     shared.set("office.fxOff", true);
     sync();
-    assert.ok(!view.s.taskMarch && !view.raid);
-    assert.equal(view.taskBossArt().length, 0);
-    assert.equal(view.raidNext(), Infinity);
     assert.equal(view.s.encounters.length, 0);
   }
 });

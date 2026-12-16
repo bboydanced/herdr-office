@@ -513,11 +513,11 @@ const onePair = (rand) => M.stage(760, T0, rand, M.STAGE_H, ["crab", "cat"]);
 
 // Mascots share the Boss spell ids; the original art uses the Boss's hit cues.
 {
-  ok(JSON.stringify(SP.SPELL_NAMES) === JSON.stringify(Object.keys(BOSS_AIM)), "spells: the Boss's three, in order");
+  ok(JSON.stringify(SP.SPELL_NAMES) === JSON.stringify(["arcane-missiles", "chain-lightning", "ice-lance-throw"]), "spells: the three original styles, in order");
   for (const name of SP.SPELL_NAMES) {
     const { sprite, icon, flight } = SP.SPELLS[name];
     if (name === "chain-lightning") {
-      ok(flight > BOSS_AIM[name].hit, "spells: Tia Hextech keeps its slower flight");
+      ok(flight === 820, "spells: vector Tia Hextech keeps its 820 ms flight");
       ok(existsSync(join(root, `mods/office-mascots/art/${sprite}.svg`)), "spells: Tia Hextech has a dedicated sprite");
     } else {
       ok(flight === BOSS_AIM[name].hit, `spells: ${name} lands on the original animation's hit cue`);
@@ -1012,7 +1012,6 @@ for (const [kind, label] of Object.entries({ crab: "Claude", cat: "Gemini", drag
   ok(M.nextAt(pane, now, false) === Infinity, "hidden pane: no follow-up timer after landing");
 
   ok(M.sendToSpot(pane, "agents", P.SIDEBAR_PORTAL_PORT, now, rand), "pane: portal transfer starts");
-  M.setTaskMarch(pane, { id: "raid", to: "panel", x: 500 }, now, rand);
   for (let i = 0; dragon.warp && i < 8; i++) {
     const at = M.nextAt(pane, now, false);
     ok(at === dragon.warp.at, "hidden pane: preserve in-flight transfer deadline");

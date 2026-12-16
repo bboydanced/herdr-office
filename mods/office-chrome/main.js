@@ -3,15 +3,9 @@
 // Herdr's workspace-chrome.
 import { View, div, image, svg } from "gpui-kit";
 import { h_flex, v_flex } from "gpui-base";
-import { theme, run, openOverlay, props, window, shared, setShared, updates, layout, settings } from "herdr";
+import { theme, run, openOverlay, props, window, shared, setShared, updates, layout } from "herdr";
 import { logo } from "./logo.js";
-import { Effects, Lucky } from "./fx.js";
 import { SEGMENT_W, TASK_BOSS, taskBossStatus } from "./task-boss.js";
-
-// Now and then a click brings a little surprise (fx.js, a copy of
-// office-agents'; its effects-off switch holds here too).
-const FX_OFF = "office.fxOff";
-const zoom = () => Number(settings()?.zoom) || 1;
 
 function find(node, id) {
   if (node?.id === id) return node;
@@ -35,21 +29,14 @@ function toggleSidebar() {
 }
 
 export default class WorkspaceChrome extends View {
-  init(_props, _cx) {
-    this.lucky = new Lucky(new Effects(() => shared(FX_OFF) !== false));
-  }
   button(id, label, action) {
     const t = theme();
     return div().id(id).size(26).flex_none().flex().items_center().justify_center().rounded(6).text_color(t.muted).hover(s => s.bg(t.hover).text_color(t.foreground))
       .on_mouse_down("left", (_e, cx) => cx.stop_propagation()).on_click(action).child(label);
   }
-  render(cx) {
-    return this.lucky.wrap(cx, this.body(cx), zoom());
-  }
 
   bossBadge(cx) {
-    const effects = shared(FX_OFF) === false;
-    const state = taskBossStatus(shared(TASK_BOSS), Date.now(), effects);
+    const state = taskBossStatus(shared(TASK_BOSS), Date.now());
     const at = state?.nextAt ?? null;
     if (this.bossWakeAt !== at) {
       this.bossWake?.cancel();
@@ -60,19 +47,19 @@ export default class WorkspaceChrome extends View {
       });
     }
     if (!state) return null;
-    const { color, hp, label, tip, widths, finished } = state;
-    return h_flex().id("status-task-boss").flex_none().h(19).px(7).gap(5).items_center().rounded(5)
+    const { color, progress, label, tip, widths, finished } = state;
+    return h_flex().id("status-task-progress").flex_none().h(19).px(7).gap(5).items_center().rounded(5)
       .bg(`${color}17`).border(1).border_color(`${color}70`).text_color(color).tooltip(tip)
-      .child(div().text_size(10).font_semibold().child(effects ? (label === "Victory" ? "✓ Task Boss" : "Task Boss") : "Task"))
+      .child(div().text_size(10).font_semibold().child("Task"))
       .child(div().text_size(10).child(label))
       .when(!finished, (el) => el
         .child(h_flex().gap(2).items_center().children(widths.map((width) =>
           div().w(SEGMENT_W).h(4).rounded(1).overflow_hidden().bg(`${color}29`)
             .child(div().h(4).w(width).bg(color)))))
-        .child(div().text_size(10).child(`${hp}%`)));
+        .child(div().text_size(10).child(`${progress}%`)));
   }
 
-  body(cx) {
+  render(cx) {
     const t = theme();
     const collapsed = narrow();
     if (props()?.usage) {

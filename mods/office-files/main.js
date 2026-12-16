@@ -20,7 +20,7 @@
 // The folder listing is Herdr's `files` mod's (Apache-2.0).
 import { View, div, svg } from "gpui-kit";
 import { Input, InputState, h_flex, v_flex } from "gpui-base";
-import { exec, focused, openOverlay, panes, props, setShared, settings, shared, spaces, terminals, theme, watchFolder } from "herdr";
+import { exec, focused, openOverlay, panes, props, setShared, shared, spaces, terminals, theme, watchFolder } from "herdr";
 import { LAMP, ink } from "./card.js";
 import { ALL_FILES, ASK, CLOSED, LISTING, MOVE, NEW_FILE, NEW_FOLDER, OPEN, REPLACE, TRASH, joinPath, nameProblem, opensOutside, parentOf, STAMPS, ago, changedDirs, changedList, mergeChanges, parseAll, parseListing, parseNameStatus, parseStamps, parseStatus, parseWorktrees, perlProg, rankFiles, replacePlan, rgArgs, parseRgJson, splitPath, fileUrl, isHtmlFile } from "./lib.js";
 import { Viewer } from "./viewer.js";
@@ -30,12 +30,6 @@ import { Panel } from "./changes/panel.js";
 import { Menu } from "./changes/menu.js";
 import { DiffView } from "./changes/diff.js";
 import { openOutside } from "./preview.js";
-import { Effects, Lucky } from "./fx.js";
-
-// Now and then a click brings a little surprise (fx.js, a copy of
-// office-agents'; its effects-off switch holds here too).
-const FX_OFF = "office.fxOff";
-const zoom = () => Number(settings()?.zoom) || 1;
 
 const ICON = (name) => `mods/office-files/${name}.svg`;
 const FOLLOW = "office-files.follow";
@@ -62,7 +56,6 @@ function place(follow) {
 
 export default class OfficeFiles extends View {
   init(_props, cx) {
-    this.lucky = new Lucky(new Effects(() => shared(FX_OFF) !== false));
     const p = props();
     const role = p?.role;
     if (p?.viewer || role === "file") { this.viewer = new Viewer(cx, role === "file" ? p : null); return; }
@@ -514,7 +507,7 @@ export default class OfficeFiles extends View {
       this.asked = ask.seq;
       this.open(ask.root, ask.path, ask.on ?? null);
     }
-    return this.lucky.wrap(cx, this.panel.render(cx), zoom());
+    return this.panel.render(cx);
   }
 
   // Run ripgrep over the repo the panel is showing. rg runs where the repo lives
