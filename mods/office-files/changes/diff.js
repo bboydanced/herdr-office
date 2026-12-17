@@ -90,12 +90,13 @@ export async function loadDiff(item, { root, on, hasHead, untracked = [] }) {
   if (item.area === "file" && !hasContent) {
     return { lines: [item.submodule ? `Submodule: ${item.submodule}` : item.binary ? "Binary file changed" : "No text diff available"], truncated: false };
   }
-  if (!lines.length) lines.push(item.area === "staged" ? "No staged changes" : "No changes");
+  if (!lines.length) lines.push(item.area === "staged" ? "No staged changes" : item.area === "review" ? "No text diff between these revisions" : "No changes");
   return { lines, truncated };
 }
 
+const shortRev = (oid) => String(oid ?? "").slice(0, 7);
 export const itemTitle = (item) => item.area === "all" ? "All changes" : item.area === "staged" ? "Staged changes" : item.area === "stash" ? item.subject || item.ref
-  : item.area === "commit" ? `${item.short} · ${item.subject}` : item.path;
+  : item.area === "commit" ? `${item.short} · ${item.subject}` : item.area === "review" ? `${shortRev(item.base)} → ${shortRev(item.tip)} · ${item.path}` : item.path;
 export const itemName = (item) => item.area === "all" ? "All changes" : item.area === "staged" ? "Staged changes" : item.area === "stash" ? `Stash ${item.hash?.slice(0, 7) ?? item.ref}`
   : item.area === "commit" ? item.short : item.path.split("/").pop();
 export const getLayout = () => (shared("office-files.layout") === "split" ? "split" : "unified");
@@ -345,7 +346,12 @@ export class DiffView {
 
   diffTools(c, t, layout) {
     const picture = this.pictured(this.item);
+    const review = this.item.area === "review";
     return actions()
+      .when(review, (e) => e.child(div().flex_none().text_size(10.5).text_color(t.dim).child("Read-only · exact revisions")))
+      .when(review && Boolean(this.error), (e) => e.child(button(c, "gc-diff-live", "Open current",
+        "The reviewed revision could not be loaded; open the current working file instead",
+        () => setShared(ASK, { root: this.root, path: this.item.path, on: this.on ?? null, seq: Date.now() }), { symbol: "↗" })))
       .when(picture, (e) => e.child(button(c, "gc-diff-pic", this.asDiff ? "Picture" : "Diff",
         this.asDiff ? "Show the picture" : "Show the diff", (cx) => { this.asDiff = !this.asDiff; cx.notify(); })))
       .when(this.editable(), (e) => e.child(button(c, "gc-diff-edit", "",
@@ -365,9 +371,12 @@ export class DiffView {
   header(c, t, layout) {
     const { item, added: add, deleted: del } = this;
     const name = this.doc ? `Editing ${item.path}` : item.area === "commit" ? item.subject : itemTitle(item);
+    const range = item.area === "review" && item.lineRange
+      ? ` · lines ${item.lineRange.start}${item.lineRange.end !== item.lineRange.start ? `–${item.lineRange.end}` : ""} (${item.lineRange.side || "new"} side)` : "";
     const what = item.area === "commit" ? `Commit ${item.short} · ${item.author} · ${item.when}`
       : item.area === "stash" ? itemName(item)
-        : item.area === "staged" ? "Git index · Excludes unstaged files and edits" : "Working tree and index against HEAD";
+        : item.area === "review" ? `Reviewed revisions ${shortRev(item.base)} → ${shortRev(item.tip)} · read-only${range}`
+          : item.area === "staged" ? "Git index · Excludes unstaged files and edits" : "Working tree and index against HEAD";
     const detail = `${what} · ${this.root}`;
     const glyph = this.doc ? "square-pen" : item.area === "commit" || item.area === "stash" ? item.area : (item.area === "all" || item.area === "staged") ? "diff" : "file";
     const title = v_flex().gap(2)
@@ -383,11 +392,28 @@ export class DiffView {
     return detailCard(c, "gc-diff-tools", title, this.doc ? this.editTools(c) : this.diffTools(c, t, layout));
   }
 
+  inRange(row) {
+    const r = this.item?.lineRange;
+    if (!r || !row) return false;
+    if (r.side === "old") {
+      const n = row.kind === " " ? row.old : row.kind === "-" ? row.number : null;
+      return n != null && n >= r.start && n <= r.end;
+    }
+    if (r.side === "new") {
+      const n = row.kind === " " ? row.number : row.kind === "+" ? row.number : null;
+      return n != null && n >= r.start && n <= r.end;
+    }
+    const old = row.kind === "-" ? row.number : row.kind === " " ? row.old : null;
+    const next = row.kind === "+" ? row.number : row.kind === " " ? row.number : null;
+    return (old != null && old >= r.start && old <= r.end) || (next != null && next >= r.start && next <= r.end);
+  }
+
   unifiedRow({ kind, old, number, text }, t) {
     if (kind === "f") return div().w_full().px(12).h(HEAD).flex_none().flex().items_center().truncate().bg(t.raised).border_t(1).border_color(t.border).font_semibold().text_color(t.foreground).child(text);
     if (kind === "@") return div().w_full().px(12).h(ROW).flex_none().truncate().bg(t.raised).text_color(t.dim).child(text);
     const color = kind === "+" ? t.ansi2 : kind === "-" ? t.ansi1 : t.foreground;
     return h_flex().w_full().h(ROW).flex_none().gap(8).when(kind === "+" || kind === "-", (e) => e.bg(alpha(color, "18")))
+      .when(this.inRange({ kind, old, number }), (e) => e.bg(alpha(t.accent, "26")))
       .child(div().w(38).flex_none().text_right().text_color(t.dim).child(kind === "-" ? String(number) : kind === " " ? String(old) : ""))
       .child(div().w(38).flex_none().text_right().text_color(t.dim).child(kind === "+" || kind === " " ? String(number) : ""))
       .child(div().w(10).flex_none().text_color(color).child(kind === "+" || kind === "-" ? kind : ""))
@@ -403,6 +429,7 @@ export class DiffView {
       return h_flex().flex_1().min_w(0).h_full().gap(6).items_center().overflow_hidden()
         .when(!left, (e) => e.border_l(1).border_color(t.border))
         .when(kind === "+" || kind === "-", (e) => e.bg(alpha(color, "18"))).when(!entry, (e) => e.bg(alpha(t.raised, "88")))
+        .when(this.inRange(entry), (e) => e.bg(alpha(t.accent, "26")))
         .child(div().w(38).flex_none().text_right().text_color(t.dim).child(number))
         .child(div().flex_1().min_w(0).overflow_hidden()
           .child(div().w(this.width).flex_none().ml(-this.offset).whitespace_nowrap().text_color(kind === " " ? t.foreground : color).child(entry?.text ?? "")));

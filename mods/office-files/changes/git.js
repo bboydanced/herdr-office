@@ -171,6 +171,12 @@ export function diffRows(lines, { headers = false } = {}) {
 
 // What a selection shows: a file against HEAD, a stash, a commit, the index, or everything.
 export function diffArgs(item, hasHead) {
+  // A read-only review diff: the exact committed endpoints, never the live file.
+  if (item.area === "review") {
+    if (!item.base || !item.tip || !item.path) throw new Error("Reopen this review to see its reviewed diff.");
+    const paths = item.oldPath && item.oldPath !== item.path ? [item.oldPath, item.path] : [item.path];
+    return [["--literal-pathspecs", "diff", ...DIFF, "--unified=3", "--find-renames", item.base, item.tip, "--", ...paths]];
+  }
   // --cached compares against the empty tree too on an unborn branch. Intent-to-add is not committed.
   if (item.area === "staged") return [["diff", "--cached", "--ita-invisible-in-index", ...DIFF]];
   if (item.area === "stash") {

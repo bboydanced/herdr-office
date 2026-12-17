@@ -88,6 +88,7 @@ export const watchFolder = () => new Promise(() => {});
 export const nextCommand = () => new Promise(() => {});
 export const knownAgents = async () => { H.probes = (H.probes ?? 0) + 1; return H.known; };
 export const appHome = () => H.home;
+export const home = () => H.userHome ?? H.home;
 export const writeTextFile = async (p, text, expected) => { await H.write(p, text, expected); return null; };
 `);
 
@@ -96,7 +97,7 @@ const env = { ...process.env, GIT_AUTHOR_NAME: "T", GIT_AUTHOR_EMAIL: "t@t", GIT
 const tasks = [];
 const H = globalThis.__herdr = {
   spaces: [], panes: [], focused: null, shared: {}, runs: [], notes: [], overlays: [], currentProps: {},
-  known: [], home: join(base, "app"),
+  known: [], home: join(base, "app"), userHome: join(base, "home"),
   // Like Herdr's: a string `expected` must still be what the file holds.
   write: (p, text, expected) => {
     if (typeof expected === "string" && (() => { try { return readFileSync(p, "utf8"); } catch { return null; } })() !== expected) throw new Error("changed");
@@ -265,7 +266,7 @@ await test("compact panel keeps every tab, staging action and commit menu named"
   for (const width of [280, 320, 370, 400, 780]) {
     view.render(cx).handlers.size_change({ width }, cx);
     const tree = view.render(cx);
-    for (const id of ["tab-changes", "tab-files", "view-diff", "stage-all", "list-tree",
+    for (const id of ["tab-changes", "tab-review", "tab-files", "view-diff", "stage-all", "list-tree",
       "list-flat", "layout-unified", "layout-split", "options", "write-main", "write-menu", "commit-main", "commit-menu"]) {
       const n = byId(tree, id);
       assert.ok(n?.props.tooltip?.[0] && n.props.accessibility_label?.[0], `${id} at ${width}`);
@@ -273,8 +274,12 @@ await test("compact panel keeps every tab, staging action and commit menu named"
       assert.ok(walk(n).some((item) => item.kind === "svg" || item.kind === "image"), id);
     }
     assert.equal(byId(tree, "tab-changes").props.aria_selected[0], true);
+    assert.equal(byId(tree, "tab-review").props.aria_selected[0], false);
+    assert.equal(byId(tree, "tab-review").props.tooltip[0], "Review");
+    assert.ok(walk(byId(tree, "tab-review")).some((n) => n.kids.includes("REVIEW")), "Review tab label visible");
+    assert.equal(byId(tree, "review-open"), undefined, "no duplicate generic Review toolbar button");
     assert.ok(!byId(tree, "tab-search") && !byId(tree, "tab-history"));
-    assert.ok(texts(tree).includes("CHANGES") && texts(tree).includes("FILES"));
+    assert.ok(texts(tree).includes("CHANGES") && texts(tree).includes("REVIEW") && texts(tree).includes("FILES"));
     assert.ok(texts(byId(tree, "stage-all")).includes("Stage All"));
     assert.ok(byId(byId(tree, "group-tracked"), "row-src/app.ts"));
     assert.ok(byId(byId(tree, "commit-card"), "commit-editor"));
@@ -979,7 +984,8 @@ await test("the Files tab shows what the host draws, and asks it to read", async
   const all = texts(host.render(cx));
   assert.equal(shown, 1, "show() ran once on switching");
   assert.ok(all.includes("THE FILES TREE"), "the host's tree");
-  assert.ok(all.includes("FILES") && all.includes("CHANGES") && !all.includes("HISTORY"), "two top-level tabs");
+  assert.ok(all.includes("FILES") && all.includes("CHANGES") && all.includes("REVIEW") && !all.includes("HISTORY"), "three top-level tabs");
+  assert.ok(byId(host.render(cx), "tab-review") && !byId(host.render(cx), "review-open"), "Review is a tab, not a duplicate toolbar button");
   assert.ok(!byId(host.render(cx), "commit-editor"), "no commit box on the Files tab");
   click(host.render(cx), "tab-changes");
 });

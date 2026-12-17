@@ -94,6 +94,9 @@ flowchart TB
   members can appear as its hires; a standalone coordinator is not promoted
   to Office Boss merely by running a Swarm.
 
+The [Office Review proposal](office-review.md) describes how to assess a
+finished task across these workflows, with a comparison to herdr-reviewr.
+
 ## Mods by responsibility
 
 | Area | Mods | Responsibility |
