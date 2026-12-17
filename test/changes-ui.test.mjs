@@ -1077,6 +1077,60 @@ await test("a picture opens as itself in the diff tab, copied under the app's fo
 });
 
 const { default: OfficeFiles } = await import(pathToFileURL(join(base, "mod/main.js")).href);
+
+await test("Agent worktrees skips the current checkout, but retains committed and live agent files", async () => {
+  const root = join(base, "agent-worktree-test"), worker = join(root, ".worktrees/worker");
+  const run = (cwd, ...args) => execFileSync("git", args, { cwd, env });
+  run(base, "clone", "-q", repo, root);
+  writeFileSync(join(root, ".git/info/exclude"), ".worktrees/\n");
+  writeFileSync(join(root, "README.md"), "local draft\n");
+  const saved = H.currentProps, spaces = H.spaces, realExec = H.exec;
+  const storage = { ...localStorage.m }, open = H.shared["office-files.open"];
+  const stampDirs = [];
+  H.exec = (cmd, args, opts) => {
+    if (cmd === "sh" && args[1]?.includes("stat -c %Y")) stampDirs.push(args[3]);
+    return realExec(cmd, args, opts);
+  };
+  try {
+    H.spaces = [{ id: "worktree-test", active: true, folder: root }];
+    H.currentProps = { folder: root, tab: "files" };
+    const host = new OfficeFiles(); host.init({}, cx);
+    host.tops.set(JSON.stringify([null, root]), { root, on: null, git: true });
+    host.render(cx); await settle();
+    let tree = host.render(cx);
+    assert.ok(!texts(tree).includes("Your checkout"));
+    assert.ok(!byId(tree, "of-agent-worktrees"));
+    assert.ok(texts(byId(tree, "of-README.md")).includes("M"), "the local tree still marks dirty files");
+    assert.deepEqual(stampDirs, [], "no timestamp reads for the local checkout");
+
+    run(root, "worktree", "add", "-q", "-b", "agent-worker", worker);
+    host.refresh(cx); await settle();
+    assert.ok(!byId(host.render(cx), "of-agent-worktrees"), "a clean worktree doesn't show an empty card");
+
+    writeFileSync(join(worker, "committed.txt"), "accepted changes\n");
+    run(worker, "add", "committed.txt");
+    run(worker, "commit", "-qm", "Agent commit");
+    writeFileSync(join(worker, "live.txt"), "working draft\n");
+    host.refresh(cx); await settle();
+    tree = host.render(cx);
+    const card = byId(tree, "of-agent-worktrees");
+    assert.ok(card);
+    for (const text of ["AGENT WORKTREES", "agent-worker", "committed.txt", "live.txt"]) assert.ok(texts(card).includes(text), text);
+    assert.ok(!texts(card).includes("README.md"));
+    assert.deepEqual(stampDirs, [worker], "only the agent's new files need timestamps");
+    click(tree, `ch-${worker}-committed.txt`);
+    assert.equal(H.shared["office-files.open"].root, worker, "opening a committed agent file targets its worktree");
+
+    click(host.render(cx), "tab-changes"); await settle();
+    assert.ok(byId(host.render(cx), "row-README.md"), "Changes still lists the current checkout");
+  } finally {
+    H.currentProps = saved;
+    H.spaces = spaces;
+    H.exec = realExec;
+    H.shared["office-files.open"] = open;
+    localStorage.m = storage;
+  }
+});
 await test("Files nests project Search and pinned History; Changes and AI stay on the focused checkout", async () => {
   const saved = { spaces: H.spaces, panes: H.panes, focused: H.focused, currentProps: H.currentProps };
   const storage = { ...localStorage.m }, pin = join(base, "pinned");

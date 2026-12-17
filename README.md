@@ -577,12 +577,13 @@ The Files tab stays on the repo
 of the space you are in (where the space was made, else its first
 terminal's folder): clicking another pane or an agent's `cd` no longer moves
 it. The pin in its header switches to following the focused pane instead.
-- **Changed by agents**, on top: your checkout's uncommitted files, then each
-  boss worktree (`.worktrees/<name>`: its branch's commits and what is not
-  committed yet, with the hire working there), last written first, with how
-  long ago (`5m`). The tree below marks changed files (`M`, `A`, `D`, `U`)
-  and dots the folders holding them. It reads again when something in the
-  folder changes (on this machine) and every 10 seconds.
+- **Agent worktrees** appears above the tree only when a worktree under
+  `.worktrees/<name>` has changes. It includes branch commits and uncommitted
+  files, last written first, with how long ago (`5m`). Review the current
+  checkout's changes in **Changes**; its file tree still uses Git marks
+  (`M`, `A`, `D`, `U`) and dots the folders holding changed files.
+  Files refreshes when something in the folder changes on this machine and
+  every 10 seconds.
 - **Find a file:** type in the box; the name holding what you typed comes
   first, then the path, then the letters in order (git's files, ignored ones
   left out).
@@ -872,7 +873,7 @@ menu is not recognized, check **Inspect** before answering.
   names it `terminal_menu`), and the tab bar's `+`. They run only the commands
   Herdr's menus run.
 - `office-files` runs `sh` (Herdr's `files` listing, Apache-2.0, and `stat`
-  for when changed files were written), `git rev-parse`, `git status`, `git
+  for when changed agent-worktree files were written), `git rev-parse`, `git status`, `git
   worktree list`, `git diff --name-status` and `git ls-files` (for the
   filter) in the space's repo and its `.worktrees/`; it reads a file when you
   open it and every two seconds while it is in front, writes one only when you

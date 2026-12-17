@@ -6,9 +6,9 @@
 // The Files tab's root stays put: the repo of the
 // space you are in (where the space was made, else its first terminal's
 // folder), not whichever pane has the focus; the pin follows the focused pane
-// instead. On top, what the agents changed: your checkout's uncommitted files,
-// then each boss worktree's (.worktrees/<name>: its branch's commits and what
-// is not committed yet), last written first. Below, the folder as a tree with
+// instead. On top, what changed in each agent worktree (.worktrees/<name>:
+// its branch's commits and what is not committed yet), last written first.
+// The current checkout's changes are in Changes. Below, the folder as a tree with
 // git marks. Typing finds a file anywhere in the repo. A file opens in the
 // office's file window (viewer.js: read, edit, save, send to an agent).
 // Right-click a file or folder (or ALL FILES, for the root) for the card menu:
@@ -207,7 +207,7 @@ export default class OfficeFiles extends View {
     this.entries.set(path, parseListing(r.stdout));
   }
 
-  // Your checkout's changes, then each boss worktree's, last written first.
+  // The current checkout supplies tree marks; only agent worktrees get grouped.
   async loadChanges(ctx) {
     const on = ctx.on;
     const status = async (dir) => {
@@ -221,15 +221,16 @@ export default class OfficeFiles extends View {
       return changedList(some, parseStamps(r?.stdout));
     };
     const mine = await status(ctx.root);
-    const groups = [{ id: "root", label: "Your checkout", who: "", dir: ctx.root, files: await stamped(ctx.root, mine), total: mine.length }];
     const wl = await exec("git", ["worktree", "list", "--porcelain"], { cwd: ctx.root, on }).catch(() => null);
-    const who = new Map((terminals() ?? []).filter((x) => typeof x?.cwd === "string").map((x) => [x.cwd.replace(/\/+$/, ""), x.name]));
-    for (const w of parseWorktrees(wl?.stdout, ctx.root).slice(0, MOST_WORKTREES)) {
+    const worktrees = parseWorktrees(wl?.stdout, ctx.root).slice(0, MOST_WORKTREES);
+    const groups = [];
+    const who = new Map((worktrees.length ? terminals() ?? [] : []).filter((x) => typeof x?.cwd === "string").map((x) => [x.cwd.replace(/\/+$/, ""), x.name]));
+    for (const w of worktrees) {
       const committed = w.branch
         ? await exec("git", ["diff", "--name-status", "-z", "--no-renames", `HEAD...${w.branch}`], { cwd: ctx.root, on }).catch(() => null)
         : null;
       const list = mergeChanges(committed?.code === 0 ? parseNameStatus(committed.stdout) : [], await status(w.path));
-      groups.push({ id: w.path, label: w.branch || splitPath(w.path).name, who: who.get(w.path) ?? "", dir: w.path, files: await stamped(w.path, list), total: list.length });
+      if (list.length) groups.push({ id: w.path, label: w.branch || splitPath(w.path).name, who: who.get(w.path) ?? "", dir: w.path, files: await stamped(w.path, list), total: list.length });
     }
     if (this.ctx !== ctx) return;
     this.marks = Object.fromEntries(mine.map((s) => [s.path, s.mark]));
@@ -475,15 +476,15 @@ export default class OfficeFiles extends View {
       .when(Boolean(f.at), (el) => el.child(div().flex_none().text_size(10.5).text_color(c.dim).child(ago(f.at, this.now))));
   }
 
-  changes(c) {
-    const groups = this.groups.filter((g) => g.total > 0);
+  agentWorktrees(c) {
+    const groups = this.groups;
     if (!groups.length) return [];
-    const rows = [this.heading("CHANGED BY AGENTS", "changes/icons/diff", c, groups.reduce((n, g) => n + g.total, 0))];
+    const rows = [this.heading("AGENT WORKTREES", "git-branch", c, groups.reduce((n, g) => n + g.total, 0))];
     for (const g of groups) {
       const whole = this.more.has(g.id);
       rows.push(h_flex().h(24).flex_none().px(8).gap(6).items_center().text_size(11).text_color(c.muted)
         .tooltip(g.who ? `${g.label} · ${g.who}` : g.label)
-        .child(glyph("git-branch", g.id === "root" ? c.dim : LAMP, 12))
+        .child(glyph("git-branch", c.dim, 12))
         .child(div().flex_1().min_w(0).truncate().font_semibold().child(g.label))
         .when(Boolean(g.who), (el) => el.child(div().min_w(0).max_w(96).truncate().text_color(c.dim).child(g.who)))
         .child(countTag(g.total, c)));
@@ -495,7 +496,7 @@ export default class OfficeFiles extends View {
           .child(whole ? "Show fewer" : `+${g.total - MOST_SHOWN} more`));
       }
     }
-    return [section("of-recent", c).children(rows)];
+    return [section("of-agent-worktrees", c).children(rows)];
   }
 
   heading(text, icon, c, count) {
@@ -718,7 +719,7 @@ export default class OfficeFiles extends View {
     const name = ctx ? splitPath(ctx.root).name || ctx.root : "";
     const body = !ctx ? [div().p(10).text_size(12).text_color(c.dim).child(this.resolving ? "Finding the folder…" : "No folder")]
       : this.query.trim() ? [section("of-results", c).children(this.results(c))]
-      : [...this.changes(c), section("of-tree", c)
+      : [...this.agentWorktrees(c), section("of-tree", c)
         .child(this.heading("ALL FILES", "changes/icons/list-tree", c).id("of-all").tooltip("Right-click: a new file or folder here")
           .on_mouse_down("right", (_ev, cx) => { cx.stop_propagation(); this.folderMenu("", cx); }))
         .children(this.treeRows("", 0, [], c))
