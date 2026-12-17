@@ -12,7 +12,7 @@
 export const READ = ["--no-optional-locks", "-c", "core.fsmonitor=false", "-c", "diff.autoRefreshIndex=false"];
 export const STATUS = ["status", "--porcelain=v2", "--branch", "-z", "--no-renames", "--untracked-files=all"];
 export const NUMSTAT = ["--numstat", "-z", "--no-renames"];
-export const STASHES = ["stash", "list", "--format=%gd%x1f%s%x1f%cr"];
+export const STASHES = ["stash", "list", "--format=%gd%x1f%H%x1f%s%x1f%cr"];
 // History for the graph: every branch (stashes left out) or HEAD only, newest first with
 // every child before its parents, as lanes.js needs; refs in full so their kind is known.
 // Without remotes, the branch's upstream still shows: what a pull would bring in.
@@ -76,8 +76,8 @@ export function parseNumstat(...texts) {
 
 export function parseStashes(text) {
   return text.split("\n").filter(Boolean).map((line) => {
-    const [ref, subject, when] = line.split("\x1f");
-    return { ref, subject: (subject ?? "").replace(/^On [^:]+: /, ""), when: when ?? "" };
+    const [ref, hash, subject, when] = line.split("\x1f");
+    return { ref, hash, subject: (subject ?? "").replace(/^On [^:]+: /, ""), when: when ?? "" };
   });
 }
 
@@ -173,7 +173,11 @@ export function diffRows(lines, { headers = false } = {}) {
 export function diffArgs(item, hasHead) {
   // --cached compares against the empty tree too on an unborn branch. Intent-to-add is not committed.
   if (item.area === "staged") return [["diff", "--cached", "--ita-invisible-in-index", ...DIFF]];
-  if (item.area === "stash") return [["stash", "show", "-p", "--include-untracked", ...DIFF, item.ref]];
+  if (item.area === "stash") {
+    // A diff tab can outlive the list that supplied its reflog index.
+    if (!item.hash) throw new Error("Reopen this stash from Changes to see its diff.");
+    return [["stash", "show", "-p", "--include-untracked", ...DIFF, item.hash]];
+  }
   if (item.area === "commit") return [["show", "--format=", "-p", "--diff-merges=first-parent", ...DIFF, item.hash]];
   const path = item.area === "all" ? [] : ["--", item.path];
   return hasHead ? [["diff", "HEAD", ...DIFF, ...path]] : [["diff", "--cached", ...DIFF, ...path], ["diff", ...DIFF, ...path]];
@@ -247,6 +251,8 @@ export function remoteAction(branch, remotes, hasHead) {
 export const fetchArgs = () => [["fetch", "--prune"]];
 export const stashPushArgs = (message, { staged } = {}) => [["stash", "push", ...(staged ? ["--staged"] : ["--include-untracked"]), ...(message.trim() ? ["-m", message.trim()] : [])]];
 export const stashArgs = (op, ref) => [["stash", op, ref]];
+// Force the stash ref's namespace, even if a branch happens to be called stash.
+export const stashReflogRef = (ref) => /^stash@\{\d+\}$/.test(ref) ? `refs/${ref}` : null;
 // Undoes the last commit and keeps its changes staged; the root commit leaves an unborn branch.
 export const uncommitArgs = (hasParent) => [hasParent ? ["reset", "-q", "--soft", "HEAD~1"] : ["update-ref", "-d", "HEAD"]];
 export const checkoutArgs = (name) => [["switch", name]];

@@ -44,7 +44,7 @@ function location() {
   return { cwd: pane?.cwd || f?.cwd || space?.folder, on };
 }
 const key = () => JSON.stringify(location());
-const itemKey = (it) => (it ? `${it.area}:${it.ref ?? it.hash ?? it.path ?? ""}` : "");
+const itemKey = (it) => (it ? `${it.area}:${it.hash ?? it.ref ?? it.path ?? ""}` : "");
 const ROW = 26;
 const DRAFT_LIMIT = 24;
 const draftKey = (on, root, branch) => JSON.stringify([on ?? null, root, branch.detached ? null : branch.head,
@@ -197,13 +197,14 @@ export class Panel {
 
   // Runs git commands in order, stopping at the first failure. `what` names the
   // work for the busy label and errors; remote work always toasts.
-  act(cx, what, cmds, { done, remote, after, completed } = {}) {
+  act(cx, what, cmds, { done, remote, after, completed, beforeStep } = {}) {
     if (!this.root || this.busy || this.context !== key()) return;
     const root = this.root, on = this.on, context = this.context, version = this.contextVersion;
     this.busy = what; this.note = null; this.armed = null;
     cx.spawn(async (cx) => {
       try {
-        for (const args of cmds) {
+        for (const [step, args] of cmds.entries()) {
+          if (beforeStep) await beforeStep({ step, root, on });
           const r = await exec("git", args, { cwd: root, on });
           if (r.code !== 0) throw new Error(G.gitError(r));
         }
@@ -366,6 +367,24 @@ export class Panel {
     this.act(cx, "Stash", G.stashPushArgs(this.message, { staged }), { after: () => this.clearMessage() });
   }
 
+  actOnStash(cx, op, stash) {
+    const ref = G.stashReflogRef(stash?.ref), hash = stash?.hash;
+    if (!ref || !hash) return this.fail(cx, "Refresh Changes and pick the stash again.");
+    const apply = G.stashArgs("apply", hash), drop = G.stashArgs("drop", ref);
+    const cmds = op === "pop" ? [...apply, ...drop] : op === "apply" ? apply : drop;
+    this.act(cx, `${op[0].toUpperCase()}${op.slice(1)} stash`, cmds, {
+      // A reflog index can move while the menu is open or during the apply
+      // phase of Pop. Apply by object ID; recheck right before dropping.
+      beforeStep: async ({ step, root, on }) => {
+        const r = await exec("git", [...G.READ, "rev-parse", "--verify", "--quiet", ref], { cwd: root, on });
+        if (r.code === 0 && r.stdout.trim() === hash) return;
+        throw new Error(step > 0
+          ? "Changes applied, but the stash list moved. No stash was dropped; review the updated list."
+          : "The stash list moved. Review the updated list and pick the stash again.");
+      },
+    });
+  }
+
   uncommit(cx) {
     if (!this.last) return;
     const subject = this.last.subject;
@@ -470,12 +489,12 @@ export class Panel {
 
   stashMenu(s, cx) {
     this.menu([
-      { label: "Apply", icon: "check", hint: "keep", run: (cx) => this.act(cx, "Apply stash", G.stashArgs("apply", s.ref)) },
-      { label: "Pop", icon: "fetch", hint: "apply & drop", run: (cx) => this.act(cx, "Pop stash", G.stashArgs("pop", s.ref)) },
+      { label: "Apply", icon: "check", hint: "keep", run: (cx) => this.actOnStash(cx, "apply", s) },
+      { label: "Pop", icon: "fetch", hint: "apply & drop", run: (cx) => this.actOnStash(cx, "pop", s) },
       { label: "Show diff", icon: "diff", run: (cx) => this.pick(s, cx) },
       { separator: true },
-      { label: "Drop", icon: "trash", danger: true, run: (cx) => this.act(cx, "Drop stash", G.stashArgs("drop", s.ref)) },
-    ], cx, 250, s.ref.toUpperCase());
+      { label: "Drop", icon: "trash", danger: true, run: (cx) => this.actOnStash(cx, "drop", s) },
+    ], cx, 250, s.subject || s.ref);
   }
 
   commitMenu(c, cx) {
@@ -499,13 +518,14 @@ export class Panel {
 
   optionsMenu(cx) {
     const any = this.entries.length > 0, tracked = this.entries.some((e) => !e.untracked), untracked = this.entries.some((e) => e.untracked);
+    const latest = this.stashes[0];
     this.menu([
       { label: "Stage all", icon: "plus", disabled: !any, run: (cx) => this.act(cx, "Stage", G.stageAllArgs()) },
       { label: "Unstage all", icon: "minus", disabled: !this.stagedCount(), run: (cx) => this.act(cx, "Unstage", G.unstageAllArgs(this.hasHead)) },
       { separator: true },
       { label: "Stash all", icon: "stash", disabled: !any, run: (cx) => this.stash(cx, false) },
       { label: "Stash staged", icon: "stash", disabled: !this.entries.some((e) => e.staged !== "none"), run: (cx) => this.stash(cx, true) },
-      { label: "Pop latest stash", icon: "fetch", disabled: !this.stashes.length, run: (cx) => this.act(cx, "Pop stash", G.stashArgs("pop", "stash@{0}")) },
+      { label: "Pop latest stash", icon: "fetch", disabled: !latest, run: (cx) => this.actOnStash(cx, "pop", latest) },
       { separator: true },
       { label: "Discard tracked changes", icon: "undo", danger: true, disabled: !tracked, run: (cx) => this.act(cx, "Discard", G.discardTrackedArgs(this.hasHead)) },
       { label: "Permanently delete untracked files", icon: "trash", danger: true, disabled: !untracked, run: (cx) => this.act(cx, "Trash", G.trashUntrackedArgs()) },
@@ -668,7 +688,8 @@ export class Panel {
   }
 
   stashRow(s, t) {
-    const id = `stash-${s.ref}`, hovered = this.hovered === id || this.armed === `drop-${s.ref}`, selected = this.isShown(s);
+    const id = `stash-${s.ref}-${s.hash}`, drop = `drop-${id}`, selected = this.isShown(s);
+    const hovered = this.hovered === id || this.armed === drop;
     return h_flex().id(`row-${id}`).h(ROW).flex_none().pl(8).pr(6).gap(8).items_center().cursor_pointer()
       .role("button").accessibility_label(`View ${s.ref}: ${s.subject}`).tooltip(`${s.ref} · ${s.subject}`)
       .relative().when(selected, (el) => el.bg(t.selected).child(pickedEdge())).hover((st) => st.bg(t.hover))
@@ -679,9 +700,9 @@ export class Panel {
       .child(div().flex_1().min_w(0).truncate().child(s.subject || s.ref))
       .when(!hovered, (el) => el.child(div().flex_none().text_size(11).text_color(t.dim).child(s.when)))
       .when(hovered, (el) => el
-        .child(this.iconButton(`apply-${s.ref}`, "check", "Apply (keep the stash)", (cx) => this.act(cx, "Apply stash", G.stashArgs("apply", s.ref)), t))
-        .child(this.iconButton(`pop-${s.ref}`, "fetch", "Pop (apply and drop)", (cx) => this.act(cx, "Pop stash", G.stashArgs("pop", s.ref)), t))
-        .child(this.iconButton(`drop-${s.ref}`, "trash", `Drop ${s.ref}`, (cx) => this.arm(`drop-${s.ref}`, cx, () => this.act(cx, "Drop stash", G.stashArgs("drop", s.ref))), t, { confirm: "Drop?" })));
+        .child(this.iconButton(`apply-${id}`, "check", "Apply (keep the stash)", (cx) => this.actOnStash(cx, "apply", s), t))
+        .child(this.iconButton(`pop-${id}`, "fetch", "Pop (apply and drop)", (cx) => this.actOnStash(cx, "pop", s), t))
+        .child(this.iconButton(drop, "trash", `Drop stash: ${s.subject || s.ref}`, (cx) => this.arm(drop, cx, () => this.actOnStash(cx, "drop", s)), t, { confirm: "Drop?" })));
   }
 
   // A row of the graph picked: the uncommitted row shows every change.

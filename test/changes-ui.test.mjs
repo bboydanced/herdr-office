@@ -1096,6 +1096,114 @@ await test("the file viewer only marks the completed write saved, not newer typi
   assert.ok(!tab.dirty);
 });
 
+const stashFixture = async (name) => {
+  const root = join(base, name);
+  mkdirSync(root);
+  const git = (...args) => execFileSync("git", args, { cwd: root, env, encoding: "utf8" });
+  git("init", "-q", "-b", "main");
+  const body = (file) => readFileSync(join(root, file), "utf8");
+  const write = (file, value) => writeFileSync(join(root, file), value);
+  write("a", "first\n"); write("b", "second\n");
+  git("add", "."); git("commit", "-qm", "init");
+  const make = (file, value) => {
+    write(file, value);
+    git("stash", "push", "-qm", value.trim(), "--", file);
+    return git("rev-parse", "refs/stash").trim();
+  };
+  const list = () => git("stash", "list", "--format=%H").trim().split("\n").filter(Boolean);
+  const host = new Panel();
+  H.currentProps = { folder: root, tab: "changes" };
+  host.init(cx); await settle();
+  const refresh = async () => { host.refresh(cx); await settle(); };
+  const choose = async (menu, label) => { chooseMenu(menu, label); host.render(cx); await settle(); };
+  return { root, git, body, make, list, host, refresh, choose };
+};
+
+await test("a stash popup and diff stay tied to the reviewed stash when reflog positions change", async () => {
+  const s = await stashFixture("stash-menu");
+  const first = s.make("a", "task A\n"); await s.refresh();
+  const picked = s.host.stashes[0];
+  assert.equal(picked.hash, first);
+  s.host.stashMenu(picked, cx);
+  const overlay = H.overlays.at(-1), saved = H.currentProps;
+  H.currentProps = { ...overlay.props, overlay: "test-popup" };
+  const menu = new Menu(); menu.init(cx);
+  const drop = overlay.props.items.findIndex(it => it.label === "Drop");
+  menu.choose(drop, cx);
+  H.currentProps = saved;
+  const newer = s.make("b", "task B\n"); await s.refresh();
+  H.currentProps = { ...overlay.props, overlay: "test-popup" };
+  menu.choose(drop, cx);
+  H.currentProps = saved;
+  s.host.render(cx); await settle();
+  assert.deepEqual(s.list(), [newer, first], "a confirmed Drop cannot remove the replacement at stash@{0}");
+  assert.match(s.host.note, /stash list moved/);
+  const { loadDiff } = await import(pathToFileURL(join(lib, "diff.js")).href);
+  const { lines: diff } = await loadDiff(picked, { root: s.root, on: null, hasHead: true });
+  assert.ok(diff.includes("+task A"));
+  assert.ok(!diff.includes("+task B"));
+  await assert.rejects(loadDiff({ area: "stash", ref: picked.ref }, { root: s.root, on: null, hasHead: true }), /Reopen this stash/);
+});
+
+await test("an armed inline Drop cannot confirm at a different stash with the same row position", async () => {
+  const s = await stashFixture("stash-inline");
+  const first = s.make("a", "inline A\n"); await s.refresh();
+  const hover = () => {
+    const row = walk(s.host.render(cx)).find(x => typeof x.id === "string" && x.id.startsWith("row-stash-stash@{0}"));
+    row.handlers.hover(true, cx);
+    const tree = s.host.render(cx);
+    const button = walk(tree).find(x => typeof x.id === "string" && x.id.startsWith("drop-stash-stash@{0}"));
+    return { tree, id: button.id };
+  };
+  const pending = hover();
+  click(pending.tree, pending.id);
+  const newer = s.make("b", "inline B\n"); await s.refresh();
+  const current = hover();
+  click(current.tree, current.id);
+  await settle();
+  assert.deepEqual(s.list(), [newer, first], "a new stash needs its own confirmation");
+  click(s.host.render(cx), current.id); await settle();
+  assert.deepEqual(s.list(), [first]);
+});
+
+await test("Pop latest checks the menu target and Pop keeps stashes if the list moves after apply", async () => {
+  const s = await stashFixture("stash-pop");
+  const ahead = s.make("b", "task B\n");
+  s.git("stash", "drop", "--quiet", "refs/stash@{0}");
+  const first = s.make("a", "task A\n"); await s.refresh();
+  s.host.optionsMenu(cx);
+  const latest = H.overlays.at(-1);
+  s.git("stash", "store", "-m", "task B", ahead);
+  await s.choose(latest, "Pop latest stash");
+  assert.deepEqual(s.list(), [ahead, first]);
+  assert.equal(s.body("a"), "first\n"); assert.equal(s.body("b"), "second\n");
+
+  s.git("stash", "drop", "--quiet", "refs/stash@{0}");
+  await s.refresh();
+  const actualExec = H.exec;
+  try {
+    H.exec = async (bin, argv, opts) => {
+      const result = await actualExec(bin, argv, opts);
+      if (bin === "git" && opts?.cwd === s.root && argv[0] === "stash" && argv[1] === "apply" && result.code === 0) {
+        assert.equal(argv[2], first);
+        s.git("stash", "store", "-m", "task B", ahead);
+      }
+      return result;
+    };
+    s.host.stashMenu(s.host.stashes[0], cx);
+    await s.choose(H.overlays.at(-1), "Pop");
+  } finally { H.exec = actualExec; }
+  assert.equal(s.body("a"), "task A\n");
+  assert.deepEqual(s.list(), [ahead, first], "the guarded drop did not run");
+  assert.match(s.host.note, /Changes applied.*No stash was dropped/);
+
+  await s.refresh();
+  s.host.stashMenu(s.host.stashes[0], cx);
+  await s.choose(H.overlays.at(-1), "Pop");
+  assert.equal(s.body("b"), "task B\n");
+  assert.deepEqual(s.list(), [first], "a stable target still pops");
+});
+
 rmSync(base, { recursive: true, force: true });
 console.log(`\n${passed} passed${process.exitCode ? ", some failed" : ""}`);
 clearInterval(keepAlive);

@@ -64,9 +64,9 @@ export async function loadDiff(item, { root, on, hasHead, untracked = [] }) {
   return { lines: lines.slice(0, MAX).map(clip), truncated: lines.length > MAX };
 }
 
-export const itemTitle = (item) => item.area === "all" ? "All changes" : item.area === "staged" ? "Staged changes" : item.area === "stash" ? `${item.ref} · ${item.subject}`
+export const itemTitle = (item) => item.area === "all" ? "All changes" : item.area === "staged" ? "Staged changes" : item.area === "stash" ? item.subject || item.ref
   : item.area === "commit" ? `${item.short} · ${item.subject}` : item.path;
-export const itemName = (item) => item.area === "all" ? "All changes" : item.area === "staged" ? "Staged changes" : item.area === "stash" ? item.ref
+export const itemName = (item) => item.area === "all" ? "All changes" : item.area === "staged" ? "Staged changes" : item.area === "stash" ? `Stash ${item.hash?.slice(0, 7) ?? item.ref}`
   : item.area === "commit" ? item.short : item.path.split("/").pop();
 export const getLayout = () => (shared("office-files.layout") === "split" ? "split" : "unified");
 export const setLayout = (layout) => setShared("office-files.layout", layout);
@@ -332,7 +332,7 @@ export class DiffView {
     const { item, added: add, deleted: del } = this;
     const name = this.doc ? `Editing ${item.path}` : item.area === "commit" ? item.subject : itemTitle(item);
     const what = item.area === "commit" ? `Commit ${item.short} · ${item.author} · ${item.when}`
-      : item.area === "stash" ? `Stash ${item.ref}`
+      : item.area === "stash" ? itemName(item)
         : item.area === "staged" ? "Git index · Excludes unstaged files and edits" : "Working tree and index against HEAD";
     const detail = `${what} · ${this.root}`;
     const glyph = this.doc ? "square-pen" : item.area === "commit" || item.area === "stash" ? item.area : (item.area === "all" || item.area === "staged") ? "diff" : "file";
