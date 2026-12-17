@@ -533,15 +533,24 @@ writer of the project's `LESSONS.md` — the record of past mistakes that the
 boss and every hire read before starting work, through the rules in their
 first message and a line in every task.
 
-**The Files panel** (`office-files`, the top bar's `Files`) has three tabs:
-`Changes`, `Files` and `History`.
+**The Files panel** (`office-files`, the top bar's `Files`) has two tabs:
+`Changes` and `Files`. Use **Search** in Files to search file contents, or
+**History** beneath its tools to see the Git log for the repository that
+Files is pinned to or following. Both open inside Files, with a way back to
+the tree. Changes still follows the focused repository. Files and
+Changes group related controls and content into cards. Routine buttons use icons with tooltips;
+`Commit`, `Save` and confirmation actions keep their text.
 
 - **Changes** and **History** are a fork of
   [Git Changes](https://github.com/aBER0724/herdr-git-changes) (MIT, see
   `mods/office-files/changes/NOTICE`): the focused pane's repo, files grouped
-  Conflicts / Tracked / Untracked with a staging checkbox each, stashes, the
+  Conflicts / Tracked / Untracked with a staging checkbox each. The default
+  **Folder tree** shows how many changes are in each folder; **Flat list** is
+  still available. Changes also shows stashes, the
   branch with fetch / pull / push, the commit box (amend, signoff, commit &
-  push, uncommit) and the commit graph. A click opens the diff in one tab of
+  push, uncommit) and the commit graph. **Staged** next to Commit previews the
+  exact index in the same diff tab, including partially staged files. **View
+  Diff** still includes working-tree changes. A click opens the diff in one tab of
   the main area (one or two columns); a picture opens as itself there
   (`Diff` shows the diff). `Open` puts the file in the file window,
   `Open ↗` / `Browser ↗` in the browser or app your system picks (HTML, PDF;
@@ -550,22 +559,31 @@ first message and a line in every task.
   that line; `Ctrl+S` saves only over the text it read, as the file window
   does, and `Done` goes back to the diff (this machine only). There, as in any
   editing, `Ctrl+C` copies: a selection is left alone, ready to be pasted over.
+  Deleting an untracked file from **Changes** is permanent and asks for
+  confirmation. **Files** moves files to the system trash instead.
 - **✦ Write** beside `Commit` lets an agent write the message: `claude -p` or
   `gemini -p` (whichever is installed where the repo is; `▾` picks) reads the
   staged diff, or every tracked change when nothing is staged (at most 60 KB),
   and the last eight subjects, and its answer fills the box for you to edit.
+  The generated text won't overwrite edits made while the agent was writing.
+  Drafts stay in memory per machine, worktree and branch while the panel is open.
   Nothing is committed until you press `Commit`.
+- **Stash** previews and applies the selected stash by its object ID. Pop and
+  Drop recheck its position before dropping it. **Uncommit** asks you to confirm
+  the displayed commit and rechecks HEAD; it keeps changes staged and refuses
+  to undo a detached first commit.
 
 The Files tab stays on the repo
 of the space you are in (where the space was made, else its first
 terminal's folder): clicking another pane or an agent's `cd` no longer moves
 it. The pin in its header switches to following the focused pane instead.
-- **Changed by agents**, on top: your checkout's uncommitted files, then each
-  boss worktree (`.worktrees/<name>`: its branch's commits and what is not
-  committed yet, with the hire working there), last written first, with how
-  long ago (`5m`). The tree below marks changed files (`M`, `A`, `D`, `U`)
-  and dots the folders holding them. It reads again when something in the
-  folder changes (on this machine) and every 10 seconds.
+- **Agent worktrees** appears above the tree only when a worktree under
+  `.worktrees/<name>` has changes. It includes branch commits and uncommitted
+  files, last written first, with how long ago (`5m`). Review the current
+  checkout's changes in **Changes**; its file tree still uses Git marks
+  (`M`, `A`, `D`, `U`) and dots the folders holding changed files.
+  Files refreshes when something in the folder changes on this machine and
+  every 10 seconds.
 - **Find a file:** type in the box; the name holding what you typed comes
   first, then the path, then the letters in order (git's files, ignored ones
   left out).
@@ -580,8 +598,9 @@ it. The pin in its header switches to following the focused pane instead.
   `Ctrl+C` copies, so selecting text to paste over it keeps your clipboard. `Edit`, then
   `Ctrl+S` or `Save`; `Ctrl+W` closes a tab, asking first when it has unsaved
   edits. A save goes only over the text it read: when an agent wrote the file
-  meanwhile, a banner says so and you pick `Keep theirs` or `Keep mine`. A
-  file you aren't editing follows the disk. `Send to ▾` names the file, and
+  meanwhile, a banner says so and you pick `Keep theirs` or `Keep mine`.
+  Text entered while a save is in flight remains unsaved. A file you aren't
+  editing follows the disk. `Send to ▾` names the file, and
   the lines you picked (`src/a.ts:12-30`), to an agent (bosses first), with
   an optional line of what to do; `Copy path` copies the same. Files on
   another machine are read-only here.
@@ -854,7 +873,7 @@ menu is not recognized, check **Inspect** before answering.
   names it `terminal_menu`), and the tab bar's `+`. They run only the commands
   Herdr's menus run.
 - `office-files` runs `sh` (Herdr's `files` listing, Apache-2.0, and `stat`
-  for when changed files were written), `git rev-parse`, `git status`, `git
+  for when changed agent-worktree files were written), `git rev-parse`, `git status`, `git
   worktree list`, `git diff --name-status` and `git ls-files` (for the
   filter) in the space's repo and its `.worktrees/`; it reads a file when you
   open it and every two seconds while it is in front, writes one only when you
@@ -940,13 +959,15 @@ counted in tokens, without a cost.
 
 ### Search the whole project
 
-The Files panel has a fourth tab, **Search**: ripgrep over the whole repo (regex,
-whole-word, case and ignored-files toggles), matches grouped by file, click to open.
-**Replace** works in two steps: it first shows the plan — how many places in which
-files — and only writes on Confirm, and only into files git calls clean, so a replace
-can never swallow changes an agent is in the middle of. Replaced files land in Changes,
-ready to review or undo. Git status is read afresh for the plan and again on Confirm;
-untracked and ignored files count as not clean, and outside a git repo Replace refuses.
+Open **Search** in Files to run ripgrep over the whole repo (regex, whole-word,
+case and ignored-files toggles). This is separate from filtering file names in
+the Files tree. Matches are grouped by file; click one to open its source line.
+**Replace** first shows the find text, replacement and eligible files. The
+search preview can cap hit counts; confirming replaces all matches in the
+listed files, not just the previewed hits. Git status is checked again before
+writing, so changed, untracked and ignored files are skipped. It refuses to
+replace outside a Git repo. Results and pending confirmations are cleared
+when you switch repositories.
 With regex on, the replacement's `$1` / `${1}` are the match's groups, `$0` the whole
 match and `$$` a dollar (as in VS Code); without it the replacement is taken literally.
 Search runs where the repo lives, like the panel's git calls; a machine without `rg`

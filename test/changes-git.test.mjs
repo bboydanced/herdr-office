@@ -92,6 +92,33 @@ test("diffRows numbers lines and keeps file headers when asked", () => {
   assert.equal(G.diffRows(lines, { headers: true })[0].kind, "f");
 });
 
+test("the staged diff sees index-only changes even when the working tree matches HEAD", () => {
+  const r = repo("staged-only");
+  commit(r, "base", "file.txt");
+  write(r, "file.txt", "stage this line");
+  run(r, ["add", "file.txt"]);
+  write(r, "file.txt", "base");
+  write(r, "untracked.txt", "do not include");
+  assert.equal(entry(r, "file.txt").staged, "some");
+  assert.equal(run(r, [...G.READ, ...G.diffArgs({ area: "all" }, true)[0]]), "");
+  const patch = run(r, [...G.READ, ...G.diffArgs({ area: "staged" }, true)[0]]);
+  assert.match(patch, /^\+stage this line$/m);
+  assert.doesNotMatch(patch, /untracked/);
+  assert.equal(entry(r, "file.txt").staged, "some", "the review didn't touch the index");
+});
+
+test("the staged diff on an unborn branch skips unstaged edits and intent-to-add", () => {
+  const r = repo("staged-unborn");
+  write(r, "first.txt", "first version");
+  run(r, ["add", "first.txt"]);
+  write(r, "first.txt", "future edit");
+  write(r, "intent.txt", "later");
+  run(r, ["add", "-N", "intent.txt"]);
+  const patch = run(r, [...G.READ, ...G.diffArgs({ area: "staged" }, false)[0]]);
+  assert.match(patch, /^\+first version$/m);
+  assert.doesNotMatch(patch, /future edit|intent/);
+});
+
 test("suggested message for one file", () => {
   assert.equal(G.suggestMessage([{ path: "src/y.ts", status: "M" }]), "Update y.ts");
   assert.equal(G.suggestMessage([{ path: "n.md", status: "A" }]), "Create n.md");
@@ -176,11 +203,16 @@ test("Stash all (untracked too), stash staged only, apply, pop, drop", () => {
 
 test("Uncommit keeps the changes staged, also for the root commit", () => {
   const r = repo("uncommit");
-  commit(r, "one"); commit(r, "two");
-  runAll(r, G.uncommitArgs(true));
+  const last = () => G.parseLog(run(r, G.historyArgs({ all: false, limit: 1 })))[0];
+  commit(r, "one");
+  const first = last(), undoFirst = G.uncommitArgs(first, "main");
+  assert.equal(G.uncommitArgs(first, null), null, "a detached root must never delete HEAD");
+  commit(r, "two");
+  assert.throws(() => runAll(r, undoFirst), "the root lease rejects a newer commit");
+  runAll(r, G.uncommitArgs(last(), "main"));
   assert.equal(run(r, ["log", "--format=%s"]).trim(), "one");
   assert.equal(entry(r, "two.txt").staged, "all");
-  runAll(r, G.uncommitArgs(false));
+  runAll(r, undoFirst);
   assert.equal(status(r).branch.oid, null);
   assert.equal(entry(r, "one.txt").staged, "all");
 });

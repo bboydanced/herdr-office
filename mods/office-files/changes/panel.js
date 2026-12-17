@@ -1,4 +1,4 @@
-// The panel, laid out like Zed's git panel: Changes and History tabs; a
+// Git panel: Changes and History (under Files when hosted); a
 // toolbar with View Diff, the tree/flat and one/two-column switches, and
 // Stage All; the files grouped Conflicts, Tracked, Untracked, as a folder tree
 // or a flat list, each with a staging checkbox, then the stashes; and at the
@@ -43,9 +43,19 @@ function location() {
   const on = f?.pane === null ? (f.terminal?.includes("/") ? f.terminal.split("/")[0] : null) : space?.machine ?? null;
   return { cwd: pane?.cwd || f?.cwd || space?.folder, on };
 }
-const key = () => JSON.stringify(location());
-const itemKey = (it) => (it ? `${it.area}:${it.ref ?? it.hash ?? it.path ?? ""}` : "");
+const itemKey = (it) => (it ? `${it.area}:${it.hash ?? it.ref ?? it.path ?? ""}` : "");
 const ROW = 26;
+const DRAFT_LIMIT = 24;
+const draftKey = (on, root, branch) => JSON.stringify([on ?? null, root, branch.detached ? null : branch.head,
+  branch.detached ? branch.oid : null]);
+const sameBranch = (a, b) => Boolean(a && b && a.head === b.head && a.detached === b.detached);
+async function readTrackedStatus(root, on) {
+  const r = await exec("git", [...G.READ, ...G.STATUS, "--untracked-files=no"], { cwd: root, on });
+  if (r.code !== 0) throw new Error(G.gitError(r));
+  return G.parseStatus(r.stdout);
+}
+const card = (el, t) => el.rounded(8).bg(t.background).border_1().border_color(t.border).overflow_hidden();
+const stageState = (list) => list.every((e) => e.staged === "all") ? "all" : list.some((e) => e.staged !== "none") ? "some" : "none";
 const plain = (it) => JSON.parse(JSON.stringify(it));
 const mono = () => settings().font_family ?? "JetBrains Mono";
 // The lamp-amber edge on the left of the picked row, as on the office's menus.
@@ -54,14 +64,14 @@ const firstLine = (s) => String(s ?? "").split("\n").find((l) => l.trim()) ?? ""
 
 export class Panel {
   // `files`: the host's Files tab, with render, show, open and openInTab callbacks,
-  // and an optional `search` (render and show) for the Search tab.
+  // and an optional `search` (render and show) for Search within Files.
   init(cx, files = null) {
     this.files = files;
     this.writers = new Map(); // machine ("" here) -> [{ key, name, argv }], or "loading"
     this.writing = null;
     this.uid = `gc-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`;
     this.entries = []; this.stashes = []; this.remotes = []; this.last = null;
-    this.history = new History(); this.panelWidth = 400;
+    this.panelWidth = 400;
     this.branch = null;
     this.listMode = localStorage.getItem("list") === "flat" ? "flat" : "tree";
     this.folded = new Set(JSON.parse(localStorage.getItem("folded") ?? "[]"));
@@ -71,16 +81,19 @@ export class Panel {
     this.collapsed = JSON.parse(localStorage.getItem("collapsed") ?? "{}");
     this.signoff = localStorage.getItem("signoff") === "1";
     this.message = ""; this.menuActions = {}; this.menuSerial = 0;
+    this.commitDrafts = new Map(); this.draftTarget = null;
+    this.editSerial = 0; this.messageRevision = 0;
     this.pickSeen = shared("office-files.pick")?.at; this.seenChange = shared("git-graph.changed");
     this.handle = cx.focus_handle();
     this.editor = TextareaState.new({ placeholder: "" });
     this.editor.set_auto_grow(3, 10);
     this.editor.on("change", (_e, cx) => {
       const had = Boolean(this.message.trim());
-      this.message = this.editor.value();
+      const value = this.editor.value();
+      if (value !== this.message) { this.message = value; this.messageRevision = ++this.editSerial; }
       if (had !== Boolean(this.message.trim())) cx.notify();
     });
-    this.editor.on("submit", (e, cx) => { if (e.secondary) this.commit(cx, false); });
+    this.editor.on("submit", (e, cx) => { if (e.secondary && this.showsCommit()) this.commit(cx, false); });
     this.editor.on("focus", (_e, cx) => { this.typing = true; cx.notify(); });
     this.editor.on("blur", (_e, cx) => { this.typing = false; cx.notify(); });
     this.refresh(cx);
@@ -88,6 +101,13 @@ export class Panel {
   }
 
   // --- reading ----------------------------------------------------------------
+
+  // History follows the Files pin. Keep Changes (including AI and commit
+  // actions) and standalone History on the focused terminal as before.
+  location() {
+    return this.tab === "history" && this.files?.historyLocation ? this.files.historyLocation() : location();
+  }
+  contextKey(place = this.location()) { return JSON.stringify(place); }
 
   watch(root, cx) {
     if (this.on || this.watched === root) return;
@@ -104,25 +124,31 @@ export class Panel {
 
   reset() {
     this.menuActions = {}; this.armed = null;
-    this.root = null; this.branch = null; this.entries = []; this.stashes = []; this.last = null; this.history.clear();
-    this.limited = false;
+    this.root = null; this.branch = null; this.entries = []; this.stashes = []; this.last = null;
+    // A late log read must not populate the graph of the next repository.
+    this.history = new History();
+    this.limited = false; this.fullStatus = null;
   }
 
   refresh(cx) {
-    const { cwd, on } = location(), context = key();
+    const place = this.location(), { cwd, on } = place, context = this.contextKey(place);
     if (context !== this.context) {
-      this.context = context; this.contextVersion = (this.contextVersion ?? 0) + 1; this.reset();
-      this.message = ""; this.editor.set_value(""); this.amend = false;
+      this.context = context; this.contextVersion = (this.contextVersion ?? 0) + 1;
+      this.switchDraft(null);
+      if (this.message) this.setMessage("");
+      this.reset();
       this.error = null; this.note = null; this.watched = null;
     }
     if (this.loading || this.busy) { this.again = true; return; }
     if (!cwd) return;
     this.loading = true; this.again = false;
+    const version = this.contextVersion;
+    const current = () => this.contextVersion === version && this.contextKey() === context;
     cx.spawn(async (cx) => {
       try {
         const top = await exec("git", ["rev-parse", "--show-toplevel"], { cwd, on });
-        if (key() !== context) return;
-        if (top.code !== 0) { this.reset(); this.error = "Not a git repository"; return; }
+        if (!current()) return;
+        if (top.code !== 0) { this.switchDraft(null); this.reset(); this.error = "Not a git repository"; return; }
         const root = top.stdout.trim(), git = (args) => exec("git", [...G.READ, ...args], { cwd: root, on });
         const status = await git(G.STATUS);
         if (status.code !== 0) throw new Error(G.gitError(status));
@@ -131,13 +157,24 @@ export class Panel {
           hasHead ? git(["diff", "HEAD", ...G.NUMSTAT]).then((r) => [r]) : Promise.all([git(["diff", "--cached", ...G.NUMSTAT]), git(["diff", ...G.NUMSTAT])]),
           git(G.STASHES), git(["remote"]),
           hasHead ? git(G.historyArgs({ all: false, limit: 1 })) : null]);
-        if (key() !== context) return;
+        if (!current()) return;
         // The graph is read only while it shows; switching to it reads it.
         if (this.tab === "history") await this.history.read(git, { changes: s.entries.length, head: s.branch.oid, upstream: s.branch.upstream });
-        if (key() !== context) return;
+        if (!current()) return;
         const numstat = G.parseNumstat(...stats.filter((r) => r.code === 0).map((r) => r.stdout));
         this.entries = s.entries.slice(0, G.LIMIT).map((e) => ({ ...e, area: "file", add: 0, del: 0, ...(numstat[e.path] ?? {}) }));
         this.limited = s.entries.length > G.LIMIT;
+        // Commit scope and the stage-all control must agree with the whole index, not the visible slice.
+        this.fullStatus = this.limited ? {
+          mode: G.commitMode(s.entries),
+          staged: s.entries.filter((e) => e.staged !== "none").length,
+          allStaged: s.entries.every((e) => e.staged === "all"),
+        } : null;
+        this.switchDraft(draftKey(on, root, s.branch));
+        if (this.amend && this.branch?.oid !== s.branch.oid) {
+          this.amend = false;
+          this.note = "HEAD changed. Amend was turned off; your draft was kept.";
+        }
         this.root = root; this.on = on; this.branch = s.branch; this.hasHead = hasHead;
         this.stashes = stash.code === 0 ? G.parseStashes(stash.stdout).map((x) => ({ ...x, area: "stash" })) : [];
         this.remotes = remote.code === 0 ? remote.stdout.split("\n").filter(Boolean) : [];
@@ -145,7 +182,7 @@ export class Panel {
         this.error = null;
         this.watch(root, cx);
         this.writersHere(cx);
-      } catch (e) { if (key() === context) this.error = String(e?.message ?? e); }
+      } catch (e) { if (current()) this.error = String(e?.message ?? e); }
       finally {
         this.loading = false; cx.notify();
         if (this.again) this.refresh(cx);
@@ -170,6 +207,7 @@ export class Panel {
 
   setTab(tab, cx) {
     if (this.tab === tab) return;
+    this.menuActions = {}; this.armed = null;
     this.tab = tab; localStorage.setItem("tab", tab);
     if (tab === "files") this.files?.show(cx);
     if (tab === "search") this.files?.search?.show(cx);
@@ -180,21 +218,23 @@ export class Panel {
 
   // Runs git commands in order, stopping at the first failure. `what` names the
   // work for the busy label and errors; remote work always toasts.
-  act(cx, what, cmds, { done, remote, after } = {}) {
-    if (!this.root || this.busy || this.context !== key()) return;
+  act(cx, what, cmds, { done, remote, after, completed, beforeStep } = {}) {
+    if (!this.root || this.busy || this.context !== this.contextKey()) return;
     const root = this.root, on = this.on, context = this.context, version = this.contextVersion;
     this.busy = what; this.note = null; this.armed = null;
     cx.spawn(async (cx) => {
       try {
-        for (const args of cmds) {
+        for (const [step, args] of cmds.entries()) {
+          if (beforeStep) await beforeStep({ step, root, on });
           const r = await exec("git", args, { cwd: root, on });
           if (r.code !== 0) throw new Error(G.gitError(r));
         }
-        if (this.contextVersion === version && key() === context) after?.();
+        if (this.contextVersion === version && this.contextKey() === context) after?.();
+        completed?.();
         if (done) notify({ title: done, level: "success", timeout: 3000 });
       } catch (e) {
         const message = String(e?.message ?? e);
-        if (this.contextVersion === version && key() === context) this.note = `${what} failed: ${message}`;
+        if (this.contextVersion === version && this.contextKey() === context) this.note = `${what} failed: ${message}`;
         if (remote) notify({ title: `${what} failed`, body: message, level: "error" });
       } finally {
         this.busy = null;
@@ -235,16 +275,21 @@ export class Panel {
     if (!w) return this.fail(cx, "No agent here can write it: install Claude Code (claude) or Gemini CLI (gemini)");
     if (mode !== "staged" && mode !== "tracked") return this.fail(cx, mode === "conflict" ? "Resolve the conflicts first" : "Nothing to describe yet");
     const root = this.root, on = this.on, context = this.context, version = this.contextVersion;
+    const draft = this.captureDraft();
     this.writing = w.name; this.note = null;
     cx.spawn(async (cx) => {
       try {
         const r = await exec("sh", ["-c", MESSAGE, "office-files", MESSAGE_PROMPT, mode === "staged" ? "--cached" : "HEAD", ...w.argv], { cwd: root, on, timeout: 180000 });
-        if (this.contextVersion !== version || key() !== context) return;
+        if (this.contextVersion !== version || this.contextKey() !== context || this.draftTarget !== draft.target) return;
         const text = cleanMessage(r.stdout);
         if (r.code !== 0 || !text) throw new Error(firstLine(r.stderr) || firstLine(r.stdout) || `${w.name} wrote nothing`);
-        this.message = text; this.editor.set_value(text);
+        if (!this.sameDraft(draft, this.captureDraft())) {
+          this.note = "The draft changed while the agent was writing. Your edits were kept.";
+          return;
+        }
+        this.setMessage(text);
       } catch (e) {
-        if (this.contextVersion === version && key() === context) this.note = `${w.name} couldn't write it: ${String(e?.message ?? e)}`;
+        if (this.contextVersion === version && this.contextKey() === context) this.note = `${w.name} couldn't write it: ${String(e?.message ?? e)}`;
       } finally { this.writing = null; cx.notify(); }
     });
     cx.notify();
@@ -267,14 +312,50 @@ export class Panel {
       cx.notify();
     });
   }
-  clearMessage() { this.message = ""; this.editor.set_value(""); this.amend = false; }
-  mode() { return G.commitMode(this.entries); }
+  setMessage(text, revision = ++this.editSerial) {
+    this.message = text; this.messageRevision = revision;
+    this.editor.set_value(text);
+  }
+
+  captureDraft() { return { target: this.draftTarget, text: this.message, revision: this.messageRevision }; }
+  sameDraft(a, b) { return Boolean(b) && a.target === b.target && a.text === b.text && a.revision === b.revision; }
+
+  // Keep only a small working set, per machine, Git worktree and branch.
+  // The draft is never persisted to disk or copied to another checkout.
+  switchDraft(target) {
+    if (target === this.draftTarget) return;
+    const leaving = this.captureDraft();
+    if (leaving.target) {
+      this.commitDrafts.delete(leaving.target);
+      if (leaving.text) this.commitDrafts.set(leaving.target, leaving);
+      if (this.commitDrafts.size > DRAFT_LIMIT) this.commitDrafts.delete(this.commitDrafts.keys().next().value);
+    }
+    this.draftTarget = target;
+    this.amend = false;
+    // Don't replace edits entered after this location was selected but before
+    // Git resolved its worktree. A location change clears an unbound editor.
+    if (target && !leaving.target && leaving.text) return;
+    const stored = this.commitDrafts.get(target);
+    this.setMessage(stored?.text ?? "", stored?.revision);
+  }
+
+  clearMessage() { this.setMessage(""); this.amend = false; }
+
+  finishCommitDraft(draft) {
+    if (this.sameDraft(draft, this.commitDrafts.get(draft.target))) this.commitDrafts.delete(draft.target);
+    if (this.sameDraft(draft, this.captureDraft())) this.clearMessage();
+    else if (this.draftTarget === draft.target) this.amend = false;
+  }
+
+  mode() { return this.fullStatus?.mode ?? G.commitMode(this.entries); }
+  stagedCount() { return this.fullStatus?.staged ?? this.entries.filter((e) => e.staged !== "none").length; }
   suggestion() { return G.suggestMessage(this.entries); }
 
   commit(cx, push) {
     if (this.busy || this.loading) return;
     const message = this.message.trim() || (this.amend ? "" : this.suggestion());
-    const c = G.commitArgs({ message, amend: this.amend, signoff: this.signoff, mode: this.mode() });
+    const mode = this.mode(), branch = this.branch;
+    const c = G.commitArgs({ message, amend: this.amend, signoff: this.signoff, mode });
     if (c.error) return this.fail(cx, c.error);
     let cmds = c.cmds;
     if (push) {
@@ -283,8 +364,22 @@ export class Panel {
       if (p.error) return this.fail(cx, p.error);
       cmds = [...cmds, ...p.cmds];
     }
-    const label = this.amend ? "Amend" : "Commit";
-    this.act(cx, push ? `${label} & push` : label, cmds, { remote: push, done: push ? `Committed and pushed ${this.branch.head}` : null, after: () => this.clearMessage() });
+    const label = this.amend ? "Amend" : "Commit", draft = this.captureDraft();
+    this.act(cx, push ? `${label} & push` : label, cmds, {
+      remote: push, done: push ? `Committed and pushed ${branch.head}` : null,
+      beforeStep: async ({ step, root, on }) => {
+        // Refresh isn't synchronous with terminal activity. Refuse stale
+        // branch or staging scope without changing the draft or Git commands.
+        const live = await readTrackedStatus(root, on), b = live.branch;
+        const moved = !sameBranch(b, branch) || (push && b.upstream !== branch.upstream);
+        if (step > 0) {
+          if (moved) throw new Error("Commit created, but the branch or upstream changed. Nothing was pushed.");
+        } else if (moved || b.oid !== branch.oid || G.commitMode(live.entries) !== mode) {
+          throw new Error("The branch, HEAD or staged changes changed. Review Changes and try again; your draft was kept.");
+        }
+      },
+      completed: () => this.finishCommitDraft(draft),
+    });
   }
 
   remote(cx, type, opts = {}) {
@@ -301,15 +396,56 @@ export class Panel {
   }
 
   stash(cx, staged) {
-    if (staged ? !this.entries.some((e) => e.staged !== "none") : !this.entries.length) return this.fail(cx, staged ? "Nothing staged to stash" : "Nothing to stash");
-    this.act(cx, "Stash", G.stashPushArgs(this.message, { staged }), { after: () => this.clearMessage() });
+    if (staged ? !this.stagedCount() : !this.entries.length) return this.fail(cx, staged ? "Nothing staged to stash" : "Nothing to stash");
+    const draft = this.captureDraft();
+    this.act(cx, "Stash", G.stashPushArgs(draft.text, { staged }), { completed: () => this.finishCommitDraft(draft) });
   }
 
-  uncommit(cx) {
-    if (!this.last) return;
-    const subject = this.last.subject;
-    this.act(cx, "Uncommit", G.uncommitArgs(this.last.parents.length > 0), {
-      after: () => { if (!this.message.trim()) { this.message = subject; this.editor.set_value(subject); } } });
+  actOnStash(cx, op, stash) {
+    const ref = G.stashReflogRef(stash?.ref), hash = stash?.hash, branch = this.branch;
+    if (!ref || !hash) return this.fail(cx, "Refresh Changes and pick the stash again.");
+    const apply = G.stashArgs("apply", hash), drop = G.stashArgs("drop", ref);
+    const cmds = op === "pop" ? [...apply, ...drop] : op === "apply" ? apply : drop;
+    this.act(cx, `${op[0].toUpperCase()}${op.slice(1)} stash`, cmds, {
+      // A reflog index can move while the menu is open or during the apply
+      // phase of Pop. Apply by object ID; recheck right before dropping.
+      beforeStep: async ({ step, root, on }) => {
+        if (step === 0 && op !== "drop") {
+          const live = (await readTrackedStatus(root, on)).branch;
+          if (!sameBranch(live, branch) || live.oid !== branch.oid) throw new Error("HEAD changed. Review the branch and pick the stash again.");
+        }
+        const r = await exec("git", [...G.READ, "rev-parse", "--verify", "--quiet", ref], { cwd: root, on });
+        if (r.code === 0 && r.stdout.trim() === hash) return;
+        throw new Error(step > 0
+          ? "Changes applied, but the stash list moved. No stash was dropped; review the updated list."
+          : "The stash list moved. Review the updated list and pick the stash again.");
+      },
+    });
+  }
+
+  uncommitItem(c, label = "Uncommit") {
+    const branch = this.branch?.head, version = this.contextVersion;
+    return { label, icon: "undo", hint: c?.short, danger: true, disabled: !c,
+      run: (cx) => this.uncommit(cx, c, branch, version) };
+  }
+
+  uncommit(cx, c, branch, version) {
+    const current = () => this.contextVersion === version && this.context === this.contextKey()
+      && this.branch?.head === branch && this.branch?.oid === c.hash && this.last?.hash === c.hash;
+    const moved = "HEAD changed. Review the latest commit and try again.";
+    if (!c || !current()) return this.fail(cx, moved);
+    const cmds = G.uncommitArgs(c, branch), draft = this.captureDraft();
+    if (!cmds) return this.fail(cx, "Switch to a branch before undoing its first commit.");
+    this.act(cx, "Uncommit", cmds, {
+      // A terminal can move HEAD before the next refresh. This check and a
+      // soft reset are separate Git calls; only root deletion has a ref lease.
+      beforeStep: async ({ root, on }) => {
+        const r = await exec("git", [...G.READ, "rev-parse", "--is-shallow-repository", "HEAD", "--symbolic-full-name", "HEAD"], { cwd: root, on });
+        const [shallow, hash, ref] = r.stdout.trim().split(/\r?\n/);
+        if (!current() || this.root !== root || r.code !== 0 || hash !== c.hash || ref !== (branch ? `refs/heads/${branch}` : "HEAD")) throw new Error(moved);
+        if (!c.parents.length && shallow !== "false") throw new Error("Fetch full history before undoing a shallow boundary commit.");
+      },
+      after: () => { if (!draft.text.trim() && this.sameDraft(draft, this.captureDraft())) this.setMessage(c.subject); } });
   }
 
   toggleAmend(cx) {
@@ -318,9 +454,10 @@ export class Panel {
     if (this.amend && !this.message.trim() && this.last) {
       // The whole last message, body too.
       const root = this.root, on = this.on, context = this.context, version = this.contextVersion;
+      const draft = this.captureDraft();
       cx.spawn(async (cx) => {
         const r = await exec("git", [...G.READ, "log", "-1", "--format=%B"], { cwd: root, on });
-        if (this.contextVersion === version && key() === context && r.code === 0 && this.amend && !this.message.trim()) { this.message = r.stdout.trim(); this.editor.set_value(this.message); }
+        if (this.contextVersion === version && this.contextKey() === context && r.code === 0 && this.amend && this.sameDraft(draft, this.captureDraft())) this.setMessage(r.stdout.trim());
         cx.notify();
       });
     }
@@ -353,9 +490,16 @@ export class Panel {
   // --- menus ------------------------------------------------------------------
 
   menu(items, cx, width = 250, title = "GIT") {
-    if (!this.root || this.context !== key()) return;
-    const root = this.root, on = this.on, context = this.context;
-    this.popup(items, cx, width, title, () => this.root === root && this.on === on && this.context === context && key() === context);
+    if (!this.root || this.context !== this.contextKey()) return;
+    const root = this.root, on = this.on, context = this.context, branch = this.branch, version = this.contextVersion;
+    this.popup(items, cx, width, title, () => {
+      if (this.root !== root || this.on !== on || this.contextVersion !== version || this.context !== context || this.contextKey() !== context) return false;
+      if (!sameBranch(this.branch, branch) || this.branch.oid !== branch.oid) {
+        this.fail(cx, "HEAD changed. Reopen the Git menu and try again.");
+        return false;
+      }
+      return true;
+    });
   }
 
   // A card menu over the pointer. `still()` is checked when an item runs: the
@@ -402,18 +546,18 @@ export class Panel {
       { label: "Copy path", icon: "copy", copy: e.path },
       { label: "Copy full path", icon: "copy", copy: `${this.root}/${e.path}` },
       { separator: true },
-      { label: e.untracked ? "Trash file" : "Discard changes", icon: e.untracked ? "trash" : "undo", danger: true, run: (cx) => this.act(cx, "Discard", G.discardArgs(e, this.hasHead)) },
+      { label: e.untracked ? "Permanently delete file" : "Discard changes", icon: e.untracked ? "trash" : "undo", danger: true, run: (cx) => this.act(cx, "Discard", G.discardArgs(e, this.hasHead)) },
     ], cx, 250, e.path.split("/").pop().toUpperCase());
   }
 
   stashMenu(s, cx) {
     this.menu([
-      { label: "Apply", icon: "check", hint: "keep", run: (cx) => this.act(cx, "Apply stash", G.stashArgs("apply", s.ref)) },
-      { label: "Pop", icon: "fetch", hint: "apply & drop", run: (cx) => this.act(cx, "Pop stash", G.stashArgs("pop", s.ref)) },
+      { label: "Apply", icon: "check", hint: "keep", run: (cx) => this.actOnStash(cx, "apply", s) },
+      { label: "Pop", icon: "fetch", hint: "apply & drop", run: (cx) => this.actOnStash(cx, "pop", s) },
       { label: "Show diff", icon: "diff", run: (cx) => this.pick(s, cx) },
       { separator: true },
-      { label: "Drop", icon: "trash", danger: true, run: (cx) => this.act(cx, "Drop stash", G.stashArgs("drop", s.ref)) },
-    ], cx, 250, s.ref.toUpperCase());
+      { label: "Drop", icon: "trash", danger: true, run: (cx) => this.actOnStash(cx, "drop", s) },
+    ], cx, 250, s.subject || s.ref);
   }
 
   commitMenu(c, cx) {
@@ -430,23 +574,24 @@ export class Panel {
       { label: "Copy short hash", icon: "copy", hint: c.short, copy: c.short },
       { label: "Copy message", icon: "copy", copy: c.subject },
       { separator: true },
-      head && { label: "Uncommit", icon: "undo", hint: "keep changes staged", run: (cx) => this.uncommit(cx) },
+      head && this.uncommitItem(c),
       { label: "Revert commit", icon: "reset", run: (cx) => this.act(cx, "Revert", G.revertArgs(c.hash), { done: `Reverted ${c.short}` }) },
     ], cx, 270, `COMMIT ${c.short}`);
   }
 
   optionsMenu(cx) {
     const any = this.entries.length > 0, tracked = this.entries.some((e) => !e.untracked), untracked = this.entries.some((e) => e.untracked);
+    const latest = this.stashes[0];
     this.menu([
       { label: "Stage all", icon: "plus", disabled: !any, run: (cx) => this.act(cx, "Stage", G.stageAllArgs()) },
-      { label: "Unstage all", icon: "minus", disabled: !this.entries.some((e) => e.staged !== "none"), run: (cx) => this.act(cx, "Unstage", G.unstageAllArgs(this.hasHead)) },
+      { label: "Unstage all", icon: "minus", disabled: !this.stagedCount(), run: (cx) => this.act(cx, "Unstage", G.unstageAllArgs(this.hasHead)) },
       { separator: true },
       { label: "Stash all", icon: "stash", disabled: !any, run: (cx) => this.stash(cx, false) },
-      { label: "Stash staged", icon: "stash", disabled: !this.entries.some((e) => e.staged !== "none"), run: (cx) => this.stash(cx, true) },
-      { label: "Pop latest stash", icon: "fetch", disabled: !this.stashes.length, run: (cx) => this.act(cx, "Pop stash", G.stashArgs("pop", "stash@{0}")) },
+      { label: "Stash staged", icon: "stash", disabled: !this.stagedCount(), run: (cx) => this.stash(cx, true) },
+      { label: "Pop latest stash", icon: "fetch", disabled: !latest, run: (cx) => this.actOnStash(cx, "pop", latest) },
       { separator: true },
       { label: "Discard tracked changes", icon: "undo", danger: true, disabled: !tracked, run: (cx) => this.act(cx, "Discard", G.discardTrackedArgs(this.hasHead)) },
-      { label: "Trash untracked files", icon: "trash", danger: true, disabled: !untracked, run: (cx) => this.act(cx, "Trash", G.trashUntrackedArgs()) },
+      { label: "Permanently delete untracked files", icon: "trash", danger: true, disabled: !untracked, run: (cx) => this.act(cx, "Trash", G.trashUntrackedArgs()) },
     ], cx, 250, "CHANGES");
   }
 
@@ -471,15 +616,17 @@ export class Panel {
       { label: this.amend ? "Amend & push" : "Commit & push", icon: "push", disabled: !remote, run: (cx) => this.commit(cx, true) },
       { label: "Stash all", icon: "stash", disabled: !this.entries.length, run: (cx) => this.stash(cx, false) },
       { separator: true },
-      { label: "Uncommit last commit", icon: "undo", hint: "keep changes", disabled: !this.last, run: (cx) => this.uncommit(cx) },
+      this.uncommitItem(this.last, "Uncommit last commit"),
     ], cx, 250, "COMMIT");
   }
 
   branchMenu(cx) {
     if (!this.root) return;
-    const root = this.root, on = this.on, current = this.branch?.head;
+    const root = this.root, on = this.on, branch = this.branch, current = branch?.head, context = this.context, version = this.contextVersion;
     cx.spawn(async (cx) => {
       const r = await exec("git", [...G.READ, ...G.BRANCHES], { cwd: root, on });
+      if (this.contextVersion !== version || this.contextKey() !== context || this.root !== root || this.on !== on
+        || !sameBranch(this.branch, branch) || this.branch.oid !== branch.oid) return;
       const names = r.code === 0 ? r.stdout.split("\n").filter(Boolean) : [];
       this.menu([
         ...names.map((n) => ({ label: n, check: n === current, run: (cx) => n !== current && this.act(cx, "Switch branch", G.checkoutArgs(n), { done: `Switched to ${n}` }) })),
@@ -491,46 +638,56 @@ export class Panel {
 
   // --- drawing ----------------------------------------------------------------
 
-  iconButton(id, name, tip, onClick, t, { danger, disabled, label, active, size = 22 } = {}) {
-    const armed = this.armed === id;
-    return h_flex().id(id).h(size).min_w(size).px(label || armed ? 6 : 4).gap(4).flex_none().items_center().justify_center().rounded(2)
+  iconButton(id, name, tip, onClick, t, { confirm, disabled, label, active, size = 24 } = {}) {
+    const armed = this.armed === id, danger = Boolean(confirm);
+    if (armed) tip = `Click again to confirm: ${tip}`;
+    return h_flex().id(id).h(size).min_w(size).px(label || armed ? 5 : 4).gap(4).flex_none().items_center().justify_center().rounded(6)
+      .role("button").accessibility_label(tip).disabled(Boolean(disabled))
       .text_color(disabled ? t.dim : armed || danger ? t.ansi1 : t.muted).text_size(12).tooltip(tip)
       .when(armed, (e) => e.bg(alpha(t.ansi1, "22"))).when(Boolean(active) && !disabled, (e) => e.bg(t.selected).text_color(t.accent))
       .when(!disabled, (e) => e.cursor_pointer().hover((s) => s.bg(t.hover).text_color(danger || armed ? t.ansi1 : t.foreground)))
       .on_mouse_down("left", (_e, cx) => cx.stop_propagation())
       .on_click((_e, cx) => { cx.stop_propagation(); if (!disabled) onClick(cx); })
       .child(svg(icon(name)).size(13).flex_none())
-      .when(Boolean(label || armed), (e) => e.child(armed ? "Sure?" : label));
+      .when(Boolean(label || armed), (e) => e.child(armed ? confirm : label));
   }
 
   // Connected icon toggles: one cell per choice, the chosen one highlighted.
   pills(id, choices, value, onPick, t) {
-    return h_flex().p(2).gap(2).flex_none().rounded(3).border_1().border_color(t.border).children(choices.map(([v, name, tip]) =>
-      h_flex().id(`${id}-${v}`).size(20).items_center().justify_center().rounded(2).cursor_pointer().tooltip(tip)
+    return h_flex().p(1).gap(2).flex_none().rounded(6).bg(t.tag).children(choices.map(([v, name, tip, label]) =>
+      h_flex().id(`${id}-${v}`).h(22).min_w(22).items_center().justify_center().rounded(5).cursor_pointer()
+        .role("button").accessibility_label(tip).tooltip(tip).aria_selected(value === v)
         .text_color(value === v ? t.accent : t.muted).when(value === v, (e) => e.bg(t.selected)).hover((s) => s.bg(value === v ? t.selected : t.hover))
         .on_mouse_down("left", (_e, cx) => cx.stop_propagation())
         .on_click((_e, cx) => { cx.stop_propagation(); if (value !== v) onPick(v, cx); })
-        .child(svg(icon(name)).size(12))));
+        .child(svg(icon(name)).size(13))
+        .when(Boolean(label), (e) => e.px(6).gap(4).text_size(11.5).child(label))));
   }
 
   // A button with a dropdown half, like Zed's "Push ⌄" and "Commit ⌄".
-  split(id, text, t, { primary, enabled, onClick, onMenu, tip, iconName }) {
+  split(id, text, t, { primary, enabled, onClick, onMenu, tip, menuTip, iconName }) {
+    const version = this.contextVersion, target = this.draftTarget, head = this.branch?.oid;
+    const current = () => this.showsCommit() && this.contextVersion === version && this.context === this.contextKey()
+      && this.draftTarget === target && this.branch?.oid === head;
     const fg = !enabled ? t.dim : primary ? t.solid_foreground : t.foreground, bg = primary && enabled ? t.solid : t.raised;
-    return h_flex().id(id).h(26).flex_none().items_center().rounded(3).border_1().border_color(primary && enabled ? t.solid : t.border).bg(bg).text_color(fg).text_size(12)
-      .child(h_flex().id(`${id}-main`).h_full().px(10).gap(5).items_center().rounded_l(3).tooltip(tip)
+    return h_flex().id(id).h(28).flex_none().items_center().rounded(6).border_1().border_color(primary && enabled ? t.solid : t.border).bg(bg).text_color(fg).text_size(12)
+      .child(h_flex().id(`${id}-main`).h_full().px(7).gap(4).items_center().rounded_l(6)
+        .role("button").accessibility_label(text ? `${text}: ${tip}` : tip).tooltip(tip).disabled(!enabled)
         .when(enabled, (e) => e.cursor_pointer().hover((s) => s.bg(primary ? t.solid : t.hover).opacity(0.88)))
-        .on_click((_e, cx) => { if (enabled) onClick(cx); })
+        .on_click((_e, cx) => { if (enabled && current()) onClick(cx); })
         .when(Boolean(iconName), (e) => e.child(svg(icon(iconName)).size(12).flex_none()))
-        .child(text))
+        .when(Boolean(text), (e) => e.child(text)))
       .child(div().w(1).h(14).bg(primary && enabled ? alpha(t.solid_foreground, "44") : t.border))
-      .child(h_flex().id(`${id}-menu`).h_full().px(5).items_center().rounded_r(3).cursor_pointer().hover((s) => s.bg(primary && enabled ? t.solid : t.hover).opacity(0.88))
-        .on_click((_e, cx) => onMenu(cx))
+      .child(h_flex().id(`${id}-menu`).h_full().px(6).items_center().rounded_r(6)
+        .role("button").accessibility_label(menuTip).tooltip(menuTip).cursor_pointer().hover((s) => s.bg(primary && enabled ? t.solid : t.hover).opacity(0.88))
+        .on_click((_e, cx) => { if (current()) onMenu(cx); })
         .child(svg(icon("chevron-down")).size(12).text_color(primary && enabled ? t.solid_foreground : t.muted)));
   }
 
-  checkbox(id, state, t, onClick) {
+  checkbox(id, state, target, t, onClick) {
     const on = state === "all", some = state === "some";
-    return h_flex().id(id).size(14).flex_none().items_center().justify_center().rounded(3).border_1()
+    const tip = `${on ? "Unstage" : some ? "Stage remaining changes in" : "Stage"} ${target}`;
+    return h_flex().id(id).size(16).role("button").accessibility_label(tip).tooltip(tip).flex_none().items_center().justify_center().rounded(3).border_1()
       .border_color(on || some ? t.accent : t.input).when(on, (e) => e.bg(t.accent)).text_size(10).text_color(on ? t.accent_foreground : t.accent)
       .cursor_pointer().hover((s) => s.border_color(t.accent))
       .on_mouse_down("left", (_e, cx) => cx.stop_propagation())
@@ -538,17 +695,24 @@ export class Panel {
       .child(on ? "✓" : some ? "−" : "");
   }
 
-  // A group's heading, as the Files tab draws one: a lamp mark, the name in small capitals, the count.
   sectionHeader(area, title, list, t) {
-    const folded = this.collapsed[area];
-    const state = list.every((e) => e.staged === "all") ? "all" : list.some((e) => e.staged !== "none") ? "some" : "none";
-    return h_flex().id(`section-${area}`).h(24).flex_none().mt(4).px(8).gap(6).items_center().border_b(1).border_color(t.rule).cursor_pointer().hover((s) => s.bg(t.hover))
+    const folded = this.collapsed[area], conflict = area === "conflict";
+    const tip = `${folded ? "Expand" : "Collapse"} ${title} (${list.length})`;
+    return h_flex().id(`section-${area}`).h(28).flex_none().px(8).gap(6).items_center().bg(t.raised)
+      .role("button").accessibility_label(tip).tooltip(tip).cursor_pointer().hover((s) => s.bg(t.hover))
       .on_click((_e, cx) => { this.collapsed[area] = !folded; localStorage.setItem("collapsed", JSON.stringify(this.collapsed)); cx.notify(); })
-      .child(div().w(7).h(4).flex_none().bg(LAMP))
-      .child(div().flex_1().text_size(9.5).font_bold().text_color(t.dim).child(title.toUpperCase()))
-      .child(div().flex_none().text_size(10).text_color(t.dim).child(String(list.length)))
-      .when(area !== "stash", (e) => e.child(this.checkbox(`check-${area}`, state, t, (cx) => this.toggleSection(list, cx))))
-      .child(svg(icon(folded ? "chevron-right" : "chevron-down")).size(11).flex_none().text_color(t.dim));
+      .child(svg(icon(folded ? "chevron-right" : "chevron-down")).size(12).flex_none().text_color(t.muted))
+      .child(div().text_size(10).font_bold().text_color(conflict ? t.ansi1 : t.muted).child(title.toUpperCase()))
+      .child(div().px(5).rounded(5).bg(t.tag).text_size(10.5).text_color(t.muted).child(String(list.length)))
+      .child(div().flex_1())
+      .when(area !== "stash", (e) => e.child(this.checkbox(`check-${area}`, stageState(list), title, t, (cx) => this.toggleSection(list, cx))));
+  }
+
+  // Even a deep path must leave room for the file name and the confirmation button.
+  indent(depth) { return 8 + Math.min(depth * 14, Math.max(0, this.panelWidth - 236)); }
+
+  treeGuide(depth, t) {
+    return div().absolute().left(this.indent(depth) - 7).top(0).bottom(0).w(1).bg(t.rule);
   }
 
   fileRow(e, t, depth = 0) {
@@ -556,20 +720,21 @@ export class Panel {
     const hovered = this.hovered === id || this.armed === `discard-${id}`;
     const color = e.conflict || e.status === "D" ? t.ansi1 : e.untracked || e.status === "A" ? t.ansi2 : t.blocked;
     const selected = this.isShown(e);
-    return h_flex().id(`row-${id}`).h(ROW).flex_none().pl(8 + depth * 14).pr(6).gap(8).items_center().cursor_pointer()
-      .relative().when(selected, (el) => el.bg(t.selected).child(pickedEdge())).hover((s) => s.bg(t.hover))
-      .tooltip(e.path)
+    return h_flex().id(`row-${id}`).h(ROW).flex_none().pl(this.indent(depth)).pr(6).gap(6).items_center().cursor_pointer()
+      .relative().when(depth > 0, (el) => el.child(this.treeGuide(depth, t)))
+      .when(selected, (el) => el.bg(t.selected).child(pickedEdge())).hover((s) => s.bg(t.hover))
+      .role("button").accessibility_label(`View diff for ${e.path}`).tooltip(e.path)
       .on_hover((h, cx) => { if (h) this.hovered = id; else if (this.hovered === id) this.hovered = null; cx.notify(); })
       .on_click((_ev, cx) => this.pick(e, cx))
       .on_mouse_down("right", (_ev, cx) => { cx.stop_propagation(); this.fileMenu(e, cx); })
-      .child(this.checkbox(`stage-${id}`, e.staged, t, (cx) => this.act(cx, e.staged === "all" ? "Unstage" : "Stage", G.toggleArgs(e, this.hasHead))))
-      .child(div().w(10).flex_none().text_size(11).text_color(color).child(e.untracked ? "U" : e.status))
+      .child(this.checkbox(`stage-${id}`, e.staged, id, t, (cx) => this.act(cx, e.staged === "all" ? "Unstage" : "Stage", G.toggleArgs(e, this.hasHead))))
+      .child(div().w(16).flex_none().rounded(4).text_center().text_size(10.5).font_semibold().bg(alpha(color, "19")).text_color(color).child(e.untracked ? "U" : e.status))
       .child(h_flex().flex_1().min_w(0).items_center()
         .child(div().max_w(240).min_w(0).truncate().text_color(e.status === "D" ? t.muted : t.foreground).when(e.status === "D", (el) => el.line_through()).child(name))
         .when(!tree, (el) => el.child(div().pl(6).min_w(0).flex_1().truncate().text_size(11).text_color(t.dim).child(parts.join("/")))))
       .when(hovered, (el) => el
-        .child(this.iconButton(`discard-${id}`, e.untracked ? "trash" : "undo", e.untracked ? "Trash file" : "Discard changes",
-          (cx) => this.arm(`discard-${id}`, cx, () => this.act(cx, "Discard", G.discardArgs(e, this.hasHead))), t, { danger: true })))
+        .child(this.iconButton(`discard-${id}`, e.untracked ? "trash" : "undo", e.untracked ? `Permanently delete ${id}` : `Discard changes to ${id}`,
+          (cx) => this.arm(`discard-${id}`, cx, () => this.act(cx, "Discard", G.discardArgs(e, this.hasHead))), t, { confirm: e.untracked ? "Delete?" : "Discard?" })))
       .when(!hovered && !e.untracked, (el) => el
         .child(div().text_size(11).text_color(t.ansi2).child(`+${e.add}`))
         .child(div().text_size(11).text_color(t.ansi1).child(`−${e.del}`)));
@@ -578,15 +743,17 @@ export class Panel {
   folderRow(row, area, list, t) {
     const key = `${area}:${row.path}`, open = !this.folded.has(key);
     const inside = list.filter((e) => e.path.startsWith(`${row.path}/`));
-    const state = inside.every((e) => e.staged === "all") ? "all" : inside.some((e) => e.staged !== "none") ? "some" : "none";
-    return h_flex().id(`folder-${key}`).h(ROW).flex_none().pl(8 + row.depth * 14).pr(6).gap(6).items_center().cursor_pointer()
-      .hover((s) => s.bg(t.hover)).tooltip(row.path)
+    const count = `${row.files} changed file${row.files === 1 ? "" : "s"}`, tip = `${row.path} · ${count}`;
+    return h_flex().id(`folder-${key}`).h(ROW).flex_none().pl(this.indent(row.depth)).pr(6).gap(6).items_center().cursor_pointer()
+      .relative().when(row.depth > 0, (el) => el.child(this.treeGuide(row.depth, t)))
+      .bg(alpha(t.raised, "55")).hover((s) => s.bg(t.hover))
+      .role("button").accessibility_label(`${open ? "Collapse" : "Expand"} ${tip}`).tooltip(tip)
       .on_click((_e, cx) => this.fold(key, cx))
-      .child(this.checkbox(`stage-dir-${key}`, state, t, (cx) => this.toggleSection(inside, cx)))
-      .child(svg(icon(open ? "chevron-down" : "chevron-right")).size(11).flex_none().text_color(t.dim))
-      .child(svg(icon("folder")).size(13).flex_none().text_color(t.muted))
-      .child(div().flex_1().min_w(0).truncate().text_color(t.muted).child(row.name))
-      .when(!open, (el) => el.child(div().text_size(10.5).text_color(t.dim).child(String(row.files))));
+      .child(this.checkbox(`stage-dir-${key}`, stageState(inside), `${area} files in ${row.path}`, t, (cx) => this.toggleSection(inside, cx)))
+      .child(svg(icon(open ? "chevron-down" : "chevron-right")).size(11).flex_none().text_color(t.muted))
+      .child(svg(icon("folder")).size(13).flex_none().text_color(t.accent))
+      .child(div().flex_1().min_w(0).truncate().font_semibold().text_color(t.foreground).child(row.name))
+      .child(div().flex_none().px(5).rounded(4).bg(t.tag).text_size(10.5).text_color(t.muted).child(String(row.files)));
   }
 
   // A group's files, as a folder tree or a flat list.
@@ -597,8 +764,10 @@ export class Panel {
   }
 
   stashRow(s, t) {
-    const id = `stash-${s.ref}`, hovered = this.hovered === id || this.armed === `drop-${s.ref}`, selected = this.isShown(s);
+    const id = `stash-${s.ref}-${s.hash}`, drop = `drop-${id}`, selected = this.isShown(s);
+    const hovered = this.hovered === id || this.armed === drop;
     return h_flex().id(`row-${id}`).h(ROW).flex_none().pl(8).pr(6).gap(8).items_center().cursor_pointer()
+      .role("button").accessibility_label(`View ${s.ref}: ${s.subject}`).tooltip(`${s.ref} · ${s.subject}`)
       .relative().when(selected, (el) => el.bg(t.selected).child(pickedEdge())).hover((st) => st.bg(t.hover))
       .on_hover((h, cx) => { if (h) this.hovered = id; else if (this.hovered === id) this.hovered = null; cx.notify(); })
       .on_click((_ev, cx) => this.pick(s, cx))
@@ -607,21 +776,23 @@ export class Panel {
       .child(div().flex_1().min_w(0).truncate().child(s.subject || s.ref))
       .when(!hovered, (el) => el.child(div().flex_none().text_size(11).text_color(t.dim).child(s.when)))
       .when(hovered, (el) => el
-        .child(this.iconButton(`apply-${s.ref}`, "check", "Apply (keep the stash)", (cx) => this.act(cx, "Apply stash", G.stashArgs("apply", s.ref)), t))
-        .child(this.iconButton(`pop-${s.ref}`, "fetch", "Pop (apply and drop)", (cx) => this.act(cx, "Pop stash", G.stashArgs("pop", s.ref)), t))
-        .child(this.iconButton(`drop-${s.ref}`, "trash", "Drop", (cx) => this.arm(`drop-${s.ref}`, cx, () => this.act(cx, "Drop stash", G.stashArgs("drop", s.ref))), t, { danger: true })));
+        .child(this.iconButton(`apply-${id}`, "check", "Apply (keep the stash)", (cx) => this.actOnStash(cx, "apply", s), t))
+        .child(this.iconButton(`pop-${id}`, "fetch", "Pop (apply and drop)", (cx) => this.actOnStash(cx, "pop", s), t))
+        .child(this.iconButton(drop, "trash", `Drop stash: ${s.subject || s.ref}`, (cx) => this.arm(drop, cx, () => this.actOnStash(cx, "drop", s)), t, { confirm: "Drop?" })));
   }
 
   // A row of the graph picked: the uncommitted row shows every change.
   pickCommit(c, _clicks, cx) { this.pick(c.uncommitted ? { area: "all" } : c, cx); }
 
   historyView(t) {
-    return this.history.view(t, {
+    const graph = this.history;
+    const current = () => this.tab === "history" && this.history === graph && this.context === this.contextKey();
+    return graph.view(t, {
       selected: ((s) => (s?.area === "all" ? G.UNCOMMITTED : s?.area === "commit" ? s.hash : null))(this.shown()),
-      panelWidth: this.panelWidth, loading: this.loading,
-      onPick: (c, clicks, cx) => this.pickCommit(c, clicks, cx),
-      onMenu: (c, cx) => (c.uncommitted ? this.optionsMenu(cx) : this.commitMenu(c, cx)),
-      onMore: (cx) => { this.history.more(); this.refresh(cx); cx.notify(); },
+      panelWidth: Math.max(0, this.panelWidth - 14), loading: this.loading,
+      onPick: (c, clicks, cx) => current() && this.pickCommit(c, clicks, cx),
+      onMenu: (c, cx) => current() && (c.uncommitted ? this.optionsMenu(cx) : this.commitMenu(c, cx)),
+      onMore: (cx) => { if (!current()) return; graph.more(); this.refresh(cx); cx.notify(); },
     });
   }
 
@@ -630,77 +801,120 @@ export class Panel {
     for (const e of this.entries) (e.conflict ? conflicts : e.untracked ? untracked : tracked).push(e);
     for (const [area, title, list] of [["conflict", "Conflicts", conflicts], ["tracked", "Tracked", tracked], ["untracked", "Untracked", untracked], ["stash", "Stashes", this.stashes]]) {
       if (!list.length) continue;
-      out.push(this.sectionHeader(area, title, list, t));
-      if (this.collapsed[area]) continue;
-      const items = area === "stash" ? list.map((it) => this.stashRow(it, t)) : this.groupRows(area, list, t);
-      out.push(...items);
+      out.push(card(v_flex().id(`group-${area}`).flex_none(), t)
+        .child(this.sectionHeader(area, title, list, t))
+        .when(!this.collapsed[area], (el) => el.children(area === "stash" ? list.map((it) => this.stashRow(it, t)) : this.groupRows(area, list, t))));
     }
     if (!this.entries.length) {
-      out.unshift(v_flex().py(18).gap(4).items_center().text_color(t.dim)
+      out.unshift(card(v_flex().flex_none().py(16).gap(4).items_center().text_color(t.muted), t)
+        .child(svg(icon("check")).size(16).text_color(t.ansi2))
         .child(div().child(this.loading && !this.root ? "Loading…" : "No changes to commit"))
         .when(this.branch?.ahead > 0, (e) => e.child(div().text_size(11).child(`${this.branch.ahead} commit${this.branch.ahead > 1 ? "s" : ""} to push`))));
     }
     return { out };
   }
 
-  // Folder tabs, as the file window's: the picked one in the sheet's colour with a lamp line on top.
+  // Preserve the standalone Git panel. Hosted History is a Files subview,
+  // so a hidden commit editor must not handle either submit shortcut.
+  showsCommit() { return this.tab === "changes" || (this.tab === "history" && !this.files); }
+
+  // Keep the original persisted IDs and refresh gates. Only navigation is nested.
   tabs(t) {
-    const tab = (id, label) => {
-      const on = this.tab === id;
-      return h_flex().id(`tab-${id}`).relative().h(28).px(12).flex_none().items_center().cursor_pointer()
-        .bg(on ? t.background : alpha(t.background, "00")).border_t(1).border_l(1).border_r(1).border_color(on ? t.border : alpha(t.border, "00"))
-        .text_size(10).font_bold().text_color(on ? t.foreground : t.muted).hover((s) => s.text_color(t.foreground))
+    const active = this.files && (this.tab === "search" || this.tab === "history") ? "files" : this.tab;
+    // Don't put the pinned repo's count on the focused repo's Changes tab.
+    const same = !this.files || this.tab !== "history" || this.contextKey(location()) === this.context;
+    const tab = (id, title, path) => {
+      const on = active === id, count = id === "changes" && same && this.entries.length ? `${this.entries.length}${this.limited ? "+" : ""}` : "";
+      const tip = count ? `${title} (${count})` : title;
+      return h_flex().id(`tab-${id}`).h(28).min_w(26).px(5).gap(4).rounded(6).items_center().justify_center()
+        .flex_auto()
+        .role("tab").aria_selected(on).accessibility_label(tip).tooltip(tip).cursor_pointer()
+        .text_size(10).font_bold().text_color(on ? t.accent : t.muted).when(on, (e) => e.bg(t.selected))
+        .hover((s) => s.bg(on ? t.selected : t.hover).text_color(on ? t.accent : t.foreground))
         .on_click((_e, cx) => this.setTab(id, cx))
-        .when(on, (e) => e.child(div().absolute().top(0).left(0).right(0).h(2).bg(LAMP)))
-        .child(label);
+        .child(svg(path).size(14).flex_none())
+        .child(div().min_w(0).truncate().child(title.toUpperCase()))
+        .when(Boolean(count), (e) => e.child(div().px(4).flex_none().rounded(4).bg(t.tag).child(count)));
     };
-    return h_flex().h(34).flex_none().pl(4).gap(2).items_end().bg(t.raised).border_b(1).border_color(t.border)
-      .child(tab("changes", this.entries.length ? `CHANGES ${this.entries.length}` : "CHANGES"))
-      .when(Boolean(this.files), (e) => e.child(tab("files", "FILES")))
-      .when(Boolean(this.files?.search), (e) => e.child(tab("search", "SEARCH")))
-      .child(tab("history", "HISTORY"));
+    return h_flex().h(38).flex_none().px(6).gap(3).items_center().bg(t.raised).role("tab_list").accessibility_label("Files panel")
+      .child(tab("changes", "Changes", icon("diff")))
+      .child(this.files ? tab("files", "Files", icon("folder")) : tab("history", "History", icon("history")));
+  }
+
+  // Files can be pinned to a different folder. Name the actual Git target.
+  historyRepo(t, repo = this) {
+    const path = repo?.root ?? "";
+    return div().id("history-repo").flex_1().min_w(0).truncate().text_right().text_size(11).text_color(t.muted)
+      .tooltip(repo?.on && path ? `${repo.on}:${path}` : path).child(path.split("/").pop() || path);
+  }
+
+  filesHeader(t) {
+    const history = this.tab === "history";
+    return h_flex().h(28).mt(4).px(6).flex_none().gap(6).items_center()
+      .child(this.iconButton("files-back", "folder", "Back to Files", (cx) => this.setTab("files", cx), t, { label: "Back to Files" }))
+      .child(svg(icon("chevron-right")).size(12).flex_none().text_color(t.dim))
+      .child(div().flex_none().text_size(12).font_semibold().child(history ? "History" : "Search"))
+      .when(history, (el) => el.child(this.historyRepo(t)));
   }
 
   toolbar(t) {
-    const busy = Boolean(this.busy), any = this.entries.length > 0, allStaged = any && this.entries.every((e) => e.staged === "all");
-    const add = this.entries.reduce((n, e) => n + e.add, 0), del = this.entries.reduce((n, e) => n + e.del, 0);
+    const busy = Boolean(this.busy), compact = this.panelWidth < 360;
+    const bar = card(h_flex().mx(6).mt(6).px(4).gap(compact ? 2 : 3).h(34).flex_none().items_center(), t).role("toolbar");
     if (this.tab === "history") {
       const h = this.history, n = h.base.length;
-      const segment = (id, text, on, all) => div().id(id).h(20).px(8).flex().items_center().rounded(2).text_size(11.5).cursor_pointer()
-        .text_color(on ? t.foreground : t.muted).when(on, (e) => e.bg(t.raised).border_1().border_color(t.border))
-        .hover((s) => s.text_color(t.foreground)).on_click((_e, cx) => { if (!on) { h.setAll(all); this.refresh(cx); cx.notify(); } }).child(text);
-      return h_flex().h(32).flex_none().px(8).gap(6).items_center().border_b(1).border_color(t.border)
-        .child(h_flex().p(2).gap(2).rounded(3).border_1().border_color(t.border)
-          .child(segment("history-all", "All branches", h.all, true)).child(segment("history-current", "Current", !h.all, false)))
+      return bar.accessibility_label("History")
+        .child(this.pills("history", [["all", "list-tree", "All branches", compact ? "All" : "All branches"], ["current", "branch", "Current branch", "Current"]],
+          h.all ? "all" : "current", (value, cx) => { h.setAll(value === "all"); this.refresh(cx); cx.notify(); }, t))
         .child(this.iconButton("history-remotes", "cloud", h.remotes ? "Showing every remote branch: click to show only the upstream" : "Showing only the upstream: click to show every remote branch",
           (cx) => { h.setRemotes(!h.remotes); this.refresh(cx); cx.notify(); }, t, { active: h.remotes, disabled: !h.all }))
-        .child(div().flex_1().text_right().text_size(11).text_color(t.dim).child(n ? `${n}${h.hasMore ? "+" : ""}` : ""))
-        .child(this.iconButton("refresh-h", "refresh", "Refresh", (cx) => this.refresh(cx), t, { disabled: busy }));
+        .child(div().flex_1().min_w(0).truncate().text_right().text_size(11).text_color(t.dim).child(n ? `${n}${h.hasMore ? "+" : ""}` : ""))
+        .child(this.iconButton("refresh-h", "refresh", "Refresh history", (cx) => this.refresh(cx), t, { disabled: busy }));
     }
-    return h_flex().h(32).flex_none().px(8).gap(4).items_center().border_b(1).border_color(t.border)
-      .child(this.iconButton("view-diff", "diff", "Show every change in the main area", (cx) => this.pick({ area: "all" }, cx), t, { label: "View Diff", disabled: !any }))
-      .when(any, (e) => e.child(div().pl(4).text_size(11).text_color(t.ansi2).child(`+${add}`)).child(div().text_size(11).text_color(t.ansi1).child(`−${del}`)))
-      .child(div().flex_1())
-      .child(this.pills("list", [["tree", "list-tree", "Folder tree"], ["flat", "list", "Flat list"]], this.listMode, (m, cx) => this.setListMode(m, cx), t))
-      .child(this.pills("layout", [["unified", "rows", "Diff in one column"], ["split", "columns", "Diff in two columns: before | after"]], getLayout(), (m, cx) => { setLayout(m); cx.notify(); }, t))
-      .child(this.iconButton("options", "sliders", "More", (cx) => this.optionsMenu(cx), t))
-      .child(this.iconButton("stage-all", allStaged ? "minus" : "plus", allStaged ? "Unstage everything" : "Stage everything",
-        (cx) => this.act(cx, allStaged ? "Unstage" : "Stage", allStaged ? G.unstageAllArgs(this.hasHead) : G.stageAllArgs()), t, { label: allStaged ? "Unstage All" : "Stage All", disabled: busy || !any }));
+    const any = this.entries.length > 0, allStaged = any && (this.fullStatus?.allStaged ?? this.entries.every((e) => e.staged === "all"));
+    const add = this.entries.reduce((n, e) => n + e.add, 0), del = this.entries.reduce((n, e) => n + e.del, 0);
+    const tip = any ? `View diff · +${add} −${del}` : "View diff";
+    // Keep both view names and Stage/Unstage All visible in the narrow sidebar.
+    // Only the layout controls move to a second row, inside the same toolbar card.
+    const wrap = this.panelWidth < 416;
+    const modes = this.pills("list", [
+      ["tree", "list-tree", "Folder tree", "Folder tree"],
+      ["flat", "list", "Flat list", "Flat list"],
+    ], this.listMode, (m, cx) => this.setListMode(m, cx), t);
+    const layout = this.pills("layout", [["unified", "rows", "Diff in one column"], ["split", "columns", "Diff in two columns: before | after"]],
+      getLayout(), (m, cx) => { setLayout(m); cx.notify(); }, t);
+    const row = () => h_flex().px(4).gap(3).h(32).flex_none().items_center();
+    return card(v_flex().mx(6).mt(6).flex_none(), t).role("toolbar").accessibility_label("Changes")
+      .when(wrap, (e) => e.child(row().border_b(1).border_color(t.rule)
+        .child(modes).child(div().flex_1()).child(layout)))
+      .child(row()
+        .child(this.iconButton("view-diff", "diff", tip, (cx) => this.pick({ area: "all" }, cx), t, { label: this.panelWidth < 276 ? null : "Diff", disabled: !any }))
+        .child(h_flex().flex_1().min_w(0).gap(3).text_size(11).overflow_hidden().tooltip(tip)
+          .when(any && (wrap || this.panelWidth >= 448), (e) => e
+            .child(div().min_w(0).truncate().text_color(t.ansi2).child(`+${add}`))
+            .child(div().min_w(0).truncate().text_color(t.ansi1).child(`−${del}`))))
+        .when(!wrap, (e) => e.child(modes).child(layout))
+        .child(this.iconButton("options", "sliders", "More actions for changes", (cx) => this.optionsMenu(cx), t))
+        .child(this.iconButton("stage-all", allStaged ? "minus" : "plus", allStaged ? "Unstage everything" : "Stage everything",
+          (cx) => this.act(cx, allStaged ? "Unstage" : "Stage", allStaged ? G.unstageAllArgs(this.hasHead) : G.stageAllArgs()), t,
+          { label: this.panelWidth < 276 ? null : allStaged ? "Unstage All" : "Stage All", disabled: busy || !any })));
   }
 
   branchRow(t) {
     const b = this.branch, busy = Boolean(this.busy), action = G.remoteAction(b, this.remotes, this.hasHead);
     const name = b.detached ? `detached ${b.oid?.slice(0, 7) ?? ""}` : b.head;
-    return h_flex().h(34).flex_none().px(10).gap(6).items_center()
-      .child(h_flex().id("branch").min_w(0).flex_1().gap(5).items_center().cursor_pointer().text_size(12).tooltip(b.upstream ? `Tracking ${b.upstream}` : "No upstream")
+    const tip = `${this.root} · ${name} · ${b.upstream ? "Tracking " + b.upstream : "No upstream"}`;
+    return h_flex().h(38).flex_none().px(8).gap(6).items_center()
+      .child(h_flex().id("branch").min_w(0).flex_1().gap(5).items_center().cursor_pointer().text_size(12)
+        .role("button").accessibility_label(`Switch branch: ${tip}`).tooltip(tip)
         .on_click((_e, cx) => this.branchMenu(cx))
         .child(svg(icon("branch")).size(13).flex_none().text_color(t.muted))
-        .child(div().flex_none().text_color(t.muted).child(this.root.split("/").pop()))
+        .child(div().max_w(this.panelWidth < 340 && action ? 44 : Math.floor(this.panelWidth * 0.26)).min_w(0).truncate()
+          .text_color(t.muted).child(this.root.split("/").pop()))
         .child(div().flex_none().text_color(t.dim).child("/"))
         .child(div().min_w(0).truncate().hover((s) => s.text_color(t.accent)).child(name))
         .child(svg(icon("chevron-down")).size(11).flex_none().text_color(t.dim)))
       .when(Boolean(action), (e) => e.child(this.split("remote", busy && /Push|Pull|Fetch/.test(this.busy) ? `${this.busy}…` : action.count ? `${action.count} ${action.label}` : action.label, t, {
-        enabled: !busy, iconName: action.count ? null : action.type === "pull" ? "fetch" : action.type === "push" ? "push" : "refresh",
+        enabled: !busy, menuTip: "Remote actions", iconName: action.count ? null : action.type === "pull" ? "fetch" : action.type === "push" ? "push" : "refresh",
         tip: action.type === "push" ? (b.upstream ? `Push to ${b.upstream}` : "Push and set upstream") : action.type === "pull" ? `Pull ${b.upstream} (fast-forward only)` : "Fetch from every remote",
         onClick: (cx) => this.remote(cx, action.type), onMenu: (cx) => this.remoteMenu(cx),
       })));
@@ -708,34 +922,40 @@ export class Panel {
 
   editorBox(t) {
     const hint = this.amend ? "" : this.suggestion();
-    return div().id("commit-editor").relative().mx(10).min_h(70).px(10).py(8).border_1().border_color(this.typing ? t.accent : t.border).bg(t.tag).cursor_text()
+    return div().id("commit-editor").relative().mx(8).min_h(70).px(10).py(8).rounded(6).border_1().border_color(this.typing ? t.accent : t.border).bg(t.tag).cursor_text()
       .on_mouse_down("left", (_e, cx) => { cx.stop_propagation(); this.editor.focus(); })
       .when(!this.message, (e) => e.child(div().absolute().top(8).left(10).right(10).truncate().text_size(12).text_color(t.dim)
         .font_family(mono()).child(hint || (this.amend ? "Amend message (empty keeps the last one)" : "Enter commit message"))))
-      .child(Textarea.new(this.editor).w_full().text_size(12).text_color(t.foreground).font_family(mono()));
+      .child(Textarea.new(this.editor).accessibility_label("Commit message").w_full().text_size(12).text_color(t.foreground).font_family(mono()));
   }
 
   footer(t) {
     const busy = Boolean(this.busy) || this.loading, mode = this.mode();
-    const hasMessage = Boolean(this.message.trim() || this.suggestion());
-    const canCommit = !busy && (this.amend ? Boolean(this.last) : hasMessage && (mode === "staged" || mode === "tracked"));
-    const label = this.busy && /Commit|Amend/.test(this.busy) ? "Committing…" : this.amend ? "Amend" : mode === "tracked" ? "Commit Tracked" : "Commit";
-    const tip = this.amend ? "Replace the last commit" : mode === "tracked" ? "Nothing staged: commit every tracked change (git commit -a)" : mode === "conflict" ? "Resolve the conflicts first" : "Commit the staged changes · ⌘↩";
+    const hasMessage = Boolean(this.message.trim() || this.suggestion()), staged = this.stagedCount();
+    const stagedItem = { area: "staged" };
+    const canCommit = !busy && mode !== "conflict" && (this.amend ? Boolean(this.last) : hasMessage && (mode === "staged" || mode === "tracked"));
+    const action = this.amend ? "Amend" : "Commit";
+    const label = this.busy && /Commit|Amend/.test(this.busy) ? "Committing…" : mode === "tracked" ? `${action} Tracked` : action;
+    const scope = mode === "tracked" ? "all tracked changes (git commit -a)" : mode === "none" ? "no staged changes" : "staged changes";
+    const tip = mode === "conflict" ? "Resolve the conflicts first" : `${this.amend ? "Replace the last commit" : "Commit"} · ${scope} · Ctrl/⌘ + Enter`;
     return v_flex().flex_none().gap(8).pt(2).pb(8)
       .child(this.editorBox(t))
-      .child(h_flex().px(10).gap(6).items_center()
-        .when(this.amend, (e) => e.child(div().px(6).py(1).bg(alpha(t.accent, "22")).text_size(11).text_color(t.accent).child("amend")))
-        .when(this.signoff, (e) => e.child(div().px(6).py(1).bg(t.raised).text_size(11).text_color(t.muted).child("signoff")))
-        .child(div().flex_1())
+      .child(h_flex().px(8).gap(5).flex_wrap().items_center().justify_end()
+        .when(staged > 0, (e) => e.child(h_flex().mr_auto().flex_none().child(
+          this.iconButton("review-staged", "check", `Review staged changes · ${staged} file${staged === 1 ? "" : "s"}`,
+            (cx) => this.pick(stagedItem, cx), t, { label: this.panelWidth < 340 ? "Staged" : `Staged · ${staged}`, active: this.isShown(stagedItem) }))))
+        .when(this.signoff, (e) => e.child(div().px(5).py(1).rounded(4).bg(t.tag).text_size(11).text_color(t.muted).child("signoff")))
         .child(this.writeButton(t, busy))
-        .child(this.split("commit", label, t, { primary: true, enabled: canCommit, tip, onClick: (cx) => this.commit(cx, false), onMenu: (cx) => this.commitOptions(cx) })));
+        .child(this.split("commit", label, t, { primary: true, enabled: canCommit, tip, menuTip: "Commit options", iconName: "commit",
+          onClick: (cx) => this.commit(cx, false), onMenu: (cx) => this.commitOptions(cx) })));
   }
 
   writeButton(t, busy) {
     const w = this.writer(null), mode = this.mode(), can = !busy && !this.writing && (mode === "staged" || mode === "tracked");
-    return this.split("write", this.writing ? "Writing…" : "✦ Write", t, {
-      primary: false, enabled: can && Boolean(w),
-      tip: w ? `${w.name} writes the message from the ${mode === "tracked" ? "tracked changes" : "staged diff"}` : "No claude or gemini installed here",
+    const compact = this.panelWidth < (this.signoff ? 360 : 306);
+    return this.split("write", this.writing ? "Writing…" : compact ? null : "✦ Write", t, {
+      primary: false, enabled: can && Boolean(w), iconName: compact && !this.writing ? "square-pen" : null, menuTip: "Choose a commit message writer",
+      tip: w ? `${w.name} writes the message from the ${mode === "tracked" ? "tracked changes" : "staged diff"}` : "Write message: no Claude or Gemini installed here",
       onClick: (cx) => this.writeMessage(cx), onMenu: (cx) => this.writerMenu(cx),
     });
   }
@@ -753,26 +973,27 @@ export class Panel {
     const done = this.copied === c.hash;
     return h_flex().id(`hash-${c.hash}`).flex_none().h(20).px(5).gap(4).items_center().rounded(2).cursor_pointer()
       .font_family(settings().font_family ?? "JetBrains Mono").text_size(11).text_color(done ? t.ansi2 : t.dim)
-      .hover((s) => s.bg(t.hover).text_color(t.foreground)).tooltip(`Copy ${c.hash}`)
+      .role("button").accessibility_label(`Copy ${c.hash}`).hover((s) => s.bg(t.hover).text_color(t.foreground)).tooltip(`Copy ${c.hash}`)
       .on_mouse_down("left", (_e, cx) => cx.stop_propagation())
       .on_click((_e, cx) => { cx.stop_propagation(); this.copyHash(c, cx); })
       .child(c.short)
       .child(svg(icon(done ? "check" : "copy")).size(11).flex_none());
   }
   lastCommit(t) {
-    const c = this.last;
+    const c = this.last, undo = this.uncommitItem(c);
+    const id = `uncommit-${this.contextVersion}-${this.branch.head ?? ""}-${c.hash}`;
     return h_flex().id("last-commit").h(30).flex_none().px(10).gap(6).items_center().border_t(1).border_color(t.border).text_size(12).cursor_pointer()
-      .hover((s) => s.bg(t.hover)).tooltip(`${c.short} · ${c.author} · ${c.when}`)
+      .role("button").accessibility_label(`Last commit: ${c.subject}`).hover((s) => s.bg(t.hover)).tooltip(`${c.short} · ${c.author} · ${c.when} · ${c.subject}`)
       .on_click((_e, cx) => this.pick(c, cx))
       .on_mouse_down("right", (_e, cx) => { cx.stop_propagation(); this.commitMenu(c, cx); })
       .child(this.hashChip(c, t))
       .child(div().flex_1().min_w(0).truncate().text_color(this.isShown(c) ? t.accent : t.muted).child(c.subject))
-      .child(this.iconButton("uncommit", "undo", "Uncommit (keep the changes staged)", (cx) => this.arm("uncommit", cx, () => this.uncommit(cx)), t, { disabled: Boolean(this.busy) }))
-      .child(this.iconButton("history", "history", "History", (cx) => this.setTab("history", cx), t));
+      .child(this.iconButton(id, undo.icon, `Uncommit ${c.short} (keep changes staged)`, (cx) => this.arm(id, cx, () => undo.run(cx)), t, { confirm: "Uncommit?", disabled: Boolean(this.busy) }))
+      .child(this.iconButton("history", "history", this.files ? "History in Files (follows the Files pin)" : "History", (cx) => this.setTab("history", cx), t));
   }
 
   render(cx) {
-    if (key() !== this.context) this.refresh(cx);
+    if (this.contextKey() !== this.context) this.refresh(cx);
     const changed = shared("git-graph.changed");
     if (changed !== this.seenChange) { this.seenChange = changed; if (!this.busy) this.refresh(cx); }
     this.takePick(cx);
@@ -781,38 +1002,39 @@ export class Panel {
     // The mascots' strip over the panel's bottom takes its clicks; keep the content above it.
     const strip = Number(shared("office-mascots.strip")) || 0;
     const backing = props()?.aurora === true ? "#00000000" : t.background;
+    const panel = (id) => v_flex().id(id).size_full().min_h(0).overflow_hidden().bg(backing).pb(strip).text_color(t.foreground).text_size(13)
+      .on_size_change((size, cx) => {
+        const width = Math.round(size.width / (settings().zoom ?? 1));
+        if (width !== this.panelWidth) { this.panelWidth = width; cx.notify(); }
+      });
     if (this.tab === "files" && this.files)
-      return v_flex().id("ofc-files").size_full().min_h(0).overflow_hidden().bg(backing)
-        .pb(strip).text_color(t.foreground).text_size(13).child(this.tabs(t)).child(v_flex().flex_1().min_h(0).child(this.files.render(cx)));
+      return panel("ofc-files").child(this.tabs(t)).child(v_flex().flex_1().min_h(0).child(this.files.render(cx)));
     if (this.tab === "search" && this.files?.search)
-      return v_flex().id("ofc-search").size_full().min_h(0).overflow_hidden().bg(backing)
-        .pb(strip).text_color(t.foreground).text_size(13).child(this.tabs(t)).child(v_flex().flex_1().min_h(0).child(this.files.search.render(cx)));
+      return panel("ofc-search").child(this.tabs(t)).child(this.filesHeader(t)).child(v_flex().flex_1().min_h(0).child(this.files.search.render(cx)));
     const history = this.tab === "history" && Boolean(this.root);
+    const loading = this.tab === "history" ? "Loading history…" : "Loading changes…";
     const list = !history && this.root ? this.changesList(t).out : [];
     const graph = history && (this.history.commits.length
       ? this.historyView(t)
       : div().flex_1().p(12).text_color(t.dim).child(this.hasHead ? "Loading history…" : "No commits yet"));
-    return v_flex().id("ofc").size_full().min_h(0).overflow_hidden().bg(backing).pb(strip).border_1().border_color(t.border).text_color(t.foreground).text_size(13).track_focus(this.handle)
-      .on_size_change((size, cx) => {
-        const width = Math.round(size.width / (settings().zoom ?? 1));
-        if (width !== this.panelWidth) { this.panelWidth = width; cx.notify(); }
-      })
+    return panel("ofc").track_focus(this.handle)
       .on_key_down((e, cx) => {
-        if (e.keystroke === "cmd-enter" || e.keystroke === "ctrl-enter") { this.commit(cx, false); cx.stop_propagation(); }
+        if (this.showsCommit() && (e.keystroke === "cmd-enter" || e.keystroke === "ctrl-enter")) { this.commit(cx, false); cx.stop_propagation(); }
         // ⌘C on the panel (not while typing) copies the selected commit's hash.
         else if ((e.keystroke === "cmd-c" || e.keystroke === "ctrl-shift-c") && !this.typing && this.shown()?.area === "commit") { this.copyHash(this.shown(), cx); cx.stop_propagation(); }
         else if (e.key === "escape" && this.typing) { this.typing = false; this.handle.focus(); cx.stop_propagation(); cx.notify(); }
       })
       .child(this.tabs(t))
+      .when(this.tab === "history" && Boolean(this.files), (e) => e.child(this.filesHeader(t)))
       .when(Boolean(this.root), (e) => e.child(this.toolbar(t)))
-      .when(history, (e) => e.child(v_flex().flex_1().min_h(0).child(graph)))
-      .when(!history, (e) => e.child(v_flex().id("ofc-list").flex_1().min_h(0).overflow_y_scrollbar().p(6)
+      .when(history, (e) => e.child(card(v_flex().flex_1().min_h(0).m(6), t).child(graph)))
+      .when(!history, (e) => e.child(v_flex().id("ofc-list").flex_1().min_h(0).overflow_y_scrollbar().p(6).gap(6)
         .children(list)
-        .when(!this.root, (el) => el.child(div().p(8).text_color(t.dim).child(this.error || (this.loading ? "Loading changes…" : "No folder"))))))
+        .when(!this.root, (el) => el.child(div().p(8).text_color(t.dim).child(this.error || (this.loading ? loading : "No folder"))))))
       .when(this.limited, (e) => e.child(div().px(12).py(4).text_size(11).text_color(t.dim).child(`Showing the first ${G.LIMIT.toLocaleString()} files`)))
-      .when(Boolean(this.note), (e) => e.child(div().id("note").px(10).py(6).flex_none().border_t(1).border_color(t.border).text_size(11).text_color(t.ansi1).cursor_pointer().tooltip("Click to dismiss")
+      .when(Boolean(this.note), (e) => e.child(div().id("note").role("button").accessibility_label(`Dismiss: ${this.note}`).px(10).py(6).flex_none().border_t(1).border_color(t.border).text_size(11).text_color(t.ansi1).cursor_pointer().tooltip("Click to dismiss")
         .on_click((_e, cx) => { this.note = null; cx.notify(); }).child(this.note)))
-      .when(Boolean(this.root && this.branch), (e) => e.child(v_flex().flex_none().border_t(1).border_color(t.border).bg(t.chrome)
+      .when(this.showsCommit() && Boolean(this.root && this.branch), (e) => e.child(card(v_flex().id("commit-card").mx(6).mb(6).flex_none(), t).bg(t.chrome)
         .child(this.branchRow(t))
         .child(this.footer(t))
         .when(Boolean(this.last), (e) => e.child(this.lastCommit(t)))));

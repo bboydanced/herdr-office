@@ -21,50 +21,81 @@
 // as the file window saves (editing.js); Done goes back to the diff.
 import { div, image, svg } from "gpui-kit";
 import { Editor, v_flex, h_flex, Scrollbar, v_virtual_list } from "gpui-base";
-import { exec, readTextFile, watchFolder, theme, settings, props, shared, setShared, spaces, panes, run } from "herdr";
+import { exec, readTextFile, watchFolder, settings, props, shared, setShared, spaces, panes, run } from "herdr";
 import * as G from "./git.js";
 import { icon } from "./menu.js";
 import { ASK, isImage, opensOutside } from "../lib.js";
 import { cachedImage, openOutside } from "../preview.js";
 import { codeEditor, keepTheirs, saveDoc, takeDisk } from "../editing.js";
+import { ink } from "../card.js";
+import { actions, button, detailCard, notice } from "../detail.js";
 import { fileTabSource } from "../file-tab.js";
 import { alpha, palette } from "./office.js";
 
 const MAX = 5000;
-const clip = (line) => (line.length > 4000 ? line.slice(0, 4000) + "… (line truncated)" : line);
+const MAX_LINE = 4000, MAX_UNTRACKED_LINES = 3000, MAX_UNTRACKED_TEXT = 400000;
 const ROW = 20, HEAD = 24;
 const mono = () => settings().font_family ?? "JetBrains Mono";
 
-async function untrackedLines(root, on, path) {
+// Read only the part of the text we will render. A final newline terminates
+// the last line; it does not consume another slot in the preview.
+function appendLines(lines, text, limit = MAX, prefix = "") {
+  let start = 0;
+  while (start < text.length && lines.length < limit) {
+    const nl = text.indexOf("\n", start), end = nl < 0 ? text.length : nl;
+    const cut = Math.min(end, start + MAX_LINE - prefix.length);
+    lines.push(prefix + text.slice(start, cut) + (cut < end ? "… (line truncated)" : ""));
+    start = nl < 0 ? text.length : nl + 1;
+  }
+  return start < text.length;
+}
+
+async function appendUntracked(lines, root, on, path) {
+  if (lines.length >= MAX) return true;
   const text = await readTextFile(`${root}/${path}`, { on }).catch(() => null);
-  if (text === null) return ["Cannot preview this file (binary, too large, or unreadable)"];
-  if (text.includes("\0")) return ["Binary file · no text diff"];
-  if (!text) return ["Empty new file"];
-  const n = G.countLines(text);
-  return [`@@ -0,0 +1,${n} @@`, ...text.slice(0, 400000).replace(/\n$/, "").split("\n").slice(0, 3000).map((l) => `+${l}`)];
+  if (text === null) lines.push("Cannot preview this file (binary, too large, or unreadable)");
+  else if (text.includes("\0")) lines.push("Binary file · no text diff");
+  else if (!text) lines.push("Empty new file");
+  else {
+    const preview = text.slice(0, MAX_UNTRACKED_TEXT);
+    let n = text.endsWith("\n") ? 0 : 1;
+    for (let i = text.indexOf("\n"); i >= 0; i = text.indexOf("\n", i + 1)) n++;
+    lines.push(`@@ -0,0 +1,${n} @@`);
+    return appendLines(lines, preview, Math.min(MAX, lines.length + MAX_UNTRACKED_LINES), "+") || preview.length < text.length;
+  }
+  return false;
 }
 
 // The diff's lines, ready for G.diffRows. `untracked` lists the untracked paths an "all" diff shows too.
 export async function loadDiff(item, { root, on, hasHead, untracked = [] }) {
-  if (item.untracked) return untrackedLines(root, on, item.path);
-  let lines = [];
+  const lines = [];
+  if (item.untracked) return { lines, truncated: await appendUntracked(lines, root, on, item.path) };
+  let truncated = false, hasContent = false;
   for (const args of G.diffArgs(item, hasHead)) {
     const r = await exec("git", [...G.READ, ...args], { cwd: root, on });
     if (r.code !== 0) throw new Error(G.gitError(r));
-    lines.push(...r.stdout.replace(/\n$/, "").split("\n").filter((l, i, a) => l || i < a.length - 1));
+    // Preserve the file fallback independently of the bounded preview.
+    hasContent ||= item.area === "file" && /(?:^|\n)(?:@@|Binary|[-+ ]?Subproject)/.test(r.stdout);
+    truncated = appendLines(lines, r.stdout) || truncated;
   }
   if (item.area === "all") {
-    for (const path of untracked.slice(0, 50)) lines.push(`diff --git a/${path} b/${path}`, ...(await untrackedLines(root, on, path)));
+    truncated ||= untracked.length > 50;
+    for (const path of untracked.slice(0, 50)) {
+      if (lines.length >= MAX) { truncated = true; break; }
+      lines.push(`diff --git a/${path} b/${path}`);
+      truncated = await appendUntracked(lines, root, on, path) || truncated;
+    }
   }
-  if (item.area === "file" && !lines.some((l) => l.startsWith("@@") || l.startsWith("Binary") || /^[-+ ]?Subproject/.test(l)))
-    lines = [item.submodule ? `Submodule: ${item.submodule}` : item.binary ? "Binary file changed" : "No text diff available"];
-  if (!lines.length) lines = ["No changes"];
-  return lines.slice(0, MAX).map(clip);
+  if (item.area === "file" && !hasContent) {
+    return { lines: [item.submodule ? `Submodule: ${item.submodule}` : item.binary ? "Binary file changed" : "No text diff available"], truncated: false };
+  }
+  if (!lines.length) lines.push(item.area === "staged" ? "No staged changes" : "No changes");
+  return { lines, truncated };
 }
 
-export const itemTitle = (item) => item.area === "all" ? "All changes" : item.area === "stash" ? `${item.ref} · ${item.subject}`
+export const itemTitle = (item) => item.area === "all" ? "All changes" : item.area === "staged" ? "Staged changes" : item.area === "stash" ? item.subject || item.ref
   : item.area === "commit" ? `${item.short} · ${item.subject}` : item.path;
-export const itemName = (item) => item.area === "all" ? "All changes" : item.area === "stash" ? item.ref
+export const itemName = (item) => item.area === "all" ? "All changes" : item.area === "staged" ? "Staged changes" : item.area === "stash" ? `Stash ${item.hash?.slice(0, 7) ?? item.ref}`
   : item.area === "commit" ? item.short : item.path.split("/").pop();
 export const getLayout = () => (shared("office-files.layout") === "split" ? "split" : "unified");
 export const setLayout = (layout) => setShared("office-files.layout", layout);
@@ -153,20 +184,23 @@ export class DiffView {
     cx.spawn(async (cx) => {
       try {
         const git = (args) => exec("git", [...G.READ, ...args], { cwd: root, on });
-        const head = await git(["rev-parse", "--verify", "-q", "HEAD"]);
+        const hasHead = item.area !== "staged" && (await git(["rev-parse", "--verify", "-q", "HEAD"])).code === 0;
         let untracked = [];
         if (item.area === "all") {
           const r = await git(["ls-files", "--others", "--exclude-standard", "-z"]);
           untracked = r.code === 0 ? r.stdout.split("\0").filter(Boolean) : [];
         }
-        const lines = await loadDiff(item, { root, on, hasHead: head.code === 0, untracked });
+        const { lines, truncated } = await loadDiff(item, { root, on, hasHead, untracked });
         if (seen !== this.seen) return;
         if (this.pictured(item)) {
           try { this.picture = await cachedImage(`${root}/${item.path}`, on); this.pictureError = null; }
           catch (e) { this.picture = null; this.pictureError = String(e?.message ?? e); }
           if (seen !== this.seen) return;
         }
-        this.setRows(G.diffRows(lines, { headers: item.area !== "file" }));
+        const rows = G.diffRows(lines, { headers: item.area !== "file" });
+        if (truncated) rows.push({ kind: "", text: item.area === "staged"
+          ? "Staged diff preview limited to the first 5,000 lines" : "Diff preview truncated" });
+        this.setRows(rows);
         this.error = null;
         if (this.wantEdit) { this.wantEdit = false; this.startEdit(cx, this.firstChange()); }
       } catch (e) { if (seen === this.seen) { this.error = String(e?.message ?? e); this.wantEdit = false; } }
@@ -271,82 +305,78 @@ export class DiffView {
     });
   }
 
-  editHeader(t) {
+  editTools(c) {
     const doc = this.doc;
-    return h_flex().h(38).px(12).gap(8).items_center()
-      .child(svg(icon("file")).size(14).flex_none().text_color(t.muted))
-      .child(div().flex_1().min_w(0).truncate().font_semibold().child(`Editing ${this.item.path}`))
-      .when(doc.dirty, (e) => e.child(div().size(6).flex_none().rounded(3).bg(t.accent)))
-      .child(this.textButton("save", doc.saving ? "Saving…" : "Save", "Save (Ctrl+S)", t, (cx) => this.save(cx), { on: doc.dirty, enabled: doc.dirty && !doc.saving }))
-      .when(doc.dirty, (e) => e.child(this.textButton("discard", "Discard", "Drop your edits and go back to the diff", t, (cx) => this.leaveEdit(cx))))
-      .child(this.textButton("done", "Done", doc.dirty ? "Save or discard your edits first" : "Back to the diff", t, (cx) => this.leaveEdit(cx), { enabled: !doc.dirty }));
+    return actions()
+      .child(button(c, "gc-diff-save", doc.saving ? "Saving…" : "Save", "Save (Ctrl+S)", (cx) => this.save(cx), { on: doc.dirty, enabled: doc.dirty && !doc.saving }))
+      .when(doc.dirty, (e) => e.child(button(c, "gc-diff-discard", "Discard", "Drop your edits and go back to the diff", (cx) => this.leaveEdit(cx), { tone: c.red })))
+      .child(button(c, "gc-diff-done", "Done", doc.dirty ? "Save or discard your edits first" : "Back to the diff", (cx) => this.leaveEdit(cx), { enabled: !doc.dirty }));
   }
 
-  editBanner(t) {
+  editBanner(c, t) {
     const doc = this.doc;
-    const bar = (id) => h_flex().id(`gc-diff-${id}`).h(30).px(12).gap(8).flex_none().items_center().border_b(1).border_color(t.border).text_size(11.5);
-    if (doc.stale !== null) return bar("stale").bg(alpha(t.accent, "33"))
-      .child(div().flex_1().min_w(0).truncate().child("The file changed on disk while you edited it (an agent?)"))
-      .child(this.textButton("theirs", "Keep theirs", "Drop your edits and take the file as it is now", t, (cx) => { keepTheirs(doc); cx.notify(); }))
-      .child(this.textButton("mine", "Keep mine", "Save your text over theirs", t, (cx) => this.save(cx, true)));
-    if (doc.gone) return bar("gone").text_color(t.dim).child(doc.dirty ? "The file was removed: Save puts it back" : "The file was removed");
+    if (doc.stale !== null) return notice(c, "gc-diff-stale", "File changed on disk", alpha(t.accent, "22"), actions()
+      .child(button(c, "gc-diff-theirs", "Keep theirs", "Drop your edits and take the file as it is now", (cx) => { keepTheirs(doc); cx.notify(); }))
+      .child(button(c, "gc-diff-mine", "Keep mine", "Save your text over theirs", (cx) => this.save(cx, true), { tone: c.red })));
+    const bar = (id) => h_flex().id(`gc-diff-${id}`).min_h(30).px(12).flex_none().items_center().border_b(1).border_color(t.border).text_color(t.dim).text_size(11.5);
+    if (doc.gone) return bar("gone").child(doc.dirty ? "The file was removed: Save puts it back" : "The file was removed");
     const e = this.entry();
-    if (e && `${e.at}` !== this.seen) return bar("held").text_color(t.dim)
+    if (e && `${e.at}` !== this.seen) return bar("held")
       .child(`${itemName(e.item)} was picked: save or discard to see it`);
     return null;
   }
 
   // --- drawing ----------------------------------------------------------------
 
-  textButton(id, label, tip, t, onClick, { on = false, enabled = true } = {}) {
-    return h_flex().id(`gc-diff-${id}`).h(24).px(8).flex_none().items_center().rounded(2).text_size(11.5).tooltip(tip)
-      .text_color(!enabled ? t.dim : on ? t.accent : t.muted).when(on, (e) => e.bg(t.selected))
-      .when(enabled, (e) => e.cursor_pointer().hover((s) => s.bg(on ? t.selected : t.hover).text_color(t.foreground)))
-      .on_click((_e, cx) => { if (enabled) onClick(cx); })
-      .child(label);
-  }
-
   toggle(t, layout) {
-    const cell = (id, name, tip, on) => h_flex().id(`gc-diff-${id}`).size(22).items_center().justify_center().rounded(2).cursor_pointer().tooltip(tip)
+    const cell = (id, name, tip, on) => h_flex().id(`gc-diff-${id}`).size(24).items_center().justify_center().rounded(5)
+      .role("button").accessibility_label(tip).aria_selected(on).cursor_pointer().tooltip(tip)
       .text_color(on ? t.accent : t.muted).when(on, (e) => e.bg(t.selected)).hover((s) => s.bg(on ? t.selected : t.hover))
       .on_click((_e, cx) => { setLayout(id); cx.notify(); })
       .child(svg(icon(name)).size(13));
-    return h_flex().p(2).gap(2).flex_none().rounded(3).border_1().border_color(t.border)
-      .child(cell("unified", "rows", "One column", layout === "unified"))
-      .child(cell("split", "columns", "Two columns: before | after", layout === "split"));
+    return h_flex().p(1).gap(2).flex_none().rounded(6).border_1().border_color(t.border).bg(t.background)
+      .child(cell("unified", "rows", "Unified diff · One column", layout === "unified"))
+      .child(cell("split", "columns", "Split diff · Before and after", layout === "split"));
   }
 
-  header(t, layout) {
-    const { added: add, deleted: del } = this;
-    const what = this.item.area === "commit" ? `Commit ${this.item.short} · ${this.item.author} · ${this.item.when}`
-      : this.item.area === "stash" ? `Stash ${this.item.ref}` : "Working tree and index against HEAD";
-    return v_flex().flex_none().border_b(1).border_color(t.border)
-      .when(Boolean(this.doc), (e) => e.child(this.editHeader(t)))
-      .when(!this.doc, (e) => e.child(h_flex().h(38).px(12).gap(8).items_center()
-        .child(svg(icon(this.item.area === "commit" ? "commit" : this.item.area === "stash" ? "stash" : "file")).size(14).flex_none().text_color(t.muted))
-        .child(div().flex_1().min_w(0).truncate().font_semibold().child(this.item.area === "commit" ? this.item.subject : itemTitle(this.item)))
-        .when(add > 0, (e) => e.child(div().text_size(11.5).text_color(t.ansi2).child(`+${add}`)))
-        .when(del > 0, (e) => e.child(div().text_size(11.5).text_color(t.ansi1).child(`−${del}`)))
-        .when(this.pictured(this.item), (e) => e.child(this.textButton("pic", this.asDiff ? "Picture" : "Diff",
-          this.asDiff ? "Show the picture" : "Show the diff", t, (cx) => { this.asDiff = !this.asDiff; cx.notify(); })))
-        .when(this.editable(), (e) => e.child(this.textButton("edit", "Edit",
-          this.on ? "Files on another machine are read-only here" : "Edit the file right here (or double-click a line)", t,
-          (cx) => this.startEdit(cx, this.firstChange()),
-          { enabled: !this.on && !this.opening })))
-        .when(this.item.area === "file" && this.item.status !== "D", (e) => e
-          .child(this.textButton("open", "Open", "Open it in the office's file window", t,
-            () => setShared(ASK, { root: this.root, path: this.item.path, on: this.on ?? null, seq: Date.now() })))
-          .child(this.textButton("out", opensOutside(this.item.path) ? "Browser ↗" : "Open ↗",
-            this.on ? "Files on another machine open there, not here" : "Open it in the browser or the app your system picks", t,
-            (cx) => this.outside(cx), { enabled: !this.on })))
-        .when(!this.pictured(this.item) || this.asDiff, (e) => e.child(this.toggle(t, layout)))
-        .child(h_flex().id("gc-diff-close").size(24).items_center().justify_center().rounded(2).cursor_pointer().text_color(t.muted).tooltip("Close")
-          .hover((s) => s.bg(t.hover).text_color(t.foreground))
-          .on_click(() => { const tab = this.entry()?.tab; if (tab) run("tab.close", { id: tab }); })
-          .child(svg(icon("x")).size(13)))))
-      .child(h_flex().h(22).px(12).gap(8).items_center().text_size(11).text_color(t.dim)
-        .child(div().flex_1().min_w(0).truncate().child(`${what} · ${this.root}`))
-        .child(div().child(this.loading ? "Loading…" : "")));
+  diffTools(c, t, layout) {
+    const picture = this.pictured(this.item);
+    return actions()
+      .when(picture, (e) => e.child(button(c, "gc-diff-pic", this.asDiff ? "Picture" : "Diff",
+        this.asDiff ? "Show the picture" : "Show the diff", (cx) => { this.asDiff = !this.asDiff; cx.notify(); })))
+      .when(this.editable(), (e) => e.child(button(c, "gc-diff-edit", "",
+        this.on ? "Edit unavailable: remote file is read-only" : "Edit this file (or double-click a line)",
+        (cx) => this.startEdit(cx, this.firstChange()), { icon: icon("square-pen"), enabled: !this.on && !this.opening })))
+      .when(this.item.area === "file" && this.item.status !== "D", (e) => e
+        .child(button(c, "gc-diff-open", "", "Open in the Office file window",
+          () => setShared(ASK, { root: this.root, path: this.item.path, on: this.on ?? null, seq: Date.now() }), { icon: icon("file") }))
+        .child(button(c, "gc-diff-out", "", this.on ? "Open externally unavailable for remote files"
+          : opensOutside(this.item.path) ? "Open in the browser" : "Open in the default app",
+          (cx) => this.outside(cx), { symbol: "↗", enabled: !this.on })))
+      .when(!picture || this.asDiff, (e) => e.child(this.toggle(t, layout)))
+      .child(button(c, "gc-diff-close", "", "Close diff tab",
+        () => { const tab = this.entry()?.tab; if (tab) run("tab.close", { id: tab }); }, { icon: icon("x") }));
+  }
+
+  header(c, t, layout) {
+    const { item, added: add, deleted: del } = this;
+    const name = this.doc ? `Editing ${item.path}` : item.area === "commit" ? item.subject : itemTitle(item);
+    const what = item.area === "commit" ? `Commit ${item.short} · ${item.author} · ${item.when}`
+      : item.area === "stash" ? itemName(item)
+        : item.area === "staged" ? "Git index · Excludes unstaged files and edits" : "Working tree and index against HEAD";
+    const detail = `${what} · ${this.root}`;
+    const glyph = this.doc ? "square-pen" : item.area === "commit" || item.area === "stash" ? item.area : (item.area === "all" || item.area === "staged") ? "diff" : "file";
+    const title = v_flex().gap(2)
+      .child(h_flex().min_w(0).gap(6).items_center()
+        .child(svg(icon(glyph)).size(14).flex_none().text_color(t.accent))
+        .child(div().min_w(0).flex_1().truncate().font_semibold().tooltip(name).child(name))
+        .when(Boolean(this.doc?.dirty), (e) => e.child(div().size(6).flex_none().rounded(3).bg(t.accent).tooltip("Unsaved edits")))
+        .when(!this.doc && add > 0, (e) => e.child(div().flex_none().text_size(11.5).text_color(t.ansi2).child(`+${add}`)))
+        .when(!this.doc && del > 0, (e) => e.child(div().flex_none().text_size(11.5).text_color(t.ansi1).child(`−${del}`))))
+      .child(h_flex().min_w(0).gap(4).text_size(11).text_color(t.dim)
+        .child(div().min_w(0).flex_1().truncate().tooltip(detail).child(detail))
+        .when(this.loading, (e) => e.child(div().flex_none().child("Loading…"))));
+    return detailCard(c, "gc-diff-tools", title, this.doc ? this.editTools(c) : this.diffTools(c, t, layout));
   }
 
   unifiedRow({ kind, old, number, text }, t) {
@@ -390,16 +420,16 @@ export class DiffView {
 
   render(cx) {
     this.sync(cx);
-    const t = palette(), layout = getLayout();
+    const t = palette(), c = ink(), layout = getLayout();
     const root = v_flex().id("ofc-diff").size_full().min_h(0).bg(t.background).text_color(t.foreground).text_size(12.5);
     if (!this.item) return root.child(div().p(16).text_color(t.dim).child("Pick a file in Changes to see its diff here."));
     if (this.doc) {
-      const banner = this.editBanner(t);
+      const banner = this.editBanner(c, t);
       return root
         .on_key_down((e, cx) => {
           if ((e.modifiers.control || e.modifiers.platform) && e.key === "s") { this.save(cx); cx.stop_propagation(); }
         })
-        .child(this.header(t, layout))
+        .child(this.header(c, t, layout))
         .when(Boolean(banner), (e) => e.child(banner))
         .when(Boolean(this.error), (e) => e.child(div().px(12).py(8).text_color(t.ansi1).child(this.error)))
         // No copy on select here: this editor is always editing, where a selection is
@@ -408,7 +438,7 @@ export class DiffView {
           .child(Editor.new(this.doc.editor).size_full()));
     }
     if (this.pictured(this.item) && !this.asDiff) {
-      return root.child(this.header(t, layout))
+      return root.child(this.header(c, t, layout))
         .child(div().id("gc-diff-picture").flex_1().min_h(0).p(16).flex().items_center().justify_center().bg(t.raised)
           .child(this.picture ? image(this.picture).size_full()
             : div().text_color(t.dim).child(this.pictureError ?? "Loading the picture…")));
@@ -432,7 +462,7 @@ export class DiffView {
         })
         .child(list)))
       .child(Scrollbar.vertical(`${this.listId}-${layout}`).viewport_from_layout().absolute().inset_0());
-    return root.child(this.header(t, layout))
+    return root.child(this.header(c, t, layout))
       .when(layout === "split", (e) => e.child(h_flex().h(22).flex_none().items_center().border_b(1).border_color(t.border).text_size(11).text_color(t.muted)
         .child(div().flex_1().px(12).child("Before")).child(div().flex_1().px(12).border_l(1).border_color(t.border).child("After"))))
       .when(Boolean(this.error), (e) => e.child(div().px(12).py(8).text_color(t.ansi1).child(this.error)))

@@ -49,15 +49,18 @@ export class Menu {
       if (it.separator) return div().h(9).flex_none().flex().flex_col().justify_center().child(rule());
       const confirm = this.confirming === i, enabled = !it.disabled;
       const tone = !enabled ? c.dim : it.danger ? c.red : c.muted;
+      const label = confirm ? `Confirm: ${it.label}` : it.label;
       return line(h_flex().id(`gcm-${i}`), { on: i === this.at || confirm, danger: Boolean(it.danger), enabled })
+        .role("menu_item").accessibility_label(label).disabled(!enabled).tooltip(label)
         .on_click((_e, cx) => this.choose(i, cx))
         .child(it.check !== undefined
           ? div().w(14).flex_none().text_color(c.tick).child(it.check ? "✓" : "")
           : svg(icon(it.icon ?? "commit")).size(13).flex_none().text_color(tone))
-        .child(div().flex_1().min_w(0).truncate().child(confirm ? `Click again: ${it.label}` : it.label))
+        .child(div().flex_1().min_w(0).truncate().child(label))
         .when(Boolean(it.hint), (el) => el.child(keyTag(it.hint)));
     });
-    return v_flex().id("ofc-menu").track_focus(this.handle).size_full().min_h(0)
+    const title = props().title ?? "GIT";
+    return v_flex().id("ofc-menu").role("menu").accessibility_label(title).track_focus(this.handle).size_full().min_h(0)
       .on_key_down((e, cx) => {
         if (e.key === "down") this.move(1);
         else if (e.key === "up") this.move(-1);
@@ -67,7 +70,7 @@ export class Menu {
         cx.stop_propagation();
         cx.notify();
       })
-      .child(cardTab(props().title ?? "GIT"))
+      .child(cardTab(title))
       .child(sheet(v_flex().flex_1().min_h(0).py(3)).children(rows));
   }
 }
