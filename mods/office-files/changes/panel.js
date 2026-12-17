@@ -385,11 +385,29 @@ export class Panel {
     });
   }
 
-  uncommit(cx) {
-    if (!this.last) return;
-    const subject = this.last.subject;
-    this.act(cx, "Uncommit", G.uncommitArgs(this.last.parents.length > 0), {
-      after: () => { if (!this.message.trim()) { this.message = subject; this.editor.set_value(subject); } } });
+  uncommitItem(c, label = "Uncommit") {
+    const branch = this.branch?.head, version = this.contextVersion;
+    return { label, icon: "undo", hint: c?.short, danger: true, disabled: !c,
+      run: (cx) => this.uncommit(cx, c, branch, version) };
+  }
+
+  uncommit(cx, c, branch, version) {
+    const current = () => this.contextVersion === version && this.context === key()
+      && this.branch?.head === branch && this.branch?.oid === c.hash && this.last?.hash === c.hash;
+    const moved = "HEAD changed. Review the latest commit and try again.";
+    if (!c || !current()) return this.fail(cx, moved);
+    const cmds = G.uncommitArgs(c, branch), draft = this.captureDraft();
+    if (!cmds) return this.fail(cx, "Switch to a branch before undoing its first commit.");
+    this.act(cx, "Uncommit", cmds, {
+      // A terminal can move HEAD before the next refresh. This check and a
+      // soft reset are separate Git calls; only root deletion has a ref lease.
+      beforeStep: async ({ root, on }) => {
+        const r = await exec("git", [...G.READ, "rev-parse", "--is-shallow-repository", "HEAD", "--symbolic-full-name", "HEAD"], { cwd: root, on });
+        const [shallow, hash, ref] = r.stdout.trim().split(/\r?\n/);
+        if (!current() || this.root !== root || r.code !== 0 || hash !== c.hash || ref !== (branch ? `refs/heads/${branch}` : "HEAD")) throw new Error(moved);
+        if (!c.parents.length && shallow !== "false") throw new Error("Fetch full history before undoing a shallow boundary commit.");
+      },
+      after: () => { if (!draft.text.trim() && this.sameDraft(draft, this.captureDraft())) this.setMessage(c.subject); } });
   }
 
   toggleAmend(cx) {
@@ -511,7 +529,7 @@ export class Panel {
       { label: "Copy short hash", icon: "copy", hint: c.short, copy: c.short },
       { label: "Copy message", icon: "copy", copy: c.subject },
       { separator: true },
-      head && { label: "Uncommit", icon: "undo", hint: "keep changes staged", run: (cx) => this.uncommit(cx) },
+      head && this.uncommitItem(c),
       { label: "Revert commit", icon: "reset", run: (cx) => this.act(cx, "Revert", G.revertArgs(c.hash), { done: `Reverted ${c.short}` }) },
     ], cx, 270, `COMMIT ${c.short}`);
   }
@@ -553,7 +571,7 @@ export class Panel {
       { label: this.amend ? "Amend & push" : "Commit & push", icon: "push", disabled: !remote, run: (cx) => this.commit(cx, true) },
       { label: "Stash all", icon: "stash", disabled: !this.entries.length, run: (cx) => this.stash(cx, false) },
       { separator: true },
-      { label: "Uncommit last commit", icon: "undo", hint: "keep changes", disabled: !this.last, run: (cx) => this.uncommit(cx) },
+      this.uncommitItem(this.last, "Uncommit last commit"),
     ], cx, 250, "COMMIT");
   }
 
@@ -870,14 +888,15 @@ export class Panel {
       .child(svg(icon(done ? "check" : "copy")).size(11).flex_none());
   }
   lastCommit(t) {
-    const c = this.last;
+    const c = this.last, undo = this.uncommitItem(c);
+    const id = `uncommit-${this.contextVersion}-${this.branch.head ?? ""}-${c.hash}`;
     return h_flex().id("last-commit").h(30).flex_none().px(10).gap(6).items_center().border_t(1).border_color(t.border).text_size(12).cursor_pointer()
       .role("button").accessibility_label(`Last commit: ${c.subject}`).hover((s) => s.bg(t.hover)).tooltip(`${c.short} · ${c.author} · ${c.when} · ${c.subject}`)
       .on_click((_e, cx) => this.pick(c, cx))
       .on_mouse_down("right", (_e, cx) => { cx.stop_propagation(); this.commitMenu(c, cx); })
       .child(this.hashChip(c, t))
       .child(div().flex_1().min_w(0).truncate().text_color(this.isShown(c) ? t.accent : t.muted).child(c.subject))
-      .child(this.iconButton("uncommit", "undo", "Uncommit (keep the changes staged)", (cx) => this.arm("uncommit", cx, () => this.uncommit(cx)), t, { confirm: "Uncommit?", disabled: Boolean(this.busy) }))
+      .child(this.iconButton(id, undo.icon, `Uncommit ${c.short} (keep changes staged)`, (cx) => this.arm(id, cx, () => undo.run(cx)), t, { confirm: "Uncommit?", disabled: Boolean(this.busy) }))
       .child(this.iconButton("history", "history", "History", (cx) => this.setTab("history", cx), t));
   }
 

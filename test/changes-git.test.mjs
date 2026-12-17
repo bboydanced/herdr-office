@@ -203,11 +203,16 @@ test("Stash all (untracked too), stash staged only, apply, pop, drop", () => {
 
 test("Uncommit keeps the changes staged, also for the root commit", () => {
   const r = repo("uncommit");
-  commit(r, "one"); commit(r, "two");
-  runAll(r, G.uncommitArgs(true));
+  const last = () => G.parseLog(run(r, G.historyArgs({ all: false, limit: 1 })))[0];
+  commit(r, "one");
+  const first = last(), undoFirst = G.uncommitArgs(first, "main");
+  assert.equal(G.uncommitArgs(first, null), null, "a detached root must never delete HEAD");
+  commit(r, "two");
+  assert.throws(() => runAll(r, undoFirst), "the root lease rejects a newer commit");
+  runAll(r, G.uncommitArgs(last(), "main"));
   assert.equal(run(r, ["log", "--format=%s"]).trim(), "one");
   assert.equal(entry(r, "two.txt").staged, "all");
-  runAll(r, G.uncommitArgs(false));
+  runAll(r, undoFirst);
   assert.equal(status(r).branch.oid, null);
   assert.equal(entry(r, "one.txt").staged, "all");
 });

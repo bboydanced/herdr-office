@@ -254,7 +254,9 @@ export const stashArgs = (op, ref) => [["stash", op, ref]];
 // Force the stash ref's namespace, even if a branch happens to be called stash.
 export const stashReflogRef = (ref) => /^stash@\{\d+\}$/.test(ref) ? `refs/${ref}` : null;
 // Undoes the last commit and keeps its changes staged; the root commit leaves an unborn branch.
-export const uncommitArgs = (hasParent) => [hasParent ? ["reset", "-q", "--soft", "HEAD~1"] : ["update-ref", "-d", "HEAD"]];
+// Never delete HEAD itself: if detached, that removes the repository's HEAD file.
+export const uncommitArgs = ({ parents, hash }, branch) => parents.length ? [["reset", "-q", "--soft", "HEAD~1"]]
+  : branch ? [["update-ref", "-d", `refs/heads/${branch}`, hash]] : null;
 export const checkoutArgs = (name) => [["switch", name]];
 export const checkoutRemoteArgs = (remote) => [["switch", "--track", remote]];
 export const detachArgs = (hash) => [["switch", "--detach", hash]];

@@ -543,7 +543,9 @@ controls and content into cards. Routine buttons use icons with tooltips;
   `mods/office-files/changes/NOTICE`): the focused pane's repo, files grouped
   Conflicts / Tracked / Untracked with a staging checkbox each, stashes, the
   branch with fetch / pull / push, the commit box (amend, signoff, commit &
-  push, uncommit) and the commit graph. A click opens the diff in one tab of
+  push, uncommit) and the commit graph. **Staged** next to Commit previews the
+  exact index in the same diff tab, including partially staged files. **View
+  Diff** still includes working-tree changes. A click opens the diff in one tab of
   the main area (one or two columns); a picture opens as itself there
   (`Diff` shows the diff). `Open` puts the file in the file window,
   `Open ↗` / `Browser ↗` in the browser or app your system picks (HTML, PDF;
@@ -558,7 +560,13 @@ controls and content into cards. Routine buttons use icons with tooltips;
   `gemini -p` (whichever is installed where the repo is; `▾` picks) reads the
   staged diff, or every tracked change when nothing is staged (at most 60 KB),
   and the last eight subjects, and its answer fills the box for you to edit.
+  The generated text won't overwrite edits made while the agent was writing.
+  Drafts stay in memory per machine, worktree and branch while the panel is open.
   Nothing is committed until you press `Commit`.
+- **Stash** previews and applies the selected stash by its object ID. Pop and
+  Drop recheck its position before dropping it. **Uncommit** asks you to confirm
+  the displayed commit and rechecks HEAD; it keeps changes staged and refuses
+  to undo a detached first commit.
 
 The Files tab stays on the repo
 of the space you are in (where the space was made, else its first
@@ -584,8 +592,9 @@ it. The pin in its header switches to following the focused pane instead.
   `Ctrl+C` copies, so selecting text to paste over it keeps your clipboard. `Edit`, then
   `Ctrl+S` or `Save`; `Ctrl+W` closes a tab, asking first when it has unsaved
   edits. A save goes only over the text it read: when an agent wrote the file
-  meanwhile, a banner says so and you pick `Keep theirs` or `Keep mine`. A
-  file you aren't editing follows the disk. `Send to ▾` names the file, and
+  meanwhile, a banner says so and you pick `Keep theirs` or `Keep mine`.
+  Text entered while a save is in flight remains unsaved. A file you aren't
+  editing follows the disk. `Send to ▾` names the file, and
   the lines you picked (`src/a.ts:12-30`), to an agent (bosses first), with
   an optional line of what to do; `Copy path` copies the same. Files on
   another machine are read-only here.
@@ -945,7 +954,7 @@ counted in tokens, without a cost.
 ### Search the whole project
 
 The Files panel has a fourth tab, **Search**: ripgrep over the whole repo (regex,
-whole-word, case and ignored-files toggles), matches grouped by file, click to open.
+whole-word, case and ignored-files toggles), matches grouped by file. Click a result to open its source line.
 **Replace** first shows the find text, replacement and eligible files. The
 search preview can cap hit counts; confirming replaces all matches in the
 listed files, not just the previewed hits. Git status is checked again before

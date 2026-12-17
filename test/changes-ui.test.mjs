@@ -314,6 +314,7 @@ await test("Review staged reuses the diff tab and reads only the Git index", asy
     ]);
     assert.equal(H.shared["office-files.view"].sp1.item.area, "staged");
 
+    await settle(); // Isolate the diff read from the panel's own refresh.
     H.exec = (cmd, args, opts) => {
       readCommands.push([cmd, args, opts]);
       return realExec(cmd, args, opts);
@@ -559,6 +560,57 @@ await test("crowded history keeps the full date and author on the selected row",
     assert.ok(walk(row).some((el) => el.props.tooltip?.[0].includes(commit.author) && el.props.tooltip[0].includes(commit.when)));
     assert.equal(texts(row).includes(commit.when), panelWidth === 520);
   }
+});
+
+await test("Uncommit confirms the displayed commit, not a newer HEAD or another branch", async () => {
+  const folder = join(base, "undo"), saved = H.currentProps;
+  const run = (...args) => execFileSync("git", args, { cwd: folder, env, encoding: "utf8" }).trim();
+  execFileSync("git", ["clone", "-q", repo, folder], { env });
+  H.currentProps = { folder, tab: "history" };
+  const view = new Panel();
+  const undo = () => walk(view.render(cx)).find((el) => typeof el.id === "string" && el.id.startsWith("uncommit-"));
+  const confirm = (label) => {
+    const popup = H.overlays.at(-1);
+    assert.equal(popup.props.items.find((it) => it.label === label)?.danger, true, "requires a second click");
+    chooseMenu(popup, label); view.render(cx);
+  };
+  try {
+    view.init(cx); await settle();
+    const a = view.last.hash;
+    undo().handlers.click({}, cx);
+    assert.ok(texts(undo()).includes("Uncommit?"));
+    click(view.render(cx), "commit-menu"); // This menu still refers to A.
+    writeFileSync(join(folder, "b"), "work"); run("add", "b"); run("commit", "-qm", "B");
+    const b = run("rev-parse", "HEAD");
+    view.refresh(cx); await settle();
+    assert.ok(!texts(undo()).includes("Uncommit?"));
+    undo().handlers.click({}, cx);
+    await settle();
+    assert.equal(run("rev-parse", "HEAD"), b, "B needs its own confirmation");
+    confirm("Uncommit last commit"); await settle();
+    assert.equal(run("rev-parse", "HEAD"), b, "a menu for A cannot undo B");
+
+    const list = walk(view.render(cx)).find((n) => n.kind === "list" && n.id.startsWith("gc-history"));
+    list.handlers.item_secondary_click(b, {}, cx);
+    run("commit", "--allow-empty", "-qm", "C"); // No intervening panel refresh.
+    const c = run("rev-parse", "HEAD");
+    confirm("Uncommit"); await settle();
+    assert.equal(run("rev-parse", "HEAD"), c, "history also checks live HEAD");
+    assert.match(view.note, /HEAD changed/);
+
+    click(view.render(cx), "commit-menu");
+    run("switch", "-qc", "other");
+    confirm("Uncommit last commit"); await settle();
+    assert.equal(run("rev-parse", "HEAD"), c, "the same hash on another branch is not consent");
+    click(view.render(cx), "commit-menu");
+    confirm("Uncommit last commit"); await settle();
+    assert.equal(run("rev-parse", "HEAD"), b);
+    assert.equal(view.editor.value(), "C");
+    undo().handlers.click({}, cx); undo().handlers.click({}, cx); await settle();
+    assert.equal(run("rev-parse", "HEAD"), a);
+    assert.equal(run("diff", "--cached", "--name-only"), "b");
+    assert.equal(view.editor.value(), "C", "a later undo does not replace an existing draft");
+  } finally { H.currentProps = saved; }
 });
 
 await test("a confirmed file menu cannot discard in a different repository", async () => {
