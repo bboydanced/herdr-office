@@ -7,7 +7,7 @@ import * as Friends from "../mods/office-mascots/friends.js";
 import { OfficeLife } from "../mods/office-mascots/office-life.js";
 import { officeProp } from "../mods/office-mascots/office-props.js";
 import * as Personality from "../mods/office-mascots/personality.js";
-import { GESTURES, petAction } from "../mods/office-mascots/actions.js";
+import { GESTURES, moodAction, petAction } from "../mods/office-mascots/actions.js";
 import { ART } from "../mods/office-mascots/art/assets.js";
 import { TASK_BOSS } from "../mods/office-agents/encounter.js";
 
@@ -40,7 +40,7 @@ function harness(spot = "agents") {
     setShared: (key, value) => shared.set(key, value),
     props: () => ({ spot }),
     agents: () => hosts.staff ?? [],
-    M, ART, Friends, Personality, GESTURES, petAction, OfficeLife, officeProp, svg: element,
+    M, ART, Friends, Personality, GESTURES, moodAction, petAction, OfficeLife, officeProp, svg: element,
     settings: () => ({ zoom: 2 }),
     Date: { now: () => hosts.now ?? Date.now() },
     SPELLS, S,
@@ -172,6 +172,98 @@ test("a press catches a patrolling mascot where it was drawn, before hold resolv
   assert.equal(m.walk, null);
 });
 
+test("hover catches a passing walker under the cursor, including a native hop", () => {
+  const { view, hosts } = harness();
+  hosts.now = 500;
+  const s = view.s = M.stage(420, 0, () => 0.5, 180, ["cat", "crab"]);
+  s.patrol = true;
+  const [m, other] = s.list;
+  Object.assign(m, { x: 200, walk: { from: 100, t0: 0, ms: 1000 }, hop: "rise", hopAt: 650,
+    lift: 40, hopFrom: 0, clip: "walk" });
+  Object.assign(other, { lift: 25, hop: "stand", hopAt: 900 });
+  const b = ART.species.cat.box, x = 150 + b.x + b.w / 2, y = s.h - 30 - ART.h + b.y + 4;
+  const cx = { notify() {}, stop_propagation() {}, timer: { after(ms, fn) { return { ms, fn, cancel() {} }; } } };
+  const hover = dx => view.watchPointer({ local_position: { x: (x + dx) * 2, y: y * 2 } }, cx);
+  hover(50);
+  assert.ok(!view.look, "ignore its future landing place");
+  assert.ok(m.walk);
+  hover(0);
+  assert.equal(view.look.m, m);
+  assert.equal(view.look.caughtLift, 30);
+  assert.equal(m.x, 150);
+  assert.equal(m.walk, null);
+  assert.equal(m.hop, null);
+  assert.equal(other.lift, 25, "catching one walker doesn't ground another");
+  assert.ok(view.lookValid());
+  hosts.now += view.lookTask.ms;
+  view.lookTask.fn(cx);
+  assert.ok(view.look.nuzzling);
+  view.down(m, { position: { x, y } }, cx);
+  assert.equal(view.press.lift, 30);
+});
+
+test("the moving hit target of a parade can be caught before it gets home", () => {
+  const { view, hosts } = harness();
+  hosts.now = 0;
+  const s = view.s = M.stage(420, 0, () => 0.5, 100, ["crab", "cat", "dragon"]);
+  view.friends = Friends.start(s, "train", 0, null, null, () => 0);
+  const m = s.list[0], b = ART.species[m.kind].box;
+  hosts.now = view.friends.at - 1;
+  const actual = m.x + Friends.offsetAt(view.friends, m, hosts.now);
+  assert.notEqual(actual, m.x);
+  const cx = { notify() {}, timer: { after() { return { cancel() {} }; } } };
+  view.watchPointer({ local_position: { x: 2 * (actual + b.x + b.w / 2), y: 2 * (s.h - ART.h + b.y + 4) } }, cx);
+  assert.equal(view.friends, null);
+  assert.equal(view.look.m, m);
+  assert.equal(m.x, actual);
+});
+
+test("drop, gaze, nuzzle, poke and pet engage the whole tower; dragging splits at the hand", () => {
+  const { view, hosts, render, Mascots } = harness();
+  view.mascot = Mascots.prototype.mascot;
+  view.warm = false;
+  hosts.now = 100;
+  const s = view.s = M.stage(420, 0, () => 0.5, 180, ["crab", "cat", "dragon", "kiro"]);
+  const [base, middle, top, bystander] = s.list;
+  const cx = { notify() {}, stop_propagation() {}, timer: { after(ms, fn) { return { ms, fn, cancel() {} }; } } };
+  const down = m => view.down(m, { position: { x: 0, y: 0 } }, cx);
+  for (const m of [middle, top]) {
+    down(m);
+    view.move({ pressed_button: "left", position: { x: (base.x - m.x) * 2, y: -120 } }, cx);
+    view.release(cx);
+    assert.equal(view.friends.kind, "stack");
+    assert.deepEqual(view.friends.team, M.groupOf(s, m));
+  }
+  view.tickStage(hosts.now = view.friends.at);
+  assert.equal(Friends.pose(view.friends, base).action, "happy");
+  assert.equal(Friends.pose(view.friends, top).action, "look");
+  while (view.friends) view.tickStage(hosts.now = view.friends.at);
+  const team = [base, middle, top];
+  const b = ART.species.cat.box;
+  view.watchPointer({ local_position: { x: 2 * (middle.x + b.x + b.w / 2 + 5),
+    y: 2 * (s.h - middle.lift - ART.h + b.y + 5) } }, cx);
+  assert.equal(view.look.m, middle);
+  assert.deepEqual(view.look.group, team);
+  hosts.now += view.lookTask.ms;
+  view.lookTask.fn(cx);
+  const paths = render();
+  for (const m of team) assert.ok(paths.includes(`${m.kind}-pet-r.webp`));
+  down(middle); view.release(cx);
+  assert.equal(middle.pokes, 1);
+  assert.ok(base.until && top.until);
+  assert.equal(base.pokes + top.pokes, 0);
+  down(top); hosts.now += M.HOLD; view.hold.fn(cx); view.release(cx);
+  assert.ok(team.every(m => m.clip === "pet" && m.social.trust.points === 1));
+  assert.equal(bystander.social, undefined);
+  assert.deepEqual(M.groupOf(s, top), team);
+  down(middle);
+  view.move({ pressed_button: "left", position: { x: -90, y: -20 } }, cx);
+  assert.equal(middle.held, true);
+  assert.equal(middle.on, null);
+  assert.equal(top.on, middle.kind);
+  assert.equal(base.clip, "idle");
+});
+
 test("Little Friends alternates with tricks, yields to clicks and respects hidden windows", () => {
   const { view, hosts, shared } = harness();
   hosts.now = 100;
@@ -287,6 +379,69 @@ test("a completed spar offers a flower to the actual opponent, not a bystander",
   assert.equal(view.friends.kind, "flower");
   assert.deepEqual(view.friends.team, s.list.slice(1));
   assert.equal(s.encounters.length, 0);
+});
+
+test("V1 polish: sleep peek, interrupted nuzzle '?', restless dangle, drop bounce and best-friend hug", () => {
+  const { view, hosts, render, Mascots } = harness();
+  view.mascot = Mascots.prototype.mascot;
+  view.warm = false;
+  hosts.now = 100;
+  const s = view.s = M.stage(420, 0, () => 0, 120, ["crab", "openclaw"]);
+  const [crab, claw] = s.list;
+  const b = ART.species.crab.box;
+  let pending;
+  const cx = { notify() {}, stop_propagation() {}, timer: { after(ms, fn) {
+    pending = { at: hosts.now + ms, fn };
+    return { cancel() { pending = null; } };
+  } } };
+  const fire = () => { const t = pending; pending = null; hosts.now = t.at; t.fn(cx); };
+
+  // Hovering directly over a sleeper peeks one eye without waking it.
+  crab.asleep = true;
+  M.play(crab, "sleep", hosts.now);
+  view.watchPointer({ local_position: {
+    x: 2 * (crab.x + b.x + b.w / 2), y: 2 * (s.h - ART.h + b.y + 6),
+  } }, cx);
+  assert.ok(view.look?.peeking);
+  assert.equal(crab.asleep, true);
+  assert.ok(render().includes("crab-sleep-l.webp"));
+  fire();
+  assert.equal(view.look.peeking, false);
+  assert.equal(crab.asleep, true);
+  view.clearLook();
+
+  // Interrupting a nuzzle shows a brief puzzled '?' gesture.
+  crab.asleep = false;
+  M.play(crab, "idle", hosts.now);
+  view.watchPointer({ local_position: {
+    x: 2 * (crab.x + b.x + b.w / 2), y: 2 * (s.h - ART.h + b.y + 4),
+  } }, cx);
+  fire();
+  assert.ok(view.look.nuzzling);
+  view.watchPointer({ local_position: {
+    x: 2 * (crab.x + b.x + b.w / 2 + 12), y: 2 * (s.h - ART.h + b.y + b.h - 2),
+  } }, cx);
+  assert.ok(view.look.puzzled);
+  assert.ok(render().includes("crab-ask-r.webp"));
+  fire();
+  assert.equal(view.look.puzzled, false);
+  view.clearLook();
+
+  // Holding in the air gets restless; dropping beside a best friend hugs after landing.
+  for (let i = 0; i < 2; i++) Personality.sparred(crab, claw, hosts.now + i);
+  assert.match(view.personalityLabel(crab, hosts.now), /Friendly rival: OpenClaw/);
+  view.down(crab, { position: { x: 0, y: 0 } }, cx);
+  view.move({ pressed_button: "left", position: { x: 16, y: -60 } }, cx);
+  assert.equal(crab.held, true);
+  fire();
+  assert.equal(view.press.restless, true);
+  view.release(cx);
+  assert.ok(crab.dropLift >= 24);
+  assert.ok(view.pendingHug);
+  hosts.now = view.pendingHug.at;
+  view.tickStage(hosts.now);
+  assert.equal(view.friends?.kind, "hug");
+  assert.deepEqual(view.friends.team, [crab, claw]);
 });
 
 test("Office Life: dashboard reacts once, yields to a press and never fakes friendship", () => {

@@ -374,7 +374,7 @@ for (const exit of [0, 1]) {
   const back = M.revive(JSON.parse(JSON.stringify(s)), T0 + 10, rand);
   ok(back && back.list.find((m) => m.kind === "cat").on === "crab", "revive: a tower stays a tower");
   ok(back.list.every((m) => !m.walk && !m.held && !m.slide && !m.fall), "revive: nobody mid-stroll, in hand or falling");
-  ok(back.list.find((m) => m.kind === "crab").clip === "happy" && back.list.find((m) => m.kind === "cat").clip === "land", "revive: a clip that hasn't run out keeps playing");
+  ok(back.list.find((m) => m.kind === "crab").clip === "happy" && back.list.find((m) => m.kind === "cat").clip === "happy", "revive: a tower's group clip keeps playing");
   ok(back.wanderAt > T0 + 10, "revive: a stroll is still to come");
   const old = JSON.parse(JSON.stringify(s));
   delete old.items;

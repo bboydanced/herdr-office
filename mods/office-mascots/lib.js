@@ -371,6 +371,7 @@ export function xAt(m, now) {
 export function play(m, clip, now) {
   m.clip = clip;
   m.serial++;
+  if (clip !== "land") m.dropLift = 0;
   m.until = LOOPS.has(clip) ? 0 : now + ART.species[m.kind].clips[clip].ms;
 }
 
@@ -405,25 +406,51 @@ const sceneFree = (s) => s.width > 0 && s.h > 0 && !s.signature && !s.charm
   && !s.encounter && !s.encounters?.length
   && !s.list.some((/** @type {*} */ m) => m.held || m.clip === "special" || m.clip === "happy");
 
-// Hover is local to the view: never change the saved facing or interrupt a scene.
+// Match the position being drawn, rather than the destination of a walk or hop.
+// The real hit box still handles presses, including the middle of a jump.
+export function liftAt(m, now) {
+  if (m.hop !== "rise" && m.hop !== "fall") return m.lift;
+  const t = clamp(1 - (m.hopAt - now) / HOP_MS, 0, 1);
+  const progress = m.hop === "rise" ? 1 - (1 - t) ** 2 : t ** 2;
+  const from = m.hopFrom ?? (m.hop === "rise" ? 0 : m.lift);
+  return from + (m.lift - from) * progress;
+}
+
+export const groupOf = (s, m) => towerFrom(s, baseOf(s, m));
+
+// Only a direct hit catches a moving actor. Passing nearby should not stop a parade.
 export const NUZZLE_WAIT = 1500;
-export function pointerTarget(s, x, y, now, previous = null) {
-  if (!sceneFree(s)) return null;
+export const HOLD_AIR = 2400;
+export const PEEK_MS = 1200;
+export const PUZZLED_MS = 900;
+export function pointerTarget(s, x, y, now, previous = null, offset = null) {
+  if (!s.width || !s.h || s.signature || s.charm || s.list.some(m => m.held)) return null;
   let closest = null, distance = Infinity;
   for (const m of s.list) {
-    if (!sceneReady(s, m) || frogForm(s, m, now)) continue;
+    if (m.warp || m.slide || m.hop === "wall" || m.hop === "return") continue;
+    const sleeping = Boolean(m.asleep);
+    const moving = Boolean(m.walk || m.hop);
+    if (m.walk && !(m.walk.ms > 0)) continue;
+    if (sleeping && (moving || m.on || m.clip !== "sleep")) continue;
+    if (!sleeping && !moving && m.clip !== "carry" && m.clip !== "idle" && !(m.on && m.clip === "land")) continue;
+    if (m.on && (!m.lift || !holderOf(s, m))) continue;
     const b = box(m), scale = mascotScale(s, m);
-    const dx = x - mid(m);
-    const head = Math.max(0, floorHeight(s) - ART.h * scale) + b.y * scale;
+    const shift = offset?.(m);
+    const dx = x - (xAt(m, now) + b.x + b.w / 2 + (shift ?? 0));
+    const lift = previous?.m === m && previous.serial === m.serial && previous.caughtLift != null
+      ? previous.caughtLift : liftAt(m, now);
+    const head = Math.max(0, floorHeight(s) - lift - ART.h * scale) + b.y * scale;
     const dy = y - head;
     const d = Math.hypot(dx, dy - b.h * scale / 3);
     // A neighbour walking past must not steal the cursor on a tiny movement.
-    const score = d - (previous?.m === m ? 8 : 0);
+    const inside = Math.abs(dx) <= b.w * scale / 2 && dy >= 0 && dy <= b.h * scale;
+    if (!inside && (sleeping || moving || shift != null || s.encounter || s.encounters?.length)) continue;
+    const score = d - (inside ? 100 : 0) - (previous?.m === m ? 8 : 0);
     if (score >= distance || d > b.w * scale / 2 + 26) continue;
     const last = previous?.m === m ? previous.face : m.face;
     const face = dx < -4 ? "l" : dx > 4 ? "r" : last;
-    const nearHead = Math.abs(dx) <= b.w * scale / 2 + 3 && dy >= -7 && dy <= b.h * scale * 0.55;
-    closest = { m, face, nearHead };
+    const nearHead = !sleeping && Math.abs(dx) <= b.w * scale / 2 + 3 && dy >= -7 && dy <= b.h * scale * 0.55;
+    closest = { m, face, nearHead, moving, lift, peeking: sleeping };
     distance = score;
   }
   return closest;
@@ -1121,22 +1148,26 @@ function advanceCharm(s, now, visible) {
 
 // ---- what you do to them ----
 
-// Catch a walking mascot at its interpolated position on mouse-down, not
-// 380 ms later when the hold resolves. Leave pipe trips and jumps intact.
+// Freeze only the caught actor. Re-running place() here would also ground
+// every other mascot mid-jump. The view holds the captured height locally.
 export function stopForPress(s, m, now) {
-  if (m.walk && !m.warp && !m.lift && !m.on && (!m.hop || m.hop === "to")) {
-    stop(s, m, now);
-    delete m.charmSeeking;
-    place(s);
-  }
+  if (m.warp || m.on || (!m.walk && !m.hop)) return;
+  stop(s, m, now);
+  m.lift = 0;
+  delete m.charmSeeking;
+  if (m.clip !== "idle") play(m, rest(s, m), now);
 }
 
 // A click. Woken, it sulks; else each poke within POKE_RESET of the last goes
 // further: delight (or its own trick), a jiggle, a puzzled "?", a startled "!",
 // and at the fifth it sulks and the count starts over.
 export function poke(s, m, now, rand = Math.random, signature = false) {
-  reactToPoke(s, m, now, rand, signature);
+  const group = groupOf(s, m);
+  reactToPoke(s, m, now, rand, signature && group.length === 1);
   Personality.poked(m, now);
+  // Echo the poke without incrementing anyone else's poke count or firing a spell.
+  const echo = { ask: "ask", wow: "wow", sulk: "ask", jiggle: "jiggle" }[m.clip] ?? "happy";
+  for (const other of group) if (other !== m) play(other, echo, now);
 }
 
 function reactToPoke(s, m, now, rand, signature) {
@@ -1157,12 +1188,14 @@ function reactToPoke(s, m, now, rand, signature) {
 
 // Held still: hearts, even from a nap.
 export function pet(s, m, now, rand = Math.random) {
-  stop(s, m, now);
-  m.slide = m.fall = false;
-  awake(m, now, rand);
-  m.pokes = 0;
-  play(m, "pet", now);
-  Personality.petted(m, now);
+  for (const member of groupOf(s, m)) {
+    stop(s, member, now);
+    member.slide = member.fall = false;
+    awake(member, now, rand);
+    member.pokes = 0;
+    play(member, "pet", now);
+    Personality.petted(member, now);
+  }
 }
 
 // Picked up: it steps off whoever it stood on and dangles from the pointer,
@@ -1175,7 +1208,7 @@ export function grab(s, m, now, rand = Math.random) {
   m.slide = m.fall = false;
   awake(m, now, rand);
   play(m, "dangle", now);
-  if (h && h.clip === "carry") play(h, rest(s, h), now);
+  if (h && (h.clip === "carry" || h.until)) play(h, rest(s, h), now);
   place(s);
 }
 
@@ -1194,11 +1227,13 @@ export function dragTo(s, m, x, lift) {
 // tower it landed on slides aside, startled if awake.
 export function drop(s, m, now, rand = Math.random) {
   m.held = false;
+  const dropLift = m.lift;
   const carried = towerFrom(s, m);
   const c = mid(m);
   const top = s.list.find((o) => !carried.includes(o) && !o.warp && !riderOf(s, o) && Math.abs(mid(o) - c) < box(o).w * 0.6);
   m.on = top ? top.kind : null;
   m.fall = true;
+  m.dropLift = top ? 0 : dropLift;
   play(m, "land", now);
   if (top) {
     stop(s, top, now);
@@ -1637,10 +1672,10 @@ function startEncounter(s, now, rand) {
       const leftRoom = a.c - box(a.m).w / 2, rightRoom = s.width - b.c - box(b.m).w / 2;
       if (gap > 180 || Math.max(leftRoom, rightRoom) < minRoom) continue;
       pairs.push({ a, b, gap, room: Math.max(leftRoom, rightRoom), right: rightRoom >= leftRoom,
-        armed: Boolean(a.m.bossMove || b.m.bossMove) });
+        armed: Boolean(a.m.bossMove || b.m.bossMove), rival: Personality.isRival(a.m, b.m) });
     }
-    // A held Boss move is worth waiting for: its pair goes before a nearer unarmed one.
-    pairs.sort((x, y) => Number(y.armed) - Number(x.armed) || x.gap - y.gap);
+    // A held Boss move is worth waiting for; friendly rivals also seek each other out.
+    pairs.sort((x, y) => Number(y.armed) - Number(x.armed) || Number(y.rival) - Number(x.rival) || x.gap - y.gap);
     const best = pairs[0];
     if (!best) break;
     const { a, b, right, room } = best;
@@ -2255,6 +2290,7 @@ export function tick(s, now, rand = Math.random, visible = true) {
   for (const m of s.list) {
     if (m.charmShowUntil && now >= m.charmShowUntil) { m.charmShowUntil = 0; changed = true; }
     if (m.held) continue;
+    if (m.hop && now >= m.hopAt) m.hopFrom = m.lift;
     if (m.walk && now >= m.walk.t0 + m.walk.ms) {
       if (m.charmSeeking) {
         const partner = s.list.find((/** @type {*} */ other) => other.kind === m.charmSeeking);

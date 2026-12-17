@@ -23,10 +23,10 @@ Hướng tiếp theo: ưu tiên cử chỉ nhỏ và quan hệ giữa các bạn
 
 Các khoảng thời gian dưới đây là gợi ý để tinh chỉnh, không phải hằng số hiện có. V2 có thể chọn bạn rảnh gần nhất trước khi V3 có quan hệ thân thiết.
 
-V1: M01 và M02 đã có code, dùng chung ảnh nền và có kiểm thử tự động. Còn kiểm tra trực quan trong Herdr. Các mục trong “Kho ý tưởng mở rộng” chưa nằm trong đợt này.
+V1: M01 và M02 đã có code, dùng chung ảnh nền và có kiểm thử tự động. Hover và thao tác tay áp dụng cho cả bạn đang đi, nhảy, tham gia hoạt cảnh hoặc đang ở trong tháp; cả tháp nhìn theo, dụi đầu, chọc, vuốt cùng nhau. Còn kiểm tra trực quan trong Herdr. Các mục trong “Kho ý tưởng mở rộng” chưa nằm trong đợt này.
 
-- [x] **M01 · V1 · Nhìn theo chuột.** Khi chuột tiến gần, bạn đang rảnh gần nhất liếc theo trái/phải. Đổi hướng khi chuột qua khỏi vùng giữa mặt để tránh rung. Chuột rời đi thì trở về tư thế nghỉ. Không xoay cả nhóm cùng lúc.
-- [x] **M02 · V1 · Dụi đầu.** Chuột nghỉ gần đầu khoảng 1,5 giây → nghiêng đầu dụi nhẹ → nhắm mắt, thả tim. Chỉ một lần mỗi lượt ghé. Không di chuyển vùng bấm dưới con trỏ. Bấm hoặc kéo thì nhường ngay cho thao tác tay.
+- [x] **M01 · V1 · Nhìn theo chuột.** Khi chuột tiến gần, bạn gần nhất nhìn theo trái/phải; nếu trúng thân một bạn khác thì ưu tiên bạn đó. Đổi hướng khi chuột qua khỏi vùng giữa mặt để tránh rung. Chuột rời đi thì trở về tư thế nghỉ. Áp dụng cả với bạn đang di chuyển nhờ theo vị trí vẽ thực tế.
+- [x] **M02 · V1 · Dụi đầu.** Chuột nghỉ gần đầu khoảng 1,5 giây → nghiêng đầu dụi nhẹ → nhắm mắt, thả tim. Chỉ một lần mỗi lượt ghé. Vùng bấm không đổi; bạn đang đi thì dừng lại tại chỗ được vẽ, đang nhảy thì giữ độ cao đó trong lúc chờ. Bấm hoặc kéo thì nhường ngay cho thao tác tay, cả nhóm phản ứng cùng lúc.
 V2: M03–M10 đã có code và kiểm thử mô phỏng. Cần xem trực tiếp trong Herdr để tinh chỉnh nhịp, khoảng cách và đạo cụ trên từng loại sân.
 
 - [x] **M03 · V2 · Ôm nhau.** Hai bạn rảnh gặp nhau, một bạn dang tay, bạn kia tiến lại ôm rồi cả hai tách ra. Bỏ qua khi thiếu chỗ.
@@ -45,22 +45,22 @@ V2: M03–M10 đã có code và kiểm thử mô phỏng. Cần xem trực tiế
 | Tác động | Phản ứng gợi ý |
 |---|---|
 | Chuột dừng trên đầu / vuốt qua lại không nhấn | Ngẩng đầu, chớp mắt / nhắm mắt nghiêng đầu, lăn ngửa nếu thích |
-| Đang vuốt thì dừng | Hé mắt, ngước lên với dấu `?` nhỏ |
+| Đang vuốt thì dừng | `[x]` Rời vùng đầu giữa lúc dụi đầu → hiện phản ứng `?` ngắn (`GESTURES.puzzled`) |
 | Chuột đến bất ngờ / lắc trước mặt | Giật mình / mắt tròn xoe rồi xoay vòng |
 | Chuột chậm rãi rời đi | Tò mò bước theo vài bước, không đuổi ra khỏi sân |
-| Chuột ghé lúc đang ngủ | Hé một mắt rồi ngủ tiếp, khác với bấm để đánh thức |
-| Nhấc lên / giữ trên không lâu | Đạp chân / khoanh tay phụng phịu |
+| Chuột ghé lúc đang ngủ | `[x]` Hé một mắt (`GESTURES.peek`) rồi ngủ tiếp, khác với bấm để đánh thức |
+| Nhấc lên / giữ trên không lâu | `[x]` Giữ trên không quá 2,4 giây → vùng vẫy/phụng phịu (`GESTURES.restless`) |
 | Kéo nhanh / đổi hướng | Nghiêng theo quán tính, co giãn nhẹ như mochi, không đổi hitbox |
 | Lắc nhẹ / lắc nhiều | Cười / chóng mặt có sao nhỏ quanh đầu |
-| Thả thấp / thả cao | Nhún chân / nảy nhẹ rồi ngồi bệt, giữ nguyên quy tắc xếp tháp |
+| Thả thấp / thả cao | `[x]` Nhún nhẹ hoặc nảy mạnh hơn theo độ cao thả (`hopLand`/`bounce`), giữ nguyên quy tắc xếp tháp |
 | Nhấc khi đang ngủ hoặc chơi | Ôm theo gối hoặc để bạn chơi ngước nhìn theo |
-| Thả cạnh bạn thân | Chạy lại ôm nếu không phải thao tác xếp tháp |
+| Thả cạnh bạn thân | `[x]` Sau khi đáp đất cạnh bạn thân (không xếp tháp) thì chạy lại ôm (`M03`) |
 
 ### V2 — Chuyện giữa các bạn
 
-- Chia đôi đồ ăn, tặng quà, trốn sau lưng bạn rồi ló đầu, lén hù và chạy trốn.
-- Bắt chước điệu nhảy, ôm nhóm, đứng ra bảo vệ bạn, ngồi cạnh hoặc lấy bụng bạn làm gối.
-- Cảnh mẫu: Gemini ngủ → Claude chọc nhẹ → Gemini đuổi Claude → Claude nấp sau Llama → Llama ngơ ngác → Claude mang cá xin lỗi → cả hai ngủ cạnh nhau. Mỗi đoạn có thể kết thúc độc lập nếu bị ngắt.
+- `[x]` Lén hù rồi chạy (`boo`) và lén tặng hoa rồi đỏ mặt chạy về (`crush`, tái sử dụng `item-flower.png` và `GESTURES.blush`).
+- Chưa làm: chia đôi đồ ăn, tặng quà khác, trốn sau lưng bạn rồi ló đầu, bắt chước điệu nhảy, ôm nhóm, đứng ra bảo vệ bạn, lấy bụng bạn làm gối.
+- Cảnh mẫu dài nhiều hồi (Gemini/Claude/Llama): giữ ở mức ý tưởng dài hạn để tránh nặng state machine khi bị người dùng ngắt.
 
 ### V3 — Personality · Tính cách và ký ức trong phiên
 
@@ -94,11 +94,15 @@ V2: M03–M10 đã có code và kiểm thử mô phỏng. Cần xem trực tiế
 - Một lần giữ để vuốt tăng 1 điểm quen tay, giảm 125 ms chờ dụi đầu đến tối thiểu 1 giây. Đang giận thì chờ thêm 300 ms; vuốt sẽ làm dịu ngay. Tim do phép thuật không tính là vuốt.
 - Cảnh hoàn tất tăng 1 điểm thân thiết cho từng cặp, an ủi tăng 2 điểm. Từ 2 điểm, bạn có điểm cao nhất hiện trong tooltip. Cảnh bị ngắt không cộng điểm; ghen không trừ điểm. Kiểm tra tại [mascot-personality.test.mjs](../test/mascot-personality.test.mjs).
 
+**Đã bổ sung từ đợt mở rộng V3 (chưa kiểm tra trực quan trong Herdr):**
+
+- [x] `MOOD_ACTIONS` trong [actions.js](../mods/office-mascots/actions.js): biểu hiện nhẹ khi đứng nghỉ theo `mood` (`happy`/`playful` nhún chân, `affectionate`/`relieved` nghiêng nhẹ kèm tim nhỏ, `curious` liếc tò mò, `grumpy`/`jealous` phụng phịu, `shy` má hồng, `sleepy` mí nặng).
+- [x] Đối thủ thân thiết (`crab` ↔ `openclaw`): ưu tiên bắt cặp đấu tập và tăng độ thân thiết sau trận (`Personality.sparred`), hiển thị `Friendly rival` trên tooltip.
+
 **Ý tưởng mở rộng chưa triển khai đầy đủ:**
 
-- Vui → nhảy chân sáo; buồn ngủ → dụi mắt; cô đơn → nhìn quanh; tò mò → nghiêng đầu; chán → nằm chống cằm.
-- Ghen → phồng má; ngại → trốn sau bạn; cáu → khoanh tay; hào hứng → chạy vòng; trìu mến → dụi đầu.
-- Ví dụ: Gemini được vuốt nhiều thì hay đến gần; Claude và OpenClaw hay thi đấu trở thành đối thủ thân thiết; Kiro thích đứng gần Jolly vì hay được an ủi. Vuốt có thể làm dịu cơn giận. Cảm xúc tạm thời tự trở về bình thường.
+- Cô đơn → nhìn quanh; chán → nằm chống cằm; ngại → trốn sau bạn; hào hứng → chạy vòng.
+- Gemini được vuốt nhiều tự tiến lại gần; Kiro thích đứng gần Jolly vì hay được an ủi.
 
 ### V4 — Office Life · Nhịp làm việc
 
@@ -114,7 +118,7 @@ Chỉ diễn ở **Mascot Garden** dưới danh sách agent để một sự ki�
 | M20 | `finish` | Cùng địa chỉ agent chuyển `working` → `done`: đóng laptop rồi vui mừng. Không suy từ `idle`, mất kết nối hay `done` có sẵn khi mở cửa sổ |
 | M21 | `lunch` | 11:00–13:59, ăn cơm hộp một lần trong ngày |
 | M22 | `coffee` | 21:00–05:59, ngáp rồi uống cà phê có hơi nóng, cách nhau ít nhất 15 phút |
-| M23 | `break` | Không có agent `working` hay `blocked` ít nhất 2 phút: ngáp, ngủ ngắn có chăn, cách nhau ít nhất 5 phút |
+| M23 | `break` | Không có agent `working` hay `blocked` ít nhất 2 phút: luân phiên ngủ ngắn có chăn, Coffee Break, Rainy Day, Office Meeting; cách nhau ít nhất 2 phút |
 
 **Chưa ánh xạ:** chạy test, test pass/fail, viết code hay suy nghĩ thực tế. `AgentInfo.status` chỉ có `working`, `blocked`, `done`, `idle`. Không đọc lệnh, tiêu đề, nội dung terminal hay phím bấm để đoán thêm.
 
@@ -122,10 +126,10 @@ Chỉ diễn ở **Mascot Garden** dưới danh sách agent để một sự ki�
 
 | Tên | Kịch bản |
 |---|---|
-| Coffee Break | Hai bạn uống cà phê, cụng ly |
-| Rainy Day | Một đám mây nhỏ đổ mưa, hai bạn chung ô |
+| Coffee Break | `[x]` Hai bạn uống cà phê, cụng ly (luân phiên trong `OfficeLife` khi rảnh) |
+| Rainy Day | `[x]` Một đám mây nhỏ đổ mưa, hai bạn che ô (luân phiên trong `OfficeLife` khi rảnh) |
 | Sleep Pile | Từng bạn kéo đến ngủ thành đống, mở rộng M04 |
-| Office Meeting | Codex thuyết trình, một bạn ngủ gật |
+| Office Meeting | `[x]` Codex thuyết trình với bảng nhỏ, một bạn ngủ gật (luân phiên trong `OfficeLife` khi rảnh) |
 | Little Train | Cả nhóm nối đuôi nhau đi, xem M08 |
 | Bubble Party | DeepSeek thổi bong bóng, cả nhóm đuổi bắt |
 | Birthday Cake | Mang bánh ra, cùng thổi nến |
@@ -133,7 +137,7 @@ Chỉ diễn ở **Mascot Garden** dưới danh sách agent để một sự ki�
 | Fishing | Ngồi câu cá, câu nhầm bạn |
 | Photo Booth | Cả nhóm tạo dáng, máy ảnh pixel lóe nhẹ; không chụp màn hình |
 | Blanket Time | Mang chăn đắp cho bạn, xem M09 |
-| Secret Crush | Lén tặng hoa, đỏ mặt bỏ chạy |
+| Secret Crush | `[x]` Lén tặng hoa, đỏ mặt bỏ chạy (`crush` trong `friends.js`) |
 
 ## Ghi chú khi triển khai
 
@@ -151,10 +155,10 @@ Chỉ diễn ở **Mascot Garden** dưới danh sách agent để một sự ki�
 
 ### Tinh chỉnh V1
 
-- `lib.js` → `pointerTarget`: bán kính chú ý bằng nửa bề rộng thân cộng 26 điểm; vùng giữa ±4 điểm giúp tránh đảo hướng liên tục. `NUZZLE_WAIT` mặc định 1.500 ms, V3 điều chỉnh theo `dwell`.
+- `lib.js` → `pointerTarget`: bán kính chú ý bằng nửa bề rộng thân cộng 26 điểm; vùng giữa ±4 điểm giúp tránh đảo hướng liên tục. Trúng trong thân được ưu tiên hơn ở gần; khi đang di chuyển hoặc giữa hoạt cảnh phải trúng trong thân. `xAt` và `liftAt` cho vị trí đang vẽ; `offsetAt` cộng thêm độ lệch của hoạt cảnh. `NUZZLE_WAIT` mặc định 1.500 ms, V3 điều chỉnh theo `dwell`.
 - `main.js` → `watchPointer`, `waitForNuzzle`: di chuyển quá 3 điểm sẽ tính lại thời gian nghỉ. Trạng thái nhìn chỉ ở cửa sổ hiện tại, không lưu vào dữ liệu dùng chung.
 - `main.js` → `pointerBusy`, `POINTER_GRACE`: hoãn hoạt động tự động mới trên **sân đang tương tác** khi di chuột gần, chờ dụi đầu, đang dụi hoặc đang nhấn. Chờ thêm 600 ms sau khi dụi; để chuột đứng yên không khóa sân mãi. `nextAt` không liên tục hẹn lại các lượt đi đã quá hạn.
-- `lib.js` → `stopForPress`: bấm khi bạn nhỏ đang đi trên mặt đất thì dừng tại vị trí đang hiển thị ngay lúc nhấn, không đợi đủ 380 ms. Không ngắt pha bay hoặc chui ống bằng cơ chế này.
+- `lib.js` → `stopForPress`: dừng đúng bạn nhỏ đang đi hoặc nhảy tại vị trí đang hiển thị ngay khi trúng chuột, không đợi đủ 380 ms và không làm rơi các bạn khác. Khi trúng lúc đang nhảy, `main.js` giữ độ cao tạm `caughtLift` cho tới khi thả tay; dữ liệu sân không nhận tọa độ tạm này. Không ngắt pha bay hoặc chui ống bằng cơ chế này.
 - `GESTURES.look`: dùng lại PNG `idle` theo hướng trái/phải, dịch riêng vùng mắt một ô pixel. `GESTURES.nuzzle`: dùng clip `pet` và lắc ngang. `main.js` → `gestureLayer`, `drawGesture` chỉ vẽ lên thân, không đổi vùng bấm.
 - Nếu sửa tọa độ mắt trong mẫu vẽ, `node tools/build-mascots.mjs --metadata-only` tính lại vùng cắt `gaze` trong `art/assets.js` mà không ghi ảnh. Lệnh này không thay thế bước tạo lại ảnh nếu thay đổi thiết kế gốc.
 
@@ -162,6 +166,7 @@ Chỉ diễn ở **Mascot Garden** dưới danh sách agent để một sự ki�
 
 - [friends.js](../mods/office-mascots/friends.js) → `ROTATION`: ôm, ngáp, ngủ tựa, nối đuôi, đắp chăn. `cast` chọn các bạn rảnh đứng cạnh nhau. Đoàn tàu cần ba bạn và ít nhất 26 điểm đường trống sau khi trừ lề. Các cảnh đôi cho phép khoảng trống tối đa 104 điểm giữa hai thân.
 - `start` → mỗi `beat` gồm thời lượng (ms) và tư thế từng bạn: `[clip, độ lệch ngang, hướng, đạo cụ]`. Dùng `null` để giữ biểu cảm thật. `pose` dịch cả hình lẫn vùng bấm. `catchAt` tính vị trí khi bấm giữa chuyển động. Lịch cảnh không lưu vào trạng thái dùng chung.
+- Tương tác nhóm: `lib.js` → `groupOf` lấy cả tháp từ dưới lên. `M.poke`, `M.pet` lan phản ứng lên mọi thành viên; đếm chọc, chiêu và ký ức được tạo riêng cho từng bạn. `Friends.stackWelcome` tạo chuỗi nhún chào khi thả trúng lên đầu. Gaze dùng cùng `group` của bạn đang trúng chuột. Kéo bắt đầu từ giữa tháp chỉ nhấc bạn đó và những bạn phía trên.
 - `main.js` → `tryAmbientSignature`: luân phiên với trò riêng, dùng chung `SOCIAL_GAP` (15 giây). Nếu không đủ bạn thì quay lại trò riêng. `startFriends` kiểm tra trạng thái chờ, focus và hiệu ứng.
 - M06 bắt đầu sau khi chọc đến giận, M07 khi giữ để vuốt. M10 chỉ sau pha đấu tay đôi kết thúc tự nhiên, giới hạn một lần mỗi 45 giây trên mỗi sân. Không kích hoạt khi người dùng ngắt trận.
 - M04/M09 ưu tiên bạn đang ngủ thật. Nếu không có, hai bạn diễn một giấc ngủ ngắn mà không thay đổi giờ ngủ. Chăn trên bạn ngủ thật được giữ đến khi thức hoặc đổi trạng thái.

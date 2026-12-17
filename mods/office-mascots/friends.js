@@ -5,7 +5,7 @@ import * as M from "./lib.js";
 import { preference } from "./personality.js";
 import { GESTURES } from "./actions.js";
 
-export const ROTATION = ["hug", "yawn", "nap", "train", "blanket"];
+export const ROTATION = ["hug", "yawn", "nap", "train", "blanket", "boo", "crush"];
 const box = m => ART.species[m.kind].box;
 const centre = m => m.x + box(m).x + box(m).w / 2;
 const radius = (s, m) => box(m).w * M.mascotScale(s, m) / 2;
@@ -74,21 +74,38 @@ function timeline(s, kind, team, steps, now, face, back) {
 
 // Office scenes share the same cancellation, timing and hit boxes as friends.
 // Never pull a resident off a shelf or move one into position for a desk.
-export function stationaryScene(s, kind, script, now, turn, count) {
+export function stationaryScene(s, kind, script, now, turn, count, preferred = null) {
   if (!available(s)) return null;
   const line = [...s.list].sort((a, b) => centre(a) - centre(b));
-  for (let i = 0; i < line.length; i++) {
-    const start = (turn + i) % line.length, team = line.slice(start, start + count);
-    if (team.length !== count || !team.every(m => still(s, m) && !m.asleep && m.clip === "idle"
-        && centre(m) >= 16 && centre(m) <= s.width - 16)) continue;
-    const [a, b] = team;
-    if (b && (centre(b) - centre(a) < 36 || centre(b) - centre(a) > 130)) continue;
-    const face = b || centre(a) < s.width / 2 ? "r" : "l";
-    const steps = script.map(({ ms, action, prop }) => ({ ms,
-      poses: team.map((_, index) => [action, 0, index ? opposite(face) : face, prop]) }));
-    return { ...timeline(s, kind, team, steps, now, face, opposite(face)), office: true };
+  const eligible = m => still(s, m) && !m.asleep && m.clip === "idle"
+    && centre(m) >= 16 && centre(m) <= s.width - 16;
+  const fits = team => team.length === count && team.every(eligible)
+    && (!team[1] || (Math.abs(centre(team[1]) - centre(team[0])) >= 36
+      && Math.abs(centre(team[1]) - centre(team[0])) <= 130));
+  let chosen = null;
+  if (preferred) {
+    const idx = line.findIndex(m => m.kind === preferred);
+    if (idx >= 0) {
+      const candidates = count === 1 ? [[line[idx]]]
+        : [[line[idx], line[idx + 1]], [line[idx], line[idx - 1]]].filter(t => t[1]);
+      chosen = candidates.find(fits) ?? null;
+    }
   }
-  return null;
+  if (!chosen) {
+    for (let i = 0; i < line.length; i++) {
+      const start = (turn + i) % line.length, team = line.slice(start, start + count);
+      if (fits(team)) { chosen = team; break; }
+    }
+  }
+  if (!chosen) return null;
+  const [a, b] = chosen;
+  const face = b ? (centre(a) < centre(b) ? "r" : "l") : (centre(a) < s.width / 2 ? "r" : "l");
+  const steps = script.map(({ ms, action, prop, roles }) => ({ ms,
+    poses: chosen.map((_, index) => {
+      const [act, pr] = roles ? roles[index] : [action, prop];
+      return [act, 0, index ? opposite(face) : face, pr];
+    }) }));
+  return { ...timeline(s, kind, chosen, steps, now, face, opposite(face)), office: true };
 }
 
 // Each beat supplies [action or base clip, horizontal offset, facing, optional foreground prop].
@@ -155,12 +172,41 @@ export function start(s, kind, now, actor = null, partner = null, rand = Math.ra
       beat(700, ["look", 0, face, "flower"], ["ask"]);
       beat(1100, ["happy"], ["nuzzle", 0, back, "flower"]);
       break;
+    case "boo":
+      beat(travel, ["look", 0, back], ["walk", close]);
+      beat(720, ["wow", 0, face], ["happy", close]);
+      beat(travel, ["ask", 0, face], ["walk", 0, face]);
+      break;
+    case "crush":
+      beat(travel, ["look", 0, back], ["walk", near, back, "flower"]);
+      beat(900, ["happy", 0, face, "flower"], ["blush", near]);
+      beat(travel, ["nuzzle", 0, face, "flower"], ["walk", 0, face]);
+      break;
     default: return null;
   }
   return timeline(s, kind, team, steps, now, face, back);
 }
 
+// Direct stack reactions are not ambient pair scenes. Keep the real on/lift
+// chain intact and let a cheer travel from the base to the highest rider.
+export function stackWelcome(s, m, now) {
+  const team = M.groupOf(s, m);
+  if (team.length < 2) return null;
+  const steps = [{ ms: M.FALL, poses: team.map(o => [null, 0, o.face]) }];
+  const delay = Math.max(85, Math.min(180, Math.round(900 / team.length)));
+  for (let n = 0; n < team.length; n++) {
+    steps.push({ ms: n === team.length - 1 ? 850 : delay,
+      poses: team.map((o, i) => [i <= n ? (i % 2 ? "nuzzle" : "happy") : "look", 0, o.face]) });
+  }
+  return timeline(s, "stack", team, steps, now, m.face, m.face);
+}
+
 export function valid(scene, s) {
+  if (scene.kind === "stack") {
+    const current = M.groupOf(s, scene.team[0]);
+    return scene.width === s.width && scene.height === s.h && current.length === scene.team.length
+      && scene.team.every((m, i) => m === current[i] && s.list.includes(m) && !m.held && !m.warp);
+  }
   return scene.width === s.width && scene.height === s.h && !s.signature && !s.charm
     && !s.encounter && !s.encounters?.length && scene.team[0].asleep === scene.sleeping
     && scene.team.every((m, i) => s.list.includes(m) && still(s, m)
@@ -187,9 +233,13 @@ export function pose(scene, m) {
   return { action, gesture, clip: gesture?.clip ?? action, dx, from, face, prop, ms, key: `${scene.kind}-${action}-${face}` };
 }
 
-export function catchAt(scene, m, now) {
+export function offsetAt(scene, m, now) {
   const p = pose(scene, m);
-  if (!p) return;
+  if (!p) return null;
   const t = Math.max(0, Math.min(1, (now - scene.began) / p.ms));
-  m.x += p.from + (p.dx - p.from) * t;
+  return p.from + (p.dx - p.from) * t;
+}
+
+export function catchAt(scene, m, now) {
+  m.x += offsetAt(scene, m, now) ?? 0;
 }

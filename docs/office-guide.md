@@ -399,12 +399,15 @@ DeepSeek (whale), a white llama (local LLM), MiniMax (pink-red octopus), Jolly
 (Muse), Kiro (moon ghost), OpenClaw (red lobster) and GitHub Copilot
 (a black-and-violet cat with a cream face), in pixel art. The Copilot character is original
 Office artwork, not the official GitHub mascot or GIF.
-Hover to see their names. With pixel effects on, the nearest free mascot looks
-toward the pointer when no scene is playing. Rest the pointer near its head for
-about 1.5 seconds without pressing to see it lean in and nuzzle. Move away and back
-for another nuzzle. The strip briefly delays new automatic moves while you
-interact. Pressing a walking mascot stops it at the pointer right away, before
-the hold-to-pet delay. Clicking or dragging takes priority. The first
+Hover to see their names. With pixel effects on, the mascot under the pointer
+looks toward it; this also works while it is walking, hopping or taking part in
+a scene. Rest the pointer near its head for about 1.5 seconds without pressing
+to see it lean in and nuzzle. Leaving the head mid-nuzzle flashes a brief puzzled
+`?`, and hovering directly over a sleeping mascot lets it peek one eye open
+without waking up. Move away and back for another nuzzle. The strip
+briefly delays new automatic moves while you interact. Touching a moving
+mascot stops it where it is drawn; a mascot caught mid-hop stays at that height
+while held. Clicking or dragging takes priority. The first
 click on an awake mascot standing alone plays its **signature trick**, with a
 coloured icon and name above it. If another mascot is nearby and free, it can
 react. These tricks also rotate on their own in the background:
@@ -421,7 +424,10 @@ react. These tricks also rotate on their own in the background:
 - **Code High-Five:** the Copilot cat raises a paw and a neighbour cheers.
 
 **Personality.** Hover to see a mascot’s trait, recent mood and, once it has
-one, its best friend. Hold still to pet it: each species has its own gesture
+one, its best friend (or **Friendly rival** for Claude and OpenClaw, who prefer
+sparring together and build bond from finished matches). While idling with pixel
+effects on, recent moods also show subtle visual cues (happy bounce, sleepy
+droop, shy blush, curious gaze, or grumpy pout). Hold still to pet it: each species has its own gesture
 with pixel effects on. Petting soothes a grumpy mascot and shortens the next
 nuzzle wait, down to one second. Familiarity and friendships fade over time.
 Finishing a scene together makes a pair more likely to play together again;
@@ -429,7 +435,11 @@ interruptions and jealousy carry no penalty. These memories travel through
 pipes with the existing session state.
 
 **Little Friends.** With pixel effects on, free neighbours can hug, yawn in
-sequence, nap together, tuck a friend in or follow a leader in a line of three.
+sequence, nap together, tuck a friend in, follow a leader in a line of three,
+sneak up to startle a neighbour (`boo`) or secretly offer a flower and blush
+away (`crush`). During quiet breaks in Mascot Garden, pairs can also rotate
+through a Coffee Break, a Rainy Day under a tiny umbrella, or a mini Office
+Meeting where Codex presents while a neighbour nods off.
 These scenes take turns with automatic signature tricks. A real sleeper keeps
 its original wake time. Hold a mascot to pet it and a neighbour may pout;
 poke one until it sulks and a friend may comfort it. After a spar, the chaser
@@ -439,6 +449,12 @@ Automatic scenes need space and pause in the focused terminal strip.
 Keep clicking for a jiggle, a puzzled `?`, a startled `!`, then a sulk. Hold one still to pet it (hearts). Drag one anywhere on the strip and drop
 it on another's head to build a tower, up to all ten; pick one out of a tower
 and those on it come along, drop it beside another and that one jumps aside.
+Holding a mascot in the air for a couple of seconds makes it squirm restlessly;
+dropping it from height gives a livelier landing bounce, and setting it down
+beside its best friend starts a hug once it lands.
+Every member of a tower joins a greeting, nuzzle, poke or pet, with the reaction
+rippling up from the bottom. Landing on a head also starts a short group cheer.
+Only the piece you grab comes away: riders above it stay attached.
 With pixel effects on (the default), they stroll, show off and nap now and then
 (a tower stays awake), and a poke wakes a sleeper grumpy. With pixel effects off
 they stay still between interactions. Their clips are animated WebP that Herdr

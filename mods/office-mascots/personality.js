@@ -1,17 +1,21 @@
 // Session memory travels with the existing stage/pipe records. No wall-clock
 // polling: read decayed scores only when a gesture or a social scene needs them.
 export const PROFILES = {
-  crab:     { trait: "Playful",    likes: ["train", "flower"],   pal: "openclaw" },
-  cat:      { trait: "Proud",      likes: ["nap", "jealous"],    pal: "copilot" },
-  dragon:   { trait: "Diligent",   likes: ["blanket", "train"],  pal: "copilot" },
-  whale:    { trait: "Gentle",     likes: ["nap", "yawn"],       pal: "cat" },
-  llama:    { trait: "Patient",    likes: ["comfort", "blanket"],pal: "minimax" },
-  minimax:  { trait: "Energetic",  likes: ["hug", "train"],      pal: "llama" },
-  muse:     { trait: "Affectionate", likes: ["hug", "comfort"],  pal: "kiro" },
-  kiro:     { trait: "Shy",        likes: ["nap", "blanket"],    pal: "muse" },
-  openclaw: { trait: "Competitive", likes: ["flower", "jealous"],pal: "crab" },
-  copilot:  { trait: "Helpful",    likes: ["comfort", "blanket"],pal: "dragon" },
+  crab:     { trait: "Playful",    likes: ["train", "flower", "boo"], pal: "openclaw", rival: "openclaw" },
+  cat:      { trait: "Proud",      likes: ["nap", "jealous"],         pal: "copilot" },
+  dragon:   { trait: "Diligent",   likes: ["blanket", "train"],       pal: "copilot" },
+  whale:    { trait: "Gentle",     likes: ["nap", "yawn"],            pal: "cat" },
+  llama:    { trait: "Patient",    likes: ["comfort", "blanket"],     pal: "minimax" },
+  minimax:  { trait: "Energetic",  likes: ["hug", "train"],           pal: "llama" },
+  muse:     { trait: "Affectionate", likes: ["hug", "comfort", "crush"], pal: "kiro" },
+  kiro:     { trait: "Shy",        likes: ["nap", "blanket", "boo"],  pal: "muse" },
+  openclaw: { trait: "Competitive", likes: ["flower", "jealous"],     pal: "crab", rival: "crab" },
+  copilot:  { trait: "Helpful",    likes: ["comfort", "blanket"],     pal: "dragon" },
 };
+
+export function isRival(a, b) {
+  return Boolean(a && b && PROFILES[a.kind]?.rival === b.kind);
+}
 
 const MOOD_MS = 24000, STEP_MS = 5 * 60000;
 const score = (entry, now) => entry ? Math.max(0, entry.points - Math.floor(Math.max(0, now - entry.at) / STEP_MS)) : 0;
@@ -59,13 +63,24 @@ export function favorite(m, now) {
 export function completed(scene, now) {
   const { kind, team } = scene;
   if (kind === "jealous") { feel(team[1], "jealous", now); return; }
-  const next = { nap: "sleepy", yawn: "sleepy", train: "playful", hug: "affectionate", comfort: "relieved" };
+  const next = { nap: "sleepy", yawn: "sleepy", train: "playful", hug: "affectionate",
+    comfort: "relieved", boo: "playful", crush: "shy" };
   for (const m of team) {
     const memory = feel(m, next[kind] ?? "happy", now);
     const bonds = memory.bonds ??= {};
     for (const other of team) if (other !== m) {
       bonds[other.kind] = add(bonds[other.kind], now, kind === "comfort" ? 2 : 1);
     }
+  }
+}
+
+// Friendly rivals enjoy sparring and build bond from a finished match.
+export function sparred(a, b, now) {
+  if (!isRival(a, b)) return;
+  for (const [m, other] of [[a, b], [b, a]]) {
+    const memory = feel(m, "playful", now);
+    const bonds = memory.bonds ??= {};
+    bonds[other.kind] = add(bonds[other.kind], now, 1);
   }
 }
 

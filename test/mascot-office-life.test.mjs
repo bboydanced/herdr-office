@@ -101,3 +101,37 @@ test("busy neighbours and narrow spaces fall back to a single laptop", () => {
   assert.equal(scene.kind, "work");
   assert.deepEqual(scene.team, [s.list[1]]);
 });
+
+test("idle break rotation plays coffeeBreak, rainy and meeting with Codex presenting", () => {
+  const s = stage(), o = new OfficeLife();
+  const div = () => new Proxy({}, { get: (_, key, self) => (...args) => {
+    if (["left", "top", "w", "h"].includes(key)) assert.ok(Number.isFinite(args[0]));
+    return self;
+  } });
+  let now = at(14);
+  o.observe([], true, now);
+  const seen = [], props = new Set();
+  for (let i = 0; i < 4; i++) {
+    now += 5 * minute;
+    let scene = run(o, s, now);
+    assert.ok(scene);
+    seen.push(scene.kind);
+    if (scene.kind === "meeting") assert.equal(scene.team[0].kind, "dragon");
+    const start = scene.began;
+    while (scene) {
+      assert.ok(scene.at > scene.began && scene.at - start < 5000);
+      for (const m of scene.team) {
+        const pose = Friends.pose(scene, m);
+        assert.ok(ART.species[m.kind].clips[pose.clip]);
+        assert.equal(pose.dx, 0);
+        if (pose.prop && pose.prop !== "blanket") {
+          props.add(pose.prop);
+          assert.ok(officeProp(div, m.kind, pose, 20, 28, 1));
+        }
+      }
+      scene = Friends.advance(scene, scene.at);
+    }
+  }
+  assert.deepEqual(seen, ["break", "coffeeBreak", "rainy", "meeting"]);
+  assert.ok(["coffee", "rain", "umbrella", "board"].every(p => props.has(p)));
+});

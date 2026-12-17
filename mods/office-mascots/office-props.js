@@ -37,6 +37,22 @@ export function officeProp(div, kind, pose, centre, h, sc) {
       .child(px(2, 2, 8, 4, cream)).child(px(5, 3, 2, 2, "#f25064"))
       .child(px(11, 2, 3, 4, mint)).child(px(15, 2, 3, 4, gold));
   }
+  if (prop === "rain" || prop === "umbrella") {
+    const sky = at(0, 44, 20, 16)
+      .child(px(4, 0, 12, 5, "#9fb2d8")).child(px(2, 2, 16, 4, "#c7d6f2"))
+      .child(pulse(px(5, 6, 1, 3, "#7dd3fc").id(`rain-a-${kind}`), "top", 6 * sc, 11 * sc, 560))
+      .child(pulse(px(10, 7, 1, 3, "#7dd3fc").id(`rain-b-${kind}`), "top", 7 * sc, 12 * sc, 640))
+      .child(pulse(px(14, 6, 1, 3, "#7dd3fc").id(`rain-c-${kind}`), "top", 6 * sc, 11 * sc, 520));
+    if (prop === "rain") return sky;
+    return sky.child(px(1, 9, 18, 4, ink)).child(px(2, 10, 16, 2, "#60a5fa"))
+      .child(px(4, 9, 12, 2, "#93c5fd")).child(px(9, 13, 2, 8, "#e2d4f0"));
+  }
+  if (prop === "board") {
+    return at(12, 25, 14, 16)
+      .child(px(0, 0, 14, 11, ink)).child(px(1, 1, 12, 9, cream))
+      .child(px(3, 6, 2, 3, mint)).child(px(6, 4, 2, 5, "#60a5fa")).child(px(9, 3, 2, 6, gold))
+      .child(px(3, 11, 2, 5, ink)).child(px(9, 11, 2, 5, ink));
+  }
   const cup = at(7, 17, 12, 15).child(px(7, 8, 5, 5, cream)).child(px(8, 9, 3, 3, ink))
     .child(px(0, 6, 9, 9, ink)).child(px(1, 7, 7, 7, cream)).child(px(2, 7, 5, 2, "#885139"))
     .child(pulse(px(3, 2, 2, 3, "#fff2cebb").id(`steam-${kind}`), "top", 2 * sc, -2 * sc, 880));

@@ -5,7 +5,7 @@ import { ART } from "../mods/office-mascots/art/assets.js";
 import * as M from "../mods/office-mascots/lib.js";
 import * as F from "../mods/office-mascots/friends.js";
 import * as P from "../mods/office-mascots/personality.js";
-import { GESTURES, PET_ACTIONS, petAction } from "../mods/office-mascots/actions.js";
+import { GESTURES, MOOD_ACTIONS, PET_ACTIONS, moodAction, petAction } from "../mods/office-mascots/actions.js";
 import { CLIPS, SPECIES, pose } from "../tools/mascot-art.mjs";
 
 test("V1/V2 actions are recipes, not per-species WebPs; gaze crops fit either facing", () => {
@@ -42,6 +42,10 @@ test("all ten profiles and gestures use existing clips and icons", () => {
     assert.ok(ART.species[kind].clips[action.clip]);
     for (const mark of action.marks) assert.ok(existsSync(new URL(`../mods/office-mascots/icons/${mark.icon}.svg`, import.meta.url)));
     assert.ok(M.KINDS.includes(P.PROFILES[kind].pal));
+  }
+  for (const action of Object.values(MOOD_ACTIONS)) {
+    assert.equal(action.clip, "idle");
+    for (const mark of action.marks) assert.ok(existsSync(new URL(`../mods/office-mascots/icons/${mark.icon}.svg`, import.meta.url)));
   }
 });
 
@@ -87,4 +91,19 @@ test("personal history survives the existing stage and transit records", () => {
   assert.equal(P.favorite(visitor, 300), "muse");
   assert.equal(P.mood(visitor, 300), "shy");
   assert.equal(P.dwell(visitor, 300, M.NUZZLE_WAIT), 1375);
+});
+
+test("idle mood gestures and friendly rival sparring stay lightweight", () => {
+  const s = stage(["crab", "openclaw"]), [crab, claw] = s.list;
+  assert.ok(P.isRival(crab, claw));
+  assert.equal(moodAction(crab, "calm"), null);
+  assert.equal(moodAction(crab, "happy"), MOOD_ACTIONS.happy);
+  crab.asleep = true;
+  assert.equal(moodAction(crab, "sleepy"), null);
+  crab.asleep = false;
+  for (let i = 0; i < 2; i++) P.sparred(crab, claw, 100 + i * 100);
+  assert.equal(P.mood(crab, 300), "playful");
+  assert.equal(P.mood(claw, 300), "playful");
+  assert.equal(P.favorite(crab, 300), "openclaw");
+  assert.equal(P.favorite(claw, 300), "crab");
 });
