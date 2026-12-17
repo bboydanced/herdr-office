@@ -195,6 +195,66 @@ await test("the panel reads the repository and renders the tree", async () => {
   assert.ok(byId(tree, "folder-tracked:src"), "a folder row with its own id");
 });
 
+await test("compact panel keeps every tab, staging action and commit menu named", async () => {
+  const view = Object.create(panel);
+  view.files = { search: {} };
+  for (const width of [280, 320, 370, 400, 780]) {
+    view.render(cx).handlers.size_change({ width }, cx);
+    const tree = view.render(cx);
+    for (const id of ["tab-changes", "tab-files", "tab-search", "tab-history", "view-diff", "stage-all", "list-tree",
+      "list-flat", "layout-unified", "layout-split", "options", "write-main", "write-menu", "commit-main", "commit-menu"]) {
+      const n = byId(tree, id);
+      assert.ok(n?.props.tooltip?.[0] && n.props.accessibility_label?.[0], `${id} at ${width}`);
+      assert.ok(n.handlers.click, id);
+      assert.ok(walk(n).some((item) => item.kind === "svg") || (id === "write-main" && texts(n).includes("✦ Write")), id);
+    }
+    assert.equal(byId(tree, "tab-changes").props.aria_selected[0], true);
+    assert.ok(texts(byId(tree, "stage-all")).includes("Stage All"));
+    assert.ok(byId(byId(tree, "group-tracked"), "row-src/app.ts"));
+    assert.ok(byId(byId(tree, "commit-card"), "commit-editor"));
+    assert.match(byId(tree, "stage-src/ui/list.ts").props.tooltip[0], /^Unstage /);
+    assert.match(byId(tree, "stage-src/app.ts").props.tooltip[0], /^Stage /);
+  }
+});
+
+await test("the commit button shows tracked scope, keeps the menu available and blocks conflicts", async () => {
+  const view = Object.create(panel);
+  view.panelWidth = 280;
+  view.message = "example";
+  view.remotes = ["origin"];
+  view.entries = [{ path: "file", status: "M", staged: "none", area: "file", add: 1, del: 1 }];
+  const tree = view.render(cx);
+  assert.ok(texts(byId(tree, "commit-main")).includes("Commit Tracked"));
+  assert.match(byId(tree, "commit-main").props.tooltip[0], /git commit -a/);
+  assert.equal(byId(tree, "remote-menu").props.tooltip[0], "Remote actions");
+  view.amend = true;
+  view.entries[0].conflict = true;
+  const conflict = view.render(cx);
+  assert.equal(byId(conflict, "commit-main").props.disabled[0], true);
+  assert.match(byId(conflict, "commit-main").props.tooltip[0], /conflicts first/);
+  assert.ok(byId(conflict, "commit-menu").handlers.click);
+});
+
+await test("discard names the target and still requires two clicks", async () => {
+  const view = Object.create(panel), calls = [];
+  view.hovered = "src/app.ts";
+  view.act = (_cx, what, args) => calls.push([what, args]);
+  const id = "discard-src/app.ts";
+  click(view.render(cx), id);
+  assert.deepEqual(calls, []);
+  const armed = view.render(cx);
+  assert.ok(texts(byId(armed, id)).includes("Discard?"));
+  assert.match(byId(armed, id).props.accessibility_label[0], /confirm: Discard changes to src\/app.ts/);
+  click(armed, id);
+  assert.deepEqual(calls, [["Discard", [["restore", "--source=HEAD", "--staged", "--worktree", "--", "src/app.ts"]]]]);
+  view.hovered = "docs/usage.md";
+  const untracked = "discard-docs/usage.md";
+  assert.match(byId(view.render(cx), untracked).props.tooltip[0], /Permanently delete docs\/usage.md/);
+  click(view.render(cx), untracked);
+  assert.ok(texts(byId(view.render(cx), untracked)).includes("Delete?"));
+  assert.equal(calls.length, 1, "the first click still cannot delete a file");
+});
+
 await test("folding a folder hides what's in it, only in that group", async () => {
   click(panel.render(cx), "folder-tracked:src");
   let all = texts(panel.render(cx));
@@ -249,6 +309,34 @@ await test("the diff tab shows the file, one column, with both line numbers", as
   assert.ok(texts(tree).includes("Before") === false, "no column headers in one column");
 });
 
+const checkDetailAction = (tree, id, name) => {
+  const { props } = byId(tree, id);
+  assert.equal(props.role[0], "button", id);
+  assert.match(props.accessibility_label[0], name, id);
+  assert.ok(props.tooltip[0], id);
+  return props;
+};
+
+await test("diff card names its controls and never enables local edits for remote or removed files", async () => {
+  const view = new DiffView();
+  Object.assign(view, { seen: null, root: repo, on: "remote", asDiff: true, item: { area: "file", path: "assets/logo.svg" } });
+  view.setRows([]);
+  view.startEdit = view.outside = () => assert.fail("remote action");
+  const card = byId(view.render(cx), "gc-diff-tools");
+  assert.ok(card.props.flex_wrap);
+  for (const [id, name] of [["edit", /Edit/], ["out", /Open/]]) {
+    assert.equal(checkDetailAction(card, `gc-diff-${id}`, name).disabled[0], true);
+    click(card, `gc-diff-${id}`);
+  }
+  checkDetailAction(card, "gc-diff-open", /Office/);
+  checkDetailAction(card, "gc-diff-close", /Close/);
+  assert.equal(checkDetailAction(card, "gc-diff-unified", /Unified/).aria_selected[0], true);
+  assert.equal(checkDetailAction(card, "gc-diff-split", /Split/).aria_selected[0], false);
+  view.item.status = "D"; view.on = null;
+  const deleted = view.render(cx);
+  for (const id of ["edit", "open", "out", "pic"]) assert.ok(!byId(deleted, `gc-diff-${id}`));
+});
+
 await test("Edit swaps the diff for the file, saves only over what it read, Done goes back", async () => {
   const file = join(repo, "src/app.ts"), before = readFileSync(file, "utf8");
   click(diff.render(cx), "gc-diff-edit"); await settle();
@@ -260,7 +348,10 @@ await test("Edit swaps the diff for the file, saves only over what it read, Done
   assert.ok(texts(tree).includes("Editing src/app.ts") && walk(tree).some((n) => n.kind === "editor"), "the editor in the tab");
   doc.editor.v = "a\nB2\nd\ne\n"; doc.editor.handlers.change({}, cx);
   assert.ok(doc.dirty, "dirty");
-  click(diff.render(cx), "gc-diff-done");
+  const dirtyTools = byId(diff.render(cx), "gc-diff-tools");
+  assert.ok(texts(dirtyTools).includes("Save") && texts(dirtyTools).includes("Discard"));
+  assert.equal(checkDetailAction(dirtyTools, "gc-diff-done", /Done/).disabled[0], true);
+  click(dirtyTools, "gc-diff-done");
   assert.ok(diff.doc, "Done waits for Save or Discard");
   click(diff.render(cx), "gc-diff-save"); await settle();
   assert.equal(readFileSync(file, "utf8"), "a\nB2\nd\ne\n", "saved");
@@ -353,6 +444,19 @@ await test("History renders the graph and a commit opens in the diff tab", async
   const opened = H.runs.find(([n]) => n === "tab.new");
   assert.equal(H.shared["office-files.view"].sp1.item.area, "commit");
   assert.ok(opened && /^[0-9a-f]{7}$/.test(opened[1].name), "named after the short hash");
+});
+
+await test("crowded history keeps the full date and author on the selected row", async () => {
+  const commit = panel.history.commits.find((c) => c.head);
+  const { palette } = await import(pathToFileURL(join(lib, "office.js")).href);
+  for (const panelWidth of [216, 520]) {
+    const tree = panel.history.view(palette(), { panelWidth, selected: commit.hash });
+    const row = byId(tree, `h-${commit.hash}`);
+    assert.equal(row.props.aria_selected[0], true);
+    assert.ok(row.props.accessibility_label[0].includes(commit.when));
+    assert.ok(walk(row).some((el) => el.props.tooltip?.[0].includes(commit.author) && el.props.tooltip[0].includes(commit.when)));
+    assert.equal(texts(row).includes(commit.when), panelWidth === 520);
+  }
 });
 
 await test("a confirmed file menu cannot discard in a different repository", async () => {
@@ -577,9 +681,20 @@ await test("Files opens the window on click, or a reusable Herdr tab from the me
   H.currentProps = { tab: "files" };
   H.shared["office-files.ask"] = null;
   const host = new OfficeFiles(); host.init({}, cx);
-  host.setRoot({ root: repo, on: null, git: true }, cx);
+  host.render(cx); await settle(); // resolve the Space's checkout, then list it
+  host.render(cx);
   await settle();
   H.runs = [];
+  const files = host.render(cx);
+  assert.ok(byId(files, "of-pin").props.accessibility_label);
+  click(files, "of-add");
+  assert.deepEqual(H.overlays.at(-1).props.items.slice(0, 2).map(i => i.label), ["New file…", "New folder…"]);
+  host.all = ["README.md", "src/app.ts"]; host.query = "app"; host.filter.set_value("app");
+  const found = host.render(cx);
+  assert.ok(byId(found, "fd-src/app.ts"));
+  click(found, "of-clear");
+  assert.equal(host.filter.value(), "");
+  assert.ok(byId(host.render(cx), "of-all").handlers["mouse_down:right"]);
   click(host.render(cx), "of-README.md");
   assert.equal(H.overlays.at(-1).props.viewer, true);
   assert.equal(H.shared["office-files.open"].path, "README.md");
@@ -621,6 +736,62 @@ await test("Files opens the window on click, or a reusable Herdr tab from the me
   host.render(cx); await settle();
   assert.equal(H.runs.at(-1)[0], "tab.new");
   assert.equal(H.runs.at(-1)[1].props.path, "src/app.ts");
+});
+
+await test("Search keeps the planned replacement visible and does not open old hits in another checkout", async () => {
+  const prev = H.spaces, saved = H.currentProps;
+  try {
+    H.spaces = [{ id: "first", active: true, folder: repo }];
+    H.currentProps = { tab: "search" };
+    const host = new OfficeFiles(); host.init({}, cx);
+    for (const root of [repo, base]) host.tops.set(JSON.stringify([null, root]), { root, on: null, git: true });
+    host.render(cx);
+    await settle();
+    const hit = { path: "README.md", hits: [{ line: 1, text: "r" }] };
+    host.sResults = { groups: [hit], total: 1, query: "r", opts: host.sOpts, key: host.ctx.key };
+    host.sRepl = "first draft";
+    const tree = host.render(cx);
+    assert.ok(byId(tree, "hit-README.md-1"));
+    click(tree, "search-replace");
+    await settle();
+    host.sRepl = "later draft";
+    const plan = host.render(cx);
+    assert.equal(byId(plan, "search-confirm").props.role[0], "button");
+    assert.ok(texts(plan).includes("Replace in 1 file"));
+    assert.match(texts(plan).join(" "), /all matches in the listed clean files.*Preview counts may be capped/);
+    assert.ok(byId(plan, "search-cancel").props.accessibility_label);
+    H.spaces = [{ id: "second", active: true, folder: base }];
+    const changed = host.render(cx);
+    assert.ok(!byId(changed, "search-confirm"), "old plan hidden");
+    assert.ok(texts(plan).includes("first draft"), "shows what Confirm will use, not the live input");
+    assert.ok(!host.sResults && !byId(changed, "hit-README.md-1"), "no old matches in a new checkout");
+    click(plan, "search-confirm"); // late callback from the previous frame
+    await settle();
+    assert.equal(readFileSync(join(repo, "README.md"), "utf8"), "r\n");
+    assert.ok(!host.sBusy);
+  } finally { H.spaces = prev; H.currentProps = saved; }
+});
+
+await test("file tools keep Send to, copy a selected line, and respect the remote boundary", async () => {
+  H.currentProps = fileTabProps;
+  const file = new OfficeFiles(); file.init({}, cx); await settle();
+  const viewer = file.viewer, tab = viewer.tabs[0];
+  const card = byId(file.render(cx), "ofv-tools");
+  assert.ok(card.props.flex_wrap);
+  const trigger = walk(card).find((el) => el.kind === "popover").props.trigger[0];
+  checkDetailAction(trigger, "ofv-send", /Send to/);
+  checkDetailAction(card, "ofv-copy", /Copy full path/);
+  click(card, "ofv-md");
+  tab.editor.set_selected_range({ start: 0, end: 1 });
+  click(file.render(cx), "ofv-copy");
+  assert.equal(H.clipboard, join(repo, "README.md:1"));
+  tab.on = "remote";
+  viewer.edit = viewer.outside = () => assert.fail("remote action");
+  const remote = file.render(cx);
+  for (const [id, name] of [["ofv-edit", /Edit/], ["ofv-out", /Open/]]) {
+    assert.equal(checkDetailAction(remote, id, name).disabled[0], true);
+    click(remote, id);
+  }
 });
 
 await test("a tab's draft can be restored without silently overwriting a newer file", async () => {

@@ -95,7 +95,7 @@ export class History {
     const edge = l.kind === "tag" ? t.ansi3 : l.kind === "head" ? t.accent : l.kind === "remote" ? t.muted : color;
     const fg = current || l.kind === "head" ? t.background : l.kind === "tag" ? t.ansi3 : l.kind === "remote" ? t.muted : t.foreground;
     const glyph = l.kind === "branch" ? (l.head ? "check" : "branch") : l.kind === "tag" ? "tag" : l.kind === "remote" ? "cloud" : null;
-    return h_flex().flex_none().max_w(maxW).h(18).px(4).gap(3).items_center().rounded(5).border_1().border_color(edge).overflow_hidden()
+    return h_flex().flex_none().max_w(maxW).tooltip(l.text).h(18).px(4).gap(3).items_center().rounded(5).border_1().border_color(edge).overflow_hidden()
       .when(current, (e) => e.bg(color)).when(l.kind === "head", (e) => e.bg(t.accent))
       .when(Boolean(glyph), (e) => e.child(svg(icon(glyph)).size(10).flex_none().text_color(fg)))
       .child(div().min_w(0).truncate().font_family(mono).text_size(11).when(current, (e) => e.font_semibold()).text_color(fg).child(l.text))
@@ -104,8 +104,10 @@ export class History {
 
   // Labels never take more than a third of the text: the first one shows, the rest count as +N.
   labelChips(commit, color, t, mono, textWidth) {
-    const all = this.labels.get(commit.hash), maxW = Math.max(56, Math.min(150, Math.round(textWidth * 0.36)));
+    const all = this.labels.get(commit.hash);
     if (!all.length) return [];
+    // Leave room for both the check and cloud around a short name like "main".
+    const maxW = Math.max(all[0].synced ? 64 : 56, Math.min(150, Math.round(textWidth * 0.36)));
     const out = [this.label(all[0], color, t, mono, maxW)];
     if (all.length > 1) out.push(div().flex_none().px(4).h(18).flex().items_center().rounded(5).bg(t.raised).text_size(10.5).text_color(t.muted)
       .tooltip(all.slice(1).map((l) => l.text).join(", ")).child(`+${all.length - 1}`));
@@ -115,14 +117,19 @@ export class History {
   row(i, t, colors, mono, geo, textWidth, selected) {
     const commit = this.commits[i], row = this.rows[i], color = colors[row.lane % colors.length];
     // Merge commits are muted, as Git Graph does.
-    const fg = commit.uncommitted ? t.muted : commit.parents.length > 1 ? t.dim : t.foreground;
+    const active = selected === commit.hash;
+    const fg = active ? t.foreground : commit.uncommitted || commit.parents.length > 1 ? t.muted : t.foreground;
+    const detail = commit.uncommitted ? commit.subject : `${commit.short} · ${commit.author} · ${commit.when} · ${commit.subject}`;
+    // On a dense graph, give a clipped subject the date's space instead.
+    const foldDate = textWidth < 150 && this.labels.get(commit.hash).length > 0;
     return h_flex().id(`h-${commit.hash}`).w_full().h(this.rowH()).flex_none().pr(8).gap(4).items_center().overflow_hidden().cursor_pointer()
-      .when(commit.head, (e) => e.bg(alpha(color, "14"))).when(selected === commit.hash, (e) => e.bg(t.selected)).hover((s) => s.bg(t.hover))
+      .role("list_item").aria_selected(active).accessibility_label(detail)
+      .when(commit.head, (e) => e.bg(alpha(color, "14"))).when(active, (e) => e.bg(t.selected)).hover((s) => s.bg(active ? t.selected : t.hover))
       .child(this.graphCell(row, commit, colors, t, geo))
       .child(h_flex().flex_1().min_w(0).h_full().gap(4).items_center().overflow_hidden()
-        .children(this.labelChips(commit, color, t, mono, textWidth))
-        .child(div().flex_1().min_w(0).truncate().text_color(fg).when(commit.head, (e) => e.font_semibold()).child(commit.subject)))
-      .child(div().w(DATE).flex_none().text_right().truncate().text_size(11).text_color(t.dim).child(commit.uncommitted ? "" : commit.when));
+        .children(this.labelChips(commit, color, t, mono, foldDate ? textWidth + DATE : textWidth))
+        .child(div().flex_1().min_w(0).truncate().tooltip(detail).text_color(fg).when(commit.head, (e) => e.font_semibold()).child(commit.subject)))
+      .when(!foldDate && !commit.uncommitted, (e) => e.child(div().w(DATE).flex_none().text_right().truncate().text_size(11).text_color(t.dim).child(commit.when)));
   }
 
   // The list. `onPick(commit, clicks)`, `onMenu(commit)` and `onMore()` are the panel's.

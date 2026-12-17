@@ -20,7 +20,7 @@
 // The folder listing is Herdr's `files` mod's (Apache-2.0).
 import { View, div, svg } from "gpui-kit";
 import { Input, InputState, h_flex, v_flex } from "gpui-base";
-import { exec, focused, openOverlay, panes, props, setShared, shared, spaces, terminals, theme, watchFolder } from "herdr";
+import { exec, focused, openOverlay, panes, props, setShared, shared, spaces, terminals, watchFolder } from "herdr";
 import { LAMP, ink } from "./card.js";
 import { ALL_FILES, ASK, CLOSED, LISTING, MOVE, NEW_FILE, NEW_FOLDER, OPEN, REPLACE, TRASH, joinPath, nameProblem, opensOutside, parentOf, STAMPS, ago, changedDirs, changedList, mergeChanges, parseAll, parseListing, parseNameStatus, parseStamps, parseStatus, parseWorktrees, perlProg, rankFiles, replacePlan, rgArgs, parseRgJson, splitPath, fileUrl, isHtmlFile } from "./lib.js";
 import { Viewer } from "./viewer.js";
@@ -32,6 +32,16 @@ import { DiffView } from "./changes/diff.js";
 import { openOutside } from "./preview.js";
 
 const ICON = (name) => `mods/office-files/${name}.svg`;
+const glyph = (name, color, size = 13) => svg(ICON(name)).size(size).flex_none().text_color(color);
+// One edge around each section, not one per file. Keep room for a name even in deep trees.
+const section = (id, c) => v_flex().id(id).min_w(0).flex_none().rounded(8).overflow_hidden().bg(c.sheet).border(1).border_color(c.edge);
+const indent = (depth) => 6 + Math.min(depth, 7) * 14;
+const field = (state, icon, c) => h_flex().h(28).flex_none().px(6).gap(6).items_center().rounded(6).bg(c.tag).border(1).border_color(c.edge)
+  .child(glyph(icon, c.muted))
+  .child(div().flex_1().min_w(0).child(Input.new(state).w_full().text_size(12).text_color(c.text)));
+const tool = (id, tip, c) => h_flex().id(id).size(24).flex_none().items_center().justify_center().rounded(6)
+  .role("button").accessibility_label(tip).tooltip(tip).cursor_pointer().hover((s) => s.bg(c.hover));
+const countTag = (n, c) => div().flex_none().px(5).rounded(4).bg(c.tag).text_size(10.5).text_color(c.muted).child(String(n));
 const FOLLOW = "office-files.follow";
 const STATUS = ["--no-optional-locks", "-c", "core.fsmonitor=false", "status", "--porcelain=v1", "-z", "--no-renames", "--untracked-files=all"];
 const MOST_STAMPED = 150;
@@ -131,10 +141,10 @@ export default class OfficeFiles extends View {
   // The folder in view, then its repo's top (worked out once per folder): the root.
   resolve(cx) {
     const p = place(this.follow);
-    if (!p.folder) return this.setRoot(null, cx);
+    if (!p.folder) { this.resolving = null; return this.setRoot(null, cx); }
     const key = JSON.stringify([p.on, p.folder]);
     const top = this.tops.get(key);
-    if (top) return this.setRoot(top, cx);
+    if (top) { this.resolving = null; return this.setRoot(top, cx); }
     if (this.resolving === key) return;
     this.resolving = key;
     cx.spawn(async (cx) => {
@@ -152,6 +162,9 @@ export default class OfficeFiles extends View {
     if (this.ctx) this.saved.set(this.ctx.key, this.folders);
     this.ctx = top ? { key, root: top.root, on: top.on, git: top.git, loading: false, again: false } : null;
     this.reset();
+    // Inputs can follow the user; matches and a pending confirmation belong to one checkout.
+    this.sResults = this.sConfirm = this.sNote = null;
+    this.naming = this.nameNote = this.opNote = null;
     this.folders = new Set(this.saved.get(key) ?? []);
     if (this.ctx) this.refresh(cx);
   }
@@ -289,7 +302,7 @@ export default class OfficeFiles extends View {
   // --- the right-click menu ---------------------------------------------------
 
   // A menu belongs to the root it opened on.
-  still(ctx) { return () => this.ctx === ctx; }
+  still(ctx) { return () => !this.resolving && this.ctx === ctx; }
 
   fileMenu(dir, path, cx) {
     const ctx = this.ctx;
@@ -352,7 +365,7 @@ export default class OfficeFiles extends View {
 
   finishNaming(cx) {
     const n = this.naming, ctx = this.ctx;
-    if (!n || !ctx || this.nameBusy) return;
+    if (!n || !ctx || this.resolving || this.nameBusy) return;
     const name = this.nameInput.value().trim();
     const problem = nameProblem(name);
     if (problem) { this.nameNote = problem; cx.notify(); return; }
@@ -400,12 +413,12 @@ export default class OfficeFiles extends View {
   nameRow(depth, c) {
     const n = this.naming;
     return v_flex().flex_none()
-      .child(h_flex().id("of-naming").h(26).flex_none().pl(6 + depth * 14).pr(8).gap(6).items_center().bg(c.pick)
+      .child(h_flex().id("of-naming").h(26).flex_none().pl(indent(depth)).pr(8).gap(6).items_center().bg(c.pick)
         .on_key_down((e, cx) => { if (e.key === "escape") { this.naming = null; this.nameNote = null; cx.stop_propagation(); cx.notify(); } })
         .child(div().w(11).flex_none())
-        .child(svg(ICON(n.kind === "folder" ? "folder" : "file")).size(13).flex_none().text_color(n.kind === "folder" ? LAMP : c.dim))
+        .child(glyph(n.kind === "folder" ? "folder" : "file", n.kind === "folder" ? LAMP : c.dim))
         .child(div().flex_1().min_w(0).child(Input.new(this.nameInput).w_full().text_size(12))))
-      .when(Boolean(this.nameNote), (el) => el.child(div().pl(31 + depth * 14).pb(3).text_size(10.5).text_color(c.red).child(this.nameNote)));
+      .when(Boolean(this.nameNote), (el) => el.child(div().pl(25 + indent(depth)).pb(3).text_size(10.5).text_color(c.red).child(this.nameNote)));
   }
 
   setFollow(follow, cx) {
@@ -433,15 +446,15 @@ export default class OfficeFiles extends View {
         if (e.dir && open) this.treeRows(path, depth + 1, out, c);
         continue;
       }
-      out.push(h_flex().id(`of-${path}`).h(24).flex_none().pl(6 + depth * 14).pr(8).gap(6).items_center()
+      out.push(h_flex().id(`of-${path}`).h(24).flex_none().pl(indent(depth)).pr(8).gap(6).items_center()
         .cursor_pointer().hover((s) => s.bg(c.hover)).text_size(12)
-        .text_color(mark ? c.text : e.dir ? c.text : c.muted)
+        .text_color(mark || e.dir ? c.text : c.muted).tooltip(path)
         .on_click((_e, cx) => (e.dir ? this.toggle(path, cx) : this.open(this.ctx.root, path)))
         .on_mouse_down("right", (_ev, cx) => { cx.stop_propagation(); if (e.dir) this.folderMenu(path, cx); else this.fileMenu(this.ctx.root, path, cx); })
-        .child(e.dir ? svg(ICON(open ? "chevron-down" : "chevron-right")).size(11).flex_none().text_color(c.dim) : div().w(11).flex_none())
-        .child(svg(ICON(e.dir ? "folder" : "file")).size(13).flex_none().text_color(e.dir ? LAMP : c.dim))
+        .child(e.dir ? glyph(open ? "chevron-down" : "chevron-right", c.dim, 11) : div().w(11).flex_none())
+        .child(glyph(e.dir ? "folder" : "file", e.dir ? LAMP : c.dim))
         .child(div().flex_1().min_w(0).truncate().child(e.name))
-        .when(e.dir && this.dirs.has(path), (el) => el.child(div().size(5).flex_none().bg(LAMP)))
+        .when(e.dir && this.dirs.has(path), (el) => el.child(div().size(5).rounded(3).flex_none().bg(LAMP)))
         .when(Boolean(mark), (el) => el.child(this.markText(mark, c))));
       if (e.dir && open) this.treeRows(path, depth + 1, out, c);
     }
@@ -455,24 +468,24 @@ export default class OfficeFiles extends View {
       .tooltip(`${f.path}\nClick: open it · right-click: more`)
       .on_click(() => this.open(dir, f.path))
       .on_mouse_down("right", (_ev, cx) => { cx.stop_propagation(); this.fileMenu(dir, f.path, cx); })
-      .child(this.markText(f.mark, c))
-      .child(div().flex_none().max_w(170).truncate().text_color(f.mark === "D" ? c.dim : c.text).child(name))
+      .child(f.mark ? this.markText(f.mark, c) : glyph("file", c.dim))
+      .child(div().min_w(0).max_w(170).truncate().text_color(f.mark === "D" ? c.dim : c.text).child(name))
       .child(div().flex_1().min_w(0).truncate().text_size(10.5).text_color(c.dim).child(folder))
-      .child(div().flex_none().text_size(10.5).text_color(c.dim).child(ago(f.at, this.now)));
+      .when(Boolean(f.at), (el) => el.child(div().flex_none().text_size(10.5).text_color(c.dim).child(ago(f.at, this.now))));
   }
 
   changes(c) {
     const groups = this.groups.filter((g) => g.total > 0);
     if (!groups.length) return [];
-    const rows = [this.heading("CHANGED BY AGENTS", c, `${groups.reduce((n, g) => n + g.total, 0)}`)];
+    const rows = [this.heading("CHANGED BY AGENTS", "changes/icons/diff", c, groups.reduce((n, g) => n + g.total, 0))];
     for (const g of groups) {
       const whole = this.more.has(g.id);
-      rows.push(h_flex().h(22).flex_none().px(8).gap(6).items_center().text_size(11).text_color(c.muted)
-        .child(svg(ICON("git-branch")).size(11).flex_none().text_color(g.id === "root" ? c.dim : LAMP))
-        .child(div().min_w(0).truncate().font_semibold().child(g.label))
-        .when(Boolean(g.who), (el) => el.child(div().flex_none().text_color(c.dim).child(`· ${g.who}`)))
-        .child(div().flex_1())
-        .child(div().flex_none().text_color(c.dim).child(String(g.total))));
+      rows.push(h_flex().h(24).flex_none().px(8).gap(6).items_center().text_size(11).text_color(c.muted)
+        .tooltip(g.who ? `${g.label} · ${g.who}` : g.label)
+        .child(glyph("git-branch", g.id === "root" ? c.dim : LAMP, 12))
+        .child(div().flex_1().min_w(0).truncate().font_semibold().child(g.label))
+        .when(Boolean(g.who), (el) => el.child(div().min_w(0).max_w(96).truncate().text_color(c.dim).child(g.who)))
+        .child(countTag(g.total, c)));
       for (const f of g.files.slice(0, whole ? g.files.length : MOST_SHOWN)) rows.push(this.fileRow(`ch-${g.id}-${f.path}`, g.dir, f, c));
       if (g.files.length > MOST_SHOWN || g.total > g.files.length) {
         rows.push(div().id(`ch-${g.id}-more`).h(20).flex_none().pl(28).flex().items_center().text_size(10.5).text_color(c.dim)
@@ -481,14 +494,14 @@ export default class OfficeFiles extends View {
           .child(whole ? "Show fewer" : `+${g.total - MOST_SHOWN} more`));
       }
     }
-    return rows;
+    return [section("of-recent", c).children(rows)];
   }
 
-  heading(text, c, count = "") {
-    return h_flex().h(24).flex_none().px(8).mt(4).gap(6).items_center().border_b(1).border_color(c.rule)
-      .child(div().w(7).h(4).flex_none().bg(LAMP))
-      .child(div().flex_1().text_size(9.5).font_bold().text_color(c.dim).child(text))
-      .when(Boolean(count), (el) => el.child(div().text_size(10).text_color(c.dim).child(count)));
+  heading(text, icon, c, count) {
+    return h_flex().h(28).flex_none().px(8).gap(6).items_center().bg(c.tab).border_b(1).border_color(c.rule)
+      .child(glyph(icon, LAMP))
+      .child(div().flex_1().min_w(0).truncate().text_size(10).font_bold().text_color(c.muted).child(text))
+      .when(count != null, (el) => el.child(countTag(count, c)));
   }
 
   results(c) {
@@ -496,7 +509,7 @@ export default class OfficeFiles extends View {
     if (!this.all) return [div().p(10).text_size(11.5).text_color(c.dim).child(this.loadingAll ? "Listing files…" : "")];
     const hits = rankFiles(this.all, q, 200);
     if (!hits.length) return [div().p(10).text_size(11.5).text_color(c.dim).child(`No file matches “${q}”`)];
-    return [this.heading("FOUND", c, hits.length >= 200 ? "200+" : String(hits.length)),
+    return [this.heading("FOUND", "search", c, hits.length >= 200 ? "200+" : hits.length),
       ...hits.map((p) => this.fileRow(`fd-${p}`, this.ctx.root, { path: p, mark: this.marks[p], at: 0 }, c))];
   }
 
@@ -516,7 +529,7 @@ export default class OfficeFiles extends View {
   runSearch(cx) {
     const ctx = this.ctx;
     const q = this.sQuery.trim();
-    if (!ctx || !q || this.sBusy) return;
+    if (!ctx || this.resolving || !q || this.sBusy) return;
     this.sBusy = true;
     this.sConfirm = null;
     this.sNote = null;
@@ -525,6 +538,7 @@ export default class OfficeFiles extends View {
     cx.spawn(async (cx) => {
       const r = await exec("rg", rgArgs({ query: q, ...opts }), { cwd: ctx.root, on: ctx.on, timeout: 60000 }).catch(() => null);
       this.sBusy = false;
+      if (this.ctx !== ctx) return cx.notify();
       if (!r) { this.sResults = null; this.sNote = "Search failed to run."; }
       else if (r.code === 127 || /not found|no such file/i.test(r.stderr ?? "")) { this.sResults = null; this.sNote = "ripgrep (rg) is not installed where this repo lives."; }
       else if (r.code !== 0 && r.code !== 1) { this.sResults = null; this.sNote = firstLine(r.stderr) || `rg stopped (code ${r.code}).`; }
@@ -576,9 +590,9 @@ export default class OfficeFiles extends View {
       const clean = new Set((now?.files ?? []).map((f) => f.path));
       const files = armed.files.filter((f) => clean.has(f.path));
       const skipped = armed.skipped.length + armed.files.length - files.length;
-      const places = files.reduce((n, f) => n + f.count, 0);
       if (!files.length) {
         this.sBusy = false;
+        if (this.ctx !== ctx) return cx.notify();
         this.sNote = now ? "Nothing replaced: every planned file has changes now." : "Cannot read git status: nothing replaced.";
         cx.notify();
         return;
@@ -587,8 +601,9 @@ export default class OfficeFiles extends View {
       const args = ["-c", REPLACE, "office-search", query, armed.repl, perlProg(opts), ...files.map((f) => f.path)];
       const r = await exec("sh", args, { cwd: ctx.root, on: ctx.on, timeout: 60000 }).catch(() => null);
       this.sBusy = false;
+      if (this.ctx !== ctx) return cx.notify();
       if (r?.code === 0) {
-        this.sNote = `Replaced ${places} line${places === 1 ? "" : "s"} in ${files.length} file${files.length === 1 ? "" : "s"} — see Changes to review or undo.${skipped ? ` Skipped ${skipped} file${skipped === 1 ? "" : "s"} git does not call clean.` : ""}`;
+        this.sNote = `Replaced matches in ${files.length} file${files.length === 1 ? "" : "s"} — see Changes to review or undo.${skipped ? ` Skipped ${skipped} file${skipped === 1 ? "" : "s"} git does not call clean.` : ""}`;
         this.sResults = null;
         this.refresh(cx);
         this.panel?.refresh?.(cx);
@@ -599,108 +614,132 @@ export default class OfficeFiles extends View {
     });
   }
 
-  renderSearch(cx) {
-    this.resolve(cx);
-    const t = theme();
-    const c = ink();
-    const ctx = this.ctx;
-    const res = this.sResults;
+  searchTools(ctx, c) {
     const chip = (id, label, key, tip) => {
       const on = this.sOpts[key];
-      return div().id(`search-${id}`).h(20).px(7).flex_none().flex().items_center().rounded(2).cursor_pointer()
-        .text_size(10.5).font_bold().text_color(on ? t.foreground : c.dim).bg(on ? c.pick : "#00000000")
-        .border_1().border_color(on ? c.edge : "#00000000").tooltip(tip)
+      return h_flex().id(`search-${id}`).h(22).px(6).flex_none().items_center().rounded(6).cursor_pointer()
+        .role("button").accessibility_label(`${tip}: ${on ? "on" : "off"}`).tooltip(tip)
+        .text_size(10.5).font_semibold().text_color(on ? c.text : c.muted).bg(on ? c.pick : c.sheet)
+        .border(1).border_color(on ? LAMP : c.edge).hover((s) => s.text_color(c.text))
         .on_click((_e, cx) => { this.sOpts = { ...this.sOpts, [key]: !on }; cx.notify(); }).child(label);
     };
-    const body = [];
-    if (!ctx) body.push(div().p(10).text_size(11.5).text_color(c.dim).child(this.resolving ? "Finding the folder…" : "No folder"));
-    else if (this.sConfirm) {
-      const plan = this.sConfirm;
-      const places = plan.files.reduce((n, f) => n + f.count, 0);
-      body.push(this.heading("REPLACE — CHECK FIRST", c, `${places} in ${plan.files.length} file${plan.files.length === 1 ? "" : "s"}`));
-      for (const f of plan.files) body.push(div().h(20).flex_none().px(10).flex().items_center().gap(6)
-        .child(div().flex_1().min_w(0).truncate().text_size(11.5).text_color(c.text).child(f.path))
-        .child(div().flex_none().text_size(10.5).text_color(c.dim).child(String(f.count))));
-      for (const f of plan.skipped) body.push(div().h(20).flex_none().px(10).flex().items_center().gap(6)
-        .child(div().flex_1().min_w(0).truncate().text_size(11.5).text_color(c.dim).child(`${f.path} — not clean in git (changed, untracked or ignored), skipped`))
-        .child(div().flex_none().text_size(10.5).text_color(c.dim).child(String(f.count))));
-      body.push(h_flex().px(10).py(8).gap(6)
-        .child(div().id("search-confirm").h(24).px(10).flex().items_center().rounded(3).cursor_pointer().bg(c.red).text_size(11.5).font_bold().text_color("#fff0e6")
-          .on_click((_e, cx) => this.doReplace(cx)).child(plan.files.length ? `Replace in ${places} line${places === 1 ? "" : "s"}` : "Nothing to replace"))
-        .child(div().id("search-cancel").h(24).px(10).flex().items_center().rounded(3).cursor_pointer().text_size(11.5).text_color(c.dim)
-          .hover((s) => s.text_color(c.text)).on_click((_e, cx) => { this.sConfirm = null; cx.notify(); }).child("Cancel")));
-    } else if (this.sBusy) body.push(div().p(10).text_size(11.5).text_color(c.dim).child(res ? "Checking git status…" : "Searching…"));
-    else if (res) {
-      body.push(this.heading("FOUND", c, res.capped ? `${res.total} (showing first 500)` : String(res.total)));
-      if (!res.total) body.push(div().p(10).text_size(11.5).text_color(c.dim).child(`No matches for “${res.query}”`));
-      for (const g of res.groups) {
-        body.push(div().h(22).flex_none().px(10).mt(4).flex().items_center().gap(6).border_b(1).border_color(c.rule)
-          .child(div().flex_1().min_w(0).truncate().text_size(11).font_bold().text_color(c.text).child(g.path))
-          .child(div().flex_none().text_size(10).text_color(c.dim).child(String(g.hits.length))));
-        for (const h of g.hits) body.push(div().id(`hit-${g.path}-${h.line}`).h(20).flex_none().pl(10).pr(8).flex().items_center().gap(8).cursor_pointer()
-          .hover((s) => s.bg(c.hover)).tooltip(`${g.path}:${h.line} — open`)
-          .on_click((_e, cx) => this.open(ctx.root, g.path, ctx.on))
-          .child(div().w(34).flex_none().text_size(10).text_color(c.dim).child(String(h.line)))
-          .child(div().flex_1().min_w(0).truncate().text_size(11.5).text_color(c.text).child(h.text.trim())));
-      }
-    } else body.push(div().p(10).text_size(11.5).text_color(c.dim).child("Search runs ripgrep over the whole repo. Replace only touches files git calls clean, and asks first."));
-    return v_flex().id("office-search").size_full().min_h(0).overflow_hidden().bg(props()?.aurora === true ? "#00000000" : c.sheet).text_color(c.text)
-      .child(h_flex().h(32).flex_none().px(8).gap(6).items_center().border_b(1).border_color(c.edge)
-        .child(svg(ICON("search")).size(12).flex_none().text_color(c.dim))
-        .child(div().flex_1().min_w(0).child(Input.new(this.sInput).w_full().text_size(12).text_color(t.foreground)))
-        .child(div().id("search-go").h(22).px(9).flex_none().flex().items_center().rounded(3).cursor_pointer().bg(c.pick)
-          .text_size(11).font_bold().text_color(t.foreground).on_click((_e, cx) => this.runSearch(cx)).child("Search")))
-      .child(h_flex().h(28).flex_none().px(8).gap(4).items_center().border_b(1).border_color(c.edge)
+    const action = (id, label, enabled, run) => h_flex().id(id).w(66).h(22).flex_none().items_center().justify_center().rounded(6)
+      .role("button").accessibility_label(label).disabled(!enabled).text_size(11).font_semibold().text_color(enabled ? c.text : c.dim)
+      .when(enabled, (el) => el.bg(c.pick).cursor_pointer().hover((s) => s.bg(c.hover)).on_click(run)).child(label);
+    return section("search-tools", c).p(6).gap(5)
+      .child(field(this.sInput, "search", c)
+        .child(action("search-go", "Search", Boolean(ctx && this.sQuery.trim() && !this.sBusy), (_e, cx) => this.runSearch(cx))))
+      .child(h_flex().gap(4).items_center()
         .child(chip("regex", ".*", "regex", "Treat the query as a regular expression"))
         .child(chip("word", "Word", "word", "Whole words only"))
         .child(chip("case", "Aa", "ci", "Ignore case"))
         .child(chip("ignored", "Ignored", "ignored", "Also search files .gitignore leaves out"))
-        .child(div().flex_1())
-        .child(div().flex_none().text_size(10).text_color(c.dim).child(ctx ? (splitPath(ctx.root).name || ctx.root) : "")))
-      .child(h_flex().h(32).flex_none().px(8).gap(6).items_center().border_b(1).border_color(c.edge)
-        .child(div().flex_1().min_w(0).child(Input.new(this.rInput).w_full().text_size(12).text_color(t.foreground)))
-        .child(div().id("search-replace").h(22).px(9).flex_none().flex().items_center().rounded(3)
-          .when(Boolean(res?.total && this.sRepl), (el) => el.cursor_pointer().bg(c.pick).on_click((_e, cx) => this.armReplace(cx)))
-          .text_size(11).font_bold().text_color(res?.total && this.sRepl ? t.foreground : c.dim).child("Replace…")))
-      .child(v_flex().id("search-body").flex_1().min_h(0).py(2).overflow_y_scrollbar()
-        .children(body)
+        .child(div().flex_1().min_w(0).truncate().text_size(10.5).text_color(c.muted).tooltip(ctx?.root ?? "").child(ctx ? splitPath(ctx.root).name || ctx.root : "")))
+      .child(field(this.rInput, "square-pen", c)
+        .child(action("search-replace", "Replace…", Boolean(ctx && this.sResults?.total && this.sRepl && !this.sBusy), (_e, cx) => this.armReplace(cx))));
+  }
+
+  // Show the exact saved values instead of editable controls until Confirm or Cancel.
+  reviewReplace(plan, c) {
+    const { regex, word, ci } = plan.res.opts;
+    const mode = [regex ? "Regex" : "Literal", word && "Whole words", ci && "Ignore case"].filter(Boolean).join(" · ");
+    const confirm = plan.files.length ? `Replace in ${plan.files.length} file${plan.files.length === 1 ? "" : "s"}` : "Nothing to replace";
+    const row = (label, value) => h_flex().h(23).px(8).gap(6).items_center().tooltip(value)
+      .child(div().w(39).flex_none().text_size(10).text_color(c.muted).child(label))
+      .child(div().flex_1().min_w(0).truncate().text_size(11.5).child(value));
+    const pathRow = (f, skipped) => h_flex().h(22).flex_none().px(8).gap(6).items_center().tooltip(f.path)
+      .child(glyph("file", c.dim, 12))
+      .child(div().flex_1().min_w(0).truncate().text_size(11.5).text_color(skipped ? c.dim : c.text).child(f.path))
+      .child(countTag(f.count, c));
+    return section("search-plan", c)
+      .child(this.heading("CHECK REPLACE", "square-pen", c))
+      .child(row("Folder", this.ctx.root))
+      .child(row("Mode", mode))
+      .child(row("Find", plan.res.query))
+      .child(row("With", plan.repl))
+      .when(plan.files.length > 0, (el) => el.child(div().p(8).text_size(11).text_color(c.muted)
+        .child("Replace all matches in the listed clean files. Preview counts may be capped.")))
+      .children(plan.files.map((f) => pathRow(f, false)))
+      .when(plan.skipped.length > 0, (el) => el
+        .child(div().p(8).text_size(11).text_color(c.muted).child("Skipped: changed, untracked or ignored in Git"))
+        .children(plan.skipped.map((f) => pathRow(f, true))))
+      .child(h_flex().p(8).gap(6).flex_none()
+        .child(h_flex().id("search-confirm").h(26).px(8).items_center().rounded(6).text_size(11.5).font_bold()
+          .role("button").accessibility_label(confirm).disabled(!plan.files.length).text_color(plan.files.length ? "#fff0e6" : c.dim)
+          .when(plan.files.length > 0, (el) => el.cursor_pointer().bg(c.red)
+            .on_click((_e, cx) => { if (this.sConfirm === plan && !this.resolving) this.doReplace(cx); }))
+          .child(confirm))
+        .child(h_flex().id("search-cancel").h(26).px(8).items_center().rounded(6).cursor_pointer().text_size(11.5).text_color(c.muted)
+          .role("button").accessibility_label("Cancel replacement").hover((s) => s.bg(c.hover))
+          .on_click((_e, cx) => { if (this.sConfirm === plan) { this.sConfirm = null; cx.notify(); } }).child("Cancel")));
+  }
+
+  renderSearch(cx) {
+    this.resolve(cx);
+    const c = ink();
+    const ctx = this.resolving ? null : this.ctx;
+    const res = this.sResults;
+    const plan = ctx && this.sConfirm;
+    const body = [];
+    if (!ctx) body.push(div().p(10).text_size(11.5).text_color(c.dim).child(this.resolving ? "Finding the folder…" : "No folder"));
+    else if (plan) body.push(this.reviewReplace(plan, c));
+    else if (this.sBusy) body.push(div().p(10).text_size(11.5).text_color(c.dim).child(res ? "Checking git status…" : "Searching…"));
+    else if (res) {
+      body.push(this.heading("FOUND", "search", c, res.capped ? `${res.total} (first 500)` : res.total));
+      if (!res.total) body.push(div().p(10).text_size(11.5).text_color(c.dim).child(`No matches for “${res.query}”`));
+      for (const g of res.groups) {
+        body.push(h_flex().h(25).flex_none().px(8).gap(6).items_center().border_b(1).border_color(c.rule).tooltip(g.path)
+          .child(glyph("file-text", c.muted))
+          .child(div().flex_1().min_w(0).truncate().text_size(11.5).font_semibold().child(g.path))
+          .child(countTag(g.hits.length, c)));
+        for (const h of g.hits) body.push(h_flex().id(`hit-${g.path}-${h.line}`).h(22).flex_none().px(8).gap(6).items_center().cursor_pointer()
+          .hover((s) => s.bg(c.hover)).tooltip(`${g.path}:${h.line} — open`)
+          .on_click(() => { if (this.ctx === ctx && !this.resolving) this.open(ctx.root, g.path, ctx.on); })
+          .child(div().w(34).flex_none().text_size(10.5).text_color(c.dim).child(String(h.line)))
+          .child(div().flex_1().min_w(0).truncate().text_size(11.5).child(h.text.trim())));
+      }
+    } else body.push(div().p(10).text_size(11.5).text_color(c.muted).child("Search the whole repo. Review replacements first. Files with Git changes are skipped."));
+    return v_flex().id("office-search").size_full().min_h(0).p(6).gap(6).overflow_hidden().bg(props()?.aurora === true ? "#00000000" : c.tag).text_color(c.text)
+      .when(!plan, (el) => el.child(this.searchTools(ctx, c)))
+      .child(v_flex().id("search-body").flex_1().min_h(0).overflow_y_scrollbar()
+        .child(plan ? body[0] : section("search-results", c).children(body))
         .when(Boolean(this.sNote), (el) => el.child(div().p(10).text_size(11.5).text_color(c.red).cursor_pointer().tooltip("Click to dismiss")
           .on_click((_e, cx) => { this.sNote = null; cx.notify(); }).child(this.sNote))));
   }
 
   renderFiles(cx) {
     this.resolve(cx);
-    const t = theme();
     const c = ink();
-    const ctx = this.ctx;
+    const ctx = this.resolving ? null : this.ctx;
     const pinned = this.follow === "space";
+    const pinTip = pinned ? "Pinned to the space's folder · click to follow the focused pane" : "Following the focused pane · click to pin to the space's folder";
     const name = ctx ? splitPath(ctx.root).name || ctx.root : "";
     const body = !ctx ? [div().p(10).text_size(12).text_color(c.dim).child(this.resolving ? "Finding the folder…" : "No folder")]
-      : this.query.trim() ? this.results(c)
-      : [...this.changes(c),
-        div().id("of-all").flex_none().tooltip("Right-click: a new file or folder here")
-          .on_mouse_down("right", (_ev, cx) => { cx.stop_propagation(); this.folderMenu("", cx); })
-          .child(this.heading("ALL FILES", c)),
-        ...this.treeRows("", 0, [], c)];
-    // Under the panel's own tabs: the repo's name and the pin, no second title.
-    return v_flex().id("office-files").size_full().min_h(0).overflow_hidden().bg(props()?.aurora === true ? "#00000000" : c.sheet).text_color(c.text)
-      .child(h_flex().h(32).flex_none().px(10).gap(8).items_center().border_b(1).border_color(c.edge)
-        .child(svg(ICON("folder")).size(13).flex_none().text_color(LAMP))
-        .child(div().flex_1().min_w(0).truncate().text_size(12).text_color(c.text).tooltip(ctx?.root ?? "").child(name))
-        .child(div().id("of-pin").size(22).flex().flex_none().items_center().justify_center().cursor_pointer()
-          .hover((s) => s.bg(c.hover)).bg(pinned ? "#00000000" : c.pick)
-          .tooltip(pinned ? "Pinned to the space's folder · click to follow the focused pane" : "Following the focused pane · click to pin to the space's folder")
-          .on_click((_e, cx) => this.setFollow(pinned ? "pane" : "space", cx))
-          .child(svg(ICON(pinned ? "pin" : "pin-off")).size(13).text_color(pinned ? LAMP : c.dim))))
-      .child(h_flex().h(32).flex_none().px(8).gap(6).items_center().border_b(1).border_color(c.edge)
-        .child(svg(ICON("search")).size(12).flex_none().text_color(c.dim))
-        .child(div().flex_1().min_w(0).child(Input.new(this.filter).w_full().text_size(12).text_color(t.foreground))))
-      .child(v_flex().id("of-body").flex_1().min_h(0).py(2).overflow_y_scrollbar()
+      : this.query.trim() ? [section("of-results", c).children(this.results(c))]
+      : [...this.changes(c), section("of-tree", c)
+        .child(this.heading("ALL FILES", "changes/icons/list-tree", c).id("of-all").tooltip("Right-click: a new file or folder here")
+          .on_mouse_down("right", (_ev, cx) => { cx.stop_propagation(); this.folderMenu("", cx); }))
+        .children(this.treeRows("", 0, [], c))
+        .when(!this.error && !this.entries.get("")?.length, (el) => el.child(div().p(10).text_size(11.5).text_color(c.dim)
+          .child(ctx.loading ? "Loading files…" : "No files")))];
+    return v_flex().id("office-files").size_full().min_h(0).p(6).gap(6).overflow_hidden().bg(props()?.aurora === true ? "#00000000" : c.tag).text_color(c.text)
+      .child(section("of-tools", c).p(6).gap(4)
+        .child(h_flex().h(24).gap(5).items_center()
+          .child(glyph("folder", LAMP, 14))
+          .child(div().flex_1().min_w(0).truncate().text_size(12).font_semibold().tooltip(ctx?.root ?? "").child(name))
+          .when(Boolean(ctx), (el) => el.child(tool("of-add", "New file or folder in the root", c)
+            .on_click((_e, cx) => this.folderMenu("", cx)).child(glyph("changes/icons/plus", c.muted, 15))))
+          .child(tool("of-pin", pinTip, c).when(pinned, (el) => el.bg(c.pick))
+            .on_click((_e, cx) => this.setFollow(pinned ? "pane" : "space", cx))
+            .child(glyph(pinned ? "pin" : "pin-off", pinned ? LAMP : c.muted))))
+        .child(field(this.filter, "search", c)
+          .when(Boolean(this.query), (el) => el.child(tool("of-clear", "Clear file filter", c)
+            .on_click((_e, cx) => { this.query = ""; this.filter.set_value(""); this.filter.focus(); cx.notify(); })
+            .child(glyph("x", c.muted))))))
+      .child(v_flex().id("of-body").flex_1().min_h(0).gap(6).overflow_y_scrollbar()
         .children(body)
         .when(Boolean(this.error), (el) => el.child(div().p(10).text_size(11.5).text_color(c.red).child(this.error)))
         .when(Boolean(this.opNote), (el) => el.child(div().id("of-op-note").p(10).text_size(11.5).text_color(c.red).cursor_pointer().tooltip("Click to dismiss")
-          .on_click((_e, cx) => { this.opNote = null; cx.notify(); }).child(this.opNote.text)))
-        .when(Boolean(ctx) && !this.query.trim() && !this.error && !this.entries.get("")?.length, (el) => el.child(div().p(10).text_size(11.5).text_color(c.dim)
-          .child(ctx?.loading ? "Loading files…" : "No files"))));
+          .on_click((_e, cx) => { this.opNote = null; cx.notify(); }).child(this.opNote.text))));
   }
 }

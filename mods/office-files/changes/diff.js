@@ -21,12 +21,14 @@
 // as the file window saves (editing.js); Done goes back to the diff.
 import { div, image, svg } from "gpui-kit";
 import { Editor, v_flex, h_flex, Scrollbar, v_virtual_list } from "gpui-base";
-import { exec, readTextFile, watchFolder, theme, settings, props, shared, setShared, spaces, panes, run } from "herdr";
+import { exec, readTextFile, watchFolder, settings, props, shared, setShared, spaces, panes, run } from "herdr";
 import * as G from "./git.js";
 import { icon } from "./menu.js";
 import { ASK, isImage, opensOutside } from "../lib.js";
 import { cachedImage, openOutside } from "../preview.js";
 import { codeEditor, keepTheirs, saveDoc, takeDisk } from "../editing.js";
+import { ink } from "../card.js";
+import { actions, button, detailCard, notice } from "../detail.js";
 import { fileTabSource } from "../file-tab.js";
 import { alpha, palette } from "./office.js";
 
@@ -271,82 +273,77 @@ export class DiffView {
     });
   }
 
-  editHeader(t) {
+  editTools(c) {
     const doc = this.doc;
-    return h_flex().h(38).px(12).gap(8).items_center()
-      .child(svg(icon("file")).size(14).flex_none().text_color(t.muted))
-      .child(div().flex_1().min_w(0).truncate().font_semibold().child(`Editing ${this.item.path}`))
-      .when(doc.dirty, (e) => e.child(div().size(6).flex_none().rounded(3).bg(t.accent)))
-      .child(this.textButton("save", doc.saving ? "Saving…" : "Save", "Save (Ctrl+S)", t, (cx) => this.save(cx), { on: doc.dirty, enabled: doc.dirty && !doc.saving }))
-      .when(doc.dirty, (e) => e.child(this.textButton("discard", "Discard", "Drop your edits and go back to the diff", t, (cx) => this.leaveEdit(cx))))
-      .child(this.textButton("done", "Done", doc.dirty ? "Save or discard your edits first" : "Back to the diff", t, (cx) => this.leaveEdit(cx), { enabled: !doc.dirty }));
+    return actions()
+      .child(button(c, "gc-diff-save", doc.saving ? "Saving…" : "Save", "Save (Ctrl+S)", (cx) => this.save(cx), { on: doc.dirty, enabled: doc.dirty && !doc.saving }))
+      .when(doc.dirty, (e) => e.child(button(c, "gc-diff-discard", "Discard", "Drop your edits and go back to the diff", (cx) => this.leaveEdit(cx), { tone: c.red })))
+      .child(button(c, "gc-diff-done", "Done", doc.dirty ? "Save or discard your edits first" : "Back to the diff", (cx) => this.leaveEdit(cx), { enabled: !doc.dirty }));
   }
 
-  editBanner(t) {
+  editBanner(c, t) {
     const doc = this.doc;
-    const bar = (id) => h_flex().id(`gc-diff-${id}`).h(30).px(12).gap(8).flex_none().items_center().border_b(1).border_color(t.border).text_size(11.5);
-    if (doc.stale !== null) return bar("stale").bg(alpha(t.accent, "33"))
-      .child(div().flex_1().min_w(0).truncate().child("The file changed on disk while you edited it (an agent?)"))
-      .child(this.textButton("theirs", "Keep theirs", "Drop your edits and take the file as it is now", t, (cx) => { keepTheirs(doc); cx.notify(); }))
-      .child(this.textButton("mine", "Keep mine", "Save your text over theirs", t, (cx) => this.save(cx, true)));
-    if (doc.gone) return bar("gone").text_color(t.dim).child(doc.dirty ? "The file was removed: Save puts it back" : "The file was removed");
+    if (doc.stale !== null) return notice(c, "gc-diff-stale", "File changed on disk", alpha(t.accent, "22"), actions()
+      .child(button(c, "gc-diff-theirs", "Keep theirs", "Drop your edits and take the file as it is now", (cx) => { keepTheirs(doc); cx.notify(); }))
+      .child(button(c, "gc-diff-mine", "Keep mine", "Save your text over theirs", (cx) => this.save(cx, true), { tone: c.red })));
+    const bar = (id) => h_flex().id(`gc-diff-${id}`).min_h(30).px(12).flex_none().items_center().border_b(1).border_color(t.border).text_color(t.dim).text_size(11.5);
+    if (doc.gone) return bar("gone").child(doc.dirty ? "The file was removed: Save puts it back" : "The file was removed");
     const e = this.entry();
-    if (e && `${e.at}` !== this.seen) return bar("held").text_color(t.dim)
+    if (e && `${e.at}` !== this.seen) return bar("held")
       .child(`${itemName(e.item)} was picked: save or discard to see it`);
     return null;
   }
 
   // --- drawing ----------------------------------------------------------------
 
-  textButton(id, label, tip, t, onClick, { on = false, enabled = true } = {}) {
-    return h_flex().id(`gc-diff-${id}`).h(24).px(8).flex_none().items_center().rounded(2).text_size(11.5).tooltip(tip)
-      .text_color(!enabled ? t.dim : on ? t.accent : t.muted).when(on, (e) => e.bg(t.selected))
-      .when(enabled, (e) => e.cursor_pointer().hover((s) => s.bg(on ? t.selected : t.hover).text_color(t.foreground)))
-      .on_click((_e, cx) => { if (enabled) onClick(cx); })
-      .child(label);
-  }
-
   toggle(t, layout) {
-    const cell = (id, name, tip, on) => h_flex().id(`gc-diff-${id}`).size(22).items_center().justify_center().rounded(2).cursor_pointer().tooltip(tip)
+    const cell = (id, name, tip, on) => h_flex().id(`gc-diff-${id}`).size(24).items_center().justify_center().rounded(5)
+      .role("button").accessibility_label(tip).aria_selected(on).cursor_pointer().tooltip(tip)
       .text_color(on ? t.accent : t.muted).when(on, (e) => e.bg(t.selected)).hover((s) => s.bg(on ? t.selected : t.hover))
       .on_click((_e, cx) => { setLayout(id); cx.notify(); })
       .child(svg(icon(name)).size(13));
-    return h_flex().p(2).gap(2).flex_none().rounded(3).border_1().border_color(t.border)
-      .child(cell("unified", "rows", "One column", layout === "unified"))
-      .child(cell("split", "columns", "Two columns: before | after", layout === "split"));
+    return h_flex().p(1).gap(2).flex_none().rounded(6).border_1().border_color(t.border).bg(t.background)
+      .child(cell("unified", "rows", "Unified diff · One column", layout === "unified"))
+      .child(cell("split", "columns", "Split diff · Before and after", layout === "split"));
   }
 
-  header(t, layout) {
-    const { added: add, deleted: del } = this;
-    const what = this.item.area === "commit" ? `Commit ${this.item.short} · ${this.item.author} · ${this.item.when}`
-      : this.item.area === "stash" ? `Stash ${this.item.ref}` : "Working tree and index against HEAD";
-    return v_flex().flex_none().border_b(1).border_color(t.border)
-      .when(Boolean(this.doc), (e) => e.child(this.editHeader(t)))
-      .when(!this.doc, (e) => e.child(h_flex().h(38).px(12).gap(8).items_center()
-        .child(svg(icon(this.item.area === "commit" ? "commit" : this.item.area === "stash" ? "stash" : "file")).size(14).flex_none().text_color(t.muted))
-        .child(div().flex_1().min_w(0).truncate().font_semibold().child(this.item.area === "commit" ? this.item.subject : itemTitle(this.item)))
-        .when(add > 0, (e) => e.child(div().text_size(11.5).text_color(t.ansi2).child(`+${add}`)))
-        .when(del > 0, (e) => e.child(div().text_size(11.5).text_color(t.ansi1).child(`−${del}`)))
-        .when(this.pictured(this.item), (e) => e.child(this.textButton("pic", this.asDiff ? "Picture" : "Diff",
-          this.asDiff ? "Show the picture" : "Show the diff", t, (cx) => { this.asDiff = !this.asDiff; cx.notify(); })))
-        .when(this.editable(), (e) => e.child(this.textButton("edit", "Edit",
-          this.on ? "Files on another machine are read-only here" : "Edit the file right here (or double-click a line)", t,
-          (cx) => this.startEdit(cx, this.firstChange()),
-          { enabled: !this.on && !this.opening })))
-        .when(this.item.area === "file" && this.item.status !== "D", (e) => e
-          .child(this.textButton("open", "Open", "Open it in the office's file window", t,
-            () => setShared(ASK, { root: this.root, path: this.item.path, on: this.on ?? null, seq: Date.now() })))
-          .child(this.textButton("out", opensOutside(this.item.path) ? "Browser ↗" : "Open ↗",
-            this.on ? "Files on another machine open there, not here" : "Open it in the browser or the app your system picks", t,
-            (cx) => this.outside(cx), { enabled: !this.on })))
-        .when(!this.pictured(this.item) || this.asDiff, (e) => e.child(this.toggle(t, layout)))
-        .child(h_flex().id("gc-diff-close").size(24).items_center().justify_center().rounded(2).cursor_pointer().text_color(t.muted).tooltip("Close")
-          .hover((s) => s.bg(t.hover).text_color(t.foreground))
-          .on_click(() => { const tab = this.entry()?.tab; if (tab) run("tab.close", { id: tab }); })
-          .child(svg(icon("x")).size(13)))))
-      .child(h_flex().h(22).px(12).gap(8).items_center().text_size(11).text_color(t.dim)
-        .child(div().flex_1().min_w(0).truncate().child(`${what} · ${this.root}`))
-        .child(div().child(this.loading ? "Loading…" : "")));
+  diffTools(c, t, layout) {
+    const picture = this.pictured(this.item);
+    return actions()
+      .when(picture, (e) => e.child(button(c, "gc-diff-pic", this.asDiff ? "Picture" : "Diff",
+        this.asDiff ? "Show the picture" : "Show the diff", (cx) => { this.asDiff = !this.asDiff; cx.notify(); })))
+      .when(this.editable(), (e) => e.child(button(c, "gc-diff-edit", "",
+        this.on ? "Edit unavailable: remote file is read-only" : "Edit this file (or double-click a line)",
+        (cx) => this.startEdit(cx, this.firstChange()), { icon: icon("square-pen"), enabled: !this.on && !this.opening })))
+      .when(this.item.area === "file" && this.item.status !== "D", (e) => e
+        .child(button(c, "gc-diff-open", "", "Open in the Office file window",
+          () => setShared(ASK, { root: this.root, path: this.item.path, on: this.on ?? null, seq: Date.now() }), { icon: icon("file") }))
+        .child(button(c, "gc-diff-out", "", this.on ? "Open externally unavailable for remote files"
+          : opensOutside(this.item.path) ? "Open in the browser" : "Open in the default app",
+          (cx) => this.outside(cx), { symbol: "↗", enabled: !this.on })))
+      .when(!picture || this.asDiff, (e) => e.child(this.toggle(t, layout)))
+      .child(button(c, "gc-diff-close", "", "Close diff tab",
+        () => { const tab = this.entry()?.tab; if (tab) run("tab.close", { id: tab }); }, { icon: icon("x") }));
+  }
+
+  header(c, t, layout) {
+    const { item, added: add, deleted: del } = this;
+    const name = this.doc ? `Editing ${item.path}` : item.area === "commit" ? item.subject : itemTitle(item);
+    const what = item.area === "commit" ? `Commit ${item.short} · ${item.author} · ${item.when}`
+      : item.area === "stash" ? `Stash ${item.ref}` : "Working tree and index against HEAD";
+    const detail = `${what} · ${this.root}`;
+    const glyph = this.doc ? "square-pen" : item.area === "commit" || item.area === "stash" ? item.area : item.area === "all" ? "diff" : "file";
+    const title = v_flex().gap(2)
+      .child(h_flex().min_w(0).gap(6).items_center()
+        .child(svg(icon(glyph)).size(14).flex_none().text_color(t.accent))
+        .child(div().min_w(0).flex_1().truncate().font_semibold().tooltip(name).child(name))
+        .when(Boolean(this.doc?.dirty), (e) => e.child(div().size(6).flex_none().rounded(3).bg(t.accent).tooltip("Unsaved edits")))
+        .when(!this.doc && add > 0, (e) => e.child(div().flex_none().text_size(11.5).text_color(t.ansi2).child(`+${add}`)))
+        .when(!this.doc && del > 0, (e) => e.child(div().flex_none().text_size(11.5).text_color(t.ansi1).child(`−${del}`))))
+      .child(h_flex().min_w(0).gap(4).text_size(11).text_color(t.dim)
+        .child(div().min_w(0).flex_1().truncate().tooltip(detail).child(detail))
+        .when(this.loading, (e) => e.child(div().flex_none().child("Loading…"))));
+    return detailCard(c, "gc-diff-tools", title, this.doc ? this.editTools(c) : this.diffTools(c, t, layout));
   }
 
   unifiedRow({ kind, old, number, text }, t) {
@@ -390,16 +387,16 @@ export class DiffView {
 
   render(cx) {
     this.sync(cx);
-    const t = palette(), layout = getLayout();
+    const t = palette(), c = ink(), layout = getLayout();
     const root = v_flex().id("ofc-diff").size_full().min_h(0).bg(t.background).text_color(t.foreground).text_size(12.5);
     if (!this.item) return root.child(div().p(16).text_color(t.dim).child("Pick a file in Changes to see its diff here."));
     if (this.doc) {
-      const banner = this.editBanner(t);
+      const banner = this.editBanner(c, t);
       return root
         .on_key_down((e, cx) => {
           if ((e.modifiers.control || e.modifiers.platform) && e.key === "s") { this.save(cx); cx.stop_propagation(); }
         })
-        .child(this.header(t, layout))
+        .child(this.header(c, t, layout))
         .when(Boolean(banner), (e) => e.child(banner))
         .when(Boolean(this.error), (e) => e.child(div().px(12).py(8).text_color(t.ansi1).child(this.error)))
         // No copy on select here: this editor is always editing, where a selection is
@@ -408,7 +405,7 @@ export class DiffView {
           .child(Editor.new(this.doc.editor).size_full()));
     }
     if (this.pictured(this.item) && !this.asDiff) {
-      return root.child(this.header(t, layout))
+      return root.child(this.header(c, t, layout))
         .child(div().id("gc-diff-picture").flex_1().min_h(0).p(16).flex().items_center().justify_center().bg(t.raised)
           .child(this.picture ? image(this.picture).size_full()
             : div().text_color(t.dim).child(this.pictureError ?? "Loading the picture…")));
@@ -432,7 +429,7 @@ export class DiffView {
         })
         .child(list)))
       .child(Scrollbar.vertical(`${this.listId}-${layout}`).viewport_from_layout().absolute().inset_0());
-    return root.child(this.header(t, layout))
+    return root.child(this.header(c, t, layout))
       .when(layout === "split", (e) => e.child(h_flex().h(22).flex_none().items_center().border_b(1).border_color(t.border).text_size(11).text_color(t.muted)
         .child(div().flex_1().px(12).child("Before")).child(div().flex_1().px(12).border_l(1).border_color(t.border).child("After"))))
       .when(Boolean(this.error), (e) => e.child(div().px(12).py(8).text_color(t.ansi1).child(this.error)))

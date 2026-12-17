@@ -16,6 +16,7 @@ import { div, image, svg } from "gpui-kit";
 import { Editor, Input, InputState, Popover, TextView, h_flex, v_flex } from "gpui-base";
 import { agents, closeOverlay, focused, hc, props, readTextFile, setShared, shared, terminals, theme } from "herdr";
 import { LAMP, ink } from "./card.js";
+import { actions, button, detailCard, notice } from "./detail.js";
 import { claimFileTab } from "./file-tab.js";
 import { codeEditor, keepTheirs, picked, saveDoc, takeDisk } from "./editing.js";
 import { CLOSED, OPEN, fileRef, isImage, isMarkdown, lineRange, opensOutside, refFor, splitPath } from "./lib.js";
@@ -312,20 +313,10 @@ export class Viewer {
       .sort((x, y) => Number(y.boss) - Number(x.boss) || x.name.localeCompare(y.name));
   }
 
-  button(id, label, tip, action, { on = false, tone, enabled = true, icon, press = true } = {}) {
-    const c = ink();
-    return h_flex().id(id).h(22).px(7).gap(5).flex_none().items_center().text_size(11)
-      .text_color(!enabled ? c.dim : tone ?? (on ? c.text : c.muted)).border(1).border_color(on ? LAMP : c.edge).bg(on ? c.pick : c.tag)
-      .when(enabled, (el) => el.cursor_pointer().hover((s) => s.bg(c.hover).text_color(c.text)))
-      .tooltip(tip).when(press, (el) => el.on_mouse_down("left", stop))
-      .on_click((_e, cx) => { if (enabled) action(cx); })
-      .when(Boolean(icon), (el) => el.child(svg(ICON(icon)).size(12).flex_none().text_color(tone ?? c.dim)))
-      .child(label);
-  }
-
   sendMenu(tab, c) {
     const list = this.targets(tab);
-    const trigger = this.button("ofv-send", this.sending ? "Sending…" : "Send to ▾", "Name this file (and the lines you picked) to an agent", () => {}, { on: this.sendOpen, press: false });
+    const trigger = button(c, "ofv-send", this.sending ? "Sending…" : "Send to", "Name this file (and the lines you picked) to an agent", () => {}, { on: this.sendOpen })
+      .gap(4).child(svg(ICON("chevron-down")).size(11).flex_none().text_color(c.muted));
     const card = v_flex().id("ofv-send-card").w(300).flex_none().bg(c.sheet).border(1).border_color(c.edge).on_mouse_down("left", stop)
       .child(h_flex().h(20).px(9).gap(6).items_center().bg(c.tab).border_b(1).border_color(c.edge)
         .child(div().w(7).h(4).flex_none().bg(LAMP))
@@ -367,6 +358,7 @@ export class Viewer {
           .child(div().min_w(0).truncate().child(x.closing ? "Unsaved: close?" : name))
           .when(x.dirty && !x.closing, (el) => el.child(div().size(6).flex_none().bg(LAMP)))
           .child(div().id(`ofv-x-${x.id}`).size(16).flex().flex_none().items_center().justify_center().hover((s) => s.bg(c.hover))
+            .rounded(5).role("button").accessibility_label(x.closing ? `Discard edits and close ${name}` : `Close ${name}`)
             .tooltip(x.closing ? "Close it, dropping your edits" : "Close").on_mouse_down("left", stop)
             .on_click((_e, cx) => { cx.stop_propagation(); this.closeTab(i, cx); })
             .child(svg(ICON("x")).size(11).text_color(x.closing ? c.red : c.dim)));
@@ -374,45 +366,50 @@ export class Viewer {
       .child(div().flex_1().h_full())
       .when(this.closingAll, (el) => el.child(div().flex_none().pr(6).pb(6).text_size(11).text_color(c.red).child("Unsaved edits:")))
       .child(div().id("ofv-close").size(26).flex().flex_none().items_center().justify_center().mb(2).mr(2).hover((s) => s.bg(c.hover))
+        .rounded(6).role("button").accessibility_label(this.closingAll ? "Discard unsaved edits and close window" : "Close window")
         .tooltip(this.closingAll ? "Close anyway, dropping unsaved edits" : "Close the window").on_mouse_down("left", stop)
         .on_click((_e, cx) => this.closeWindow(cx, this.closingAll))
         .child(svg(ICON("x")).size(13).text_color(this.closingAll ? c.red : c.muted)));
     if (!tab) return v_flex().id("ofv").size_full().bg(c.sheet).border(1).border_color(c.edge).child(tabsBar)
       .child(div().p(14).text_size(12).text_color(c.dim).child("Open a file from the Files panel"));
     const { name, dir } = splitPath(tab.path);
-    const tools = h_flex().id("ofv-tools").h(34).flex_none().px(10).gap(6).items_center().border_b(1).border_color(c.edge).on_mouse_down("left", stop)
-      .child(svg(ICON("file-text")).size(13).flex_none().text_color(c.dim))
-      .child(div().flex_none().max_w(220).truncate().text_size(12).font_semibold().text_color(c.text).child(name))
-      .child(div().flex_1().min_w(0).truncate().text_size(11).text_color(c.dim).child(dir))
-      .when(Boolean(this.note), (el) => el.child(div().flex_none().max_w(260).truncate().text_size(11).text_color(t[this.note.tone] ?? c.muted).child(this.note.text)))
-      .when(md && !tab.editing && Boolean(tab.editor), (el) => el.child(this.button("ofv-md", tab.source ? "Preview" : "Source",
+    const detail = this.note?.text ?? (remote ? `${tab.on} · Read-only` : dir || tab.root);
+    const title = h_flex().gap(6).items_center().tooltip(abs(tab))
+      .child(svg(ICON(tab.editing ? "square-pen" : "file-text")).size(14).flex_none().text_color(LAMP))
+      .child(v_flex().flex_1().min_w(0).gap(1)
+        .child(div().truncate().text_size(12).font_semibold().text_color(c.text).child(name))
+        .child(div().truncate().text_size(11).text_color(this.note ? t[this.note.tone] ?? c.muted : c.dim).tooltip(detail).child(detail)))
+      .when(tab.dirty, (el) => el.child(div().size(6).flex_none().rounded(3).bg(LAMP).tooltip("Unsaved edits")));
+    const tools = actions()
+      .when(md && !tab.editing && Boolean(tab.editor), (el) => el.child(button(c, "ofv-md", tab.source ? "Preview" : "Source",
         tab.source ? "Show it formatted" : "Show its Markdown source", (cx) => { tab.source = !tab.source; cx.notify(); })))
-      .when(tab.image && !tab.editing && Boolean(tab.editor), (el) => el.child(this.button("ofv-pic", tab.source ? "Picture" : "Source",
+      .when(tab.image && !tab.editing && Boolean(tab.editor), (el) => el.child(button(c, "ofv-pic", tab.source ? "Picture" : "Source",
         tab.source ? "Show the picture" : "Show its SVG source", (cx) => { tab.source = !tab.source; cx.notify(); })))
-      .when(Boolean(tab.editor) && !tab.editing && !tab.draft, (el) => el.child(this.button("ofv-edit", "Edit",
-        remote ? "Files on another machine are read-only here" : "Edit this file (Ctrl+S saves)", (cx) => this.edit(tab, true, cx), { icon: "square-pen", enabled: !remote })))
+      .when(Boolean(tab.editor) && !tab.editing && !tab.draft, (el) => el.child(button(c, "ofv-edit", "",
+        remote ? "Edit unavailable: remote file is read-only" : "Edit this file (Ctrl+S saves)", (cx) => this.edit(tab, true, cx),
+        { icon: ICON("square-pen"), enabled: !remote })))
       .when(tab.editing, (el) => el
-        .child(this.button("ofv-save", this.saving ? "Saving…" : "Save", "Save (Ctrl+S)", (cx) => this.save(tab, cx), { on: tab.dirty, enabled: tab.dirty && !this.saving }))
-        .child(this.button("ofv-done", "Done", tab.dirty ? "Save or drop your edits first" : "Back to reading", (cx) => this.edit(tab, false, cx), { enabled: !tab.dirty })))
+        .child(button(c, "ofv-save", this.saving ? "Saving…" : "Save", "Save (Ctrl+S)", (cx) => this.save(tab, cx), { on: tab.dirty, enabled: tab.dirty && !this.saving }))
+        .child(button(c, "ofv-done", "Done", tab.dirty ? "Save or drop your edits first" : "Back to reading", (cx) => this.edit(tab, false, cx), { enabled: !tab.dirty })))
       .when(Boolean(tab.editor) || tab.image, (el) => el.child(this.sendMenu(tab, c)))
-      .child(this.button("ofv-out", opensOutside(tab.path) ? "Browser ↗" : "Open ↗",
-        remote ? "Files on another machine open there, not here" : opensOutside(tab.path) ? "Open it in the browser (or the app your system picks)" : "Open it in the app your system picks",
-        (cx) => this.outside(tab, cx), { enabled: !remote }))
-      .child(this.button("ofv-copy", "Copy path", "Copy its full path (with the lines you picked)", (cx) => {
+      .child(button(c, "ofv-out", "", remote ? "Open externally unavailable for remote files"
+        : opensOutside(tab.path) ? "Open in the browser" : "Open in the default app",
+        (cx) => this.outside(tab, cx), { symbol: "↗", enabled: !remote }))
+      .child(button(c, "ofv-copy", "", "Copy full path (with the lines you picked)", (cx) => {
         cx.write_to_clipboard(this.ref(tab, null));
         this.flash("Path copied", "done", cx);
-      }));
+      }, { icon: ICON("changes/icons/copy") }));
     const banner = tab.draft
-      ? h_flex().id("ofv-draft").h(32).flex_none().px(10).gap(8).items_center().bg(withTone(t.blocked)).border_b(1).border_color(c.edge).on_mouse_down("left", stop)
-        .child(div().flex_1().min_w(0).truncate().text_size(11.5).child("Unsaved draft from the last time this tab was open"))
-        .child(this.button("ofv-restore", "Restore draft", "Keep editing the draft", (cx) => this.restoreDraft(tab, cx)))
-        .child(this.button("ofv-forget", "Discard draft", "Keep the file as it is on disk", (cx) => { this.clearDraft(tab); cx.notify(); }))
+      ? notice(c, "ofv-draft", "Unsaved draft from last time", withTone(t.blocked), actions()
+        .child(button(c, "ofv-restore", "Restore draft", "Keep editing the draft", (cx) => this.restoreDraft(tab, cx)))
+        .child(button(c, "ofv-forget", "Discard draft", "Keep the file as it is on disk", (cx) => { this.clearDraft(tab); cx.notify(); }, { tone: c.red })))
+        .on_mouse_down("left", stop)
       : tab.stale !== null
-      ? h_flex().id("ofv-stale").h(32).flex_none().px(10).gap(8).items_center().bg(withTone(t.blocked)).border_b(1).border_color(c.edge).on_mouse_down("left", stop)
-        .child(div().flex_1().min_w(0).truncate().text_size(11.5).text_color(c.text).child("The file changed on disk while you edited it (an agent?)"))
-        .child(this.button("ofv-theirs", "Keep theirs", "Drop your edits and show the file as it is now", (cx) => this.theirs(tab, cx)))
-        .child(this.button("ofv-mine", "Keep mine", "Save your text over theirs", (cx) => this.save(tab, cx, true), { tone: c.red }))
-      : tab.gone ? h_flex().h(28).flex_none().px(10).items_center().border_b(1).border_color(c.edge).text_size(11.5).text_color(c.dim)
+      ? notice(c, "ofv-stale", "File changed on disk", withTone(t.blocked), actions()
+        .child(button(c, "ofv-theirs", "Keep theirs", "Drop your edits and show the file as it is now", (cx) => this.theirs(tab, cx)))
+        .child(button(c, "ofv-mine", "Keep mine", "Save your text over theirs", (cx) => this.save(tab, cx, true), { tone: c.red })))
+        .on_mouse_down("left", stop)
+      : tab.gone ? h_flex().min_h(28).flex_none().px(10).items_center().border_b(1).border_color(c.edge).text_size(11.5).text_color(c.dim)
         .child(tab.dirty ? "The file was removed: Save puts it back" : "The file was removed")
       : null;
     const picture = tab.image && !tab.source;
@@ -433,7 +430,7 @@ export class Viewer {
         else if (e.key === "escape" && this.sendOpen) { this.sendOpen = false; cx.notify(); }
       })
       .when(Boolean(tabsBar), (el) => el.child(tabsBar))
-      .child(tools)
+      .child(detailCard(c, "ofv-tools", title, tools).on_mouse_down("left", stop))
       .when(Boolean(banner), (el) => el.child(banner))
       .child(div().id("ofv-body").flex_1().min_h(0).overflow_hidden().on_mouse_down("left", stop)
         // After the editor has taken the release, so the selection is settled.

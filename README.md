@@ -533,8 +533,10 @@ writer of the project's `LESSONS.md` — the record of past mistakes that the
 boss and every hire read before starting work, through the rules in their
 first message and a line in every task.
 
-**The Files panel** (`office-files`, the top bar's `Files`) has three tabs:
-`Changes`, `Files` and `History`.
+**The Files panel** (`office-files`, the top bar's `Files`) has four tabs:
+`Changes`, `Files`, `Search` and `History`. Files and Changes group related
+controls and content into cards. Routine buttons use icons with tooltips;
+`Commit`, `Save` and confirmation actions keep their text.
 
 - **Changes** and **History** are a fork of
   [Git Changes](https://github.com/aBER0724/herdr-git-changes) (MIT, see
@@ -550,6 +552,8 @@ first message and a line in every task.
   that line; `Ctrl+S` saves only over the text it read, as the file window
   does, and `Done` goes back to the diff (this machine only). There, as in any
   editing, `Ctrl+C` copies: a selection is left alone, ready to be pasted over.
+  Deleting an untracked file from **Changes** is permanent and asks for
+  confirmation. **Files** moves files to the system trash instead.
 - **✦ Write** beside `Commit` lets an agent write the message: `claude -p` or
   `gemini -p` (whichever is installed where the repo is; `▾` picks) reads the
   staged diff, or every tracked change when nothing is staged (at most 60 KB),
@@ -942,11 +946,12 @@ counted in tokens, without a cost.
 
 The Files panel has a fourth tab, **Search**: ripgrep over the whole repo (regex,
 whole-word, case and ignored-files toggles), matches grouped by file, click to open.
-**Replace** works in two steps: it first shows the plan — how many places in which
-files — and only writes on Confirm, and only into files git calls clean, so a replace
-can never swallow changes an agent is in the middle of. Replaced files land in Changes,
-ready to review or undo. Git status is read afresh for the plan and again on Confirm;
-untracked and ignored files count as not clean, and outside a git repo Replace refuses.
+**Replace** first shows the find text, replacement and eligible files. The
+search preview can cap hit counts; confirming replaces all matches in the
+listed files, not just the previewed hits. Git status is checked again before
+writing, so changed, untracked and ignored files are skipped. It refuses to
+replace outside a Git repo. Results and pending confirmations are cleared
+when you switch repositories.
 With regex on, the replacement's `$1` / `${1}` are the match's groups, `$0` the whole
 match and `$$` a dollar (as in VS Code); without it the replacement is taken literally.
 Search runs where the repo lives, like the panel's git calls; a machine without `rg`

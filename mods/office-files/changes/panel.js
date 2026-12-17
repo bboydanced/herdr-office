@@ -46,6 +46,8 @@ function location() {
 const key = () => JSON.stringify(location());
 const itemKey = (it) => (it ? `${it.area}:${it.ref ?? it.hash ?? it.path ?? ""}` : "");
 const ROW = 26;
+const card = (el, t) => el.rounded(8).bg(t.background).border_1().border_color(t.border).overflow_hidden();
+const stageState = (list) => list.every((e) => e.staged === "all") ? "all" : list.some((e) => e.staged !== "none") ? "some" : "none";
 const plain = (it) => JSON.parse(JSON.stringify(it));
 const mono = () => settings().font_family ?? "JetBrains Mono";
 // The lamp-amber edge on the left of the picked row, as on the office's menus.
@@ -402,7 +404,7 @@ export class Panel {
       { label: "Copy path", icon: "copy", copy: e.path },
       { label: "Copy full path", icon: "copy", copy: `${this.root}/${e.path}` },
       { separator: true },
-      { label: e.untracked ? "Trash file" : "Discard changes", icon: e.untracked ? "trash" : "undo", danger: true, run: (cx) => this.act(cx, "Discard", G.discardArgs(e, this.hasHead)) },
+      { label: e.untracked ? "Permanently delete file" : "Discard changes", icon: e.untracked ? "trash" : "undo", danger: true, run: (cx) => this.act(cx, "Discard", G.discardArgs(e, this.hasHead)) },
     ], cx, 250, e.path.split("/").pop().toUpperCase());
   }
 
@@ -446,7 +448,7 @@ export class Panel {
       { label: "Pop latest stash", icon: "fetch", disabled: !this.stashes.length, run: (cx) => this.act(cx, "Pop stash", G.stashArgs("pop", "stash@{0}")) },
       { separator: true },
       { label: "Discard tracked changes", icon: "undo", danger: true, disabled: !tracked, run: (cx) => this.act(cx, "Discard", G.discardTrackedArgs(this.hasHead)) },
-      { label: "Trash untracked files", icon: "trash", danger: true, disabled: !untracked, run: (cx) => this.act(cx, "Trash", G.trashUntrackedArgs()) },
+      { label: "Permanently delete untracked files", icon: "trash", danger: true, disabled: !untracked, run: (cx) => this.act(cx, "Trash", G.trashUntrackedArgs()) },
     ], cx, 250, "CHANGES");
   }
 
@@ -491,46 +493,53 @@ export class Panel {
 
   // --- drawing ----------------------------------------------------------------
 
-  iconButton(id, name, tip, onClick, t, { danger, disabled, label, active, size = 22 } = {}) {
-    const armed = this.armed === id;
-    return h_flex().id(id).h(size).min_w(size).px(label || armed ? 6 : 4).gap(4).flex_none().items_center().justify_center().rounded(2)
+  iconButton(id, name, tip, onClick, t, { confirm, disabled, label, active, size = 24 } = {}) {
+    const armed = this.armed === id, danger = Boolean(confirm);
+    if (armed) tip = `Click again to confirm: ${tip}`;
+    return h_flex().id(id).h(size).min_w(size).px(label || armed ? 5 : 4).gap(4).flex_none().items_center().justify_center().rounded(6)
+      .role("button").accessibility_label(tip).disabled(Boolean(disabled))
       .text_color(disabled ? t.dim : armed || danger ? t.ansi1 : t.muted).text_size(12).tooltip(tip)
       .when(armed, (e) => e.bg(alpha(t.ansi1, "22"))).when(Boolean(active) && !disabled, (e) => e.bg(t.selected).text_color(t.accent))
       .when(!disabled, (e) => e.cursor_pointer().hover((s) => s.bg(t.hover).text_color(danger || armed ? t.ansi1 : t.foreground)))
       .on_mouse_down("left", (_e, cx) => cx.stop_propagation())
       .on_click((_e, cx) => { cx.stop_propagation(); if (!disabled) onClick(cx); })
       .child(svg(icon(name)).size(13).flex_none())
-      .when(Boolean(label || armed), (e) => e.child(armed ? "Sure?" : label));
+      .when(Boolean(label || armed), (e) => e.child(armed ? confirm : label));
   }
 
   // Connected icon toggles: one cell per choice, the chosen one highlighted.
   pills(id, choices, value, onPick, t) {
-    return h_flex().p(2).gap(2).flex_none().rounded(3).border_1().border_color(t.border).children(choices.map(([v, name, tip]) =>
-      h_flex().id(`${id}-${v}`).size(20).items_center().justify_center().rounded(2).cursor_pointer().tooltip(tip)
+    return h_flex().p(1).gap(2).flex_none().rounded(6).bg(t.tag).children(choices.map(([v, name, tip, label]) =>
+      h_flex().id(`${id}-${v}`).h(22).min_w(22).items_center().justify_center().rounded(5).cursor_pointer()
+        .role("button").accessibility_label(tip).tooltip(tip).aria_selected(value === v)
         .text_color(value === v ? t.accent : t.muted).when(value === v, (e) => e.bg(t.selected)).hover((s) => s.bg(value === v ? t.selected : t.hover))
         .on_mouse_down("left", (_e, cx) => cx.stop_propagation())
         .on_click((_e, cx) => { cx.stop_propagation(); if (value !== v) onPick(v, cx); })
-        .child(svg(icon(name)).size(12))));
+        .child(svg(icon(name)).size(13))
+        .when(Boolean(label), (e) => e.px(6).gap(4).text_size(11.5).child(label))));
   }
 
   // A button with a dropdown half, like Zed's "Push ⌄" and "Commit ⌄".
-  split(id, text, t, { primary, enabled, onClick, onMenu, tip, iconName }) {
+  split(id, text, t, { primary, enabled, onClick, onMenu, tip, menuTip, iconName }) {
     const fg = !enabled ? t.dim : primary ? t.solid_foreground : t.foreground, bg = primary && enabled ? t.solid : t.raised;
-    return h_flex().id(id).h(26).flex_none().items_center().rounded(3).border_1().border_color(primary && enabled ? t.solid : t.border).bg(bg).text_color(fg).text_size(12)
-      .child(h_flex().id(`${id}-main`).h_full().px(10).gap(5).items_center().rounded_l(3).tooltip(tip)
+    return h_flex().id(id).h(28).flex_none().items_center().rounded(6).border_1().border_color(primary && enabled ? t.solid : t.border).bg(bg).text_color(fg).text_size(12)
+      .child(h_flex().id(`${id}-main`).h_full().px(7).gap(4).items_center().rounded_l(6)
+        .role("button").accessibility_label(text ? `${text}: ${tip}` : tip).tooltip(tip).disabled(!enabled)
         .when(enabled, (e) => e.cursor_pointer().hover((s) => s.bg(primary ? t.solid : t.hover).opacity(0.88)))
         .on_click((_e, cx) => { if (enabled) onClick(cx); })
         .when(Boolean(iconName), (e) => e.child(svg(icon(iconName)).size(12).flex_none()))
-        .child(text))
+        .when(Boolean(text), (e) => e.child(text)))
       .child(div().w(1).h(14).bg(primary && enabled ? alpha(t.solid_foreground, "44") : t.border))
-      .child(h_flex().id(`${id}-menu`).h_full().px(5).items_center().rounded_r(3).cursor_pointer().hover((s) => s.bg(primary && enabled ? t.solid : t.hover).opacity(0.88))
+      .child(h_flex().id(`${id}-menu`).h_full().px(6).items_center().rounded_r(6)
+        .role("button").accessibility_label(menuTip).tooltip(menuTip).cursor_pointer().hover((s) => s.bg(primary && enabled ? t.solid : t.hover).opacity(0.88))
         .on_click((_e, cx) => onMenu(cx))
         .child(svg(icon("chevron-down")).size(12).text_color(primary && enabled ? t.solid_foreground : t.muted)));
   }
 
-  checkbox(id, state, t, onClick) {
+  checkbox(id, state, target, t, onClick) {
     const on = state === "all", some = state === "some";
-    return h_flex().id(id).size(14).flex_none().items_center().justify_center().rounded(3).border_1()
+    const tip = `${on ? "Unstage" : some ? "Stage remaining changes in" : "Stage"} ${target}`;
+    return h_flex().id(id).size(16).role("button").accessibility_label(tip).tooltip(tip).flex_none().items_center().justify_center().rounded(3).border_1()
       .border_color(on || some ? t.accent : t.input).when(on, (e) => e.bg(t.accent)).text_size(10).text_color(on ? t.accent_foreground : t.accent)
       .cursor_pointer().hover((s) => s.border_color(t.accent))
       .on_mouse_down("left", (_e, cx) => cx.stop_propagation())
@@ -538,38 +547,41 @@ export class Panel {
       .child(on ? "✓" : some ? "−" : "");
   }
 
-  // A group's heading, as the Files tab draws one: a lamp mark, the name in small capitals, the count.
   sectionHeader(area, title, list, t) {
-    const folded = this.collapsed[area];
-    const state = list.every((e) => e.staged === "all") ? "all" : list.some((e) => e.staged !== "none") ? "some" : "none";
-    return h_flex().id(`section-${area}`).h(24).flex_none().mt(4).px(8).gap(6).items_center().border_b(1).border_color(t.rule).cursor_pointer().hover((s) => s.bg(t.hover))
+    const folded = this.collapsed[area], conflict = area === "conflict";
+    const tip = `${folded ? "Expand" : "Collapse"} ${title} (${list.length})`;
+    return h_flex().id(`section-${area}`).h(28).flex_none().px(8).gap(6).items_center().bg(t.raised)
+      .role("button").accessibility_label(tip).tooltip(tip).cursor_pointer().hover((s) => s.bg(t.hover))
       .on_click((_e, cx) => { this.collapsed[area] = !folded; localStorage.setItem("collapsed", JSON.stringify(this.collapsed)); cx.notify(); })
-      .child(div().w(7).h(4).flex_none().bg(LAMP))
-      .child(div().flex_1().text_size(9.5).font_bold().text_color(t.dim).child(title.toUpperCase()))
-      .child(div().flex_none().text_size(10).text_color(t.dim).child(String(list.length)))
-      .when(area !== "stash", (e) => e.child(this.checkbox(`check-${area}`, state, t, (cx) => this.toggleSection(list, cx))))
-      .child(svg(icon(folded ? "chevron-right" : "chevron-down")).size(11).flex_none().text_color(t.dim));
+      .child(svg(icon(folded ? "chevron-right" : "chevron-down")).size(12).flex_none().text_color(t.muted))
+      .child(div().text_size(10).font_bold().text_color(conflict ? t.ansi1 : t.muted).child(title.toUpperCase()))
+      .child(div().px(5).rounded(5).bg(t.tag).text_size(10.5).text_color(t.muted).child(String(list.length)))
+      .child(div().flex_1())
+      .when(area !== "stash", (e) => e.child(this.checkbox(`check-${area}`, stageState(list), title, t, (cx) => this.toggleSection(list, cx))));
   }
+
+  // Even a deep path must leave room for the file name and the confirmation button.
+  indent(depth) { return 8 + Math.min(depth * 14, Math.max(0, this.panelWidth - 236)); }
 
   fileRow(e, t, depth = 0) {
     const parts = e.path.split("/"), name = parts.pop(), id = e.path, tree = this.listMode === "tree";
     const hovered = this.hovered === id || this.armed === `discard-${id}`;
     const color = e.conflict || e.status === "D" ? t.ansi1 : e.untracked || e.status === "A" ? t.ansi2 : t.blocked;
     const selected = this.isShown(e);
-    return h_flex().id(`row-${id}`).h(ROW).flex_none().pl(8 + depth * 14).pr(6).gap(8).items_center().cursor_pointer()
+    return h_flex().id(`row-${id}`).h(ROW).flex_none().pl(this.indent(depth)).pr(6).gap(6).items_center().cursor_pointer()
       .relative().when(selected, (el) => el.bg(t.selected).child(pickedEdge())).hover((s) => s.bg(t.hover))
-      .tooltip(e.path)
+      .role("button").accessibility_label(`View diff for ${e.path}`).tooltip(e.path)
       .on_hover((h, cx) => { if (h) this.hovered = id; else if (this.hovered === id) this.hovered = null; cx.notify(); })
       .on_click((_ev, cx) => this.pick(e, cx))
       .on_mouse_down("right", (_ev, cx) => { cx.stop_propagation(); this.fileMenu(e, cx); })
-      .child(this.checkbox(`stage-${id}`, e.staged, t, (cx) => this.act(cx, e.staged === "all" ? "Unstage" : "Stage", G.toggleArgs(e, this.hasHead))))
-      .child(div().w(10).flex_none().text_size(11).text_color(color).child(e.untracked ? "U" : e.status))
+      .child(this.checkbox(`stage-${id}`, e.staged, id, t, (cx) => this.act(cx, e.staged === "all" ? "Unstage" : "Stage", G.toggleArgs(e, this.hasHead))))
+      .child(div().w(16).flex_none().rounded(4).text_center().text_size(10.5).font_semibold().bg(alpha(color, "19")).text_color(color).child(e.untracked ? "U" : e.status))
       .child(h_flex().flex_1().min_w(0).items_center()
         .child(div().max_w(240).min_w(0).truncate().text_color(e.status === "D" ? t.muted : t.foreground).when(e.status === "D", (el) => el.line_through()).child(name))
         .when(!tree, (el) => el.child(div().pl(6).min_w(0).flex_1().truncate().text_size(11).text_color(t.dim).child(parts.join("/")))))
       .when(hovered, (el) => el
-        .child(this.iconButton(`discard-${id}`, e.untracked ? "trash" : "undo", e.untracked ? "Trash file" : "Discard changes",
-          (cx) => this.arm(`discard-${id}`, cx, () => this.act(cx, "Discard", G.discardArgs(e, this.hasHead))), t, { danger: true })))
+        .child(this.iconButton(`discard-${id}`, e.untracked ? "trash" : "undo", e.untracked ? `Permanently delete ${id}` : `Discard changes to ${id}`,
+          (cx) => this.arm(`discard-${id}`, cx, () => this.act(cx, "Discard", G.discardArgs(e, this.hasHead))), t, { confirm: e.untracked ? "Delete?" : "Discard?" })))
       .when(!hovered && !e.untracked, (el) => el
         .child(div().text_size(11).text_color(t.ansi2).child(`+${e.add}`))
         .child(div().text_size(11).text_color(t.ansi1).child(`−${e.del}`)));
@@ -578,11 +590,10 @@ export class Panel {
   folderRow(row, area, list, t) {
     const key = `${area}:${row.path}`, open = !this.folded.has(key);
     const inside = list.filter((e) => e.path.startsWith(`${row.path}/`));
-    const state = inside.every((e) => e.staged === "all") ? "all" : inside.some((e) => e.staged !== "none") ? "some" : "none";
-    return h_flex().id(`folder-${key}`).h(ROW).flex_none().pl(8 + row.depth * 14).pr(6).gap(6).items_center().cursor_pointer()
-      .hover((s) => s.bg(t.hover)).tooltip(row.path)
+    return h_flex().id(`folder-${key}`).h(ROW).flex_none().pl(this.indent(row.depth)).pr(6).gap(6).items_center().cursor_pointer()
+      .role("button").accessibility_label(`${open ? "Collapse" : "Expand"} ${row.path}`).hover((s) => s.bg(t.hover)).tooltip(row.path)
       .on_click((_e, cx) => this.fold(key, cx))
-      .child(this.checkbox(`stage-dir-${key}`, state, t, (cx) => this.toggleSection(inside, cx)))
+      .child(this.checkbox(`stage-dir-${key}`, stageState(inside), `${area} files in ${row.path}`, t, (cx) => this.toggleSection(inside, cx)))
       .child(svg(icon(open ? "chevron-down" : "chevron-right")).size(11).flex_none().text_color(t.dim))
       .child(svg(icon("folder")).size(13).flex_none().text_color(t.muted))
       .child(div().flex_1().min_w(0).truncate().text_color(t.muted).child(row.name))
@@ -599,6 +610,7 @@ export class Panel {
   stashRow(s, t) {
     const id = `stash-${s.ref}`, hovered = this.hovered === id || this.armed === `drop-${s.ref}`, selected = this.isShown(s);
     return h_flex().id(`row-${id}`).h(ROW).flex_none().pl(8).pr(6).gap(8).items_center().cursor_pointer()
+      .role("button").accessibility_label(`View ${s.ref}: ${s.subject}`).tooltip(`${s.ref} · ${s.subject}`)
       .relative().when(selected, (el) => el.bg(t.selected).child(pickedEdge())).hover((st) => st.bg(t.hover))
       .on_hover((h, cx) => { if (h) this.hovered = id; else if (this.hovered === id) this.hovered = null; cx.notify(); })
       .on_click((_ev, cx) => this.pick(s, cx))
@@ -609,7 +621,7 @@ export class Panel {
       .when(hovered, (el) => el
         .child(this.iconButton(`apply-${s.ref}`, "check", "Apply (keep the stash)", (cx) => this.act(cx, "Apply stash", G.stashArgs("apply", s.ref)), t))
         .child(this.iconButton(`pop-${s.ref}`, "fetch", "Pop (apply and drop)", (cx) => this.act(cx, "Pop stash", G.stashArgs("pop", s.ref)), t))
-        .child(this.iconButton(`drop-${s.ref}`, "trash", "Drop", (cx) => this.arm(`drop-${s.ref}`, cx, () => this.act(cx, "Drop stash", G.stashArgs("drop", s.ref))), t, { danger: true })));
+        .child(this.iconButton(`drop-${s.ref}`, "trash", `Drop ${s.ref}`, (cx) => this.arm(`drop-${s.ref}`, cx, () => this.act(cx, "Drop stash", G.stashArgs("drop", s.ref))), t, { confirm: "Drop?" })));
   }
 
   // A row of the graph picked: the uncommitted row shows every change.
@@ -618,7 +630,7 @@ export class Panel {
   historyView(t) {
     return this.history.view(t, {
       selected: ((s) => (s?.area === "all" ? G.UNCOMMITTED : s?.area === "commit" ? s.hash : null))(this.shown()),
-      panelWidth: this.panelWidth, loading: this.loading,
+      panelWidth: Math.max(0, this.panelWidth - 14), loading: this.loading,
       onPick: (c, clicks, cx) => this.pickCommit(c, clicks, cx),
       onMenu: (c, cx) => (c.uncommitted ? this.optionsMenu(cx) : this.commitMenu(c, cx)),
       onMore: (cx) => { this.history.more(); this.refresh(cx); cx.notify(); },
@@ -630,77 +642,88 @@ export class Panel {
     for (const e of this.entries) (e.conflict ? conflicts : e.untracked ? untracked : tracked).push(e);
     for (const [area, title, list] of [["conflict", "Conflicts", conflicts], ["tracked", "Tracked", tracked], ["untracked", "Untracked", untracked], ["stash", "Stashes", this.stashes]]) {
       if (!list.length) continue;
-      out.push(this.sectionHeader(area, title, list, t));
-      if (this.collapsed[area]) continue;
-      const items = area === "stash" ? list.map((it) => this.stashRow(it, t)) : this.groupRows(area, list, t);
-      out.push(...items);
+      out.push(card(v_flex().id(`group-${area}`).flex_none(), t)
+        .child(this.sectionHeader(area, title, list, t))
+        .when(!this.collapsed[area], (el) => el.children(area === "stash" ? list.map((it) => this.stashRow(it, t)) : this.groupRows(area, list, t))));
     }
     if (!this.entries.length) {
-      out.unshift(v_flex().py(18).gap(4).items_center().text_color(t.dim)
+      out.unshift(card(v_flex().flex_none().py(16).gap(4).items_center().text_color(t.muted), t)
+        .child(svg(icon("check")).size(16).text_color(t.ansi2))
         .child(div().child(this.loading && !this.root ? "Loading…" : "No changes to commit"))
         .when(this.branch?.ahead > 0, (e) => e.child(div().text_size(11).child(`${this.branch.ahead} commit${this.branch.ahead > 1 ? "s" : ""} to push`))));
     }
     return { out };
   }
 
-  // Folder tabs, as the file window's: the picked one in the sheet's colour with a lamp line on top.
+  // Keep every destination and the change count reachable in a narrow sidebar.
   tabs(t) {
-    const tab = (id, label) => {
-      const on = this.tab === id;
-      return h_flex().id(`tab-${id}`).relative().h(28).px(12).flex_none().items_center().cursor_pointer()
-        .bg(on ? t.background : alpha(t.background, "00")).border_t(1).border_l(1).border_r(1).border_color(on ? t.border : alpha(t.border, "00"))
-        .text_size(10).font_bold().text_color(on ? t.foreground : t.muted).hover((s) => s.text_color(t.foreground))
+    const compact = this.panelWidth < (this.files?.search ? 370 : 300);
+    const tab = (id, title, path) => {
+      const on = this.tab === id, count = id === "changes" && this.entries.length ? `${this.entries.length}${this.limited ? "+" : ""}` : "";
+      const tip = count ? `${title} (${count})` : title;
+      return h_flex().id(`tab-${id}`).h(28).min_w(26).px(5).gap(4).rounded(6).items_center().justify_center()
+        .when(on || !compact, (e) => e.flex_auto()).when(compact && !on, (e) => e.flex_none().min_w(38))
+        .role("tab").aria_selected(on).accessibility_label(tip).tooltip(tip).cursor_pointer()
+        .text_size(10).font_bold().text_color(on ? t.accent : t.muted).when(on, (e) => e.bg(t.selected))
+        .hover((s) => s.bg(on ? t.selected : t.hover).text_color(on ? t.accent : t.foreground))
         .on_click((_e, cx) => this.setTab(id, cx))
-        .when(on, (e) => e.child(div().absolute().top(0).left(0).right(0).h(2).bg(LAMP)))
-        .child(label);
+        .child(svg(path).size(14).flex_none())
+        .when(on || !compact, (e) => e.child(div().min_w(0).truncate().child(title.toUpperCase())))
+        .when(Boolean(count), (e) => e.child(div().px(4).flex_none().rounded(4).bg(t.tag).child(count)));
     };
-    return h_flex().h(34).flex_none().pl(4).gap(2).items_end().bg(t.raised).border_b(1).border_color(t.border)
-      .child(tab("changes", this.entries.length ? `CHANGES ${this.entries.length}` : "CHANGES"))
-      .when(Boolean(this.files), (e) => e.child(tab("files", "FILES")))
-      .when(Boolean(this.files?.search), (e) => e.child(tab("search", "SEARCH")))
-      .child(tab("history", "HISTORY"));
+    return h_flex().h(38).flex_none().px(6).gap(3).items_center().bg(t.raised).role("tab_list").accessibility_label("Files panel")
+      .child(tab("changes", "Changes", icon("diff")))
+      .when(Boolean(this.files), (e) => e.child(tab("files", "Files", icon("folder"))))
+      .when(Boolean(this.files?.search), (e) => e.child(tab("search", "Search", "mods/office-files/search.svg")))
+      .child(tab("history", "History", icon("history")));
   }
 
   toolbar(t) {
-    const busy = Boolean(this.busy), any = this.entries.length > 0, allStaged = any && this.entries.every((e) => e.staged === "all");
-    const add = this.entries.reduce((n, e) => n + e.add, 0), del = this.entries.reduce((n, e) => n + e.del, 0);
+    const busy = Boolean(this.busy), compact = this.panelWidth < 360;
+    const bar = card(h_flex().mx(6).mt(6).px(4).gap(compact ? 2 : 3).h(34).flex_none().items_center(), t).role("toolbar");
     if (this.tab === "history") {
       const h = this.history, n = h.base.length;
-      const segment = (id, text, on, all) => div().id(id).h(20).px(8).flex().items_center().rounded(2).text_size(11.5).cursor_pointer()
-        .text_color(on ? t.foreground : t.muted).when(on, (e) => e.bg(t.raised).border_1().border_color(t.border))
-        .hover((s) => s.text_color(t.foreground)).on_click((_e, cx) => { if (!on) { h.setAll(all); this.refresh(cx); cx.notify(); } }).child(text);
-      return h_flex().h(32).flex_none().px(8).gap(6).items_center().border_b(1).border_color(t.border)
-        .child(h_flex().p(2).gap(2).rounded(3).border_1().border_color(t.border)
-          .child(segment("history-all", "All branches", h.all, true)).child(segment("history-current", "Current", !h.all, false)))
+      return bar.accessibility_label("History")
+        .child(this.pills("history", [["all", "list-tree", "All branches", compact ? "All" : "All branches"], ["current", "branch", "Current branch", "Current"]],
+          h.all ? "all" : "current", (value, cx) => { h.setAll(value === "all"); this.refresh(cx); cx.notify(); }, t))
         .child(this.iconButton("history-remotes", "cloud", h.remotes ? "Showing every remote branch: click to show only the upstream" : "Showing only the upstream: click to show every remote branch",
           (cx) => { h.setRemotes(!h.remotes); this.refresh(cx); cx.notify(); }, t, { active: h.remotes, disabled: !h.all }))
-        .child(div().flex_1().text_right().text_size(11).text_color(t.dim).child(n ? `${n}${h.hasMore ? "+" : ""}` : ""))
-        .child(this.iconButton("refresh-h", "refresh", "Refresh", (cx) => this.refresh(cx), t, { disabled: busy }));
+        .child(div().flex_1().min_w(0).truncate().text_right().text_size(11).text_color(t.dim).child(n ? `${n}${h.hasMore ? "+" : ""}` : ""))
+        .child(this.iconButton("refresh-h", "refresh", "Refresh history", (cx) => this.refresh(cx), t, { disabled: busy }));
     }
-    return h_flex().h(32).flex_none().px(8).gap(4).items_center().border_b(1).border_color(t.border)
-      .child(this.iconButton("view-diff", "diff", "Show every change in the main area", (cx) => this.pick({ area: "all" }, cx), t, { label: "View Diff", disabled: !any }))
-      .when(any, (e) => e.child(div().pl(4).text_size(11).text_color(t.ansi2).child(`+${add}`)).child(div().text_size(11).text_color(t.ansi1).child(`−${del}`)))
-      .child(div().flex_1())
+    const any = this.entries.length > 0, allStaged = any && this.entries.every((e) => e.staged === "all");
+    const add = this.entries.reduce((n, e) => n + e.add, 0), del = this.entries.reduce((n, e) => n + e.del, 0);
+    const tip = any ? `View diff · +${add} −${del}` : "View diff";
+    return bar.accessibility_label("Changes")
+      .child(this.iconButton("view-diff", "diff", tip, (cx) => this.pick({ area: "all" }, cx), t, { label: compact ? null : "Diff", disabled: !any }))
+      .child(h_flex().flex_1().min_w(0).gap(3).text_size(11).overflow_hidden().tooltip(tip)
+        .when(any && !compact, (e) => e
+          .child(div().min_w(0).truncate().text_color(t.ansi2).child(`+${add}`))
+          .child(div().min_w(0).truncate().text_color(t.ansi1).child(`−${del}`))))
       .child(this.pills("list", [["tree", "list-tree", "Folder tree"], ["flat", "list", "Flat list"]], this.listMode, (m, cx) => this.setListMode(m, cx), t))
       .child(this.pills("layout", [["unified", "rows", "Diff in one column"], ["split", "columns", "Diff in two columns: before | after"]], getLayout(), (m, cx) => { setLayout(m); cx.notify(); }, t))
-      .child(this.iconButton("options", "sliders", "More", (cx) => this.optionsMenu(cx), t))
+      .child(this.iconButton("options", "sliders", "More actions for changes", (cx) => this.optionsMenu(cx), t))
       .child(this.iconButton("stage-all", allStaged ? "minus" : "plus", allStaged ? "Unstage everything" : "Stage everything",
-        (cx) => this.act(cx, allStaged ? "Unstage" : "Stage", allStaged ? G.unstageAllArgs(this.hasHead) : G.stageAllArgs()), t, { label: allStaged ? "Unstage All" : "Stage All", disabled: busy || !any }));
+        (cx) => this.act(cx, allStaged ? "Unstage" : "Stage", allStaged ? G.unstageAllArgs(this.hasHead) : G.stageAllArgs()), t,
+        { label: this.panelWidth < 276 ? null : allStaged ? "Unstage All" : "Stage All", disabled: busy || !any }));
   }
 
   branchRow(t) {
     const b = this.branch, busy = Boolean(this.busy), action = G.remoteAction(b, this.remotes, this.hasHead);
     const name = b.detached ? `detached ${b.oid?.slice(0, 7) ?? ""}` : b.head;
-    return h_flex().h(34).flex_none().px(10).gap(6).items_center()
-      .child(h_flex().id("branch").min_w(0).flex_1().gap(5).items_center().cursor_pointer().text_size(12).tooltip(b.upstream ? `Tracking ${b.upstream}` : "No upstream")
+    const tip = `${this.root} · ${name} · ${b.upstream ? "Tracking " + b.upstream : "No upstream"}`;
+    return h_flex().h(38).flex_none().px(8).gap(6).items_center()
+      .child(h_flex().id("branch").min_w(0).flex_1().gap(5).items_center().cursor_pointer().text_size(12)
+        .role("button").accessibility_label(`Switch branch: ${tip}`).tooltip(tip)
         .on_click((_e, cx) => this.branchMenu(cx))
         .child(svg(icon("branch")).size(13).flex_none().text_color(t.muted))
-        .child(div().flex_none().text_color(t.muted).child(this.root.split("/").pop()))
+        .child(div().max_w(this.panelWidth < 340 && action ? 44 : Math.floor(this.panelWidth * 0.26)).min_w(0).truncate()
+          .text_color(t.muted).child(this.root.split("/").pop()))
         .child(div().flex_none().text_color(t.dim).child("/"))
         .child(div().min_w(0).truncate().hover((s) => s.text_color(t.accent)).child(name))
         .child(svg(icon("chevron-down")).size(11).flex_none().text_color(t.dim)))
       .when(Boolean(action), (e) => e.child(this.split("remote", busy && /Push|Pull|Fetch/.test(this.busy) ? `${this.busy}…` : action.count ? `${action.count} ${action.label}` : action.label, t, {
-        enabled: !busy, iconName: action.count ? null : action.type === "pull" ? "fetch" : action.type === "push" ? "push" : "refresh",
+        enabled: !busy, menuTip: "Remote actions", iconName: action.count ? null : action.type === "pull" ? "fetch" : action.type === "push" ? "push" : "refresh",
         tip: action.type === "push" ? (b.upstream ? `Push to ${b.upstream}` : "Push and set upstream") : action.type === "pull" ? `Pull ${b.upstream} (fast-forward only)` : "Fetch from every remote",
         onClick: (cx) => this.remote(cx, action.type), onMenu: (cx) => this.remoteMenu(cx),
       })));
@@ -708,34 +731,36 @@ export class Panel {
 
   editorBox(t) {
     const hint = this.amend ? "" : this.suggestion();
-    return div().id("commit-editor").relative().mx(10).min_h(70).px(10).py(8).border_1().border_color(this.typing ? t.accent : t.border).bg(t.tag).cursor_text()
+    return div().id("commit-editor").relative().mx(8).min_h(70).px(10).py(8).rounded(6).border_1().border_color(this.typing ? t.accent : t.border).bg(t.tag).cursor_text()
       .on_mouse_down("left", (_e, cx) => { cx.stop_propagation(); this.editor.focus(); })
       .when(!this.message, (e) => e.child(div().absolute().top(8).left(10).right(10).truncate().text_size(12).text_color(t.dim)
         .font_family(mono()).child(hint || (this.amend ? "Amend message (empty keeps the last one)" : "Enter commit message"))))
-      .child(Textarea.new(this.editor).w_full().text_size(12).text_color(t.foreground).font_family(mono()));
+      .child(Textarea.new(this.editor).accessibility_label("Commit message").w_full().text_size(12).text_color(t.foreground).font_family(mono()));
   }
 
   footer(t) {
     const busy = Boolean(this.busy) || this.loading, mode = this.mode();
     const hasMessage = Boolean(this.message.trim() || this.suggestion());
-    const canCommit = !busy && (this.amend ? Boolean(this.last) : hasMessage && (mode === "staged" || mode === "tracked"));
-    const label = this.busy && /Commit|Amend/.test(this.busy) ? "Committing…" : this.amend ? "Amend" : mode === "tracked" ? "Commit Tracked" : "Commit";
-    const tip = this.amend ? "Replace the last commit" : mode === "tracked" ? "Nothing staged: commit every tracked change (git commit -a)" : mode === "conflict" ? "Resolve the conflicts first" : "Commit the staged changes · ⌘↩";
+    const canCommit = !busy && mode !== "conflict" && (this.amend ? Boolean(this.last) : hasMessage && (mode === "staged" || mode === "tracked"));
+    const action = this.amend ? "Amend" : "Commit";
+    const label = this.busy && /Commit|Amend/.test(this.busy) ? "Committing…" : mode === "tracked" ? `${action} Tracked` : action;
+    const scope = mode === "tracked" ? "all tracked changes (git commit -a)" : mode === "none" ? "no staged changes" : "staged changes";
+    const tip = mode === "conflict" ? "Resolve the conflicts first" : `${this.amend ? "Replace the last commit" : "Commit"} · ${scope} · Ctrl/⌘ + Enter`;
     return v_flex().flex_none().gap(8).pt(2).pb(8)
       .child(this.editorBox(t))
-      .child(h_flex().px(10).gap(6).items_center()
-        .when(this.amend, (e) => e.child(div().px(6).py(1).bg(alpha(t.accent, "22")).text_size(11).text_color(t.accent).child("amend")))
-        .when(this.signoff, (e) => e.child(div().px(6).py(1).bg(t.raised).text_size(11).text_color(t.muted).child("signoff")))
-        .child(div().flex_1())
+      .child(h_flex().px(8).gap(5).flex_wrap().items_center().justify_end()
+        .when(this.signoff, (e) => e.child(div().px(5).py(1).rounded(4).bg(t.tag).text_size(11).text_color(t.muted).child("signoff")))
         .child(this.writeButton(t, busy))
-        .child(this.split("commit", label, t, { primary: true, enabled: canCommit, tip, onClick: (cx) => this.commit(cx, false), onMenu: (cx) => this.commitOptions(cx) })));
+        .child(this.split("commit", label, t, { primary: true, enabled: canCommit, tip, menuTip: "Commit options", iconName: "commit",
+          onClick: (cx) => this.commit(cx, false), onMenu: (cx) => this.commitOptions(cx) })));
   }
 
   writeButton(t, busy) {
     const w = this.writer(null), mode = this.mode(), can = !busy && !this.writing && (mode === "staged" || mode === "tracked");
-    return this.split("write", this.writing ? "Writing…" : "✦ Write", t, {
-      primary: false, enabled: can && Boolean(w),
-      tip: w ? `${w.name} writes the message from the ${mode === "tracked" ? "tracked changes" : "staged diff"}` : "No claude or gemini installed here",
+    const compact = this.panelWidth < (this.signoff ? 360 : 306);
+    return this.split("write", this.writing ? "Writing…" : compact ? null : "✦ Write", t, {
+      primary: false, enabled: can && Boolean(w), iconName: compact && !this.writing ? "square-pen" : null, menuTip: "Choose a commit message writer",
+      tip: w ? `${w.name} writes the message from the ${mode === "tracked" ? "tracked changes" : "staged diff"}` : "Write message: no Claude or Gemini installed here",
       onClick: (cx) => this.writeMessage(cx), onMenu: (cx) => this.writerMenu(cx),
     });
   }
@@ -753,7 +778,7 @@ export class Panel {
     const done = this.copied === c.hash;
     return h_flex().id(`hash-${c.hash}`).flex_none().h(20).px(5).gap(4).items_center().rounded(2).cursor_pointer()
       .font_family(settings().font_family ?? "JetBrains Mono").text_size(11).text_color(done ? t.ansi2 : t.dim)
-      .hover((s) => s.bg(t.hover).text_color(t.foreground)).tooltip(`Copy ${c.hash}`)
+      .role("button").accessibility_label(`Copy ${c.hash}`).hover((s) => s.bg(t.hover).text_color(t.foreground)).tooltip(`Copy ${c.hash}`)
       .on_mouse_down("left", (_e, cx) => cx.stop_propagation())
       .on_click((_e, cx) => { cx.stop_propagation(); this.copyHash(c, cx); })
       .child(c.short)
@@ -762,12 +787,12 @@ export class Panel {
   lastCommit(t) {
     const c = this.last;
     return h_flex().id("last-commit").h(30).flex_none().px(10).gap(6).items_center().border_t(1).border_color(t.border).text_size(12).cursor_pointer()
-      .hover((s) => s.bg(t.hover)).tooltip(`${c.short} · ${c.author} · ${c.when}`)
+      .role("button").accessibility_label(`Last commit: ${c.subject}`).hover((s) => s.bg(t.hover)).tooltip(`${c.short} · ${c.author} · ${c.when} · ${c.subject}`)
       .on_click((_e, cx) => this.pick(c, cx))
       .on_mouse_down("right", (_e, cx) => { cx.stop_propagation(); this.commitMenu(c, cx); })
       .child(this.hashChip(c, t))
       .child(div().flex_1().min_w(0).truncate().text_color(this.isShown(c) ? t.accent : t.muted).child(c.subject))
-      .child(this.iconButton("uncommit", "undo", "Uncommit (keep the changes staged)", (cx) => this.arm("uncommit", cx, () => this.uncommit(cx)), t, { disabled: Boolean(this.busy) }))
+      .child(this.iconButton("uncommit", "undo", "Uncommit (keep the changes staged)", (cx) => this.arm("uncommit", cx, () => this.uncommit(cx)), t, { confirm: "Uncommit?", disabled: Boolean(this.busy) }))
       .child(this.iconButton("history", "history", "History", (cx) => this.setTab("history", cx), t));
   }
 
@@ -781,22 +806,21 @@ export class Panel {
     // The mascots' strip over the panel's bottom takes its clicks; keep the content above it.
     const strip = Number(shared("office-mascots.strip")) || 0;
     const backing = props()?.aurora === true ? "#00000000" : t.background;
+    const panel = (id) => v_flex().id(id).size_full().min_h(0).overflow_hidden().bg(backing).pb(strip).text_color(t.foreground).text_size(13)
+      .on_size_change((size, cx) => {
+        const width = Math.round(size.width / (settings().zoom ?? 1));
+        if (width !== this.panelWidth) { this.panelWidth = width; cx.notify(); }
+      });
     if (this.tab === "files" && this.files)
-      return v_flex().id("ofc-files").size_full().min_h(0).overflow_hidden().bg(backing)
-        .pb(strip).text_color(t.foreground).text_size(13).child(this.tabs(t)).child(v_flex().flex_1().min_h(0).child(this.files.render(cx)));
+      return panel("ofc-files").child(this.tabs(t)).child(v_flex().flex_1().min_h(0).child(this.files.render(cx)));
     if (this.tab === "search" && this.files?.search)
-      return v_flex().id("ofc-search").size_full().min_h(0).overflow_hidden().bg(backing)
-        .pb(strip).text_color(t.foreground).text_size(13).child(this.tabs(t)).child(v_flex().flex_1().min_h(0).child(this.files.search.render(cx)));
+      return panel("ofc-search").child(this.tabs(t)).child(v_flex().flex_1().min_h(0).child(this.files.search.render(cx)));
     const history = this.tab === "history" && Boolean(this.root);
     const list = !history && this.root ? this.changesList(t).out : [];
     const graph = history && (this.history.commits.length
       ? this.historyView(t)
       : div().flex_1().p(12).text_color(t.dim).child(this.hasHead ? "Loading history…" : "No commits yet"));
-    return v_flex().id("ofc").size_full().min_h(0).overflow_hidden().bg(backing).pb(strip).border_1().border_color(t.border).text_color(t.foreground).text_size(13).track_focus(this.handle)
-      .on_size_change((size, cx) => {
-        const width = Math.round(size.width / (settings().zoom ?? 1));
-        if (width !== this.panelWidth) { this.panelWidth = width; cx.notify(); }
-      })
+    return panel("ofc").track_focus(this.handle)
       .on_key_down((e, cx) => {
         if (e.keystroke === "cmd-enter" || e.keystroke === "ctrl-enter") { this.commit(cx, false); cx.stop_propagation(); }
         // ⌘C on the panel (not while typing) copies the selected commit's hash.
@@ -805,14 +829,14 @@ export class Panel {
       })
       .child(this.tabs(t))
       .when(Boolean(this.root), (e) => e.child(this.toolbar(t)))
-      .when(history, (e) => e.child(v_flex().flex_1().min_h(0).child(graph)))
-      .when(!history, (e) => e.child(v_flex().id("ofc-list").flex_1().min_h(0).overflow_y_scrollbar().p(6)
+      .when(history, (e) => e.child(card(v_flex().flex_1().min_h(0).m(6), t).child(graph)))
+      .when(!history, (e) => e.child(v_flex().id("ofc-list").flex_1().min_h(0).overflow_y_scrollbar().p(6).gap(6)
         .children(list)
         .when(!this.root, (el) => el.child(div().p(8).text_color(t.dim).child(this.error || (this.loading ? "Loading changes…" : "No folder"))))))
       .when(this.limited, (e) => e.child(div().px(12).py(4).text_size(11).text_color(t.dim).child(`Showing the first ${G.LIMIT.toLocaleString()} files`)))
-      .when(Boolean(this.note), (e) => e.child(div().id("note").px(10).py(6).flex_none().border_t(1).border_color(t.border).text_size(11).text_color(t.ansi1).cursor_pointer().tooltip("Click to dismiss")
+      .when(Boolean(this.note), (e) => e.child(div().id("note").role("button").accessibility_label(`Dismiss: ${this.note}`).px(10).py(6).flex_none().border_t(1).border_color(t.border).text_size(11).text_color(t.ansi1).cursor_pointer().tooltip("Click to dismiss")
         .on_click((_e, cx) => { this.note = null; cx.notify(); }).child(this.note)))
-      .when(Boolean(this.root && this.branch), (e) => e.child(v_flex().flex_none().border_t(1).border_color(t.border).bg(t.chrome)
+      .when(Boolean(this.root && this.branch), (e) => e.child(card(v_flex().id("commit-card").mx(6).mb(6).flex_none(), t).bg(t.chrome)
         .child(this.branchRow(t))
         .child(this.footer(t))
         .when(Boolean(this.last), (e) => e.child(this.lastCommit(t)))));
