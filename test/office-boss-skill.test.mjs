@@ -81,7 +81,7 @@ async function panel(f, command, { wide = true, shown = true, change, sent, star
   const saved = new Map([["office.bossRoom", "elsewhere"]]);
   let draft = "my other Space's draft", once = true;
   const Office = vm.runInNewContext(source, {
-    ...office, View: class {}, Approval: class {}, Effects: class {},
+    ...office, watchFields() {}, View: class {}, Approval: class {}, Effects: class {},
     groupFolds: () => ({}), shared: () => null, setShared() {}, props: () => ({ wide }),
     localStorage: { getItem: k => saved.get(k) ?? null, setItem: (k, v) => saved.set(k, v) },
     appHome: () => f.app, readTextFile: async () => "{}",

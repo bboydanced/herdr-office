@@ -119,13 +119,14 @@ test("sidebar mascot stairs and pipes switch to translucent glass only in glass 
       const rec = { id: null, bg: null, border: null, borderColor: null, children: [] };
       const proxy = new Proxy(rec, {
         get(t, k) {
+          if (k === "__rec") return t;
           if (k === "when") return (c, fn) => (c ? fn(proxy) || proxy : proxy);
           if (k === "id") return v => { t.id = v; return proxy; };
           if (k === "bg") return v => { t.bg = v; return proxy; };
           if (k === "border") return v => { t.border = v; return proxy; };
           if (k === "border_color") return v => { t.borderColor = v; return proxy; };
-          if (k === "child") return c => { if (c) t.children.push(c); return proxy; };
-          if (k === "children") return list => { if (Array.isArray(list)) t.children.push(...list); return proxy; };
+          if (k === "child") return c => { if (c) t.children.push(c.__rec ?? c); return proxy; };
+          if (k === "children") return list => { if (Array.isArray(list)) t.children.push(...list.map(c => c.__rec ?? c)); return proxy; };
           return () => proxy;
         },
       });

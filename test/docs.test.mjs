@@ -8,6 +8,7 @@
 import { readFileSync, readdirSync, statSync, existsSync } from "node:fs";
 import { join, dirname, resolve, relative, basename } from "node:path";
 import { fileURLToPath } from "node:url";
+import { repoModsAt } from "./repo-mods.mjs";
 import * as A from "../mods/office-agents/lib.js";
 const { ROLES } = A;
 
@@ -16,7 +17,7 @@ const ok = (c, m) => { if (c) pass++; else { fail++; console.log("FAIL:", m); } 
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const read = (p) => readFileSync(join(root, p), "utf8");
-const SKIP_DIRS = new Set([".git", "node_modules", ".worktrees", ".vendor", ".claude", ".cache", "__pycache__"]);
+const SKIP_DIRS = new Set([".git", "node_modules", ".worktrees", ".office-swarm", ".vendor", ".claude", ".cache", "__pycache__"]);
 function walk(dir = root, out = []) {
   for (const name of readdirSync(dir)) {
     if (SKIP_DIRS.has(name)) continue;
@@ -78,7 +79,7 @@ for (const [, pattern, size] of sizeRows) {
 
 // install.sh installs, backs up and uninstalls exactly the mods in mods/.
 const installMods = read("install.sh").match(/^MODS="([^"]+)"/m)[1].split(/\s+/).sort();
-const repoMods = readdirSync(join(root, "mods")).filter((m) => statSync(join(root, "mods", m)).isDirectory()).sort();
+const repoMods = repoModsAt(root);
 ok(installMods.join() === repoMods.join(), `install.sh MODS (${installMods}) differs from mods/ (${repoMods})`);
 
 // install.sh installs exactly the four office-swarm companion files, all sourced from this repo.

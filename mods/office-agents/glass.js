@@ -6,16 +6,26 @@ import { layoutOptions, settings, shared } from "herdr";
 // Overlay windows have their own layout and no options of their own. Fall back
 // to the saved choice for the shown Office layout there instead of drawing the
 // non-glass style.
-function officeOption(key, fallback) {
+function officeOptions() {
   const opts = layoutOptions() ?? {};
-  if (typeof opts[key] === "string") return opts[key];
-  const s = settings()?.layouts;
-  const name = shared("layout");
-  return s?.[name]?.[key] ?? s?.office?.[key] ?? fallback;
+  let config, name;
+  const current = () => config ??= settings() ?? {};
+  const get = (key, fallback) => {
+    if (typeof opts[key] === "string") return opts[key];
+    const layouts = current().layouts;
+    name ??= shared("layout") ?? "office";
+    return layouts?.[name]?.[key] ?? layouts?.office?.[key] ?? fallback;
+  };
+  return {
+    style: get("office_style", "glass"),
+    get tint() { return get("glass_tint", "medium"); },
+    get paper() { return get("wallpaper", "black_violet"); },
+    get zoom() { return Number(current().zoom) || 1; },
+  };
 }
 
 export function officeStyle() {
-  return officeOption("office_style", "glass");
+  return officeOptions().style;
 }
 
 // Track retained input states, not the order of fields in a dynamic form.
@@ -38,8 +48,9 @@ export function dialogFrame() {
 // that host a layout tree (e.g. the desk terminal window). Floating windows
 // sit over live terminal text, so they use a denser tint than wallpaper panels.
 export function deskPanelStyle() {
-  if (officeStyle() !== "glass") return {};
-  const tint = officeOption("glass_tint", "medium");
+  const options = officeOptions();
+  if (options.style !== "glass") return {};
+  const { tint } = options;
   const background = tint === "light"
     ? { gradient: ["#262235d9", "#141120e6"], angle: 155 }
     : tint === "dark"
@@ -53,14 +64,47 @@ export function deskPanelStyle() {
   };
 }
 
+// Estimate the brightest part of the sidebar from the wallpaper and tint.
+// Custom photos can be white; keep their text on a darker backing. No image
+// reads on the render path, and no changes to status or workspace colours.
+const SIDEBAR = {
+  radius: 9, rimInset: 9, rowGap: 3, agentHeight: 34,
+  text: { foreground: "#f3f4ff", muted: "#c7cee9", dim: "#abb5d6" },
+  row: "#17152357", rowHover: "#50496785", rowActive: "#69568c88", shade: "#00000000",
+};
+const BRIGHT_SIDEBAR = {
+  ...SIDEBAR,
+  text: { foreground: "#ffffff", muted: "#e5e9ff", dim: "#cbd3f1" },
+  row: "#17152399", rowHover: "#38324ac9", rowActive: "#453961de",
+};
+const PHOTO_SIDEBAR = { ...BRIGHT_SIDEBAR, shade: "#100e1b80" };
+
+// All wallpaper/tint pairs share just three palettes, reused across renders.
+function sidebarContrast({ paper, tint }) {
+  if (tint === "dark") return SIDEBAR;
+  if (paper === "custom") return PHOTO_SIDEBAR;
+  return tint === "light" || paper === "violet" || paper === "ocean" ? BRIGHT_SIDEBAR : SIDEBAR;
+}
+
 // Floating surfaces use a denser tint than cards drawn over the wallpaper.
 export function panelGlass(view) {
-  if (officeStyle() !== "glass") {
+  const options = officeOptions();
+  if (options.style !== "glass") {
     view.glint = null;
     return null;
   }
-  const reflect = glassControls(view);
+  const reflect = glassControls(view, options);
+  let sidebar;
   return {
+    reflect,
+    get sidebar() { return sidebar ??= sidebarContrast(options); },
+    sidebarRow(el, active, hot) {
+      const { row, rowActive, rowHover, radius, rimInset } = this.sidebar;
+      return el.relative().rounded(radius).border(1).border_color(active ? this.focus : hot ? this.rim : this.edge)
+        .bg(active ? rowActive : hot ? rowHover : row)
+        .hover(s => s.bg(active ? rowActive : rowHover).border_color(active ? this.focus : this.rim))
+        .child(this.topRim(rimInset));
+    },
     card: "#17152380", bar: "#100e1b52", input: "#261f3d99",
     edge: "#ffffff2b", rule: "#ffffff17", raised: "#ffffff12",
     hover: "#ffffff1c", selected: "#ded4ff29",
@@ -206,16 +250,21 @@ function sheen(view) {
   return layer;
 }
 
-export function glassControls(view) {
-  const enabled = officeStyle() === "glass";
-  const zoom = enabled ? Number(settings().zoom) || 1 : 1;
-  if (!enabled) view.glint = null;
+export function plainControls(_id, { hover, move } = {}) {
+  return el => {
+    if (hover) el.on_hover(hover);
+    if (move) el.on_mouse_move(move);
+    return el;
+  };
+}
+
+export function glassControls(view, options = officeOptions()) {
+  if (options.style !== "glass") {
+    view.glint = null;
+    return plainControls;
+  }
+  const { zoom } = options;
   return (id, { hover, move, radius } = {}) => el => {
-    if (!enabled) {
-      if (hover) el.on_hover(hover);
-      if (move) el.on_mouse_move(move);
-      return el;
-    }
     return el.relative().overflow_hidden()
       .active(s => s.bg("#ffffff24"))
       .on_mouse_move((e, cx) => {

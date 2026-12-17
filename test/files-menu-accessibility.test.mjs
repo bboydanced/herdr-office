@@ -26,8 +26,8 @@ test("Git menu reads the action and confirmation clearly without posting before 
   ] };
   const picked = [], closed = [];
   const Menu = vm.runInNewContext(source, {
-    div: view, h_flex: view, v_flex: view, svg: view, cardTab: view, keyTag: view,
-    line: node => node, sheet: node => node, rule: view, ink: () => ({}),
+    div: view, h_flex: view, v_flex: view, svg: view, keyTag: view,
+    card: (_id, _title, rows) => view().children(rows), line: node => node, rule: view, ink: () => ({}), panelGlass: () => null,
     props: () => prop, setShared: (_key, item) => picked.push(item.id), closeOverlay: id => closed.push(id),
   });
   const m = new Menu();

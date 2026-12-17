@@ -16,7 +16,7 @@
 // room into place is retried until every machine has echoed the move.
 
 import { View, div, image, svg } from "gpui-kit";
-import { glassControls, dialogFrame } from "./glass.js";
+import { plainControls, panelGlass, dialogFrame } from "./glass.js";
 import { v_flex, h_flex } from "gpui-base";
 import { spaces, machines, panes, agents, run, openOverlay, exec, hc, home, theme, shared, setShared, watchFolder, window, layout } from "herdr";
 import { groupFolds, groupOf, loadGroups, regroup, saveGroups } from "./groups.js";
@@ -114,6 +114,27 @@ function keysOf(s, ps) {
   if (!dirs.size && s.folder) dirs.add(s.folder);
   return [...dirs].map((d) => JSON.stringify([s.machine ?? null, d]));
 }
+// Attach agents in host order, including the first three shown on a folded group.
+function seatStaff(directory, staff) {
+  const bySpace = new Map();
+  for (const parts of directory.values()) {
+    for (const part of parts) {
+      if (part.band) part.staff = [];
+      for (const row of part.rows) {
+        row.staff = [];
+        bySpace.set(row.w.id, { row, group: part.staff });
+      }
+    }
+  }
+  for (const agent of staff) {
+    const seat = bySpace.get(agent.space);
+    if (!seat) continue;
+    seat.row.staff.push(agent);
+    seat.group?.push(agent);
+  }
+}
+
+const SPACE_COLORS = ["ansi6", "ansi3", "ansi4", "ansi5", "ansi2", "ansi1"];
 const rowHeight = ({ tree }) => (tree ? 28 : 44);
 // The rail: the sidebar dragged narrow shows one cell per row, not a full row
 // (wide enough for a door with room for its neon edge).
@@ -149,7 +170,6 @@ export function tone(t, status) {
 export default class Spaces extends View {
   init(_props, cx) {
     this.colors = {};
-    this.staff = [];
     this.git = {}; // where() -> { name, branch, ahead, behind, repo, linked }, null: not a repo
     this.checked = {}; // where() -> when it was last looked at
     this.unsure = new Set(); // where()s git couldn't answer for (a machine away)
@@ -489,13 +509,26 @@ export default class Spaces extends View {
   // Spaces in order, each worktree space moved under its main checkout's.
   ordered(sp) {
     const ps = panes();
-    const ready = (w) => this.shown.has(w.id) || where(w, ps) in this.git || Date.now() - (this.born[w.id] ??= Date.now()) > 1500;
-    for (const w of sp) if (!this.shown.has(w.id) && ready(w)) this.shown.add(w.id);
     const branches = branchesBySpace(sp, ps);
-    const list = [];
+    // Keep pane order: the first live cwd is the folder for the tooltip and menu.
+    const byTab = new Map(), folders = new Map();
+    for (const w of sp) {
+      const dirs = new Set();
+      folders.set(w.id, dirs);
+      for (const tab of w.tabs ?? []) byTab.set(tab.id, dirs);
+    }
+    for (const p of ps) if (p.cwd) byTab.get(p.tab)?.add(p.cwd);
+    const now = Date.now(), list = [];
     for (const [i, w] of sp.entries()) {
-      if (!this.shown.has(w.id)) continue;
-      list.push({ w, i, g: this.git[where(w, ps)] ?? null, sum: this.sum(w, ps), branches: branches.get(w.id) });
+      const dirs = folders.get(w.id);
+      if (!dirs.size && w.folder) dirs.add(w.folder);
+      const folder = dirs.values().next().value ?? w.folder;
+      const key = JSON.stringify([w.machine ?? null, folder]);
+      if (!this.shown.has(w.id)) {
+        if (!(key in this.git) && now - (this.born[w.id] ??= now) <= 1500) continue;
+        this.shown.add(w.id);
+      }
+      list.push({ w, i, folder, g: this.git[key] ?? null, sum: this.sum(w, dirs), branches: branches.get(w.id) });
     }
     // Keep the first main space as parent, even when its worktrees appear earlier.
     const mains = new Map();
@@ -568,6 +601,7 @@ export default class Spaces extends View {
     const remote = [...new Set([...rows.map(r => r.w.machine).filter(Boolean), ...this.machines.map(m => m.name), ...Object.keys(this.reconnecting)])].sort();
     const machineNames = [null, ...remote];
     const { directory, numbers, order } = roomDirectory(rows, groups, machineNames);
+    seatStaff(directory, agents());
     this.numbers = numbers;
     const snapshot = JSON.stringify(numbers);
     if (snapshot !== this.numbersShared) {
@@ -694,9 +728,12 @@ export default class Spaces extends View {
   }
 
   // A space's git added up over its folders; a repo seen from two folders counts once.
-  sum(w, ps) {
+  sum(w, dirs) {
     const repos = new Map();
-    for (const k of keysOf(w, ps)) if (this.git[k]) repos.set(JSON.stringify([w.machine ?? null, this.git[k].top]), this.git[k]);
+    for (const dir of dirs) {
+      const git = this.git[JSON.stringify([w.machine ?? null, dir])];
+      if (git) repos.set(git.top, git);
+    }
     const all = [...repos.values()];
     return {
       dirty: all.reduce((n, g) => n + g.dirty, 0),
@@ -744,8 +781,7 @@ export default class Spaces extends View {
   // staff in them and their status, then the rows of the spaces you put in it.
   // No door, git or actions of its own: the rows carry those. `count`: its
   // rooms; `trees`: its worktrees' rooms, counted apart (they have no number).
-  groupBand({ band: g, rows, count, range }, t, collapsed, m) {
-    const staff = this.staff.filter(a => rows.some(r => r.w.id === a.space));
+  groupBand({ band: g, rows, count, range, staff }, t, collapsed, m) {
     const active = rows.some(r => r.w.active);
     const label = roomCount(count, rows.length - count);
     const tint = active ? t.accent : t.ansi6;
@@ -754,13 +790,15 @@ export default class Spaces extends View {
     const id = `group-${g.id}-${m ?? "local"}`;
     return v_flex()
       .id(id)
-      .mt(collapsed ? 4 : 6).h(collapsed ? 24 : 30).flex_none().rounded(6)
+      .mt(collapsed ? 4 : 6).h(collapsed ? 24 : 30).flex_none()
       .when(collapsed, el => el.w(RAIL_CELL).self_center().items_center())
       .when(!collapsed, el => el.mx(6).px(7))
-      .justify_center().bg(active && g.folded ? alpha(t.accent, "18") : t.surface)
-      .border(1).border_color(alpha(tint, active ? "80" : "36"))
-      .cursor_pointer().hover(s => s.bg(t.hover).border_color(alpha(tint, "88")))
-      .map(this.reflect(id))
+      .justify_center().cursor_pointer()
+      .when(!!this.glass, el => this.glass.sidebarRow(el, active && g.folded, false))
+      .when(!this.glass, el => el.rounded(6).bg(active && g.folded ? alpha(t.accent, "18") : t.surface)
+        .border(1).border_color(alpha(tint, active ? "80" : "36"))
+        .hover(s => s.bg(t.hover).border_color(alpha(tint, "88"))))
+      .map(this.reflect(id, { radius: this.glass?.sidebar.radius }))
       .tooltip(`${g.name} · ${label}${range ? ` · ${range}` : ""}`)
       .on_click((_e, cx) => this.foldGroup(g.id, cx))
       .child(h_flex().gap(collapsed ? 3 : 7).items_center()
@@ -792,9 +830,15 @@ export default class Spaces extends View {
     cx.notify();
   }
 
-  row({ w, i, g, sum, tree, branches }, t) {
+  spaceSurface(el, t, active, hot, compact = false) {
+    if (this.glass) return this.glass.sidebarRow(el, active, hot);
+    el.rounded(6);
+    if (active) return el.bg(compact ? t.raised : `${t.surface}c8`);
+    return el.hover(s => s.bg(t.hover)).when(hot, box => box.bg(t.hover));
+  }
+
+  row({ w, i, g, sum, tree, branches, folder, staff: mine }, t) {
     const on = w.active;
-    const mine = this.staff.filter((a) => a.space === w.id);
     const status = tree ? null : urgent(mine);
     const shown = activity(`space-${w.id}`, status, t);
     const color = t[this.colors[w.id]] ?? t.muted;
@@ -805,19 +849,17 @@ export default class Spaces extends View {
       .id(`space-${w.id}`)
       .mx(6)
       .px(8)
-      .rounded(6)
       .h(rowHeight({ tree }))
       .flex_none()
       .justify_center()
+      .map(el => this.spaceSurface(el, t, on, hot))
       .children(shown.under)
-      // The room you are in has its lights on (no frame round a room for now).
-      .when(on, (el) => el.bg(`${t.surface}c8`)
-        .child(div().absolute().top(0).left(0).right(0).bottom(0).rounded(6).bg(alpha(t.accent, "12")))
+      .when(on && !this.glass, (el) => el
+        .child(div().absolute().top(0).left(0).right(0).bottom(0).rounded(6).bg(alpha(t.accent, "12"))))
+      .when(on, el => el
         .child(div().absolute().left(0).top(8).bottom(8).w(3).rounded(2).bg(t.accent)))
-      .when(!on, (el) => el.hover((s) => s.bg(t.hover)))
-      // Lit from the office: its rug is under the pointer there.
-      .when(hot && !on, (el) => el.bg(t.hover))
       .map(this.reflect(`space-${w.id}`, {
+        radius: this.glass?.sidebar.radius,
         hover: hov => {
           this.hovering = hov ? w.id : this.hovering === w.id ? null : this.hovering;
           hoverSpace(w.id, hov);
@@ -862,23 +904,22 @@ export default class Spaces extends View {
             .child(h_flex().gap(9).items_center()
               .child(div().id(`name-${w.id}`).flex_shrink(1).min_w(0).truncate().text_color(t.foreground)
                 .when(on, el => el.font_semibold())
-                .tooltip(this.short(place(w, panes()), w.machine) || "~").child(w.name))
+                .tooltip(this.short(folder, w.machine) || "~").child(w.name))
               .when(status === "blocked", el => el.child(div().flex_none().px(4).rounded(3).bg("#c8392f").text_size(10).font_bold().text_color("#ffffff").child("!")))
               .child(g && this.hovering !== w.id ? this.gitTail(g, tree, w.name, t, branches, w.id) : div().flex_1())
-              .when(this.hovering === w.id && this.pressed === null, (el) => el.child(this.actions(w, t))))
+              .when(this.hovering === w.id && this.pressed === null, (el) => el.child(this.actions(w, t, folder))))
             .when(!tree && (sum.dirty || sum.ahead || sum.local || mine.length), el => el.child(this.summary(w, sum, mine, t)))),
       )
       .children(shown.over);
   }
 
   // On a hovered room: a new tab (the Office add popup), rename, close.
-  actions(w, t) {
+  actions(w, t, folder) {
     const act = (id, label, tip, fn) => div().id(`${id}-${w.id}`).size(20).flex_none().flex().items_center().justify_center()
       .text_size(12).text_color(t.muted).rounded(5).bg(t.raised).border(1).border_color(t.border)
       .hover((s) => s.text_color(t.foreground).border_color(t.accent)).tooltip(tip)
       .on_mouse_down("left", (_e, cx) => cx.stop_propagation())
       .on_mouse_up("left", (_e, cx) => { cx.stop_propagation(); fn(); });
-    const folder = place(w, panes());
     return h_flex().flex_none().gap(3)
       .child(act("space-tab", "+", "New tab here", () => openOverlay({ mod: "office-menu", kind: "popup", frame: "none", width: 250, height: 380,
         props: { surface: "add", mode: "tab", space: w.id, machine: w.machine ?? null, where: `${w.name} · ${this.short(folder, w.machine) || "~"}` } })).child("+"))
@@ -934,8 +975,7 @@ export default class Spaces extends View {
 
   // The rail: each room by its door, as in the full list (a worktree by its
   // branch); the one you are in lit; a dot when something there needs you.
-  compact({ w, tree }, t) {
-    const mine = this.staff.filter((a) => a.space === w.id);
+  compact({ w, tree, staff: mine }, t) {
     const color = t[this.colors[w.id]] ?? t.muted;
     const hot = this.hot === w.id && !w.active;
     return railCell(h_flex()
@@ -943,14 +983,11 @@ export default class Spaces extends View {
       .relative()
       .w(RAIL_CELL)
       .h(tree ? 24 : 40)
-      .rounded(6)
       .justify_center()
       .items_center()
       .tooltip(w.name)
-      .when(w.active, (el) => el.bg(t.raised))
-      .when(!w.active, (el) => el.hover((s) => s.bg(t.hover)))
-      .when(hot, (el) => el.bg(t.hover))
-      .map(this.reflect(`space-${w.id}`, { hover: hov => hoverSpace(w.id, hov) }))
+      .map(el => this.spaceSurface(el, t, w.active, hot, true))
+      .map(this.reflect(`space-${w.id}`, { radius: this.glass?.sidebar.radius, hover: hov => hoverSpace(w.id, hov) }))
       .on_click(() => run("space.select", { id: w.id }))
       .child(tree
         ? svg("mods/office-chrome/branch.svg").size(12).text_color(w.active ? t.foreground : t.dim)
@@ -959,37 +996,47 @@ export default class Spaces extends View {
   }
 
   render() {
-    this.reflect = glassControls(this);
-    const t = theme();
+    const glass = this.glass = panelGlass(this);
+    this.reflect = glass?.reflect ?? plainControls;
+    const base = theme();
+    const t = glass ? { ...base, ...glass.sidebar.text, raised: glass.raised, hover: glass.hover, border: glass.edge } : base;
     const collapsed = narrow();
-    const palette = ["ansi6", "ansi3", "ansi4", "ansi5", "ansi2", "ansi1"];
     const sp = spaces();
     const ids = new Set(sp.map(p => p.id));
-    const kept = Object.fromEntries(Object.entries(shared("space.colors") ?? {}).filter(([id]) => ids.has(id)));
-    let changed = Object.keys(kept).length !== Object.keys(shared("space.colors") ?? {}).length;
+    const saved = shared("space.colors") ?? {};
+    const kept = Object.fromEntries(Object.entries(saved).filter(([id]) => ids.has(id)));
+    let changed = Object.keys(kept).length !== Object.keys(saved).length;
+    let counts;
+    const count = color => counts.set(color, (counts.get(color) ?? 0) + 1);
     const back = this.reopening;
     if (back && Date.now() > back.until) this.reopening = null;
     for (const p of sp) {
       if (kept[p.id]) continue;
       if (back && back.color && !back.before.has(p.id) && (p.machine ?? null) === back.machine) {
         kept[p.id] = back.color;
+        if (counts) count(back.color);
         this.reopening = null;
         changed = true;
         continue;
       }
       if (p.name === "~") continue;
-      const uses = c => Object.values(kept).filter(v => v === c).length;
-      kept[p.id] = palette.reduce((best, c) => uses(c) < uses(best) ? c : best);
+      if (!counts) {
+        counts = new Map();
+        for (const color of Object.values(kept)) count(color);
+      }
+      kept[p.id] = SPACE_COLORS.reduce((best, c) => (counts.get(c) ?? 0) < (counts.get(best) ?? 0) ? c : best);
+      count(kept[p.id]);
       changed = true;
     }
     if (changed) setShared("space.colors", kept);
     this.colors = kept;
-    this.staff = agents();
     const faces = shared("office.faces");
     this.faces = faces && typeof faces === "object" && !Array.isArray(faces) ? faces : {};
     this.hot = shared("office.hover") ?? null;
     return v_flex().size_full().min_h(0).text_size(13)
+      .when(!!glass, el => el.bg(glass.sidebar.shade))
       .child(h_flex().h(31).flex_none().pl(16).pr(10).gap(2).items_center().justify_between().text_size(12).text_color(t.muted)
+        .when(!!glass, el => el.bg(glass.bar).border_b(1).border_color(glass.rule))
         .when(collapsed, el => el.pl(0).pr(0).justify_center())
         .when(!collapsed, el => el.child(div().font_semibold().child("Spaces")))
         .when(!collapsed, el => el.child(div().flex_1()))

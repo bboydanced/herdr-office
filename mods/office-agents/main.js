@@ -37,7 +37,7 @@
 // its numbered choices (or Enter / Esc) pressed with `hc keys` when you click.
 import { View, div, image, svg } from "gpui-kit";
 import { Input, InputState, Popover, Textarea, TextareaState, h_flex, v_flex } from "gpui-base";
-import { glassControls, panelGlass, watchFields, dialogFrame, deskPanelStyle } from "./glass.js";
+import { glassControls, plainControls, panelGlass, watchFields, dialogFrame, deskPanelStyle } from "./glass.js";
 import { agents, appHome, closeOverlay, commands, exec, focused, hc, home, knownAgents, layout, machines, nextCommand, openOverlay, panes, props, readTextFile, run, setAgentOrder, setShared, settings, shared, spaces, terminals, theme, window as appWindow } from "herdr";
 import { WORKTREE_PROBE, STAFF_CAP, acceptMessage, ago, backings, bossBrief, bossStage, bossTabOf, deskColumns, requestOf, labelOf, deskJobs, deskLabel, deskState, deskTip, filterPlan, findBosses, firstLine, fitAcross, isBossTab, isHire, isSwarmMember, localId, mixHex, officePlan, oneLine, parseProbe, planAge, planNotes, portraitPath, screenLines, seatStep, shortPath, spaceColor, speechLine, splitTree, staffOf, standIn, tabDesks, tally, teamFinished, teamLeads, treeWidth, underHc, uniqueFaces, withAlpha, worktreeOf } from "./lib.js";
 import { briefFiles } from "./hiring.js";
@@ -786,15 +786,18 @@ export default class Office extends View {
   list(deck, roles, all, t, cx) {
     const now = (this.now = Date.now());
     const n = tally(all);
+    const sidebar = this.glass?.sidebar;
     const row = ({ space }, { agent: a, tab, pane }) => {
       const job = roles.get(a.address);
       const src = portraitPath(job);
       const state = deskState(a, tab, now);
       const tone = state?.status === "working" ? mixHex(t.working, "#ffffff", 0.3) : t[state?.status] ?? t.dim;
-      return h_flex().id(`agent-${a.address}`).flex_none().h(30).px(6).gap(6).items_center().rounded(R.card)
-        .cursor_pointer().hover((s) => s.bg(t.hover))
-        .when(this.hot === space.id, (el) => el.bg(withAlpha(t.accent, "22")))
-        .map(this.reflect(`agent-${a.address}`, { hover: hov => hoverSpace(space.id, hov) }))
+      const hot = this.hot === space.id;
+      return h_flex().id(`agent-${a.address}`).flex_none().h(sidebar?.agentHeight ?? 30).px(6).gap(6).items_center()
+        .cursor_pointer()
+        .when(!!this.glass, el => this.glass.sidebarRow(el, false, hot))
+        .when(!this.glass, el => el.rounded(R.card).hover(s => s.bg(t.hover)).when(hot, box => box.bg(withAlpha(t.accent, "22"))))
+        .map(this.reflect(`agent-${a.address}`, { radius: sidebar?.radius, hover: hov => hoverSpace(space.id, hov) }))
         .tooltip(`${deskTip({ agent: a, pane, space, tab })}\nClick: go to its terminal · Right-click: menu · Middle-click: peek`)
         .on_click(() => reach(a, space, tab, pane, a.address))
         .on_mouse_down("right", (_e, cx) => {
@@ -805,7 +808,7 @@ export default class Office extends View {
           cx.stop_propagation();
           run("terminal.peek", { terminal: a.address });
         })
-        .child(div().relative().size(22).flex_none().rounded(R.control).overflow_hidden().border(1).border_color(t[state?.status] ?? t.dim).bg(t.raised)
+        .child(div().relative().size(22).flex_none().rounded(R.control).overflow_hidden().border(1).border_color(t[state?.status] ?? t.dim).bg(this.glass?.raised ?? t.raised)
           .when(Boolean(src), (el) => el.child(lively(image(src).absolute().top(0).left(0).size(20), `agent-face-${a.address}`, state?.status))))
         .child(v_flex().flex_1().min_w(0).gap(0)
           .child(div().min_w(0).truncate().text_size(11.5).text_color(t.foreground).child(deskLabel({ agent: a }) || "Agent"))
@@ -821,7 +824,7 @@ export default class Office extends View {
       const status = urgent(staff);
       const count = staff.filter((a) => a.status === status).length;
       return v_flex().flex_none().gap(1)
-      .child(h_flex().id(`agent-group-${part.band.id}`).relative().h(22).px(6).gap(6).items_center().rounded(this.glass ? 9 : R.card)
+      .child(h_flex().id(`agent-group-${part.band.id}`).relative().h(22).px(6).gap(6).items_center().rounded(sidebar?.radius ?? R.card)
         .when(!!this.glass, (el) => el.overflow_hidden().bg(this.glass.bar).border(1).border_color(this.glass.edge)
           .child(div().absolute().top(0).left(10).right(10).h(1).bg("#ffffff2b")))
         .when(!this.glass, (el) => el.bg(withAlpha(this.bk.shade, "99"))
@@ -838,19 +841,20 @@ export default class Office extends View {
         .when(status === "working", (el) => el.child(div().flex_none().text_size(10).text_color(mixHex(t.working, "#ffffff", 0.3))
           .child(`\u25cf ${count}`)))
         .child(div().flex_none().text_size(10).text_color(t.dim).child(String(staff.length))))
-      .when(!part.band.folded, (el) => el.child(v_flex().flex_none().pl(10)
+      .when(!part.band.folded, (el) => el.child(v_flex().flex_none().pl(10).gap(sidebar?.rowGap ?? 0)
         .children(part.rows.flatMap((r) => r.staff.map((d) => row(r, d))))));
     };
     return v_flex().id("office-agent-list").relative().size_full().min_h(0).text_size(11.5)
+      .when(!!this.glass, el => el.bg(this.glass.sidebar.shade))
       .when(this.fxLoad === true, (el) => el.children(this.fx.preload()))
-      .child(h_flex().h(28).flex_none().pl(16).pr(12).gap(6).items_center().bg(panelChrome(t)).text_size(11.5).text_color(t.dim)
+      .child(h_flex().h(28).flex_none().pl(16).pr(12).gap(6).items_center().bg(this.glass?.bar ?? panelChrome(t)).text_size(11.5).text_color(t.dim)
         .when(!!this.glass, (el) => el.border_b(1).border_color(this.glass.rule))
         .child(div().flex_none().font_semibold().text_color(t.foreground).child("Office Agent"))
         .child(div().flex_1())
         .when(n.blocked > 0, (el) => el.child(div().flex_none().text_color(t.blocked).child(`${n.blocked} need${n.blocked === 1 ? "s" : ""} you ·`)))
         .child(div().flex_none().text_size(10.5).child(`${n.working}/${all.length} at work · ${this.time}`)))
       .child(this.wall(cx))
-      .child(v_flex().id("office-agent-rows").flex_1().min_h(0).px(8).pt(4).pb(SIDEBAR_MASCOTS_H).gap(1).bg(props()?.aurora === true ? "#00000000" : withAlpha(t.canvas, "d9")).overflow_y_scrollbar()
+      .child(v_flex().id("office-agent-rows").flex_1().min_h(0).px(8).pt(4).pb(SIDEBAR_MASCOTS_H).gap(sidebar?.rowGap ?? 1).bg(props()?.aurora === true ? "#00000000" : withAlpha(t.canvas, "d9")).overflow_y_scrollbar()
         .children(deck.flatMap((part) => (part.band ? [band(part)] : part.rows.flatMap((r) => r.staff.map((d) => row(r, d))))))
         .when(!deck.length, (el) => el.child(div().p(8).text_size(11.5).text_color(t.dim).child("Nobody in yet. Open a space to start."))));
   }
@@ -862,6 +866,7 @@ export default class Office extends View {
       .children(seated.map((a) => {
         const src = portraitPath(roles.get(a.address));
         return div().id(`face-${a.address}`).size(30).flex_none().rounded(R.card).overflow_hidden().border(2).border_color(t[a.status] ?? t.dim)
+          .when(!!this.glass, el => el.bg(this.glass.sidebar.row).hover(s => s.bg(this.glass.sidebar.rowHover)))
           .cursor_pointer().tooltip(deskLabel({ agent: a }))
           .on_click(() => reach(a, null, null, null, a.address))
           .when(Boolean(src), (el) => el.child(image(src).size(26)))
@@ -2013,13 +2018,15 @@ export default class Office extends View {
 
   render(cx) {
     if (this.deskHead) return this.deskHead.render(cx);
-    const t = theme();
+    const { aurora, wide } = props() ?? {};
+    this.glass = aurora === true ? panelGlass(this) : null;
+    const base = theme();
+    const t = this.glass ? { ...base, ...this.glass.sidebar.text } : base;
     this.bk = backings(t);
     const sp = spaces();
     const ps = panes();
     const terms = terminals() ?? [];
-    this.wide = Boolean(props()?.wide);
-    this.glass = this.wide && props()?.aurora === true ? panelGlass(this) : null;
+    this.wide = Boolean(wide);
     this.hot = shared("office.hover") ?? null;
     // Only the panel lays desks out the way a tab is split (Herdr's layout document).
     if (this.wide) this.watchShape(cx, sp, ps);
@@ -2061,7 +2068,7 @@ export default class Office extends View {
     const roles = uniqueFaces(seats, bosses);
     this.roles = roles; // the desk window's header wears the same face
     if (!this.wide) {
-      this.reflect = glassControls(this);
+      this.reflect = aurora === true ? (this.glass?.reflect ?? plainControls) : glassControls(this);
       this.shareTaskBoss(sp.find((s) => s.active)?.id, team, list, terms);
       this.shareFaces(roles);
       // agent.next / agent.prev walk the agents in the order they are drawn.
@@ -2124,7 +2131,7 @@ export default class Office extends View {
       .min_h(0)
       .relative()
       .overflow_hidden()
-      .bg(props()?.aurora === true ? "#00000000" : t.canvas)
+      .bg(this.glass?.sidebar.shade ?? (aurora === true ? "#00000000" : t.canvas))
       .text_color(t.foreground)
       // Letting go anywhere but a lit Add desk (which stops this) drops a drag.
       .when(this.wide, (el) => el.on_mouse_up("left", (_e, cx) => {

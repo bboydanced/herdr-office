@@ -3,7 +3,12 @@ from math import exp, sin
 from pathlib import Path
 from random import Random
 
-from PIL import Image, ImageDraw, ImageFilter
+import sys
+
+try:
+    from PIL import Image, ImageDraw, ImageFilter
+except ImportError as e:
+    sys.exit(f"{__file__} needs Pillow, which {sys.executable} cannot load ({e}): run it with a python3 that has it, or install it there (python3 -m pip install pillow).")
 
 rng = Random(4520)
 city = Image.new('RGB', (960, 540))

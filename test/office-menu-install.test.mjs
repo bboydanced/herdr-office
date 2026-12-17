@@ -4,6 +4,7 @@ import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, 
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import test from "node:test";
+import { repoModsAt } from "./repo-mods.mjs";
 import { fileURLToPath } from "node:url";
 
 const repo = fileURLToPath(new URL("..", import.meta.url));
@@ -81,7 +82,7 @@ test("Office menu upgrade backs up retired mods and data; uninstall removes left
   assert.equal(readFileSync(join(app, "mods/office-agents/jobs.json"), "utf8"), "personal jobs");
   assert.ok(existsSync(join(app, "mods/office-menu/main.js")));
   const mods = (base) => readdirSync(join(base, "mods")).filter((m) => m.startsWith("office-")).sort();
-  assert.deepEqual(mods(app), mods(repo));
+  assert.deepEqual(mods(app), repoModsAt(repo));
   for (const path of generated) {
     const file = path.split("/").slice(3).join("/");
     assert.deepEqual(readFileSync(join(app, path)), readFileSync(join(repo, "mods/office-agents", file)), path);
