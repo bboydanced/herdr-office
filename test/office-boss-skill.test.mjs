@@ -125,6 +125,17 @@ test("a done turn on a directly launched Boss takes the next request; never risk
   assert.notEqual(f.run(["send"], task).status, 0);
 });
 
+test("check verifies routing without opening Office or creating a ticket", t => {
+  const f = fixture(t);
+  const result = f.run(["check"]);
+  assert.equal(result.status, 0, result.stderr);
+  assert.match(result.stdout, /Boss t2z in Space sp123/);
+  f.save([]);
+  assert.notEqual(f.run(["check"]).status, 0);
+  assert.equal(existsSync(join(f.root, "log")), false);
+  assert.equal(existsSync(join(f.app, "data")), false);
+});
+
 test("no automatic hire, force-send, worker loop or guessed Space", t => {
   const f = fixture(t);
   const refused = () => f.run(["send"], task);
@@ -178,7 +189,10 @@ test("panel rejects moved callers, duplicates, shells, hidden panels and stale p
     const r = await panel(f, f.queue().command, { change });
     assert.deepEqual(r.calls, []);
   }
-  assert.deepEqual((await panel(f, f.queue().command, { shown: false })).calls, []);
+  const ticket = f.queue();
+  assert.deepEqual((await panel(f, ticket.command, { shown: false })).calls, []);
+  assert.ok(existsSync(ticket.path));
+  assert.equal((await panel(f, ticket.command)).calls[0][0], "send");
 });
 
 test("no new labels or stale success for an unconfirmed send or a changed request", async t => {

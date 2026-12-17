@@ -159,12 +159,15 @@ def claim(token):
 
 if __name__ == "__main__":
     try:
-        if sys.argv[1:] == ["send"]:
+        if sys.argv[1:] == ["check"]:
+            target = route(os.environ.get("HC_TERMINAL_ID"))
+            print(f"Found Boss {target['boss'][0]} in Space {target['space']}. Routing only; nothing sent.")
+        elif sys.argv[1:] == ["send"]:
             send()
         elif len(sys.argv) == 3 and sys.argv[1] == "claim":
             sys.exit(claim(sys.argv[2]))
         else:
-            raise Refused("Pipe a request to office-boss.py send.")
+            raise Refused("Run office-boss.py check or pipe a request to office-boss.py send.")
     except Refused as e:
         sys.exit(str(e))
     except (OSError, ValueError, KeyError, TypeError, IndexError, AttributeError):

@@ -14,12 +14,16 @@ A Space can contain several checkouts. For “this diff”, identify the
 intended repository and branch or worktree in the task; ask if uncertain.
 Don't attach buffers, logs or diffs without a request to share them.
 
-Send the task once, literally on stdin. Use a quoted here-document with a
+For a routing check only, run the helper below with `check` instead of
+`send`, without stdin, and stop. A check does not confirm panel delivery.
+
+For a handoff, use plain text up to 16 KiB (no tabs or control characters
+other than line breaks). Send the task once, literally on stdin. Use a quoted here-document with a
 delimiter not present in the task. Do not interpolate it into a command.
 
 ```sh
 python3 -I "${HERDR_APP_HOME:-${XDG_CONFIG_HOME:-$HOME/.config}/herdr-app}/mods/office-agents/office-boss.py" send <<'OFFICE_REQUEST'
-Review the current diff and run the relevant tests.
+Review the herdr-office diff on feat/office-boss-skill against main and run the relevant tests.
 OFFICE_REQUEST
 ```
 

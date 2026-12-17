@@ -357,7 +357,7 @@ export default class Office extends View {
         const handoff = /^boss-request:([0-9a-f]{32})$/.exec(command);
         // Commands fan out to visible copies. Only a wide panel can claim
         // a ticket; the helper unlinks it atomically before returning it.
-        if (handoff && props()?.wide) this.receiveBoss(handoff[1], cx);
+        if (handoff && props()?.wide && this.shown()) this.receiveBoss(handoff[1], cx);
         const c = command.replace(/^.*\./, "");
         if (c === "season-off" || c === "season-on") setShared(SEASON_OFF, c === "season-off");
         else if (c === "fx-off" || c === "fx-on") {
