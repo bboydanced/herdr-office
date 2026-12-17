@@ -30,6 +30,7 @@ import { codeEditor, keepTheirs, saveDoc, takeDisk } from "../editing.js";
 import { ink } from "../card.js";
 import { actions, button, detailCard, notice } from "../detail.js";
 import { fileTabSource } from "../file-tab.js";
+import { panelGlass } from "../glass.js";
 import { alpha, palette } from "./office.js";
 
 const MAX = 5000;
@@ -420,8 +421,13 @@ export class DiffView {
 
   render(cx) {
     this.sync(cx);
-    const t = palette(), c = ink(), layout = getLayout();
-    const root = v_flex().id("ofc-diff").size_full().min_h(0).bg(t.background).text_color(t.foreground).text_size(12.5);
+    const g = this.glass = panelGlass(this);
+    const t = g ? { ...palette(), glass: g, background: g.card, chrome: g.card, raised: g.bar,
+      tag: g.input, border: g.edge, rule: g.rule, selected: g.selected, hover: g.hover } : palette();
+    const c = g ? { ...ink(), glass: g, sheet: g.popup, tab: g.bar, edge: g.edge, rule: g.rule,
+      hover: g.hover, pick: g.selected, tag: g.input } : ink();
+    const layout = getLayout();
+    const root = v_flex().id("ofc-diff").size_full().min_h(0).bg(g ? "#00000000" : t.background).text_color(t.foreground).text_size(12.5);
     if (!this.item) return root.child(div().p(16).text_color(t.dim).child("Pick a file in Changes to see its diff here."));
     if (this.doc) {
       const banner = this.editBanner(c, t);

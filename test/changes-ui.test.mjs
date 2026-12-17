@@ -51,6 +51,7 @@ export const div = () => el("div"), svg = (p) => { const e = el("svg"); e.props.
 export const image = (p) => { const e = el("image"); e.props.path = [p]; return e; };
 export const v_flex = () => el("v"), h_flex = () => el("h");
 export const PathBuilder = { stroke: () => { const b = { move_to: () => b, line_to: () => b, cubic_bezier_to: () => b, dash_array: () => b, build: () => ({}) }; return b; } };
+export const Background = { linear_gradient: () => ({}) };
 globalThis.window = { paint_path: () => el("path") };
 // A virtual list draws every row at once here, so every row's code runs.
 // Like Herdr's, a handler inside the item renderer throws: rows are clicked through on_item_click.
@@ -476,6 +477,8 @@ await test("the diff tab shows the file, one column, with both line numbers", as
   assert.ok(all.includes("src/app.ts"), "title");
   assert.ok(all.includes("B") && all.includes("b"), "added and removed lines");
   assert.ok(texts(tree).includes("Before") === false, "no column headers in one column");
+  assert.equal(byId(tree, "ofc-diff").props.bg[0], "#00000000", "glass root backing is transparent");
+  assert.equal(byId(tree, "gc-diff-tools").props.bg[0], "#100e1b52", "glass bar on the diff tools card");
 });
 
 const checkDetailAction = (tree, id, name) => {
