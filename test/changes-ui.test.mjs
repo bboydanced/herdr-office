@@ -317,6 +317,28 @@ await test("discard names the target and still requires two clicks", async () =>
   assert.equal(calls.length, 1, "the first click still cannot delete a file");
 });
 
+await test("narrow Changes shows both view names and clear folder depth without hiding Stage All", async () => {
+  const view = Object.create(panel);
+  view.panelWidth = 280;
+  const tree = view.render(cx);
+  assert.ok(texts(byId(tree, "list-tree")).includes("Folder tree"));
+  assert.ok(texts(byId(tree, "list-flat")).includes("Flat list"));
+  assert.equal(byId(tree, "list-tree").props.aria_selected[0], true);
+  assert.ok(texts(byId(tree, "stage-all")).includes("Stage All"));
+  const folder = byId(tree, "folder-tracked:src"), nested = byId(tree, "folder-tracked:src/ui"), file = byId(tree, "row-src/ui/list.ts");
+  assert.match(folder.props.tooltip[0], /^src · 2 changed files$/);
+  assert.ok(texts(folder).includes("2"), "the subtotal is visible before collapse");
+  assert.ok(nested.props.pl[0] > folder.props.pl[0] && file.props.pl[0] > nested.props.pl[0]);
+  click(tree, "list-flat");
+  assert.equal(localStorage.getItem("list"), "flat");
+  const flat = view.render(cx);
+  assert.equal(byId(flat, "list-flat").props.aria_selected[0], true);
+  assert.equal(byId(flat, "folder-tracked:src"), undefined);
+  click(flat, "list-tree");
+  assert.equal(localStorage.getItem("list"), "tree");
+  assert.ok(byId(view.render(cx), "stage-dir-tracked:src"), "folder staging is still present");
+});
+
 await test("folding a folder hides what's in it, only in that group", async () => {
   click(panel.render(cx), "folder-tracked:src");
   let all = texts(panel.render(cx));

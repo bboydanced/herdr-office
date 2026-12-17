@@ -697,13 +697,18 @@ export class Panel {
   // Even a deep path must leave room for the file name and the confirmation button.
   indent(depth) { return 8 + Math.min(depth * 14, Math.max(0, this.panelWidth - 236)); }
 
+  treeGuide(depth, t) {
+    return div().absolute().left(this.indent(depth) - 7).top(0).bottom(0).w(1).bg(t.rule);
+  }
+
   fileRow(e, t, depth = 0) {
     const parts = e.path.split("/"), name = parts.pop(), id = e.path, tree = this.listMode === "tree";
     const hovered = this.hovered === id || this.armed === `discard-${id}`;
     const color = e.conflict || e.status === "D" ? t.ansi1 : e.untracked || e.status === "A" ? t.ansi2 : t.blocked;
     const selected = this.isShown(e);
     return h_flex().id(`row-${id}`).h(ROW).flex_none().pl(this.indent(depth)).pr(6).gap(6).items_center().cursor_pointer()
-      .relative().when(selected, (el) => el.bg(t.selected).child(pickedEdge())).hover((s) => s.bg(t.hover))
+      .relative().when(depth > 0, (el) => el.child(this.treeGuide(depth, t)))
+      .when(selected, (el) => el.bg(t.selected).child(pickedEdge())).hover((s) => s.bg(t.hover))
       .role("button").accessibility_label(`View diff for ${e.path}`).tooltip(e.path)
       .on_hover((h, cx) => { if (h) this.hovered = id; else if (this.hovered === id) this.hovered = null; cx.notify(); })
       .on_click((_ev, cx) => this.pick(e, cx))
@@ -724,14 +729,17 @@ export class Panel {
   folderRow(row, area, list, t) {
     const key = `${area}:${row.path}`, open = !this.folded.has(key);
     const inside = list.filter((e) => e.path.startsWith(`${row.path}/`));
+    const count = `${row.files} changed file${row.files === 1 ? "" : "s"}`, tip = `${row.path} · ${count}`;
     return h_flex().id(`folder-${key}`).h(ROW).flex_none().pl(this.indent(row.depth)).pr(6).gap(6).items_center().cursor_pointer()
-      .role("button").accessibility_label(`${open ? "Collapse" : "Expand"} ${row.path}`).hover((s) => s.bg(t.hover)).tooltip(row.path)
+      .relative().when(row.depth > 0, (el) => el.child(this.treeGuide(row.depth, t)))
+      .bg(alpha(t.raised, "55")).hover((s) => s.bg(t.hover))
+      .role("button").accessibility_label(`${open ? "Collapse" : "Expand"} ${tip}`).tooltip(tip)
       .on_click((_e, cx) => this.fold(key, cx))
       .child(this.checkbox(`stage-dir-${key}`, stageState(inside), `${area} files in ${row.path}`, t, (cx) => this.toggleSection(inside, cx)))
-      .child(svg(icon(open ? "chevron-down" : "chevron-right")).size(11).flex_none().text_color(t.dim))
-      .child(svg(icon("folder")).size(13).flex_none().text_color(t.muted))
-      .child(div().flex_1().min_w(0).truncate().text_color(t.muted).child(row.name))
-      .when(!open, (el) => el.child(div().text_size(10.5).text_color(t.dim).child(String(row.files))));
+      .child(svg(icon(open ? "chevron-down" : "chevron-right")).size(11).flex_none().text_color(t.muted))
+      .child(svg(icon("folder")).size(13).flex_none().text_color(t.accent))
+      .child(div().flex_1().min_w(0).truncate().font_semibold().text_color(t.foreground).child(row.name))
+      .child(div().flex_none().px(5).rounded(4).bg(t.tag).text_size(10.5).text_color(t.muted).child(String(row.files)));
   }
 
   // A group's files, as a folder tree or a flat list.
@@ -829,18 +837,30 @@ export class Panel {
     const any = this.entries.length > 0, allStaged = any && (this.fullStatus?.allStaged ?? this.entries.every((e) => e.staged === "all"));
     const add = this.entries.reduce((n, e) => n + e.add, 0), del = this.entries.reduce((n, e) => n + e.del, 0);
     const tip = any ? `View diff · +${add} −${del}` : "View diff";
-    return bar.accessibility_label("Changes")
-      .child(this.iconButton("view-diff", "diff", tip, (cx) => this.pick({ area: "all" }, cx), t, { label: compact ? null : "Diff", disabled: !any }))
-      .child(h_flex().flex_1().min_w(0).gap(3).text_size(11).overflow_hidden().tooltip(tip)
-        .when(any && !compact, (e) => e
-          .child(div().min_w(0).truncate().text_color(t.ansi2).child(`+${add}`))
-          .child(div().min_w(0).truncate().text_color(t.ansi1).child(`−${del}`))))
-      .child(this.pills("list", [["tree", "list-tree", "Folder tree"], ["flat", "list", "Flat list"]], this.listMode, (m, cx) => this.setListMode(m, cx), t))
-      .child(this.pills("layout", [["unified", "rows", "Diff in one column"], ["split", "columns", "Diff in two columns: before | after"]], getLayout(), (m, cx) => { setLayout(m); cx.notify(); }, t))
-      .child(this.iconButton("options", "sliders", "More actions for changes", (cx) => this.optionsMenu(cx), t))
-      .child(this.iconButton("stage-all", allStaged ? "minus" : "plus", allStaged ? "Unstage everything" : "Stage everything",
-        (cx) => this.act(cx, allStaged ? "Unstage" : "Stage", allStaged ? G.unstageAllArgs(this.hasHead) : G.stageAllArgs()), t,
-        { label: this.panelWidth < 276 ? null : allStaged ? "Unstage All" : "Stage All", disabled: busy || !any }));
+    // Keep both view names and Stage/Unstage All visible in the narrow sidebar.
+    // Only the layout controls move to a second row, inside the same toolbar card.
+    const wrap = this.panelWidth < 416;
+    const modes = this.pills("list", [
+      ["tree", "list-tree", "Folder tree", "Folder tree"],
+      ["flat", "list", "Flat list", "Flat list"],
+    ], this.listMode, (m, cx) => this.setListMode(m, cx), t);
+    const layout = this.pills("layout", [["unified", "rows", "Diff in one column"], ["split", "columns", "Diff in two columns: before | after"]],
+      getLayout(), (m, cx) => { setLayout(m); cx.notify(); }, t);
+    const row = () => h_flex().px(4).gap(3).h(32).flex_none().items_center();
+    return card(v_flex().mx(6).mt(6).flex_none(), t).role("toolbar").accessibility_label("Changes")
+      .when(wrap, (e) => e.child(row().border_b(1).border_color(t.rule)
+        .child(modes).child(div().flex_1()).child(layout)))
+      .child(row()
+        .child(this.iconButton("view-diff", "diff", tip, (cx) => this.pick({ area: "all" }, cx), t, { label: this.panelWidth < 276 ? null : "Diff", disabled: !any }))
+        .child(h_flex().flex_1().min_w(0).gap(3).text_size(11).overflow_hidden().tooltip(tip)
+          .when(any && (wrap || this.panelWidth >= 448), (e) => e
+            .child(div().min_w(0).truncate().text_color(t.ansi2).child(`+${add}`))
+            .child(div().min_w(0).truncate().text_color(t.ansi1).child(`−${del}`))))
+        .when(!wrap, (e) => e.child(modes).child(layout))
+        .child(this.iconButton("options", "sliders", "More actions for changes", (cx) => this.optionsMenu(cx), t))
+        .child(this.iconButton("stage-all", allStaged ? "minus" : "plus", allStaged ? "Unstage everything" : "Stage everything",
+          (cx) => this.act(cx, allStaged ? "Unstage" : "Stage", allStaged ? G.unstageAllArgs(this.hasHead) : G.stageAllArgs()), t,
+          { label: this.panelWidth < 276 ? null : allStaged ? "Unstage All" : "Stage All", disabled: busy || !any })));
   }
 
   branchRow(t) {
