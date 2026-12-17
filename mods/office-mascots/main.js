@@ -67,6 +67,7 @@ const TERMINAL_FOCUSED = "office-mascots.terminalFocused";
 const PANEL_STRIP = "office-mascots.strip";
 const SOCIAL_GAP = 15_000;
 const SOCIAL_RETRY = 2500;
+const POINTER_GRACE = 600; // let the hand settle or click after a nuzzle
 const SOCIAL_START = new Map([["agents", 2500], ["pane", 3600], ["panel", 4700]]);
 const zoom = () => Number(settings()?.zoom) || 1;
 /** @typedef {{duration: number, easing: "linear" | "ease-in" | "ease-out"}} Movement */
@@ -304,9 +305,9 @@ export default class Mascots extends View {
     // behind until it stops.
     const loop = (cx) => {
       if (look(cx)) this.moving = Date.now() + 250;
-      this.look = cx.timer.after(Date.now() < this.moving ? FOLLOW : LOOK, loop);
+      this.layoutTask = cx.timer.after(Date.now() < this.moving ? FOLLOW : LOOK, loop);
     };
-    this.look = cx.timer.after(100, loop);
+    this.layoutTask = cx.timer.after(100, loop);
   }
 
   // Which spots are open, for the spot windows to find their peer; and the
@@ -383,9 +384,13 @@ export default class Mascots extends View {
     this.scheduledAmbient = ambient;
     // Wait for on_size_change before starting a trip on a fresh stage.
     if (this.s.width <= 0 || this.s.h <= 0) return;
-    const social = ambient && !this.quiet() && this.s.list.length > 0;
     const now = Date.now();
-    const at = Math.min(M.nextAt(this.s, now, ambient), social ? this.socialAt : Infinity);
+    // Do not wake every 33ms for an overdue patrol while the hand owns the strip.
+    // Active clips still get their deadlines. A press is resumed by release().
+    const paused = this.pointerBusy(now);
+    const social = ambient && !paused && !this.quiet() && this.s.list.length > 0;
+    const resume = ambient && paused && !this.press ? this.look.until : Infinity;
+    const at = Math.min(M.nextAt(this.s, now, ambient && !paused), social ? this.socialAt : Infinity, resume);
     if (!Number.isFinite(at)) return;
     // Native GPUI transitions carry smooth motion; 33ms floor avoids redundant JS wakeups.
     const delay = Math.max(shown ? 33 : LOOK, Math.round(at - now));
@@ -403,13 +408,17 @@ export default class Mascots extends View {
   shown() { return appWindow()?.visible !== false && shared(WINDOW_SHOWN) !== false; }
   quiet() { return this.spot === "pane" && shared(TERMINAL_FOCUSED) === true; }
 
+  pointerBusy(now) {
+    return Boolean(this.press || (this.look && now < this.look.until));
+  }
+
   tickStage(now) {
     const effects = fxOn();
     // A waiting terminal suppresses celebrations, not the sidebar's walkways.
     this.s.quiet = !effects || this.quiet() || Boolean(this.press)
       || (!this.s.garden && (agents() ?? []).some((a) => a.status === "blocked"));
     this.s.muteMushroomFX = !effects;
-    return M.tick(this.s, now, Math.random, effects && this.shown());
+    return M.tick(this.s, now, Math.random, effects && !this.pointerBusy(now) && this.shown());
   }
 
   /** @param {number} now */
@@ -428,7 +437,7 @@ export default class Mascots extends View {
   }
 
   canCelebrate() {
-    return !this.press && !this.quiet() && this.shown() && fxOn()
+    return !this.pointerBusy(Date.now()) && !this.quiet() && this.shown() && fxOn()
       && !(agents() ?? []).some((a) => a.status === "blocked");
   }
 
@@ -526,11 +535,87 @@ export default class Mascots extends View {
     return changed;
   }
 
+  clearLook() {
+    this.lookTask?.cancel();
+    this.lookTask = null;
+    this.look = null;
+  }
+
+  lookValid() {
+    const v = this.look;
+    return v && !this.press && fxOn() && this.shown() && v.serial === v.m.serial
+      && M.pointerTarget(this.s, v.x, v.y, Date.now(), v)?.m === v.m;
+  }
+
+  // One timer per visit, not one per mouse event. A moving hand postpones
+  // the reaction; after it plays we keep looking until the pointer leaves.
+  waitForNuzzle(cx, v, delay) {
+    this.lookTask = cx.timer.after(delay, (cx) => {
+      if (this.look !== v) return;
+      this.lookTask = null;
+      if (!this.lookValid()) this.clearLook();
+      else if (v.nuzzling) {
+        v.nuzzling = false;
+        v.face = v.afterFace ?? v.face;
+      }
+      else {
+        if (!v.nearHead) return;
+        const remaining = v.restAt - Date.now();
+        if (remaining > 0) return this.waitForNuzzle(cx, v, remaining);
+        v.nuzzling = v.done = true;
+        const duration = ART.species[v.m.kind].clips.nuzzle.ms;
+        v.until = Date.now() + duration + POINTER_GRACE;
+        this.waitForNuzzle(cx, v, duration);
+      }
+      cx.notify();
+    });
+  }
+
+  watchPointer(e, cx) {
+    const prev = this.look;
+    if (this.press || e.pressed_button || !e.local_position || !fxOn() || !this.shown()) {
+      if (prev) { this.clearLook(); cx.notify(); }
+      return;
+    }
+    const z = zoom(), x = e.local_position.x / z, y = e.local_position.y / z, now = Date.now();
+    const target = M.pointerTarget(this.s, x, y, now, prev);
+    if (!target) {
+      if (prev) { this.clearLook(); cx.notify(); }
+      return;
+    }
+    const fresh = prev?.m !== target.m || prev.serial !== target.m.serial;
+    if (fresh) {
+      this.clearLook();
+      this.look = { ...target, serial: target.m.serial, nearHead: false, done: false, nuzzling: false };
+    }
+    const v = this.look;
+    if (fresh || !target.nearHead || v.done && !v.nuzzling) v.until = now + POINTER_GRACE;
+    const stop = v.nuzzling && !target.nearHead;
+    if (stop) {
+      this.lookTask?.cancel();
+      this.lookTask = null;
+      v.nuzzling = false;
+    }
+    const turn = !v.nuzzling && v.face !== target.face;
+    if (!v.done && target.nearHead && (!v.nearHead || Math.hypot(x - v.ax, y - v.ay) > 3)) {
+      v.ax = x; v.ay = y; v.restAt = now + M.NUZZLE_WAIT;
+      v.until = v.restAt + POINTER_GRACE;
+      if (!this.lookTask) this.waitForNuzzle(cx, v, M.NUZZLE_WAIT);
+    }
+    if (!v.nuzzling) v.face = target.face;
+    else v.afterFace = target.face;
+    v.nearHead = target.nearHead;
+    v.x = x; v.y = y;
+    if (fresh || turn || stop) cx.notify();
+  }
+
   down(m, e, cx) {
+    this.clearLook();
     // Stopped, so the press doesn't drag the window it is in.
     cx.stop_propagation();
     const now = Date.now();
     M.interruptScene(this.s, now);
+    M.stopForPress(this.s, m, now);
     const p = { m, x0: e.position.x, y0: e.position.y, start: M.xAt(m, now), lift: m.lift, moved: false, petted: false };
     cx.notify();
     this.press = p;
@@ -576,7 +661,7 @@ export default class Mascots extends View {
     const now = Date.now();
     if (p.moved) M.drop(this.s, p.m, now);
     else if (!p.petted) this.poke(p.m, now);
-    else return;
+    else { this.schedule(cx); return; }
     this.schedule(cx, true);
     cx.notify();
   }
@@ -946,8 +1031,11 @@ export default class Mascots extends View {
   mascotArt(m, centre, h, scale) {
     const effects = fxOn(), now = Date.now();
     if (effects && M.frogForm(this.s, m, now)) return this.frogSprite(m, centre, h, scale);
-    const art = image(m.clip === "idle" ? still(m.kind, m.face) : src(m.kind, m.clip, m.face))
-      .id(`mascot-${m.kind}-${m.serial}`).absolute().left(0).top(0).w(ART.w * scale).h(h);
+    const look = this.look?.m === m ? this.look : null;
+    const clip = look ? (look.nuzzling ? "nuzzle" : "look") : m.clip;
+    const face = look?.face ?? m.face;
+    const art = image(clip === "idle" ? still(m.kind, face) : src(m.kind, clip, face))
+      .id(`mascot-${m.kind}-${m.serial}${look ? `-${clip}-${face}` : ""}`).absolute().left(0).top(0).w(ART.w * scale).h(h);
     if (effects && M.surfing(this.s, m, now)) {
       return div().id(`surf-${m.kind}-${m.serial}`).absolute().left(0).top(0).w(ART.w * scale).h(h)
         .loop("top", { from: 0, to: -18 * scale, period: M.SURF_MS, easing: "ease-in-out" })
@@ -1255,6 +1343,7 @@ export default class Mascots extends View {
   render(cx) {
     if (this.launcher || this.spacer) return div();
     this.sync(cx);
+    if (this.look && !this.lookValid()) this.clearLook();
     const preload = this.warmArt();
     // Low to high, so a rider draws over the one it stands on, and what's in hand over all.
     const inHand = (m) => (M.baseOf(this.s, m).held ? 1 : 0);
@@ -1262,6 +1351,10 @@ export default class Mascots extends View {
     return div().id("mascots").size_full().relative().overflow_hidden()
       .on_size_change((size, cx) => {
         if (M.resize(this.s, size.width / zoom(), size.height / zoom(), Date.now())) { this.schedule(cx); cx.notify(); }
+      })
+      .on_mouse_move((e, cx) => this.watchPointer(e, cx))
+      .on_hover((inside, cx) => {
+        if (!inside && this.look) { this.clearLook(); cx.notify(); }
       })
       .on_window_mouse_move((e, cx) => this.move(e, cx))
       .on_window_mouse_up("left", (_e, cx) => this.release(cx))

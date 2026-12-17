@@ -4,6 +4,7 @@
 // 4 px a cell and shown at 2 points a cell, so it stays sharp on Retina.
 //
 //   node tools/build-mascots.mjs                 # needs ffmpeg with libwebp
+//   node tools/build-mascots.mjs --pointer-only  # just look/nuzzle and the clip table
 //   node tools/build-mascots.mjs --stills        # only the stills the mod draws when still
 //   node tools/build-mascots.mjs --sheet <dir>   # also a PNG of every frame per species
 //   node tools/build-mascots.mjs --sheet <dir> --no-webp --px 8   # bigger cells, no WebP
@@ -44,7 +45,7 @@ for (const name of Object.keys(SPECIES)) {
         if (clip === "idle") png(Buffer.from(rgba(frames[0], name, PX).buffer), W * PX, H * PX, join(out, `${name}-idle-${face}.png`));
         continue;
       }
-      if (!webp) continue;
+      if (!webp || (args.includes("--pointer-only") && !["look", "nuzzle"].includes(clip))) continue;
       const raw = Buffer.concat(frames.map((g) => Buffer.from(rgba(g, name, PX).buffer)));
       ffmpeg(raw, W * PX, H * PX, { in: ["-r", String(1000 / TICK)], out: ["-c:v", "libwebp_anim", "-lossless", "1", "-compression_level", "6", "-pix_fmt", "bgra", "-loop", def.loop ? "0" : "1"] },
         join(out, `${name}-${clip}-${face}.webp`));

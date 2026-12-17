@@ -28,6 +28,7 @@ Optional tools: Python 3 for Swarm and shortcut installation, Python 3.9+ for th
 - **Boss:** Choose a Space and give its Boss a request. **Task progress** shows Working, Waiting, Paused and Done for the active Space's Boss request, not ordinary agent turns. [Boss workflow](docs/office-guide.md#the-boss)
 - **Swarm:** Use a shared board and separate worktrees. Claude Code or Codex coordinates; Claude Code or Pi can work or verify. [Roles](docs/office-guide.md#office-swarm-roles)
 - **Files:** Review changes, open diffs and history, edit files or search the project. [Files and Git](docs/office-guide.md#files-and-git)
+- **Mascots:** Move the pointer near an idle mascot to catch its eye. Rest it by the mascot’s head for 1.5 seconds for a nuzzle. [Mascot controls](docs/office-guide.md#mascots)
 - **Appearance:** Click **◐** beside Search or open **Settings → Look**. Glass is the default. Pick a wallpaper, tint and terminal darkness, or switch to Aurora or Solid. [Appearance and customization](docs/office-guide.md#appearance)
 
 Custom `boss.md`? Match the bundled `office.stage` (`plan`, `hire`, `review`, `report`, `waiting`, `done`) labels so progress includes waiting and completion.

@@ -3,6 +3,7 @@ import { readFileSync } from "node:fs";
 import { test } from "node:test";
 import vm from "node:vm";
 import * as M from "../mods/office-mascots/lib.js";
+import { ART } from "../mods/office-mascots/art/assets.js";
 import { TASK_BOSS } from "../mods/office-agents/encounter.js";
 
 const source = readFileSync(new URL("../mods/office-mascots/main.js", import.meta.url), "utf8");
@@ -34,7 +35,9 @@ function harness(spot = "agents") {
     setShared: (key, value) => shared.set(key, value),
     props: () => ({ spot }),
     agents: () => [],
-    M,
+    M, ART,
+    settings: () => ({ zoom: 2 }),
+    Date: { now: () => hosts.now ?? Date.now() },
     SPELLS, S,
   });
   const view = new Mascots();
@@ -55,6 +58,114 @@ function harness(spot = "agents") {
   };
   return { view, render, shared, hosts, rosterFor, Mascots };
 }
+
+test("pointer chooses only the nearest free mascot, respects scale, dead zone and scenes", () => {
+  const s = M.stage(300, 0, () => 0, 88, ["crab", "cat"]);
+  const [a, b] = s.list;
+  const centre = m => ART.species[m.kind].box.x + ART.species[m.kind].box.w / 2;
+  a.x = 100 - centre(a); b.x = 140 - centre(b);
+  const y = s.h - ART.h + ART.species.crab.box.y + 5;
+  const right = M.pointerTarget(s, 115, y, 0);
+  assert.equal(right.m, a);
+  assert.equal(right.face, "r");
+  assert.equal(M.pointerTarget(s, 98, y, 0, right).face, "r");
+  assert.equal(M.pointerTarget(s, 93, y, 0, right).face, "l");
+  assert.equal(M.pointerTarget(s, 128, y, 0).m, b);
+  a.scale = 1.5;
+  assert.ok(M.pointerTarget(s, 100, s.h - (ART.h - ART.species.crab.box.y) * 1.5, 0).nearHead);
+  for (const state of [{ asleep: true }, { walk: {} }, { held: true }, { warp: {} }, { on: b.kind }]) {
+    const saved = { ...a };
+    Object.assign(a, state);
+    assert.equal(M.pointerTarget(s, 92, y, 0), null);
+    Object.assign(a, saved);
+  }
+  s.signature = {};
+  assert.equal(M.pointerTarget(s, 100, y, 0), null);
+});
+
+test("head dwell is local, motion postpones it, and clicks and effects-off cancel it", () => {
+  const { view, hosts, shared } = harness();
+  hosts.now = 0;
+  view.s = M.stage(300, 0, () => 0, 88, ["cat"]);
+  const m = view.s.list[0], b = ART.species.cat.box;
+  const before = JSON.stringify(view.s);
+  let pending, redraws = 0;
+  const cx = { notify() { redraws++; }, stop_propagation() {}, timer: { after(ms, fn) {
+    assert.ok(!pending);
+    pending = { at: hosts.now + ms, fn };
+    return { cancel() { pending = null; } };
+  } } };
+  const fire = () => { const t = pending; pending = null; hosts.now = t.at; t.fn(cx); };
+  const move = dx => view.watchPointer({ local_position: {
+    x: 2 * (m.x + b.x + b.w / 2 + dx), y: 2 * (88 - ART.h + b.y + 4),
+  } }, cx);
+  move(6); move(7);
+  hosts.now = 900; move(0);
+  assert.equal(redraws, 1);
+  fire();
+  assert.equal(view.look.nuzzling, false);
+  assert.equal(pending.at, 2400);
+  fire();
+  assert.ok(view.look.nuzzling);
+  fire(); move(6);
+  assert.equal(view.look.nuzzling, false);
+  assert.equal(pending, null);
+  assert.equal(JSON.stringify(view.s), before);
+  move(100); move(0);
+  shared.set("office.fxOff", true); fire();
+  assert.equal(view.look, null);
+  shared.set("office.fxOff", false); move(0); fire();
+  view.down(m, { position: { x: 0, y: 0 } }, cx);
+  assert.equal(view.look, null);
+  assert.equal(pending.at, hosts.now + M.HOLD);
+});
+
+test("a due patrol waits through dwell and nuzzle without polling, then resumes", () => {
+  const { view, hosts } = harness();
+  view.spot = null;
+  hosts.now = 100;
+  view.s = M.stage(400, 0, () => 0, 88, ["cat"]);
+  view.s.patrol = true;
+  view.socialAt = 0;
+  const m = view.s.list[0], b = ART.species.cat.box, x = m.x;
+  m.hopAt = 101;
+  const cx = { notify() {}, timer: { after(ms, fn) { return { ms, fn, cancel() {} }; } } };
+  view.watchPointer({ local_position: {
+    x: 2 * (x + b.x + b.w / 2), y: 2 * (88 - ART.h + b.y + 4),
+  } }, cx);
+  hosts.now = 101;
+  view.tickStage(hosts.now);
+  assert.equal(view.tryAmbientSignature(hosts.now), false);
+  view.schedule(cx);
+  assert.ok(view.task.ms >= M.NUZZLE_WAIT, "no immediate retry for overdue patrol");
+  hosts.now = 100 + M.NUZZLE_WAIT;
+  view.lookTask.fn(cx);
+  assert.ok(view.look.nuzzling);
+  view.tickStage(hosts.now + 700);
+  assert.equal(m.x, x);
+  assert.equal(m.walk, null);
+  hosts.now += ART.species.cat.clips.nuzzle.ms;
+  view.lookTask.fn(cx);
+  view.tickStage(view.look.until);
+  assert.ok(m.walk, "a parked cursor does not freeze the strip forever");
+});
+
+test("a press catches a patrolling mascot where it was drawn, before hold resolves", () => {
+  const { view, hosts } = harness();
+  hosts.now = 500;
+  view.s = M.stage(400, 0, () => 0, 88, ["cat"]);
+  view.s.patrol = true;
+  const m = view.s.list[0];
+  Object.assign(m, { x: 200, walk: { from: 100, t0: 0, ms: 1000 }, hop: "to", hopAt: 1000, clip: "walk" });
+  const cx = { notify() {}, stop_propagation() {}, timer: { after() { return { cancel() {} }; } } };
+  view.down(m, { position: { x: 300, y: 80 } }, cx);
+  assert.equal(m.x, 150);
+  assert.equal(view.press.start, 150);
+  assert.equal(m.walk, null);
+  assert.equal(m.hop, null);
+  view.tickStage(1100);
+  assert.equal(m.walk, null);
+});
 
 test("warmup renders only local mascots' likely first clips in their current facing", () => {
   const { view, render, shared } = harness();

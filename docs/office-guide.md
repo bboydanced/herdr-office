@@ -391,13 +391,20 @@ when the terminal ends, and on a layout switch.
 
 #### Mascots
 
+For proposed interactions and character profiles, see the [mascot design roadmap (Vietnamese)](mascot.md).
+
 Under the terminal, by the prompt, live **ten mascots** (`mods/office-mascots`),
 each with its own look: Claude (crab), Gemini (cat), Codex (robot),
 DeepSeek (whale), a white llama (local LLM), MiniMax (pink-red octopus), Jolly
 (Muse), Kiro (moon ghost), OpenClaw (red lobster) and GitHub Copilot
 (a black-and-violet cat with a cream face), in pixel art. The Copilot character is original
 Office artwork, not the official GitHub mascot or GIF.
-Hover to see their names. The first
+Hover to see their names. With pixel effects on, the nearest free mascot looks
+toward the pointer when no scene is playing. Rest the pointer near its head for
+1.5 seconds without pressing to see it lean in and nuzzle. Move away and back
+for another nuzzle. The strip briefly delays new automatic moves while you
+interact. Pressing a walking mascot stops it at the pointer right away, before
+the hold-to-pet delay. Clicking or dragging takes priority. The first
 click on an awake mascot standing alone plays its **signature trick**, with a
 coloured icon and name above it. If another mascot is nearby and free, it can
 react. These tricks also rotate on their own in the background:

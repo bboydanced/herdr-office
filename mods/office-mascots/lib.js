@@ -404,6 +404,30 @@ const sceneFree = (s) => s.width > 0 && s.h > 0 && !s.signature && !s.charm
   && !s.encounter && !s.encounters?.length
   && !s.list.some((/** @type {*} */ m) => m.held || m.clip === "special" || m.clip === "happy");
 
+// Hover is local to the view: never change the saved facing or interrupt a scene.
+export const NUZZLE_WAIT = 1500;
+export function pointerTarget(s, x, y, now, previous = null) {
+  if (!sceneFree(s)) return null;
+  let closest = null, distance = Infinity;
+  for (const m of s.list) {
+    if (!sceneReady(s, m) || frogForm(s, m, now)) continue;
+    const b = box(m), scale = mascotScale(s, m);
+    const dx = x - mid(m);
+    const head = Math.max(0, floorHeight(s) - ART.h * scale) + b.y * scale;
+    const dy = y - head;
+    const d = Math.hypot(dx, dy - b.h * scale / 3);
+    // A neighbour walking past must not steal the cursor on a tiny movement.
+    const score = d - (previous?.m === m ? 8 : 0);
+    if (score >= distance || d > b.w * scale / 2 + 26) continue;
+    const last = previous?.m === m ? previous.face : m.face;
+    const face = dx < -4 ? "l" : dx > 4 ? "r" : last;
+    const nearHead = Math.abs(dx) <= b.w * scale / 2 + 3 && dy >= -7 && dy <= b.h * scale * 0.55;
+    closest = { m, face, nearHead };
+    distance = score;
+  }
+  return closest;
+}
+
 /** Direct interaction takes the strip from a decorative scene. */
 export function interruptScene(s, now, combat = true) {
   const fight = combat && Boolean(s.encounter || s.encounters?.length);
@@ -1095,6 +1119,16 @@ function advanceCharm(s, now, visible) {
 }
 
 // ---- what you do to them ----
+
+// Catch a walking mascot at its interpolated position on mouse-down, not
+// 380 ms later when the hold resolves. Leave pipe trips and jumps intact.
+export function stopForPress(s, m, now) {
+  if (m.walk && !m.warp && !m.lift && !m.on && (!m.hop || m.hop === "to")) {
+    stop(s, m, now);
+    delete m.charmSeeking;
+    place(s);
+  }
+}
 
 // A click. Woken, it sulks; else each poke within POKE_RESET of the last goes
 // further: delight (or its own trick), a jiggle, a puzzled "?", a startled "!",

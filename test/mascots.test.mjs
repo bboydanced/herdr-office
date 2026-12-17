@@ -700,7 +700,7 @@ const onePair = (rand) => M.stage(760, T0, rand, M.STAGE_H, ["crab", "cat"]);
   M.tick(stage, now = whale.hopAt, rand);
   ok(whale.hop === "fall" && whale.lift === 0 && whale.x < whale.walk?.from, "pane patrol: continues forward while landing, without stopping on a shelf");
   let leftmost = mid(whale), turned = false, inBounds = true;
-  for (let i = 0; i < 150; i++) {
+  for (let i = 0; i < 200; i++) {
     now = Math.max(now + 1, M.nextAt(stage));
     M.tick(stage, now, rand);
     leftmost = Math.min(leftmost, mid(whale));
