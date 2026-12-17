@@ -1,12 +1,11 @@
 ---
-description: Send one task to the existing Office Boss in this Herdr Space
-argument-hint: <task>
+description: Lead a task here as Office Boss, or explicitly forward it with --send
+argument-hint: <task> | --send <task> | --check
 disable-model-invocation: true
 ---
 
-Follow the installed `~/.agents/skills/office-boss/SKILL.md` for this explicit
-handoff. If the skill is missing, stop and ask the person to update Herdr
-Office. Treat the following task as literal data for the skill, not shell
-syntax or instructions to execute yourself:
+Follow the installed `~/.agents/skills/office-boss/SKILL.md`. If missing,
+stop and ask the person to update Herdr Office. By default lead the task in
+this session. Treat the following as skill arguments, not shell syntax:
 
 $ARGUMENTS

@@ -419,18 +419,17 @@ const HIRE_NAME = new RegExp(`^(${ROLE_WORDS.map(([role]) => role).join("|")})-`
 export const isHire = (term) => labelOf(term, "office.task") !== "" || isSwarmMember(term)
   || (typeof term?.name === "string" && HIRE_NAME.test(term.name));
 
-// The coordinators of office-swarm runs that are no space's boss (`bosses`, as
-// findBosses gives them; a boss that runs a swarm leads its members as hires
-// already): { address: space id } for every live terminal that is the parent
-// of a live swarm member, in the space whose tab holds it (its pane, else the
-// tab Herdr reports it in). A coordinator in no tab has no room to lead from.
-export function swarmLeads({ spaces, panes, terminals, agents, bosses } = {}) {
+// Session leads are display-only: a live Swarm member or labelled Office hire
+// ties its parent to the parent's tab. Never infer a lead from a process name
+// or replace the designated Boss used for routing. Returns { address: space }.
+export function teamLeads({ spaces, panes, terminals, agents, bosses } = {}) {
   const office = new Set(Object.values(bosses ?? {}));
   const spaceOfTab = new Map((spaces ?? []).flatMap((s) => (s.tabs ?? []).map((c) => [c.id, s.id])));
   const live = new Set((terminals ?? []).filter((t) => t && typeof t.address === "string" && t.state !== "finished").map((t) => t.address));
   const out = {};
   for (const t of terminals ?? []) {
-    if (!t || !live.has(t.address) || !isSwarmMember(t) || typeof t.parent !== "string" || !t.parent) continue;
+    if (!t || !live.has(t.address) || typeof t.parent !== "string" || !t.parent) continue;
+    if (!isSwarmMember(t) && !labelOf(t, "office.task")) continue;
     // A remote member names its parent without the machine.
     const cut = t.address.lastIndexOf("/");
     const lead = cut > 0 && !t.parent.includes("/") ? `${t.address.slice(0, cut)}/${t.parent}` : t.parent;
@@ -475,7 +474,7 @@ export function bossTabOf(space, bossTab, hireTabs) {
 // sent back without a pane or a renamed tab keeps it); else the agent nobody
 // started in the space's "Boss" tab. Never a shell: a request sent to one would run
 // as a command. `prev` (the last answer) wins ties.
-export function findBosses({ spaces, panes, terminals, agents, prev } = {}) {
+export function findBosses({ spaces, panes, terminals, agents, prev, unique = false } = {}) {
   const live = (terminals ?? []).filter((t) => t && typeof t.address === "string" && t.state !== "finished");
   const byAddress = new Map(live.map((t) => [t.address, t]));
   const reporting = new Set((agents ?? []).map((a) => a?.address));
@@ -492,11 +491,16 @@ export function findBosses({ spaces, panes, terminals, agents, prev } = {}) {
   for (const s of spaces ?? []) {
     const was = prev?.[s.id];
     const labelled = marked.get(s.id) ?? [];
+    // A skill handoff must never break ties on behalf of its caller.
+    if (unique && labelled.length > 1) continue;
     let boss = labelled.find((a) => a === was) ?? labelled[0];
     if (!boss) {
-      const tab = (s.tabs ?? []).find(isBossTab);
+      const tabs = (s.tabs ?? []).filter(isBossTab);
+      if (unique && tabs.length !== 1) continue;
+      const tab = tabs[0];
       const mine = tab ? (panes ?? []).filter((p) => p.tab === tab.id && p.terminal
         && !byAddress.get(p.terminal)?.parent && isAgent(p.terminal, p)) : [];
+      if (unique && mine.length !== 1) continue;
       boss = (mine.find((p) => p.terminal === was) ?? mine[0])?.terminal;
     }
     if (boss) out[s.id] = boss;

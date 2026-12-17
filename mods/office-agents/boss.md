@@ -53,7 +53,10 @@ needs to act, then restore the current step when work resumes.
    turned into build work; a fix takes the fewest pieces that cover it.
 1. **Understand.** Read the request. Look around the project (its README, its
    LESSONS.md if it has one — the team's record of its past mistakes — and
-   the files the request names) only as much as you need to split it. If the
+   the files the request names) only as much as you need to split it.
+   `LESSONS.md` is optional. At the project root, check it with
+   `if [ -f LESSONS.md ]; then echo present; else echo absent; fi` rather
+   than `ls`. Read it if present; if absent, continue normally. If the
    request is unclear, ask the person before hiring anyone.
 2. **Plan.** Split the request into pieces, each small enough for one
    hire: what it must achieve, its area (the files it may touch) and the

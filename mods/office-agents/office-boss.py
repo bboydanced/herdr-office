@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""One-shot handoff to the Office panel. No daemon, terminal input or hiring here."""
+"""Validate an in-session lead or forward a one-shot request to Office."""
 import json
 import os
 from pathlib import Path
@@ -40,13 +40,13 @@ def agent(address, role):
     labels, status = term.get("labels"), term.get("status")
     if (term.get("address") != address or term.get("state") != "live"
             or term.get("parent") or not isinstance(labels, dict)
-            or labels.get("office.role", "") != role
+            or labels.get("office.role", "") not in (("", "boss") if role is None else (role,))
             or any(labels.get(k) for k in ("office.task", "office.piece", "herdr.swarm.member"))
             or not isinstance(status, dict) or not status.get("app")
             or status.get("state") not in ("idle", "working", "done")
             or any(rec.get("state") == "blocked" for rec in term.get("records", {}).values())
             or not term.get("pid") or not term.get("created_ms")):
-        raise Refused("Use an independent reporting agent and a ready Boss. Check Needs You first.")
+        raise Refused("Use a ready, independent reporting agent. Check Needs You first.")
     # hc has no --if done. Normal (non-forced) panel Send is safe here
     # only for a directly launched agent that cannot revert to a shell.
     if role and status["state"] == "done":
@@ -56,17 +56,44 @@ def agent(address, role):
     return [address, term["created_ms"], term["pid"], status["app"]], labels
 
 
-def route(caller):
-    source, labels = agent(caller, "")
+def caller_space(caller, *, lead=False):
+    source, labels = agent(caller, None if lead else "")
     space = labels.get("herdr.space", "")
     if not isinstance(space, str) or not re.fullmatch(r"[A-Za-z0-9_-]{1,128}", space):
         raise Refused("Cannot identify this terminal's local Space. Choose it in Office.")
+    return source, space
+
+
+def lead_here():
+    # The invoking session is the coordinator. No discovery, labels or self-send.
+    source, space = caller_space(os.environ.get("HC_TERMINAL_ID"), lead=True)
+    mod = Path(__file__).resolve().parent
+    playbook, hire = mod / "boss.md", mod / "hire.sh"
+    if not playbook.is_file() or not hire.is_file():
+        raise Refused("Missing Office playbook or hire script. Update Herdr Office.")
+    print(json.dumps(dict(caller=source[0], space=space, playbook=str(playbook), hire=str(hire))))
+
+
+def snapshot(caller, *, require_label=False, capture_tabs=False):
+    source, space = caller_space(caller)
+    # Pin an already labelled identity, but leave tab discovery to findBosses.
     rows = call("hc", "ls", "--json", "--label", "office.role=boss",
                 "--label", "office.space=" + space)["terminals"]
-    # hc ls has short rows (no labels) and may include connected machines.
     targets = [row["address"] for row in rows if "/" not in row["address"]]
     if not targets:
-        raise Refused(f"No verified Boss in Space {space}. Ask before Hire Boss in Office; check for a starting Boss first.")
+        if require_label:
+            raise Refused(f"No verified Boss label in Space {space}. Check for a starting Boss in Office.")
+        if not capture_tabs:
+            return {"space": space, "caller": source, "boss": None}
+        # Bind the fallback to the original layout, not a tab opened after send.
+        rooms = call("herdr-app", "ls")["spaces"]
+        tabs = [{"id": tab["id"], "name": tab.get("name"),
+                 "agents": [[t["terminal"], t["app"]] for t in tab["terminals"] if t.get("app")]}
+                for room in rooms if room["id"] == space and not room.get("machine")
+                for tab in room["tabs"]]
+        if not tabs:
+            raise Refused("Cannot verify the caller's Space in Office.")
+        return {"space": space, "caller": source, "boss": None, "tabs": tabs}
     if len(targets) != 1:
         raise Refused(f"Multiple Boss terminals in Space {space}. Check Office.")
     target, labels = agent(targets[0], "boss")
@@ -80,14 +107,21 @@ def inbox():
     home = Path(os.environ.get("HERDR_APP_HOME") or config / "herdr-app")
     if not home.is_absolute() or home.resolve() != home or not home.is_dir():
         raise Refused("Use an absolute, local Herdr app home without symbolic links.")
+    # With umask 002, Herdr creates 0775 directories even inside a private
+    # ~/.config. Group write is harmless only behind an owner-only boundary.
+    uid = os.getuid()
+    parent = home.parent.lstat()
+    private = parent.st_uid == uid and not parent.st_mode & 0o077
     path = home
-    for part in ("data", "office-agents", "handoffs"):
-        path /= part
-        path.mkdir(mode=0o700, exist_ok=True)
+    for part in (None, "data", "office-agents", "handoffs"):
+        if part:
+            path /= part
+            path.mkdir(mode=0o700, exist_ok=True)
         meta = path.lstat()
-        if (not stat.S_ISDIR(meta.st_mode) or meta.st_uid != os.getuid()
-                or meta.st_mode & (0o077 if part == "handoffs" else 0o022)):
-            raise Refused("Unsafe Office handoff directory. Check owner and permissions.")
+        forbidden = 0o077 if part == "handoffs" else (0o002 if private else 0o022)
+        if not stat.S_ISDIR(meta.st_mode) or meta.st_uid != uid or meta.st_mode & forbidden:
+            raise Refused(f"Unsafe Office handoff directory: {path}. Check owner and permissions.")
+        private = private or not meta.st_mode & 0o077
     return path
 
 
@@ -103,7 +137,8 @@ def send():
         raise Refused("Request exceeds 16 KiB.")
     request = raw.decode().replace("\r\n", "\n").removesuffix("\n")
     check_request(request)
-    ticket = route(os.environ.get("HC_TERMINAL_ID"))
+    issued_ms = time.time_ns() // 1_000_000
+    ticket = snapshot(os.environ.get("HC_TERMINAL_ID"), capture_tabs=True)
     path = inbox()
     # Clean abandoned tickets on demand. No watcher or background sweep.
     for old in path.iterdir():
@@ -122,7 +157,7 @@ def send():
     fd = os.open(file, os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o600)
     try:
         with os.fdopen(fd, "w", encoding="utf-8") as f:
-            json.dump(dict(ticket, request=request), f, ensure_ascii=False)
+            json.dump(dict(ticket, request=request, issued_ms=issued_ms), f, ensure_ascii=False)
         if call("herdr-app", "do", "office-agents.boss-request:" + token).get("ok") is not True:
             raise Refused("Dispatch unconfirmed. Check Office before retrying.")
     except BaseException:
@@ -150,24 +185,28 @@ def claim(token):
     except FileNotFoundError:
         return 3  # another copy already claimed it
     check_request(ticket["request"])
-    current = route(ticket["caller"][0])
-    if not 0 <= time.time() - meta.st_mtime < TTL or any(ticket[k] != v for k, v in current.items()):
+    current = snapshot(ticket["caller"][0], require_label=bool(ticket["boss"]))
+    if (not 0 <= time.time() - meta.st_mtime < TTL
+            or any(ticket[k] != current[k] for k in ("caller", "space"))
+            or (ticket["boss"] and ticket["boss"] != current["boss"])):
         raise Refused("Space or Boss changed, or handoff expired. Nothing sent.")
-    print(json.dumps(dict(current, request=ticket["request"])))
+    print(json.dumps(dict(ticket, boss=current["boss"])))
     return 0
 
 
 if __name__ == "__main__":
     try:
-        if sys.argv[1:] == ["check"]:
-            target = route(os.environ.get("HC_TERMINAL_ID"))
+        if sys.argv[1:] == ["lead"]:
+            lead_here()
+        elif sys.argv[1:] == ["check"]:
+            target = snapshot(os.environ.get("HC_TERMINAL_ID"), require_label=True)
             print(f"Found Boss {target['boss'][0]} in Space {target['space']}. Routing only; nothing sent.")
         elif sys.argv[1:] == ["send"]:
             send()
         elif len(sys.argv) == 3 and sys.argv[1] == "claim":
             sys.exit(claim(sys.argv[2]))
         else:
-            raise Refused("Run office-boss.py check or pipe a request to office-boss.py send.")
+            raise Refused("Run office-boss.py lead or check, or pipe a request to office-boss.py send.")
     except Refused as e:
         sys.exit(str(e))
     except (OSError, ValueError, KeyError, TypeError, IndexError, AttributeError):

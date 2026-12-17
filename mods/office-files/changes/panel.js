@@ -16,15 +16,15 @@
 // Office (office-files): forked from Git Changes 0.1.11
 // (https://github.com/aBER0724/herdr-git-changes, MIT). Added: the Files tab
 // (office-files' tree, drawn by the host), Open and Open ↗ on a file, and a
-// commit message written by an agent (claude -p or gemini -p) from the diff.
+// commit message written by a one-shot agent from the diff.
 import { div, svg } from "gpui-kit";
 import { v_flex, h_flex, TextareaState, Textarea } from "gpui-base";
 import { spaces, panes, focused, exec, watchFolder, theme, settings, notify, shared, setShared, openOverlay, run, props, knownAgents } from "herdr";
-import { MESSAGE, MESSAGE_PROMPT, cleanMessage, opensOutside, writersOf } from "../lib.js";
+import { MESSAGE, MESSAGE_PROMPT, cleanMessage, opensOutside, writersOf, writerArgs } from "../lib.js";
 import { openOutside } from "../preview.js";
 import { LAMP, alpha, palette } from "./office.js";
 import * as G from "./git.js";
-import { icon, menuHeight } from "./menu.js";
+import { icon, menuHeight, writerIcon } from "./menu.js";
 import { canEdit, showInTab, shownIn, shownSource, getLayout, setLayout } from "./diff.js";
 import { fileTabSource } from "../file-tab.js";
 import { History } from "./history.js";
@@ -68,7 +68,7 @@ export class Panel {
   init(cx, files = null) {
     this.files = files;
     this.writers = new Map(); // machine ("" here) -> [{ key, name, argv }], or "loading"
-    this.writing = null;
+    this.pendingWrites = new Map(); // draft target -> writer used for this request
     this.uid = `gc-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`;
     this.entries = []; this.stashes = []; this.remotes = []; this.last = null;
     this.panelWidth = 400;
@@ -181,7 +181,6 @@ export class Panel {
         this.last = last?.code === 0 ? G.parseLog(last.stdout).map((c) => ({ ...c, area: "commit" }))[0] ?? null : null;
         this.error = null;
         this.watch(root, cx);
-        this.writersHere(cx);
       } catch (e) { if (current()) this.error = String(e?.message ?? e); }
       finally {
         this.loading = false; cx.notify();
@@ -247,60 +246,71 @@ export class Panel {
 
   fail(cx, message) { this.note = message; cx.notify(); }
 
-  // The agents on this repository's machine that can write a message, read
-  // once (asked for when `cx` is given).
-  writersHere(cx) {
-    const machine = this.on ?? "", have = this.writers.get(machine);
-    if (Array.isArray(have)) return have;
-    if (have !== "loading" && cx) {
-      this.writers.set(machine, "loading");
-      cx.spawn(async (cx) => {
-        const known = await knownAgents(machine ? { on: machine } : undefined).catch(() => []);
-        this.writers.set(machine, writersOf(known));
-        cx.notify();
-      });
-    }
-    return [];
+  // Never probe the host in refresh/render. Resume the first click only if
+  // the user is still looking at the same draft when discovery completes.
+  loadWriters(cx, resume) {
+    const machine = this.on ?? "", draft = this.captureDraft(), version = this.contextVersion;
+    if (this.writers.get(machine) === "loading") return;
+    this.writers.set(machine, "loading"); cx.notify();
+    cx.spawn(async (cx) => {
+      const list = writersOf(await knownAgents(machine ? { on: machine } : undefined).catch(() => []));
+      this.writers.set(machine, list);
+      if (this.contextVersion === version && this.context === this.contextKey() && this.sameDraft(draft, this.captureDraft())) resume(cx);
+      if (!list.length) this.writers.delete(machine);
+      cx.notify();
+    });
   }
-  writer(cx) {
-    const list = this.writersHere(cx), key = localStorage.getItem("writer");
-    return list.find((w) => w.key === key) ?? list[0] ?? null;
+
+  writer() {
+    const list = this.writers.get(this.on ?? "");
+    if (!Array.isArray(list) || !list.length) return null;
+    const key = localStorage.getItem("writer")?.split(":")[0];
+    return list.find(w => w.key === key) ?? list.find(w => w.key === "claude" || w.key === "gemini") ?? list[0];
   }
+
+  get writing() { return this.pendingWrites.get(this.draftTarget); }
 
   // An agent reads the staged diff (all tracked changes when nothing is staged)
   // and the last subjects, and its answer goes into the message box.
   writeMessage(cx) {
-    if (this.writing || this.busy || !this.root) return;
-    const w = this.writer(cx), mode = this.mode();
-    if (!w) return this.fail(cx, "No agent here can write it: install Claude Code (claude) or Gemini CLI (gemini)");
+    if (this.writing || this.busy || !this.root || !this.draftTarget || this.context !== this.contextKey()) return;
+    if (!Array.isArray(this.writers.get(this.on ?? ""))) return this.loadWriters(cx, cx => this.writeMessage(cx));
+    const w = this.writer(), mode = this.mode();
+    if (!w) return this.fail(cx, "No agent here can write it: install Claude Code, Gemini CLI, Codex, Pi or OpenCode");
     if (mode !== "staged" && mode !== "tracked") return this.fail(cx, mode === "conflict" ? "Resolve the conflicts first" : "Nothing to describe yet");
-    const root = this.root, on = this.on, context = this.context, version = this.contextVersion;
-    const draft = this.captureDraft();
-    this.writing = w.name; this.note = null;
+    const root = this.root, on = this.on, draft = this.captureDraft();
+    this.pendingWrites.set(draft.target, w); this.note = null;
     cx.spawn(async (cx) => {
       try {
-        const r = await exec("sh", ["-c", MESSAGE, "office-files", MESSAGE_PROMPT, mode === "staged" ? "--cached" : "HEAD", ...w.argv], { cwd: root, on, timeout: 180000 });
-        if (this.contextVersion !== version || this.contextKey() !== context || this.draftTarget !== draft.target) return;
+        const argv = await writerArgs(w, (cmd, args) => exec(cmd, args, { cwd: root, on, timeout: 3000 }));
+        const r = await exec("sh", ["-c", MESSAGE, "office-files", MESSAGE_PROMPT, mode === "staged" ? "--cached" : "HEAD", ...argv], { cwd: root, on, timeout: 180000 });
         const text = cleanMessage(r.stdout);
         if (r.code !== 0 || !text) throw new Error(firstLine(r.stderr) || firstLine(r.stdout) || `${w.name} wrote nothing`);
-        if (!this.sameDraft(draft, this.captureDraft())) {
+        if (this.draftTarget !== draft.target) {
+          if (this.sameDraft(draft, this.commitDrafts.get(draft.target))) {
+            this.commitDrafts.set(draft.target, { ...draft, text, revision: ++this.editSerial });
+          }
+        } else if (this.sameDraft(draft, this.captureDraft())) {
+          this.setMessage(text);
+        } else {
           this.note = "The draft changed while the agent was writing. Your edits were kept.";
-          return;
         }
-        this.setMessage(text);
       } catch (e) {
-        if (this.contextVersion === version && this.contextKey() === context) this.note = `${w.name} couldn't write it: ${String(e?.message ?? e)}`;
-      } finally { this.writing = null; cx.notify(); }
+        if (this.draftTarget === draft.target) this.note = `${w.name} couldn't write it: ${String(e?.message ?? e)}`;
+      } finally { this.pendingWrites.delete(draft.target); cx.notify(); }
     });
     cx.notify();
   }
 
   writerMenu(cx) {
-    const list = this.writersHere(cx), current = this.writer(cx);
+    const list = this.writers.get(this.on ?? "");
+    if (!Array.isArray(list)) return this.loadWriters(cx, cx => this.writerMenu(cx));
+    const current = this.writer();
     this.menu([
-      ...list.map((w) => ({ label: w.name, check: w.key === current?.key, run: () => localStorage.setItem("writer", w.key) })),
-      !list.length && { label: "No claude or gemini installed here", disabled: true, icon: "x" },
-    ], cx, 260, "WRITE THE MESSAGE WITH");
+      ...list.map(w => ({ label: w.name, agent: w.agent, check: w.key === current?.key,
+        run: () => localStorage.setItem("writer", w.key) })),
+      !list.length && { label: "No supported writer installed here", disabled: true, icon: "x" },
+    ], cx, 240, "WRITE THE MESSAGE WITH");
   }
 
   // The file in the office's file window, or outside (browser, app) on this machine.
@@ -327,7 +337,8 @@ export class Panel {
     const leaving = this.captureDraft();
     if (leaving.target) {
       this.commitDrafts.delete(leaving.target);
-      if (leaving.text) this.commitDrafts.set(leaving.target, leaving);
+      // An empty draft still owns its pending result and revision.
+      if (leaving.text || this.writing) this.commitDrafts.set(leaving.target, leaving);
       if (this.commitDrafts.size > DRAFT_LIMIT) this.commitDrafts.delete(this.commitDrafts.keys().next().value);
     }
     this.draftTarget = target;
@@ -665,7 +676,7 @@ export class Panel {
   }
 
   // A button with a dropdown half, like Zed's "Push ⌄" and "Commit ⌄".
-  split(id, text, t, { primary, enabled, onClick, onMenu, tip, menuTip, iconName }) {
+  split(id, text, t, { primary, enabled, onClick, onMenu, tip, menuTip, iconName, agent }) {
     const version = this.contextVersion, target = this.draftTarget, head = this.branch?.oid;
     const current = () => this.showsCommit() && this.contextVersion === version && this.context === this.contextKey()
       && this.draftTarget === target && this.branch?.oid === head;
@@ -675,6 +686,7 @@ export class Panel {
         .role("button").accessibility_label(text ? `${text}: ${tip}` : tip).tooltip(tip).disabled(!enabled)
         .when(enabled, (e) => e.cursor_pointer().hover((s) => s.bg(primary ? t.solid : t.hover).opacity(0.88)))
         .on_click((_e, cx) => { if (enabled && current()) onClick(cx); })
+        .when(Boolean(agent), (e) => e.child(writerIcon(agent, fg)))
         .when(Boolean(iconName), (e) => e.child(svg(icon(iconName)).size(12).flex_none()))
         .when(Boolean(text), (e) => e.child(text)))
       .child(div().w(1).h(14).bg(primary && enabled ? alpha(t.solid_foreground, "44") : t.border))
@@ -951,11 +963,13 @@ export class Panel {
   }
 
   writeButton(t, busy) {
-    const w = this.writer(null), mode = this.mode(), can = !busy && !this.writing && (mode === "staged" || mode === "tracked");
+    const w = this.writing ?? this.writer(), mode = this.mode();
+    const loading = this.writers.get(this.on ?? "") === "loading";
+    const can = !busy && !loading && !this.writing && (mode === "staged" || mode === "tracked");
     const compact = this.panelWidth < (this.signoff ? 360 : 306);
-    return this.split("write", this.writing ? "Writing…" : compact ? null : "✦ Write", t, {
-      primary: false, enabled: can && Boolean(w), iconName: compact && !this.writing ? "square-pen" : null, menuTip: "Choose a commit message writer",
-      tip: w ? `${w.name} writes the message from the ${mode === "tracked" ? "tracked changes" : "staged diff"}` : "Write message: no Claude or Gemini installed here",
+    return this.split("write", this.writing ? "Writing…" : loading ? "Loading…" : compact ? null : w?.name ?? "Write", t, {
+      primary: false, enabled: can, agent: w?.agent, iconName: w?.agent ? null : "square-pen", menuTip: "Choose a commit message writer",
+      tip: w ? `Write message with ${w.name} from the ${mode === "tracked" ? "tracked changes" : "staged diff"}` : "Write message with an installed agent",
       onClick: (cx) => this.writeMessage(cx), onMenu: (cx) => this.writerMenu(cx),
     });
   }

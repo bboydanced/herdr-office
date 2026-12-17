@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, statSync, symlinkSync, utimesSync, writeFileSync } from "node:fs";
+import { chmodSync, cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, statSync, symlinkSync, utimesSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
@@ -22,15 +22,24 @@ function fixture(t) {
   const helper = join(app, "mods/office-agents/office-boss.py");
   mkdirSync(bin);
   mkdirSync(join(app, "mods/office-agents"), { recursive: true });
-  cpSync(new URL("office-boss.py", mod), helper);
+  for (const file of ["office-boss.py", "boss.md", "hire.sh"]) {
+    cpSync(new URL(file, mod), join(app, "mods/office-agents", file));
+  }
   const env = { ...process.env, HOME: root, HERDR_APP_HOME: app, HC_TERMINAL_ID: caller, PATH: bin + ":" + process.env.PATH };
   const cli = (name, body) => writeFileSync(join(bin, name), "#!/bin/sh\nset -eu\n" + body, { mode: 0o755 });
   cli("hc", `case "$*" in
     "get t1b --json"|"get t2z --json") cat "$HOME/$2" ;;
-    "ls --json --label office.role=boss --label office.space=sp123") cat "$HOME/list" ;;
+    "ls --json --label office.role=boss --label office.space=sp123")
+      if test -f "$HOME/starting"; then
+        rm "$HOME/starting"
+        echo '{"terminals":[]}'
+      else
+        cat "$HOME/list"
+      fi ;;
     *) exit 1 ;;
   esac`);
-  cli("herdr-app", `echo "$*" >> "$HOME/log"
+  cli("herdr-app", `if test "$1" = ls; then cat "$HOME/layout"; exit; fi
+    echo "$*" >> "$HOME/log"
     test "$1" = do && echo '{"ok":true}'`);
   const term = (address, name, pid, labels) => ({
     address, state: "live", pid, created_ms: pid * 1000, parent: null, keep: false, argv: [name],
@@ -55,10 +64,14 @@ function fixture(t) {
     return { token, command, path: join(app, "data/office-agents/handoffs", token) };
   }
   save();
+  writeFileSync(join(root, "layout"), JSON.stringify({ spaces: [{ id: room, tabs: [
+    { id: "source", terminals: [{ terminal: caller }] },
+    { id: "target", name: "Boss", terminals: [{ terminal: boss, app: b.status.app }] },
+  ] }] }));
   return { root, app, env, a, b, save, run, queue };
 }
 
-async function panel(f, command, { wide = true, shown = true, change, sent, started = true } = {}) {
+async function panel(f, command, { wide = true, shown = true, change, sent, started = true, labelCodes = [] } = {}) {
   const view = f => ({ ...structuredClone(f), report: f.status, status: f.status.state, program: { agent: true, shell: false } });
   const terms = [view(f.a), view(f.b)];
   const panes = [{ terminal: caller, tab: "source" }, { terminal: boss, tab: "target" }];
@@ -69,7 +82,7 @@ async function panel(f, command, { wide = true, shown = true, change, sent, star
   let draft = "my other Space's draft", once = true;
   const Office = vm.runInNewContext(source, {
     ...office, View: class {}, Approval: class {}, Effects: class {},
-    groupFolds: () => ({}), shared: () => null, props: () => ({ wide }),
+    groupFolds: () => ({}), shared: () => null, setShared() {}, props: () => ({ wide }),
     localStorage: { getItem: k => saved.get(k) ?? null, setItem: (k, v) => saved.set(k, v) },
     appHome: () => f.app, readTextFile: async () => "{}",
     TextareaState: { new: () => ({ value: () => draft, set_value: s => { draft = s; }, on() {}, set_auto_grow() {} }) },
@@ -84,6 +97,7 @@ async function panel(f, command, { wide = true, shown = true, change, sent, star
       calls.push(Array.from(args));
       const status = terms[1].status;
       if (args[0] === "send") sent?.(terms);
+      if (args[0] === "label" && labelCodes.length) return { code: labelCodes.shift() };
       return { code: 0, stdout: JSON.stringify({ status, turn: 7, started }) };
     },
     run: () => { calls.push(["unexpected app action"]); },
@@ -95,7 +109,7 @@ async function panel(f, command, { wide = true, shown = true, change, sent, star
   await new Promise(resolve => setImmediate(resolve));
   assert.equal(draft, "my other Space's draft");
   assert.equal(saved.get("office.bossRoom"), "elsewhere");
-  return { calls, notices, saved };
+  return { calls, notices, saved, v, terms, ct };
 }
 
 test("one handoff via the visible wide panel, to the caller's Space, keeping draft and prior board", async t => {
@@ -125,6 +139,65 @@ test("a done turn on a directly launched Boss takes the next request; never risk
   assert.notEqual(f.run(["send"], task).status, 0);
 });
 
+test("0775 Herdr directories under private config work without changing permissions", t => {
+  const f = fixture(t);
+  const data = join(f.app, "data"), office = join(data, "office-agents");
+  mkdirSync(office, { recursive: true });
+  chmodSync(f.root, 0o700);
+  for (const dir of [f.app, data, office]) chmodSync(dir, 0o775);
+  const { token } = f.queue();
+  assert.equal(f.run(["claim", token]).status, 0);
+  for (const dir of [f.app, data, office]) assert.equal(statSync(dir).mode & 0o777, 0o775);
+  const inbox = join(office, "handoffs");
+  assert.equal(statSync(inbox).mode & 0o777, 0o700);
+  const refused = () => assert.match(f.run(["send"], task).stderr, /Unsafe Office handoff directory/);
+  chmodSync(inbox, 0o750); refused();
+  chmodSync(inbox, 0o700);
+  chmodSync(data, 0o777); refused();
+  chmodSync(data, 0o775);
+  chmodSync(f.root, 0o755); refused();
+});
+
+test("lead uses only the current independent agent and the installed Boss playbook", t => {
+  const f = fixture(t);
+  rmSync(join(f.root, "list")); // even a discovery attempt would fail
+  const result = f.run(["lead"]);
+  assert.equal(result.status, 0, result.stderr);
+  assert.deepEqual(JSON.parse(result.stdout), {
+    caller, space: room, playbook: join(f.app, "mods/office-agents/boss.md"),
+    hire: join(f.app, "mods/office-agents/hire.sh"),
+  });
+  assert.equal(existsSync(join(f.root, "log")), false);
+  assert.equal(existsSync(join(f.app, "data")), false);
+  f.env.HC_TERMINAL_ID = boss;
+  assert.equal(f.run(["lead"]).status, 0);
+  f.env.HC_TERMINAL_ID = caller;
+  for (const key of ["office.task", "office.piece", "herdr.swarm.member"]) {
+    f.a.labels[key] = "worker"; f.save();
+    assert.notEqual(f.run(["lead"]).status, 0);
+    delete f.a.labels[key];
+  }
+  f.a.parent = boss; f.save();
+  assert.notEqual(f.run(["lead"]).status, 0);
+});
+
+test("session hires without panes sit in their caller's tab without changing the Space Boss", async t => {
+  const { v, terms } = await panel(fixture(t), "noop");
+  const spaces = [{ id: room, tabs: [{ id: "chat", name: "Claude" }, { id: "target", name: "Boss" }] }];
+  const panes = [{ terminal: caller, tab: "chat", pane: "p" }];
+  const list = [{ address: caller, tab: "chat", pane: "p" }];
+  const hires = ["t1k3", "t1k4"].map(address => ({ address, state: "live", parent: caller,
+    labels: { "office.task": "smoke", "office.piece": address } }));
+  const all = [...terms, ...hires, { address: "t8", parent: caller, name: "job-tests" }];
+  const team = v.team(spaces, panes, list, all);
+  assert.deepEqual([...team.staff.keys()], ["t1k3", "t1k4"]);
+  const desks = hires.map(h => office.standIn(h, null, team.staff.get(h.address)));
+  assert.deepEqual(office.tabDesks(spaces, panes, [...list, ...desks]).get("chat").map(d => d.agent.address), [caller, "t1k3", "t1k4"]);
+  assert.equal(office.findBosses({ spaces, panes, terminals: all, agents: list })[room], boss);
+  for (const h of hires) h.state = "finished";
+  assert.equal(v.team(spaces, panes, list, all).bosses.has(caller), false);
+});
+
 test("check verifies routing without opening Office or creating a ticket", t => {
   const f = fixture(t);
   const result = f.run(["check"]);
@@ -136,11 +209,51 @@ test("check verifies routing without opening Office or creating a ticket", t => 
   assert.equal(existsSync(join(f.app, "data")), false);
 });
 
+test("a label arriving between submit and claim still dispatches exactly once", async t => {
+  const f = fixture(t);
+  writeFileSync(join(f.root, "starting"), "");
+  const { command } = f.queue();
+  const { calls } = await panel(f, command);
+  assert.equal(calls.filter(([op]) => op === "send").length, 1);
+  assert.deepEqual((await panel(f, command)).calls, []);
+  const { token } = f.queue();
+  f.save([]);
+  assert.match(f.run(["claim", token]).stderr, /No verified Boss/);
+});
+
+test("panel resolves the same unlabelled Boss tab, never hires or guesses", async t => {
+  const f = fixture(t);
+  f.b.labels = { "herdr.space": room };
+  f.save([]);
+  const { calls } = await panel(f, f.queue().command);
+  assert.deepEqual(calls[0], ["send", boss, "--json", "--if", "idle", "--", task]);
+  for (const change of [
+    (_, ps, sp) => { sp[1].tabs.pop(); ps.pop(); },
+    (_, ps, sp) => { sp[1].tabs[1].id = ps[1].tab = "new"; },
+    (ts, ps) => { ts.push({ ...ts[1], address: "t7" }); ps.push({ terminal: "t7", tab: "target" }); },
+    ts => { ts[1].created_ms = Date.now() + 10000; },
+    ts => { ts[1].labels["herdr.swarm.member"] = "worker"; },
+    ts => { ts[1].labels["herdr.space"] = "elsewhere"; },
+  ]) assert.deepEqual((await panel(f, f.queue().command, { change })).calls, []);
+});
+
+test("failed Boss label is retried on refresh, never while pending or after success", async t => {
+  const f = fixture(t);
+  f.b.labels = { "herdr.space": room };
+  const { v, terms, ct, calls } = await panel(f, "noop", { labelCodes: [1, 0] });
+  const refresh = () => v.shareBosses({ [room]: boss }, terms, ct);
+  refresh(); refresh();
+  assert.equal(calls.length, 1);
+  await new Promise(resolve => setImmediate(resolve));
+  refresh();
+  await new Promise(resolve => setImmediate(resolve));
+  refresh();
+  assert.deepEqual(calls.map(args => args.slice(0, 3)), Array(2).fill(["label", boss, "office.role=boss"]));
+});
+
 test("no automatic hire, force-send, worker loop or guessed Space", t => {
   const f = fixture(t);
   const refused = () => f.run(["send"], task);
-  f.save([]);
-  assert.match(refused().stderr, /Ask before Hire Boss/);
   f.save([boss, "t3"]);
   assert.match(refused().stderr, /Multiple Boss/);
   for (const [item, key, bad] of [

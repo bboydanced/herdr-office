@@ -1,5 +1,5 @@
 interface:
   display_name: "Office Boss"
-  short_description: "Send a task to this Herdr Space’s Boss"
+  short_description: "Lead a task here or forward it with --send"
 policy:
   allow_implicit_invocation: false

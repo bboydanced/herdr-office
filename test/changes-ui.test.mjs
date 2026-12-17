@@ -84,7 +84,7 @@ export const exec = (cmd, args, opts) => H.exec(cmd, args, opts);
 export const readTextFile = (p, opts) => H.read(p, opts);
 export const watchFolder = () => new Promise(() => {});
 export const nextCommand = () => new Promise(() => {});
-export const knownAgents = async () => H.known;
+export const knownAgents = async () => { H.probes = (H.probes ?? 0) + 1; return H.known; };
 export const appHome = () => H.home;
 export const writeTextFile = async (p, text, expected) => { await H.write(p, text, expected); return null; };
 `);
@@ -268,7 +268,7 @@ await test("compact panel keeps every tab, staging action and commit menu named"
       const n = byId(tree, id);
       assert.ok(n?.props.tooltip?.[0] && n.props.accessibility_label?.[0], `${id} at ${width}`);
       assert.ok(n.handlers.click, id);
-      assert.ok(walk(n).some((item) => item.kind === "svg") || (id === "write-main" && texts(n).includes("✦ Write")), id);
+      assert.ok(walk(n).some((item) => item.kind === "svg" || item.kind === "image"), id);
     }
     assert.equal(byId(tree, "tab-changes").props.aria_selected[0], true);
     assert.ok(!byId(tree, "tab-search") && !byId(tree, "tab-history"));
@@ -986,7 +986,7 @@ await test("without a host there is no Files tab", async () => {
 });
 
 await test("✦ Write fills the message from the agent's answer, fences dropped", async () => {
-  H.known = [{ key: "claude", name: "Claude Code", installed: true, run: ["claude"] }, { key: "codex", name: "Codex", installed: true, run: ["codex"] }];
+  H.known = [{ key: "claude", name: "Claude Code", installed: true, run: ["claude"] }, { key: "codex", name: "Codex", installed: true, run: ["codex"], icon: "icons/codex.svg" }];
   const host = new Panel();
   H.currentProps = { folder: repo };
   host.init(cx, null);
@@ -994,31 +994,76 @@ await test("✦ Write fills the message from the agent's answer, fences dropped"
   git("add", "src/app.ts");
   host.refresh(cx); await settle();
   const realExec = H.exec;
-  let asked;
+  let asked, modelReads = 0;
   H.exec = (cmd, args, opts) => {
-    if (cmd === "sh" && args.includes("claude")) { asked = { args, opts }; return Promise.resolve({ code: 0, stdout: "```\nfeat(app): change the letters\n```\n", stderr: "" }); }
+    if (cmd === "python3" && args.at(-1)?.includes("models_cache.json")) {
+      modelReads++;
+      return Promise.resolve({ code: 0, stdout: "gpt-example\ngpt-example-mini\n" });
+    }
+    if (cmd === "sh" && (args.includes("claude") || args.includes("codex"))) { asked = { args, opts }; return Promise.resolve({ code: 0, stdout: "```\nfeat(app): change the letters\n```\n", stderr: "" }); }
     return realExec(cmd, args, opts);
   };
   try {
+    assert.equal(host.writers.size, 0, "refresh did not preload agents");
+    const probes = H.probes ?? 0;
     click(host.render(cx), "write-main");
     await settle();
     assert.equal(host.editor.value(), "feat(app): change the letters");
+    assert.equal(H.probes, probes + 1);
     assert.equal(asked.opts.cwd, repo, "runs in the repository");
     assert.ok(asked.args.includes("--cached"), "the staged diff when something is staged");
     host.writerMenu(cx);
     const menu = H.overlays.at(-1);
-    assert.deepEqual(menu.props.items.map((it) => it.label), ["Claude Code"], "only one-shot agents that are installed");
+    assert.deepEqual(menu.props.items.map(it => it.label), ["Claude Code", "Codex"]);
+    assert.ok(menu.props.items.every(it => !it.hint && !it.modelId));
+    assert.ok(asked.args.includes("haiku"));
     assert.equal(menu.frame, "none", "an office card draws its own frame");
     const saved = H.currentProps;
     H.currentProps = { ...menu.props, overlay: "test-popup" };
     try {
       const m = new Menu(); m.init(cx);
-      const all = texts(m.render());
+      const tree = m.render(), all = texts(tree);
+      click(tree, "gcm-1");
+      assert.equal(H.shared["office-files.pick"].id, menu.props.items[1].id);
       assert.ok(all.includes("WRITE THE MESSAGE WITH") && all.includes("Claude Code"), "the card's tab and its line");
     } finally { H.currentProps = saved; }
-  } finally { H.exec = realExec; git("reset", "-q", "src/app.ts"); }
+    host.render(cx); await settle();
+    assert.equal(localStorage.getItem("writer"), "codex");
+    assert.equal(modelReads, 0, "choosing an agent does not query models");
+    host.panelWidth = 400;
+    const button = byId(host.render(cx), "write-main");
+    assert.ok(texts(button).includes("Codex") && walk(button).some(n => n.kind === "image"));
+    host.writeMessage(cx); await settle();
+    assert.equal(modelReads, 1);
+    assert.deepEqual(asked.args.slice(-2), ["--model", "gpt-example-mini"]);
+  } finally { localStorage.removeItem("writer"); H.exec = realExec; git("reset", "-q", "src/app.ts"); }
 });
 
+
+await test("Write follows its draft across switches without blocking another checkout", async () => {
+  const keep = H.currentProps, known = H.known, realExec = H.exec;
+  H.known = [{ key: "claude", name: "Claude Code", installed: true }];
+  H.currentProps = { folder: repo, on: "first" };
+  const host = new Panel(); host.init(cx, null); await settle();
+  const pending = new Map();
+  H.exec = (cmd, args, opts) => cmd === "sh" && args.includes("claude")
+    ? new Promise(resolve => pending.set(opts.on, resolve)) : realExec(cmd, args, opts);
+  try {
+    host.writeMessage(cx); await settle();
+    H.currentProps = { folder: repo, on: "second" }; host.refresh(cx); await settle();
+    host.setMessage("second draft");
+    host.writeMessage(cx); await settle();
+    pending.get("first")({ code: 0, stdout: "first result" }); await settle();
+    assert.equal(host.editor.value(), "second draft");
+    H.currentProps = { folder: repo, on: "first" }; host.refresh(cx); await settle();
+    assert.equal(host.editor.value(), "first result");
+    H.currentProps = { folder: repo, on: "second" }; host.refresh(cx); await settle();
+    assert.equal(host.editor.value(), "second draft");
+    assert.ok(host.writing);
+    pending.get("second")({ code: 0, stdout: "second result" }); await settle();
+    assert.equal(host.editor.value(), "second result");
+  } finally { H.currentProps = keep; H.known = known; H.exec = realExec; }
+});
 
 await test("the one-shot commit writer does not replace newer input", async () => {
   const keep = H.currentProps, known = H.known, realExec = H.exec;
@@ -1047,7 +1092,7 @@ await test("✦ Write says so when no agent can write", async () => {
   H.currentProps = { folder: repo };
   host.init(cx, null);
   await settle();
-  host.writeMessage(cx);
+  host.writeMessage(cx); await settle();
   assert.ok(/No agent here can write it/.test(host.note ?? ""), host.note);
 });
 

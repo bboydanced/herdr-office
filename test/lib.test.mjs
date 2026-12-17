@@ -342,11 +342,11 @@ ok(A.isHire({ name: "sw-ab12cd-auth", labels: { "herdr.swarm.member": "auth" } }
   ];
   const panes = [{ terminal: "t1", tab: "b1" }, { terminal: "t2", tab: "c1" }];
   const agents = [{ address: "t3", tab: "c2" }];
-  ok(JSON.stringify(A.swarmLeads({ spaces, panes, terminals: terms, agents, bosses: { s1: "t1" } })) === '{"t2":"s1","t3":"s2"}',
+  ok(JSON.stringify(A.teamLeads({ spaces, panes, terminals: terms, agents, bosses: { s1: "t1" } })) === '{"t2":"s1","t3":"s2"}',
     "swarm leads: by their members' parent, in their tab's space; never a space's boss, one in no tab or one gone");
-  ok(JSON.stringify(A.swarmLeads({ spaces, panes: [...panes, { terminal: "vps/t1", tab: "c2" }], terminals: terms, agents, bosses: {} })) === '{"t2":"s1","t1":"s1","t3":"s2","vps/t1":"s2"}',
+  ok(JSON.stringify(A.teamLeads({ spaces, panes: [...panes, { terminal: "vps/t1", tab: "c2" }], terminals: terms, agents, bosses: {} })) === '{"t2":"s1","t1":"s1","t3":"s2","vps/t1":"s2"}',
     "swarm leads: a remote member's parent is on its machine");
-  ok(JSON.stringify(A.swarmLeads({})) === "{}", "swarm leads: nothing given");
+  ok(JSON.stringify(A.teamLeads({})) === "{}", "team leads: nothing given");
 }
 ok(A.underHc(["codex", "--model", "o3"]).join(" ") === "codex --model o3 --no-daemon" && A.underHc(["codex", "--no-daemon"]).length === 2 && A.underHc(["claude"]).join(" ") === "claude" && A.underHc(null).length === 0, "boss argv: what hc needs");
 const tpl = A.hireTemplate(["gemini"]);
@@ -497,9 +497,11 @@ ok(F.isImage("a/b.PNG") && F.isImage("x.svg") && !F.isImage("a.ts") && !F.isImag
 ok(F.opensOutside("index.html") && F.opensOutside("doc.PDF") && !F.opensOutside("a.md"), "files: html and pdf open outside");
 ok(F.previewName("3015617425 6176 /x/logo.png\n", "/x/logo.png")?.name === "3015617425-6176.png" && F.previewName("3015617425 6176 /x/logo.png", "x").bytes === 6176, "files: a preview is named by its content");
 ok(F.previewName("cksum: nope", "a.png") === null && F.previewName(null, "a.png") === null, "files: no checksum, no preview");
-ok(JSON.stringify(F.writersOf([{ key: "claude", name: "Claude Code", installed: true }, { key: "codex", installed: true }, { key: "gemini", installed: false }])) === '[{"key":"claude","name":"Claude Code","argv":["claude","-p"]}]', "files: only installed one-shot agents write messages");
+const writers = F.writersOf(["claude", "codex", "pi", "opencode", "gemini", "unknown"].map(key => ({ key, installed: key !== "gemini" })));
+ok(writers.map(w => w.key).join() === "claude,codex,pi,opencode", "files: only installed one-shot agents write messages");
+ok(writers[0].argv.includes("haiku") && F.WRITERS.gemini.includes("flash-lite") && writers[1].argv.includes("read-only") && writers[2].argv.includes("--no-tools"), "files: lightweight writers and restricted Codex/Pi modes");
 ok(F.writersOf(null).length === 0, "files: no agents, no writers");
-ok(F.cleanMessage("```\nfeat: a\n\nbody\n```\n") === "feat: a\n\nbody" && F.cleanMessage("Here is the commit message:\n\nfix: b") === "fix: b" && F.cleanMessage("  chore: c\r\n") === "chore: c", "files: a written message is cleaned");
+ok(F.cleanMessage("```\nfeat: a\n\nbody\n```\n") === "feat: a" && F.cleanMessage("x".repeat(100)).length === 72 && F.cleanMessage("Here is the commit message:\n\nfix: b") === "fix: b" && F.cleanMessage("  chore: c\r\n") === "chore: c", "files: a written message is cleaned");
 
 // the tree's right-click: names and the scripts behind make / rename
 ok(F.nameProblem("") && F.nameProblem("  ") && F.nameProblem("a/b") && F.nameProblem("..") && F.nameProblem("ok.ts") === null, "files: a typed name is checked");

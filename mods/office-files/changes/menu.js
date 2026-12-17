@@ -6,12 +6,13 @@
 // The keys (arrows, Enter) follow herdr-git-graph's menu.js
 // (https://github.com/rabeeh-ta/herdr-git-graph, MIT); the look is the
 // office's card (card.js), as on its other right-click menus.
-import { div, svg } from "gpui-kit";
+import { div, image, svg } from "gpui-kit";
 import { v_flex, h_flex } from "gpui-base";
 import { props, closeOverlay, notify, setShared } from "herdr";
 import { cardTab, ink, keyTag, line, rule, sheet } from "../card.js";
 
 export const icon = (name) => `mods/office-files/changes/icons/${name}.svg`;
+export const writerIcon = (agent, tone) => (agent.tint ? svg(agent.icon).text_color(tone) : image(agent.icon)).size(14).flex_none();
 // The card's tab (20) and sheet padding and edges (8), then each line or rule.
 export const menuHeight = (items) => items.reduce((h, it) => h + (it.separator ? 9 : 28), 28);
 
@@ -56,6 +57,7 @@ export class Menu {
         .child(it.check !== undefined
           ? div().w(14).flex_none().text_color(c.tick).child(it.check ? "✓" : "")
           : svg(icon(it.icon ?? "commit")).size(13).flex_none().text_color(tone))
+        .when(Boolean(it.agent), (el) => el.child(writerIcon(it.agent, tone)))
         .child(div().flex_1().min_w(0).truncate().child(label))
         .when(Boolean(it.hint), (el) => el.child(keyTag(it.hint)));
     });

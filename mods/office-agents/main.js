@@ -38,7 +38,7 @@
 import { View, div, image, svg } from "gpui-kit";
 import { Input, InputState, Popover, Textarea, TextareaState, h_flex, v_flex } from "gpui-base";
 import { agents, appHome, closeOverlay, commands, exec, focused, hc, home, knownAgents, layout, machines, nextCommand, openOverlay, panes, props, readTextFile, run, setAgentOrder, setShared, settings, shared, spaces, terminals, theme, window as appWindow } from "herdr";
-import { WORKTREE_PROBE, STAFF_CAP, acceptMessage, ago, backings, bossBrief, bossStage, bossTabOf, deskColumns, requestOf, labelOf, deskJobs, deskLabel, deskState, deskTip, filterPlan, findBosses, firstLine, fitAcross, isBossTab, isHire, isSwarmMember, localId, mixHex, officePlan, oneLine, parseProbe, planAge, planNotes, portraitPath, screenLines, seatStep, shortPath, spaceColor, speechLine, splitTree, staffOf, standIn, swarmLeads, tabDesks, tally, teamFinished, treeWidth, underHc, uniqueFaces, withAlpha, worktreeOf } from "./lib.js";
+import { WORKTREE_PROBE, STAFF_CAP, acceptMessage, ago, backings, bossBrief, bossStage, bossTabOf, deskColumns, requestOf, labelOf, deskJobs, deskLabel, deskState, deskTip, filterPlan, findBosses, firstLine, fitAcross, isBossTab, isHire, isSwarmMember, localId, mixHex, officePlan, oneLine, parseProbe, planAge, planNotes, portraitPath, screenLines, seatStep, shortPath, spaceColor, speechLine, splitTree, staffOf, standIn, tabDesks, tally, teamFinished, teamLeads, treeWidth, underHc, uniqueFaces, withAlpha, worktreeOf } from "./lib.js";
 import { briefFiles } from "./hiring.js";
 import { Desk } from "./desk.js";
 import { LOOKS, deskFigure } from "./figure.js";
@@ -1202,7 +1202,8 @@ export default class Office extends View {
       // it is on before it has said anything itself.
       const first = this.requests[space]?.[0] ?? "";
       cx.spawn(async () => {
-        await hc(["label", addr, "office.role=boss", `office.space=${space}`, ...(first ? [`office.request=${oneLine(first)}`] : [])]).catch(() => null);
+        const result = await hc(["label", addr, "office.role=boss", `office.space=${space}`, ...(first ? [`office.request=${oneLine(first)}`] : [])]).catch(() => null);
+        if (result?.code !== 0) this.marked.delete(addr);
       });
     }
     // A boss that is gone takes its board's mark with it.
@@ -1210,14 +1211,13 @@ export default class Office extends View {
   }
 
   // Each boss's tab and hires, and where every hire sits: in the boss's tab.
-  // The coordinator of an office-swarm run leads its members the same way
-  // (swarmLeads), from the tab it sits in.
+  // A skill or Swarm coordinator leads its workers from its existing tab.
   team(sp, ps, list, terms) {
     const staff = new Map(); // hire -> { space, tab, boss }
     const bosses = new Map(); // boss -> { space, tab, staff }
     const spaceBosses = this.bosses();
-    const swarms = swarmLeads({ spaces: sp, panes: ps, terminals: terms, agents: list, bosses: spaceBosses });
-    for (const [spaceId, boss] of [...Object.entries(spaceBosses), ...Object.entries(swarms).map(([lead, space]) => [space, lead])]) {
+    const leads = teamLeads({ spaces: sp, panes: ps, terminals: terms, agents: list, bosses: spaceBosses });
+    for (const [spaceId, boss] of [...Object.entries(spaceBosses), ...Object.entries(leads).map(([lead, space]) => [space, lead])]) {
       const space = sp.find((s) => s.id === spaceId);
       if (!space) continue;
       const hires = staffOf(terms, boss).filter((addr) => isHire(terms.find((t) => t?.address === addr)));
@@ -1305,7 +1305,7 @@ export default class Office extends View {
         if (result.code === 3) return;
         if (result.code !== 0) throw new Error();
         const ticket = JSON.parse(result.stdout);
-        if (this.bossBusy || !this.shown() || !ticket?.caller || !ticket?.boss || !ticket?.request) throw new Error();
+        if (this.bossBusy || !this.shown() || !ticket?.caller || !(ticket.boss || ticket.tabs) || !ticket.request) throw new Error();
         this.assign(cx, ticket);
       } catch {
         this.flash("Office handoff unavailable or expired. Check the Boss before retrying.", "blocked", cx, "bossNote");
@@ -1321,23 +1321,33 @@ export default class Office extends View {
     if (!room || room.machine || ticket.boss[0] !== boss) return null;
     const ps = panes(), terms = terminals() ?? [];
     const local = (id) => room.tabs.some((t) => t.id === id);
+    // While Office is still labelling the Boss, require the same unique Boss
+    // tab and terminal at submission, before Send and after Send.
+    if (ticket.tabs) {
+      const tabs = room.tabs.filter(isBossTab);
+      const original = ticket.tabs.filter(isBossTab);
+      if (tabs.length !== 1 || original.length !== 1 || original[0].id !== tabs[0].id
+        || original[0].agents.length !== 1 || original[0].agents[0][0] !== boss || original[0].agents[0][1] !== ticket.boss[3]
+        || !ps.some(p => p.tab === tabs[0].id && p.terminal === boss)
+        || !(ticket.boss[1] <= ticket.issued_ms)) return null;
+    }
     const valid = ([address, created, pid, app], lead) => {
       const t = terms.find((t) => t.address === address);
       const seated = ps.filter((p) => p.terminal === address);
-      return t?.state === "live" && t.created_ms === created && t.pid === pid && !t.parent
+      return t?.state === "live" && created && pid && app && t.created_ms === created && t.pid === pid && !t.parent
         && t.report?.app === app && t.program?.agent === true && !t.program.shell && !isHire(t)
         && !t.labels?.["office.piece"] && !Object.values(t.records ?? {}).some((r) => r.state === "blocked")
         && (t.status === "idle" || t.status === "working" || (t.status === "done"
           && (!lead || (t.keep === false && /^(claude|codex)$/.test(t.argv?.[0]?.split("/").pop())))))
-        && (lead ? t.labels?.["office.role"] === "boss" && t.labels["office.space"] === room.id
+        && (lead ? (t.labels?.["office.role"] === "boss" && t.labels["office.space"] === room.id)
+          || (ticket.tabs && !t.labels?.["office.role"] && !t.labels?.["office.space"] && seated.length === 1)
           : !t.labels?.["office.role"] && seated.length === 1)
         && (seated.length === 0 || (seated.length === 1 && local(seated[0].tab)))
         && (t.labels?.["herdr.space"] === room.id || (lead && !seated.length && !t.labels?.["herdr.space"]));
     };
-    const marked = terms.filter((t) => t.state === "live" && t.labels?.["office.role"] === "boss"
-      && t.labels["office.space"] === room.id && !t.address.includes("/"));
-    return marked.length === 1 && ticket.caller[0] !== boss && valid(ticket.caller, false)
-      && valid(ticket.boss, true) ? marked[0] : null;
+    const current = findBosses({ spaces: [room], panes: ps, terminals: terms, agents: agents(), unique: true });
+    return current[room.id] === boss && ticket.caller[0] !== boss && valid(ticket.caller, false)
+      && valid(ticket.boss, true) ? terms.find(t => t.address === boss) : null;
   }
 
   // A request for the room's boss: sent to it, or, with no boss yet, a boss hired
@@ -1365,8 +1375,17 @@ export default class Office extends View {
       this.rememberRequest(room.id, request);
     };
     const terms = terminals() ?? [];
-    const boss = findBosses({ spaces: sp, panes: ps, terminals: terms, agents: list, prev: this.bosses() })[room.id];
-    if (ticket && (!boss || ticket.boss[0] !== boss)) {
+    const boss = findBosses({ spaces: sp, panes: ps, terminals: terms, agents: list, prev: this.bosses(), unique: !!ticket })[room.id];
+    if (ticket?.tabs && !ticket.boss && boss && /^t[1-9][0-9bcdfghjkmnpqrstvwxyz]*$/.test(boss)) {
+      const t = terms.find(t => t.address === boss);
+      if (t) ticket.boss = [boss, t.created_ms, t.pid, t.report?.app];
+    }
+    if (ticket && !boss) {
+      const starting = ticket.boss || room.tabs.some(isBossTab) || terms.some(t => t.labels?.["office.space"] === room.id && t.labels?.["office.role"] === "boss");
+      return this.flash(starting ? "Cannot verify a single ready Boss. Check Office. Nothing sent."
+        : "No Boss in this Space. Use Hire Boss in Office. Nothing sent.", "blocked", cx, "bossNote");
+    }
+    if (ticket && ticket.boss?.[0] !== boss) {
       return this.flash("Check the agent and Boss in Office. Nothing sent.", "blocked", cx, "bossNote");
     }
     if (boss) {
