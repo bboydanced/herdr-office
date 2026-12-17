@@ -23,18 +23,20 @@ Hướng tiếp theo: ưu tiên cử chỉ nhỏ và quan hệ giữa các bạn
 
 Các khoảng thời gian dưới đây là gợi ý để tinh chỉnh, không phải hằng số hiện có. V2 có thể chọn bạn rảnh gần nhất trước khi V3 có quan hệ thân thiết.
 
-V1: M01 và M02 đã có code, WebP riêng cho cả 10 bạn và kiểm thử tự động. Còn kiểm tra trực quan trong Herdr. Các mục trong “Kho ý tưởng mở rộng” chưa nằm trong đợt này.
+V1: M01 và M02 đã có code, dùng chung ảnh nền và có kiểm thử tự động. Còn kiểm tra trực quan trong Herdr. Các mục trong “Kho ý tưởng mở rộng” chưa nằm trong đợt này.
 
 - [x] **M01 · V1 · Nhìn theo chuột.** Khi chuột tiến gần, bạn đang rảnh gần nhất liếc theo trái/phải. Đổi hướng khi chuột qua khỏi vùng giữa mặt để tránh rung. Chuột rời đi thì trở về tư thế nghỉ. Không xoay cả nhóm cùng lúc.
 - [x] **M02 · V1 · Dụi đầu.** Chuột nghỉ gần đầu khoảng 1,5 giây → nghiêng đầu dụi nhẹ → nhắm mắt, thả tim. Chỉ một lần mỗi lượt ghé. Không di chuyển vùng bấm dưới con trỏ. Bấm hoặc kéo thì nhường ngay cho thao tác tay.
-- [ ] **M03 · V2 · Ôm nhau.** Hai bạn rảnh gặp nhau, một bạn dang tay, bạn kia tiến lại ôm rồi cả hai tách ra. Bỏ qua khi thiếu chỗ.
-- [ ] **M04 · V2 · Ngủ tựa.** Một bạn buồn ngủ thấy bạn bên cạnh đang ngủ thì ngồi xuống tựa lưng. Không tự đánh thức bạn kia khi đứng dậy.
-- [ ] **M05 · V2 · Ngáp lây.** Một bạn ngáp, sau một nhịp bạn bên cạnh ngáp theo. Tối đa ba bạn, mỗi bạn chỉ tham gia một lần trong chuỗi.
-- [ ] **M06 · V2 · An ủi.** Khi một bạn phụng phịu vì bị chọc, bạn gần đó bước tới xoa đầu. Chờ biểu cảm giận hiện đủ lâu để người dùng thấy nguyên nhân.
-- [ ] **M07 · V2 · Ghen nhẹ.** Khi bạn được vuốt, một bạn đứng cạnh liếc sang, phồng má rồi tự hết. Không cướp vị trí hay đòi người dùng bù đắp.
-- [ ] **M08 · V2 · Nối đuôi.** Một bạn dẫn hai hoặc ba bạn đi thành hàng. Nếu hết đường hoặc bị nhấc, cả nhóm giải tán an toàn, không chồng hình.
-- [ ] **M09 · V2 · Đắp chăn.** Một bạn mang chăn nhỏ đến đắp cho bạn đang ngủ rồi rón rén đi. Dọn chăn khi thức, bị nhấc hoặc chuyển khu vực.
-- [ ] **M10 · V2 · Tặng hoa làm hòa.** Sau màn đuổi đánh, hai bạn quay lưng một nhịp. Một bạn chìa hoa, bạn kia nhận rồi cười. Chỉ diễn nếu cả hai vẫn rảnh và ở cùng khu vực.
+V2: M03–M10 đã có code và kiểm thử mô phỏng. Cần xem trực tiếp trong Herdr để tinh chỉnh nhịp, khoảng cách và đạo cụ trên từng loại sân.
+
+- [x] **M03 · V2 · Ôm nhau.** Hai bạn rảnh gặp nhau, một bạn dang tay, bạn kia tiến lại ôm rồi cả hai tách ra. Bỏ qua khi thiếu chỗ.
+- [x] **M04 · V2 · Ngủ tựa.** Một bạn buồn ngủ thấy bạn bên cạnh đang ngủ thì ngồi xuống tựa lưng. Không tự đánh thức bạn kia khi đứng dậy.
+- [x] **M05 · V2 · Ngáp lây.** Một bạn ngáp, sau một nhịp bạn bên cạnh ngáp theo. Tối đa ba bạn, mỗi bạn chỉ tham gia một lần trong chuỗi.
+- [x] **M06 · V2 · An ủi.** Khi một bạn phụng phịu vì bị chọc, bạn gần đó bước tới xoa đầu. Chờ biểu cảm giận hiện đủ lâu để người dùng thấy nguyên nhân.
+- [x] **M07 · V2 · Ghen nhẹ.** Khi bạn được vuốt, một bạn đứng cạnh liếc sang, phồng má rồi tự hết. Không cướp vị trí hay đòi người dùng bù đắp.
+- [x] **M08 · V2 · Nối đuôi.** Một bạn dẫn hai bạn đi thành hàng. Nếu hết đường hoặc bị nhấc, cả nhóm giải tán an toàn, không chồng hình.
+- [x] **M09 · V2 · Đắp chăn.** Một bạn mang chăn nhỏ đến đắp cho bạn đang ngủ rồi rón rén đi. Dọn chăn khi thức, bị nhấc hoặc chuyển khu vực.
+- [x] **M10 · V2 · Tặng hoa làm hòa.** Sau màn đuổi đánh, hai bạn quay lưng một nhịp. Một bạn chìa hoa, bạn kia nhận rồi cười. Chỉ diễn nếu cả hai vẫn rảnh và ở cùng khu vực.
 
 ## Kho ý tưởng mở rộng
 
@@ -60,7 +62,14 @@ V1: M01 và M02 đã có code, WebP riêng cho cả 10 bạn và kiểm thử t�
 - Bắt chước điệu nhảy, ôm nhóm, đứng ra bảo vệ bạn, ngồi cạnh hoặc lấy bụng bạn làm gối.
 - Cảnh mẫu: Gemini ngủ → Claude chọc nhẹ → Gemini đuổi Claude → Claude nấp sau Llama → Llama ngơ ngác → Claude mang cá xin lỗi → cả hai ngủ cạnh nhau. Mỗi đoạn có thể kết thúc độc lập nếu bị ngắt.
 
-### V3 — Hồ sơ tính cách đề xuất
+### V3 — Personality · Tính cách và ký ức trong phiên
+
+- [x] M11 — 10 hồ sơ tính cách và 10 cách đáp lại khi được vuốt, không tạo WebP mới.
+- [x] M12 — Cảm xúc tạm thời, vuốt để làm hòa, quen tay thì dụi đầu nhanh hơn.
+- [x] M13 — Nhớ bạn thân, chọn bạn chơi theo trọng số, mang ký ức qua ống.
+- [x] M14 — Hover để xem tính cách, tâm trạng và `Best friend` khi đã đủ thân.
+
+Đã kiểm tra bằng mô phỏng. Chưa kiểm tra hình ảnh trong Herdr. Bảng dưới là hướng tính cách và ý tưởng dài hạn, không phải mọi đạo cụ và thói quen đều đã có.
 
 `kind` là khóa trong code, không đổi theo tên hiển thị. Tính cách điều chỉnh xác suất chọn hành vi, không ép lặp một trò.
 
@@ -77,32 +86,37 @@ V1: M01 và M02 đã có code, WebP riêng cho cả 10 bạn và kiểm thử t�
 | OpenClaw | `openclaw` | Hiếu thắng, khoe sức, thích thi với Claude | Giả vờ khó chịu nhưng đứng yên |
 | Copilot | `copilot` | Trung thành, hay mang đồ giúp Codex | Giơ chân chạm tay |
 
-**Trí nhớ đề xuất:** bắt đầu với trạng thái tạm trong phiên; chưa cần lưu đĩa. Chỉ thêm trường khi có hành vi dùng đến.
+**Cách chỉnh V3**
 
-```js
-// Ví dụ minh họa, chưa phải schema của mod.
-{
-  mood: 'happy', energy: 75, affection: 80, curiosity: 60,
-  lastPettedAt: 0, favoriteFriend: 'cat', recentInteraction: 'hug'
-}
-```
+- [actions.js](../mods/office-mascots/actions.js) → `PET_ACTIONS`: mỗi dòng là `gesture(clip, chuyển động, ...biểu tượng)`. Dùng clip gốc như `special` hoặc `pet`, hoặc tham chiếu trực tiếp công thức `GESTURES.hug`, `GESTURES.nuzzle`, `GESTURES.look`. `bob` nhún dọc, `sway` lắc ngang, `heart` dùng chung `icons/pet.svg`. Ví dụ `gesture("pet", sway(2, 600), heart(10, 24))`. Chỉ thay phần hình, không di chuyển vùng bấm. Không cần build lại asset khi đổi công thức.
+- [personality.js](../mods/office-mascots/personality.js) → `PROFILES`: `trait` hiện trên tooltip, `likes` là cảnh ưu tiên, `pal` là bạn hợp tính ban đầu, không phải bạn thân cố định. `preference` chỉ tác động đến ứng viên hợp lệ trong [friends.js](../mods/office-mascots/friends.js). Khoảng cách, chỗ trống và trạng thái bận vẫn được kiểm tra trước.
+- `m.social` đi theo dữ liệu sân và gói di chuyển qua ống sẵn có. `mood` hết hiệu lực sau 24 giây. `trust` và từng mục `bonds` có tối đa 6 điểm, giảm một điểm mỗi 5 phút không tương tác. Tính lại khi cần, không thêm timer, tệp lưu hoặc API.
+- Một lần giữ để vuốt tăng 1 điểm quen tay, giảm 125 ms chờ dụi đầu đến tối thiểu 1 giây. Đang giận thì chờ thêm 300 ms; vuốt sẽ làm dịu ngay. Tim do phép thuật không tính là vuốt.
+- Cảnh hoàn tất tăng 1 điểm thân thiết cho từng cặp, an ủi tăng 2 điểm. Từ 2 điểm, bạn có điểm cao nhất hiện trong tooltip. Cảnh bị ngắt không cộng điểm; ghen không trừ điểm. Kiểm tra tại [mascot-personality.test.mjs](../test/mascot-personality.test.mjs).
+
+**Ý tưởng mở rộng chưa triển khai đầy đủ:**
 
 - Vui → nhảy chân sáo; buồn ngủ → dụi mắt; cô đơn → nhìn quanh; tò mò → nghiêng đầu; chán → nằm chống cằm.
 - Ghen → phồng má; ngại → trốn sau bạn; cáu → khoanh tay; hào hứng → chạy vòng; trìu mến → dụi đầu.
 - Ví dụ: Gemini được vuốt nhiều thì hay đến gần; Claude và OpenClaw hay thi đấu trở thành đối thủ thân thiết; Kiro thích đứng gần Jolly vì hay được an ủi. Vuốt có thể làm dịu cơn giận. Cảm xúc tạm thời tự trở về bình thường.
 
-### V4 — Nhịp làm việc
+### V4 — Office Life · Nhịp làm việc
 
-Chỉ ánh xạ khi Herdr có tín hiệu đáng tin cậy. Không suy đoán test thành công từ việc agent ngừng chạy. Nếu không có tín hiệu thì bỏ qua.
+Chỉ diễn ở **Mascot Garden** dưới danh sách agent để một sự kiện không lặp ở cả ba sân. Dùng chung lịch, điều kiện rảnh và thao tác ngắt cảnh của V2. Không tạo thêm WebP, timer riêng hoặc điểm tình bạn. Đã kiểm tra bằng mô phỏng; còn kiểm tra trực quan trong Herdr.
 
-| Sự kiện | Phản ứng đề xuất |
-|---|---|
-| Đầu ngày / người dùng quay lại | Vươn vai / vẫy chào một lần |
-| Đang viết code / suy nghĩ | Gõ laptop mini / chống cằm, bóng đèn sáng |
-| Chạy test / thành công / thất bại | Hồi hộp / đập tay / ôm đầu, được vỗ vai |
-| Chờ phê duyệt | Giơ tay; không thay thế `Needs you`, không trả lời thay người dùng |
-| Hoàn thành việc / nhiều agent cùng chạy | Đóng laptop thở phào / ngồi làm theo nhóm |
-| Trưa / khuya / nghỉ lâu | Ăn cơm hộp, uống trà sữa / quấn chăn uống cà phê / chơi hoặc ngủ |
+| Mã | Cảnh | Điều kiện và phản ứng |
+|---|---|---|
+| M15 | `hello` | Vẫy tay một lần vào buổi sáng (06:00–10:59) hoặc khi trở lại sau ít nhất một phút ẩn cửa sổ |
+| M16 | `work` | Có agent `working`: gõ laptop, con trỏ nhấp nháy trên màn hình nhỏ |
+| M17 | `idea` | Luân phiên với `work`: ngẩng lên và bật bóng đèn. Không khẳng định agent đang suy nghĩ |
+| M18 | `team` | Nhiều agent làm việc: hai bạn ngồi cạnh nhau gõ laptop; không đủ chỗ thì một bạn làm việc |
+| M19 | `waiting` | Có agent `blocked`: giơ tay một lần, hạ xuống khi hết chờ. Xem `Needs you` để biết lý do; tuyệt đối không tự trả lời |
+| M20 | `finish` | Cùng địa chỉ agent chuyển `working` → `done`: đóng laptop rồi vui mừng. Không suy từ `idle`, mất kết nối hay `done` có sẵn khi mở cửa sổ |
+| M21 | `lunch` | 11:00–13:59, ăn cơm hộp một lần trong ngày |
+| M22 | `coffee` | 21:00–05:59, ngáp rồi uống cà phê có hơi nóng, cách nhau ít nhất 15 phút |
+| M23 | `break` | Không có agent `working` hay `blocked` ít nhất 2 phút: ngáp, ngủ ngắn có chăn, cách nhau ít nhất 5 phút |
+
+**Chưa ánh xạ:** chạy test, test pass/fail, viết code hay suy nghĩ thực tế. `AgentInfo.status` chỉ có `working`, `blocked`, `done`, `idle`. Không đọc lệnh, tiêu đề, nội dung terminal hay phím bấm để đoán thêm.
 
 ### Thư viện hoạt cảnh ngắn
 
@@ -131,13 +145,34 @@ Chỉ ánh xạ khi Herdr có tín hiệu đáng tin cậy. Không suy đoán te
 | Di chuyển giữa các sân | [pipes.js](../mods/office-mascots/pipes.js), [spots.js](../mods/office-mascots/spots.js) |
 | Kiểm thử | [Hành vi](../test/mascots.test.mjs), [vườn](../test/mascot-garden.test.mjs), [hiệu ứng](../test/mascots-effects.test.mjs), [tải trước](../test/mascots-preload.test.mjs) |
 
+### Nguyên tắc chung V1–V4: không tạo WebP riêng cho tương tác
+
+`look`, `nuzzle`, `hug`, `yawn` là **tên hành động**, không phải tên tệp. `GESTURES` trong [actions.js](../mods/office-mascots/actions.js) ánh xạ hành động sang clip nền, chuyển động và lớp vẽ. V1, V2 và V3 dùng chung các công thức này. Tùy chỉnh hành động không cần chạy FFmpeg. Chỉ thêm clip gốc nếu không thể diễn tả bằng cách kết hợp tài nguyên hiện có.
+
 ### Tinh chỉnh V1
 
-- `lib.js` → `pointerTarget`: bán kính chú ý bằng nửa bề rộng thân cộng 26 điểm; vùng giữa ±4 điểm giúp tránh đảo hướng liên tục. `NUZZLE_WAIT` = 1.500 ms.
+- `lib.js` → `pointerTarget`: bán kính chú ý bằng nửa bề rộng thân cộng 26 điểm; vùng giữa ±4 điểm giúp tránh đảo hướng liên tục. `NUZZLE_WAIT` mặc định 1.500 ms, V3 điều chỉnh theo `dwell`.
 - `main.js` → `watchPointer`, `waitForNuzzle`: di chuyển quá 3 điểm sẽ tính lại thời gian nghỉ. Trạng thái nhìn chỉ ở cửa sổ hiện tại, không lưu vào dữ liệu dùng chung.
 - `main.js` → `pointerBusy`, `POINTER_GRACE`: hoãn hoạt động tự động mới trên **sân đang tương tác** khi di chuột gần, chờ dụi đầu, đang dụi hoặc đang nhấn. Chờ thêm 600 ms sau khi dụi; để chuột đứng yên không khóa sân mãi. `nextAt` không liên tục hẹn lại các lượt đi đã quá hạn.
 - `lib.js` → `stopForPress`: bấm khi bạn nhỏ đang đi trên mặt đất thì dừng tại vị trí đang hiển thị ngay lúc nhấn, không đợi đủ 380 ms. Không ngắt pha bay hoặc chui ống bằng cơ chế này.
-- `tools/mascot-art.mjs` → `CLIPS.look` và `CLIPS.nuzzle`. Sau khi sửa hai clip này, chạy `node tools/build-mascots.mjs --pointer-only`. Nếu đổi clip khác, dùng bản build đầy đủ.
+- `GESTURES.look`: dùng lại PNG `idle` theo hướng trái/phải, dịch riêng vùng mắt một ô pixel. `GESTURES.nuzzle`: dùng clip `pet` và lắc ngang. `main.js` → `gestureLayer`, `drawGesture` chỉ vẽ lên thân, không đổi vùng bấm.
+- Nếu sửa tọa độ mắt trong mẫu vẽ, `node tools/build-mascots.mjs --metadata-only` tính lại vùng cắt `gaze` trong `art/assets.js` mà không ghi ảnh. Lệnh này không thay thế bước tạo lại ảnh nếu thay đổi thiết kế gốc.
+
+### Tinh chỉnh V2 — Little Friends
+
+- [friends.js](../mods/office-mascots/friends.js) → `ROTATION`: ôm, ngáp, ngủ tựa, nối đuôi, đắp chăn. `cast` chọn các bạn rảnh đứng cạnh nhau. Đoàn tàu cần ba bạn và ít nhất 26 điểm đường trống sau khi trừ lề. Các cảnh đôi cho phép khoảng trống tối đa 104 điểm giữa hai thân.
+- `start` → mỗi `beat` gồm thời lượng (ms) và tư thế từng bạn: `[clip, độ lệch ngang, hướng, đạo cụ]`. Dùng `null` để giữ biểu cảm thật. `pose` dịch cả hình lẫn vùng bấm. `catchAt` tính vị trí khi bấm giữa chuyển động. Lịch cảnh không lưu vào trạng thái dùng chung.
+- `main.js` → `tryAmbientSignature`: luân phiên với trò riêng, dùng chung `SOCIAL_GAP` (15 giây). Nếu không đủ bạn thì quay lại trò riêng. `startFriends` kiểm tra trạng thái chờ, focus và hiệu ứng.
+- M06 bắt đầu sau khi chọc đến giận, M07 khi giữ để vuốt. M10 chỉ sau pha đấu tay đôi kết thúc tự nhiên, giới hạn một lần mỗi 45 giây trên mỗi sân. Không kích hoạt khi người dùng ngắt trận.
+- M04/M09 ưu tiên bạn đang ngủ thật. Nếu không có, hai bạn diễn một giấc ngủ ngắn mà không thay đổi giờ ngủ. Chăn trên bạn ngủ thật được giữ đến khi thức hoặc đổi trạng thái.
+- `GESTURES.hug` dùng clip `pet`, tay vẽ bằng code và chuyển động nghiêng sát bạn. `GESTURES.yawn` dùng đoạn đầu clip `sleep`, miệng tròn và nhún nhẹ. Chăn và cử chỉ xoa đầu được vẽ tại `main.js` → `friendProp`; hoa dùng `art/item-flower.png`.
+- Kiểm tra: [kịch bản](../test/mascot-friends.test.mjs), [tương tác và bộ hẹn giờ](../test/mascots-preload.test.mjs). Khi thử trong Herdr, chú ý bấm khi đang ôm, kéo giữa đoàn tàu, tắt hiệu ứng khi đắp chăn, và chuyển focus sang terminal.
+
+### Tinh chỉnh V4
+
+- [office-life.js](../mods/office-mascots/office-life.js) → `scripts`: mỗi đoạn là `beat(thời_lượng_ms, hành_động, đạo_cụ)`. `observe` chỉ dùng địa chỉ và trạng thái agent. `start` chọn cảnh theo giờ địa phương hoặc sự kiện và đặt thời gian nghỉ. Nhịp thường tối đa một lần/phút, ngoại lệ là `waiting` và `finish`. Không phát bù các lượt hoàn thành trong lúc ẩn.
+- [office-props.js](../mods/office-mascots/office-props.js) → `officeProp`: đạo cụ bằng khối màu, không có vùng bấm riêng. [actions.js](../mods/office-mascots/actions.js) → `type`, `sip` dùng ảnh idle và chuyển động nhẹ. `friends.js` → `stationaryScene`: mượn sân khấu V2 nhưng không di chuyển vị trí thật của các bạn.
+- [Kiểm thử V4](../test/mascot-office-life.test.mjs) và [tích hợp](../test/mascots-preload.test.mjs). Khi mở Herdr: xem Garden lúc một/hai agent chạy, chuyển `blocked` về `working`, bấm vào mascot lúc giơ tay và tắt hiệu ứng khi đang diễn.
 
 ### Quy tắc và kiểm tra trước khi đánh dấu hoàn thành
 

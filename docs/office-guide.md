@@ -401,7 +401,7 @@ DeepSeek (whale), a white llama (local LLM), MiniMax (pink-red octopus), Jolly
 Office artwork, not the official GitHub mascot or GIF.
 Hover to see their names. With pixel effects on, the nearest free mascot looks
 toward the pointer when no scene is playing. Rest the pointer near its head for
-1.5 seconds without pressing to see it lean in and nuzzle. Move away and back
+about 1.5 seconds without pressing to see it lean in and nuzzle. Move away and back
 for another nuzzle. The strip briefly delays new automatic moves while you
 interact. Pressing a walking mascot stops it at the pointer right away, before
 the hold-to-pet delay. Clicking or dragging takes priority. The first
@@ -419,6 +419,22 @@ react. These tricks also rotate on their own in the background:
 - **Peek-a-Boo:** Kiro vanishes in a sparkle and pops back up to surprise a neighbour.
 - **Shell Swap:** OpenClaw flashes a golden shell and a neighbour cheers.
 - **Code High-Five:** the Copilot cat raises a paw and a neighbour cheers.
+
+**Personality.** Hover to see a mascot’s trait, recent mood and, once it has
+one, its best friend. Hold still to pet it: each species has its own gesture
+with pixel effects on. Petting soothes a grumpy mascot and shortens the next
+nuzzle wait, down to one second. Familiarity and friendships fade over time.
+Finishing a scene together makes a pair more likely to play together again;
+interruptions and jealousy carry no penalty. These memories travel through
+pipes with the existing session state.
+
+**Little Friends.** With pixel effects on, free neighbours can hug, yawn in
+sequence, nap together, tuck a friend in or follow a leader in a line of three.
+These scenes take turns with automatic signature tricks. A real sleeper keeps
+its original wake time. Hold a mascot to pet it and a neighbour may pout;
+poke one until it sulks and a friend may comfort it. After a spar, the chaser
+can offer its opponent a flower. Press a participant to interrupt the scene.
+Automatic scenes need space and pause in the focused terminal strip.
 
 Keep clicking for a jiggle, a puzzled `?`, a startled `!`, then a sulk. Hold one still to pet it (hearts). Drag one anywhere on the strip and drop
 it on another's head to build a tower, up to all ten; pick one out of a tower
@@ -448,7 +464,21 @@ trick shows a small icon above the mascot, with no floating text. "Pixel effects
 off" pauses autonomous play, shield rings, signature scenes and Kudos,
 without changing petting or dragging.
 At the foot of the sidebar's Office Agent list is the **Mascot Garden**.
-It has one `?` crate, one mushroom tray and up to two shelves (one in a narrow
+
+**Office Life** plays only in the Garden, with pixel effects on. One or two
+free mascots can type on tiny laptops while agents work. A light bulb is a
+playful variation, not a report of what an agent is thinking. A raised hand
+means an agent is blocked; check **Needs you** to see why. Pressing a mascot
+only interrupts its scene and never answers a prompt. A laptop closing marks
+an observed `working` → `done` transition for the same agent, not a test result
+or confirmation that a whole task succeeded.
+
+When nobody is working or blocked, look for a morning wave, a lunch box,
+a late-night cup of coffee or a short nap. The Garden can also welcome you
+back after a minute away. These scenes take turns with existing tricks and
+may be skipped when the mascots are busy.
+
+The Garden has one `?` crate, one mushroom tray and up to two shelves (one in a narrow
 sidebar), drawn directly over the sidebar without a separate backdrop. The
 mascots take turns hopping onto shelves, hitting the crate and picking up the
 mushroom to grow temporarily and charge one random spell from

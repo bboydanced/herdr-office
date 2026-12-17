@@ -8,6 +8,7 @@
 // or, `on` another (by kind), on that one's head: a tower. `lift` is how far
 // its frame's foot is above the ground, in points. Times are ms.
 import { ART } from "./art/assets.js";
+import * as Personality from "./personality.js";
 import { FIELD_H, GROUND_DEPTH, GROUND_PORTS, PANE_PORTAL_PORT, PIPE_MIN_W, SIDEBAR_PORTAL_PORT, WARP_MS, portalPort, portsAt, stagePorts } from "./pipes.js";
 import { aimSpell, isBossSpell, pickSpell, SPELL_NAMES, SPELLS } from "./spells.js";
 
@@ -1134,6 +1135,11 @@ export function stopForPress(s, m, now) {
 // further: delight (or its own trick), a jiggle, a puzzled "?", a startled "!",
 // and at the fifth it sulks and the count starts over.
 export function poke(s, m, now, rand = Math.random, signature = false) {
+  reactToPoke(s, m, now, rand, signature);
+  Personality.poked(m, now);
+}
+
+function reactToPoke(s, m, now, rand, signature) {
   const warping = Boolean(m.warp);
   stop(s, m, now);
   m.slide = m.fall = false;
@@ -1156,6 +1162,7 @@ export function pet(s, m, now, rand = Math.random) {
   awake(m, now, rand);
   m.pokes = 0;
   play(m, "pet", now);
+  Personality.petted(m, now);
 }
 
 // Picked up: it steps off whoever it stood on and dangles from the pointer,
@@ -1376,6 +1383,7 @@ export function receiveFromPipe(s, transfer, now, rand = Math.random) {
   if (transfer.face === "l" || transfer.face === "r") m.face = transfer.face;
   m.pokes = Number.isFinite(transfer.pokes) ? transfer.pokes : 0;
   m.lastPoke = Number.isFinite(transfer.lastPoke) ? transfer.lastPoke : 0;
+  if (transfer.social && typeof transfer.social === "object") m.social = transfer.social;
   m.serial = Number.isFinite(transfer.serial) ? transfer.serial : 0;
   const ports = stagePorts(s);
   if (ports.length > 0 && s.width >= PIPE_MIN_W) {
@@ -1485,6 +1493,7 @@ function advanceWarp(s, m, now) {
           face: m.face,
           pokes: m.pokes ?? 0,
           lastPoke: m.lastPoke ?? 0,
+          social: m.social,
           serial: (m.serial ?? 0) + 1,
         });
         m.warp = null;

@@ -579,14 +579,6 @@ export const CLIPS = {
     squash: t % 8 >= 5, eyes: sp.idle.blink.includes(t) ? "blink" : "open",
     variant: sp.idle.flourish.includes(t) ? "flourish" : undefined,
   })) },
-  // View-only reactions: keep the feet planted and the pointer target fixed.
-  look: { frames: () => [{ look: 1 }] },
-  nuzzle: { frames: () => [
-    { look: 1 }, { tilt: 1, eyes: "closed" },
-    ...range(8).map((t) => ({ tilt: t % 4 < 2 ? 1 : 0, squash: t % 4 >= 2,
-      eyes: "happy", mouth: "smile", sym: { k: "heart", y: 3 - (t % 4) } })),
-    { eyes: "closed", mouth: "smile" }, { look: 1 },
-  ] },
   // Idle with someone on its head: blinks, but no breath (that would drop the rider).
   carry: { loop: true, frames: (sp) => range(sp.idle.len).map((t) => ({ eyes: sp.idle.blink.includes(t) ? "blink" : "open" })) },
   walk: { loop: true, frames: (sp) => sp.legs.stand.length

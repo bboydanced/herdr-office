@@ -3,6 +3,11 @@ import { readFileSync } from "node:fs";
 import { test } from "node:test";
 import vm from "node:vm";
 import * as M from "../mods/office-mascots/lib.js";
+import * as Friends from "../mods/office-mascots/friends.js";
+import { OfficeLife } from "../mods/office-mascots/office-life.js";
+import { officeProp } from "../mods/office-mascots/office-props.js";
+import * as Personality from "../mods/office-mascots/personality.js";
+import { GESTURES, petAction } from "../mods/office-mascots/actions.js";
 import { ART } from "../mods/office-mascots/art/assets.js";
 import { TASK_BOSS } from "../mods/office-agents/encounter.js";
 
@@ -34,8 +39,8 @@ function harness(spot = "agents") {
     appWindow: () => hosts,
     setShared: (key, value) => shared.set(key, value),
     props: () => ({ spot }),
-    agents: () => [],
-    M, ART,
+    agents: () => hosts.staff ?? [],
+    M, ART, Friends, Personality, GESTURES, petAction, OfficeLife, officeProp, svg: element,
     settings: () => ({ zoom: 2 }),
     Date: { now: () => hosts.now ?? Date.now() },
     SPELLS, S,
@@ -144,7 +149,7 @@ test("a due patrol waits through dwell and nuzzle without polling, then resumes"
   view.tickStage(hosts.now + 700);
   assert.equal(m.x, x);
   assert.equal(m.walk, null);
-  hosts.now += ART.species.cat.clips.nuzzle.ms;
+  hosts.now += ART.species.cat.clips[GESTURES.nuzzle.clip].ms;
   view.lookTask.fn(cx);
   view.tickStage(view.look.until);
   assert.ok(m.walk, "a parked cursor does not freeze the strip forever");
@@ -165,6 +170,160 @@ test("a press catches a patrolling mascot where it was drawn, before hold resolv
   assert.equal(m.hop, null);
   view.tickStage(1100);
   assert.equal(m.walk, null);
+});
+
+test("Little Friends alternates with tricks, yields to clicks and respects hidden windows", () => {
+  const { view, hosts, shared } = harness();
+  hosts.now = 100;
+  view.s = M.stage(420, 0, () => 0, 88, ["crab", "cat", "dragon"]);
+  view.socialAt = view.friendCursor = view.socialCursor = 0;
+  view.friendTurn = true;
+  assert.ok(view.tryAmbientSignature(100));
+  assert.equal(view.friends.kind, "hug");
+  assert.equal(view.canCelebrate(), false);
+  const m = view.friends.team[1], original = m.x;
+  hosts.now = (view.friends.at + hosts.now) / 2;
+  const dx = Friends.pose(view.friends, m).dx;
+  view.down(m, { position: { x: 10, y: 10 } }, { stop_propagation() {}, notify() {}, timer: { after() {} } });
+  assert.equal(view.friends, null);
+  assert.equal(view.press.start, original + dx / 2);
+  view.press = null;
+  assert.ok(view.tryAmbientSignature(view.socialAt));
+  assert.ok(view.s.signature);
+  M.interruptScene(view.s, 20000);
+  assert.ok(view.startFriends("yawn", 20000));
+  hosts.visible = false;
+  view.tickStage(20200);
+  assert.equal(view.friends, null);
+  hosts.visible = true;
+  shared.set("office.fxOff", true);
+  assert.equal(view.startFriends("yawn", 20300), false);
+});
+
+test("pointer and friendship gestures render through original assets only", () => {
+  const { view, hosts, render, Mascots } = harness();
+  hosts.now = 100;
+  view.s = M.stage(420, 0, () => 0, 88, ["crab", "cat", "dragon"]);
+  view.mascot = Mascots.prototype.mascot;
+  view.warm = false;
+  const m = view.s.list[0], b = ART.species[m.kind].box;
+  const cx = { notify() {}, timer: { after(ms, fn) { return { ms, fn, cancel() {} }; } } };
+  view.watchPointer({ local_position: {
+    x: 2 * (m.x + b.x + b.w / 2 + 6), y: 2 * (88 - ART.h + b.y + 4),
+  } }, cx);
+  assert.equal(render().filter(p => p === "crab-idle-r.png").length, 2, "same PNG for body and eye crop");
+  hosts.now += view.lookTask.ms;
+  view.lookTask.fn(cx);
+  assert.ok(render().includes("crab-pet-r.webp"));
+  view.clearLook();
+  for (const kind of ["hug", "yawn", "flower"]) {
+    assert.ok(view.startFriends(kind, hosts.now));
+    while (view.friends) {
+      const paths = render();
+      assert.ok(paths.every(p => !/-(look|nuzzle|hug|yawn)-/.test(p)));
+      view.tickStage(hosts.now = view.friends.at);
+    }
+  }
+});
+
+test("the blanket survives the visitor's departure and comes off on wake", () => {
+  const { view, hosts, render, Mascots } = harness();
+  hosts.now = 100;
+  const s = view.s = M.stage(420, 0, () => 0, 88, ["crab", "cat"]);
+  const m = s.list[0];
+  m.asleep = true; m.wakeAt = 10000; M.play(m, "sleep", 0);
+  assert.ok(view.startFriends("blanket", hosts.now));
+  view.mascot = Mascots.prototype.mascot;
+  view.warm = false;
+  while (view.friends) {
+    render();
+    hosts.now = view.friends.at;
+    view.tickStage(hosts.now);
+  }
+  render();
+  assert.equal(view.blanket.m, m);
+  assert.equal(m.wakeAt, 10000);
+  M.pet(s, m, 5000);
+  render();
+  assert.equal(view.blanket, null);
+});
+
+test("pet recipes use existing art; completed scenes alone add friendship", () => {
+  const { view, hosts, render, Mascots } = harness();
+  view.s = M.stage(760, 0, () => 0, 88);
+  view.mascot = Mascots.prototype.mascot;
+  view.warm = false;
+  hosts.now = 100;
+  for (const m of view.s.list) M.pet(view.s, m, hosts.now);
+  const paths = render();
+  for (const m of view.s.list) {
+    const clip = petAction(m).clip;
+    assert.ok(paths.includes(`${m.kind}-${clip}-${m.face}.${clip === "idle" ? "png" : "webp"}`));
+    assert.match(view.personalityLabel(m, hosts.now), /shy|affectionate/);
+  }
+  view.s = M.stage(400, 0, () => 0, 88, ["crab", "cat"]);
+  const [a, b] = view.s.list;
+  assert.ok(view.startFriends("hug", hosts.now));
+  hosts.visible = false;
+  view.tickStage(200);
+  assert.equal(a.social, undefined);
+  hosts.visible = true;
+  for (let i = 0; i < 2; i++) {
+    assert.ok(view.startFriends("hug", hosts.now));
+    while (view.friends) view.tickStage(hosts.now = view.friends.at);
+  }
+  assert.equal(Personality.favorite(a, hosts.now), b.kind);
+  assert.match(view.personalityLabel(a, hosts.now), /Best friend: Gemini/);
+});
+
+test("a completed spar offers a flower to the actual opponent, not a bystander", () => {
+  const { view, hosts } = harness();
+  hosts.now = 2000;
+  const s = view.s = M.stage(420, 0, () => 0, 88, ["cat", "crab", "dragon"]);
+  s.patrol = true;
+  s.encounter = { phase: "spar", chaser: "crab", runner: "dragon", at: hosts.now };
+  s.encounters = [s.encounter];
+  view.tickStage(hosts.now);
+  assert.equal(view.friends.kind, "flower");
+  assert.deepEqual(view.friends.team, s.list.slice(1));
+  assert.equal(s.encounters.length, 0);
+});
+
+test("Office Life: dashboard reacts once, yields to a press and never fakes friendship", () => {
+  const { view, hosts, shared, render, Mascots } = harness();
+  view.officeLife = new OfficeLife();
+  view.s = M.stage(320, 0, () => 0.5, 320, ["crab", "cat"]);
+  view.mascot = Mascots.prototype.mascot;
+  view.warm = false;
+  view.socialAt = 0;
+  hosts.now = 100;
+  hosts.staff = [{ address: "one", status: "working" }, { address: "two", status: "working" }];
+  view.tickStage(hosts.now);
+  assert.ok(view.tryAmbientSignature(hosts.now));
+  assert.equal(view.friends.kind, "team");
+  while (view.friends) {
+    assert.ok(render().every(path => !/laptop|typing/.test(path)));
+    view.tickStage(hosts.now = view.friends.at);
+  }
+  assert.ok(view.s.list.every(m => !m.social));
+  const sig = view.sharedSignature();
+  hosts.staff[0].status = "blocked";
+  assert.notEqual(view.sharedSignature(), sig);
+  view.tickStage(++hosts.now);
+  assert.ok(view.tryAmbientSignature(hosts.now));
+  assert.equal(view.friends.kind, "waiting");
+  view.tickStage(hosts.now = view.friends.at);
+  render();
+  const m = view.friends.team[0];
+  view.down(m, { position: { x: 10, y: 10 } }, { stop_propagation() {}, notify() {}, timer: { after() {} } });
+  assert.equal(view.friends, null);
+  assert.equal(view.press.m, m);
+  view.press = null;
+  assert.equal(view.tryAmbientSignature(view.socialAt), false);
+  shared.set("office.fxOff", true);
+  view.tickStage(++hosts.now);
+  assert.equal(view.officeLife.visible, false);
+  assert.equal(view.tryAmbientSignature(view.socialAt), false);
 });
 
 test("warmup renders only local mascots' likely first clips in their current facing", () => {

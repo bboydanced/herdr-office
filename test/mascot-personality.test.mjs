@@ -1,0 +1,90 @@
+import assert from "node:assert/strict";
+import { test } from "node:test";
+import { existsSync } from "node:fs";
+import { ART } from "../mods/office-mascots/art/assets.js";
+import * as M from "../mods/office-mascots/lib.js";
+import * as F from "../mods/office-mascots/friends.js";
+import * as P from "../mods/office-mascots/personality.js";
+import { GESTURES, PET_ACTIONS, petAction } from "../mods/office-mascots/actions.js";
+import { CLIPS, SPECIES, pose } from "../tools/mascot-art.mjs";
+
+test("V1/V2 actions are recipes, not per-species WebPs; gaze crops fit either facing", () => {
+  for (const [name, recipe] of Object.entries(GESTURES)) {
+    assert.ok(CLIPS[recipe.clip]);
+    assert.ok(!CLIPS[name]);
+    for (const kind of M.KINDS) {
+      const { clips, gaze } = ART.species[kind];
+      assert.ok(clips[recipe.clip] && !clips[name]);
+      for (const face of ["l", "r"]) {
+        assert.ok(!existsSync(new URL(`../mods/office-mascots/art/${kind}-${name}-${face}.webp`, import.meta.url)));
+        if (name !== "look") continue;
+        const idle = pose(SPECIES[kind], { face }), shifted = pose(SPECIES[kind], { face, look: 1 });
+        const x = face === "r" ? gaze.x : ART.w - gaze.x - gaze.w;
+        const source = x - (face === "r" ? gaze.shift : -gaze.shift);
+        assert.ok(source >= 0 && source + gaze.w <= ART.w && gaze.y + gaze.h <= ART.h);
+        const cell = ART.w / idle[0].length;
+        shifted.forEach((row, j) => row.forEach((tile, i) => {
+          if (tile === idle[j][i]) return;
+          assert.ok(i * cell >= x && i * cell < x + gaze.w && j * cell >= gaze.y && j * cell < gaze.y + gaze.h, `${kind} ${face}`);
+        }));
+      }
+    }
+  }
+});
+
+const stage = kinds => M.stage(420, 0, () => 0, 88, kinds);
+
+test("all ten profiles and gestures use existing clips and icons", () => {
+  assert.deepEqual(Object.keys(P.PROFILES), M.KINDS);
+  assert.deepEqual(Object.keys(PET_ACTIONS), M.KINDS);
+  for (const kind of M.KINDS) {
+    const action = PET_ACTIONS[kind];
+    assert.ok(ART.species[kind].clips[action.clip]);
+    for (const mark of action.marks) assert.ok(existsSync(new URL(`../mods/office-mascots/icons/${mark.icon}.svg`, import.meta.url)));
+    assert.ok(M.KINDS.includes(P.PROFILES[kind].pal));
+  }
+});
+
+test("petting makes up after pokes, but a spell heart does not count as petting", () => {
+  const s = stage(["cat"]), [m] = s.list;
+  for (let i = 0; i < 5; i++) M.poke(s, m, 1000 + 100 * i, () => 0.5);
+  assert.equal(P.mood(m, 1500), "grumpy");
+  assert.equal(P.dwell(m, 1500, M.NUZZLE_WAIT), 1800);
+  for (let i = 0; i < 10; i++) M.pet(s, m, 2000 + i * 500);
+  assert.equal(petAction(m), PET_ACTIONS.cat);
+  assert.equal(P.mood(m, 7000), "affectionate");
+  assert.equal(P.dwell(m, 7000, M.NUZZLE_WAIT), 1000);
+  M.play(m, "pet", 8000);
+  assert.equal(petAction(m), null);
+  assert.equal(P.mood(m, 32000), "calm");
+  assert.equal(P.dwell(m, 2000000, M.NUZZLE_WAIT), M.NUZZLE_WAIT);
+});
+
+test("familiarity changes the draw without displacing a busy or sleeping neighbour", () => {
+  const s = stage(["crab", "whale", "cat"]), [a, b, c] = s.list;
+  const choose = () => F.start(s, "hug", 1000, b, null, () => 0.6).team[1];
+  assert.equal(choose(), a);
+  for (let n = 0; n < 2; n++) P.completed({ kind: "hug", team: [b, c] }, 100 + n);
+  assert.equal(choose(), c);
+  assert.equal(P.favorite(b, 1000), c.kind);
+  assert.equal(P.favorite(c, 1000), b.kind);
+  c.asleep = true;
+  assert.equal(choose(), a);
+  P.completed({ kind: "jealous", team: [b, a] }, 2000);
+  assert.equal(P.mood(a, 2000), "jealous");
+  assert.equal(P.favorite(b, 2000), c.kind);
+  assert.equal(P.favorite(b, 700000), null);
+});
+
+test("personal history survives the existing stage and transit records", () => {
+  const s = stage(["kiro", "muse"]), [a, b] = s.list;
+  P.completed({ kind: "comfort", team: [a, b] }, 10);
+  M.pet(s, a, 100);
+  const revived = M.revive(JSON.parse(JSON.stringify(s)), 200, () => 0.5, { partial: true });
+  const destination = stage(["crab"]);
+  assert.ok(M.receiveFromPipe(destination, revived.list.find(m => m.kind === a.kind), 300));
+  const visitor = destination.list.find(m => m.kind === a.kind);
+  assert.equal(P.favorite(visitor, 300), "muse");
+  assert.equal(P.mood(visitor, 300), "shy");
+  assert.equal(P.dwell(visitor, 300, M.NUZZLE_WAIT), 1375);
+});

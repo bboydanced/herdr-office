@@ -20,6 +20,11 @@ import { agents, closeOverlay, focused, layout, nextCommand, openOverlay, props,
 import { ART } from "./art/assets.js";
 import { officeStyle } from "./glass.js";
 import * as M from "./lib.js";
+import * as Friends from "./friends.js";
+import { OfficeLife } from "./office-life.js";
+import { officeProp } from "./office-props.js";
+import * as Personality from "./personality.js";
+import { GESTURES, petAction } from "./actions.js";
 import * as P from "./pipes.js";
 import { bossSpellEffect } from "./spell-effects.js";
 import { SPELLS } from "./spells.js";
@@ -207,6 +212,11 @@ export default class Mascots extends View {
     this.socialAt = now + (p.quick ? SOCIAL_GAP : SOCIAL_START.get(this.spot) ?? 3600);
     /** @type {number} */
     this.socialCursor = 0;
+    this.friendCursor = 0;
+    this.friendTurn = true;
+    this.friends = null;
+    // Only the Garden hosts Office Life, so a status change never echoes in every strip.
+    this.officeLife = this.spot === "agents" ? new OfficeLife() : null;
     this.press = null;
     this.task = null;
     this.hold = null;
@@ -388,9 +398,10 @@ export default class Mascots extends View {
     // Do not wake every 33ms for an overdue patrol while the hand owns the strip.
     // Active clips still get their deadlines. A press is resumed by release().
     const paused = this.pointerBusy(now);
-    const social = ambient && !paused && !this.quiet() && this.s.list.length > 0;
+    const social = ambient && !paused && !this.friends && !this.quiet() && this.s.list.length > 0;
     const resume = ambient && paused && !this.press ? this.look.until : Infinity;
-    const at = Math.min(M.nextAt(this.s, now, ambient && !paused), social ? this.socialAt : Infinity, resume);
+    const at = Math.min(M.nextAt(this.s, now, ambient && !paused && !this.friends),
+      social ? this.socialAt : Infinity, resume, this.friends?.at ?? Infinity);
     if (!Number.isFinite(at)) return;
     // Native GPUI transitions carry smooth motion; 33ms floor avoids redundant JS wakeups.
     const delay = Math.max(shown ? 33 : LOOK, Math.round(at - now));
@@ -414,11 +425,49 @@ export default class Mascots extends View {
 
   tickStage(now) {
     const effects = fxOn();
+    const staff = agents() ?? [];
     // A waiting terminal suppresses celebrations, not the sidebar's walkways.
     this.s.quiet = !effects || this.quiet() || Boolean(this.press)
-      || (!this.s.garden && (agents() ?? []).some((a) => a.status === "blocked"));
+      || (!this.s.garden && staff.some((a) => a.status === "blocked"));
     this.s.muteMushroomFX = !effects;
-    return M.tick(this.s, now, Math.random, effects && !this.pointerBusy(now) && this.shown());
+    const visible = effects && this.shown();
+    if (this.officeLife?.observe(staff, visible, now)) this.socialAt = now;
+    const scene = this.friends;
+    // Let a completed spar settle before patrol can walk its pair away.
+    const spar = !scene && this.s.encounters?.find(e => e.phase === "spar" && now >= e.at);
+    const reconcile = spar && now >= (this.flowerAt ?? 0) && this.canCelebrate();
+    const changed = M.tick(this.s, now, Math.random, visible && !this.pointerBusy(now) && !scene && !reconcile);
+    if (scene) {
+      if (!visible || this.quiet() || !Friends.valid(scene, this.s)
+          || (scene.office && !this.officeLife.valid(scene.kind))) this.friends = null;
+      else if (now >= scene.at) {
+        this.friends = Friends.advance(scene, now);
+        if (!this.friends && !scene.office) Personality.completed(scene, now);
+        if (!this.friends && scene.kind === "blanket" && scene.sleeping) {
+          this.blanket = { m: scene.team[0], serial: scene.serials[0] };
+        }
+      } else return changed;
+      return true;
+    }
+    if (reconcile) {
+      const a = this.s.list.find(m => m.kind === spar.chaser), b = this.s.list.find(m => m.kind === spar.runner);
+      if (a && b && this.startFriends("flower", now, a, b)) {
+        this.flowerAt = now + 3 * SOCIAL_GAP;
+        return true;
+      }
+    }
+    return changed;
+  }
+
+  startFriends(kind, now, actor = null, partner = null) {
+    if (this.friends || !fxOn() || !this.shown() || this.quiet()
+        || (agents() ?? []).some(a => a.status === "blocked")) return false;
+    const scene = Friends.start(this.s, kind, now, actor, partner);
+    if (!scene) return false;
+    this.clearLook();
+    this.friends = scene;
+    this.socialAt = now + SOCIAL_GAP;
+    return true;
   }
 
   /** @param {number} now */
@@ -429,21 +478,42 @@ export default class Mascots extends View {
 
   /** @param {number} now */
   tryAmbientSignature(now) {
-    if (now < this.socialAt || !fxOn() || !this.s.list.length) return false;
-    const kind = this.canCelebrate() ? M.ambientSignature(this.s, now, this.socialCursor) : null;
+    if (this.friends || now < this.socialAt || !fxOn() || !this.s.list.length) return false;
+    if (this.officeLife && !this.pointerBusy(now) && !this.quiet() && this.shown()) {
+      const scene = this.officeLife.start(this.s, now);
+      if (scene) {
+        this.clearLook();
+        this.friends = scene;
+        this.socialAt = now + SOCIAL_GAP;
+        return true;
+      }
+    }
+    const free = this.canCelebrate();
+    if (free && this.friendTurn) {
+      const index = this.friendCursor % Friends.ROTATION.length;
+      const kind = Friends.ROTATION[index];
+      const played = this.startFriends(kind, now);
+      // A narrow strip may never fit a train. Don't starve the other scenes.
+      if (played || kind === "train") this.friendCursor++;
+      if (played) { this.friendTurn = false; return true; }
+    }
+    const kind = free ? M.ambientSignature(this.s, now, this.socialCursor) : null;
+    if (kind) this.friendTurn = true;
     this.socialAt = now + (kind ? SOCIAL_GAP : SOCIAL_RETRY);
     if (kind) this.socialCursor = (M.KINDS.indexOf(kind) + 1) % M.KINDS.length;
     return Boolean(kind);
   }
 
   canCelebrate() {
-    return !this.pointerBusy(Date.now()) && !this.quiet() && this.shown() && fxOn()
+    return !this.friends && !this.pointerBusy(Date.now()) && !this.quiet() && this.shown() && fxOn()
       && !(agents() ?? []).some((a) => a.status === "blocked");
   }
 
   sharedSignature() {
     const kudos = this.spot === "panel" ? shared(KUDOS) : "";
-    return `${shared(ACTIVE_SPOTS) ?? ""}|${shared(ROSTER) ?? ""}|${shared(TRANSIT(this.spot)) ?? ""}|${shared(SUMMON) ?? ""}|${kudos ?? ""}|${!fxOn()}|${this.shown()}|${shared(TERMINAL_FOCUSED) === true}`;
+    const staff = this.officeLife && fxOn() && this.shown()
+      ? (agents() ?? []).map(a => `${a.address}:${a.status}`).join(",") : "";
+    return `${staff}|${shared(ACTIVE_SPOTS) ?? ""}|${shared(ROSTER) ?? ""}|${shared(TRANSIT(this.spot)) ?? ""}|${shared(SUMMON) ?? ""}|${kudos ?? ""}|${!fxOn()}|${this.shown()}|${shared(TERMINAL_FOCUSED) === true}`;
   }
 
   // Cross-window state lives in `shared`; apply it a frame later, so render()
@@ -563,7 +633,7 @@ export default class Mascots extends View {
         const remaining = v.restAt - Date.now();
         if (remaining > 0) return this.waitForNuzzle(cx, v, remaining);
         v.nuzzling = v.done = true;
-        const duration = ART.species[v.m.kind].clips.nuzzle.ms;
+        const duration = ART.species[v.m.kind].clips[GESTURES.nuzzle.clip].ms;
         v.until = Date.now() + duration + POINTER_GRACE;
         this.waitForNuzzle(cx, v, duration);
       }
@@ -578,8 +648,10 @@ export default class Mascots extends View {
       return;
     }
     const z = zoom(), x = e.local_position.x / z, y = e.local_position.y / z, now = Date.now();
+    // The moving friends have their own hit boxes. Never react at an empty
+    // home position, but still let the pointer greet an uninvolved neighbour.
     const target = M.pointerTarget(this.s, x, y, now, prev);
-    if (!target) {
+    if (!target || this.friends?.team.includes(target.m)) {
       if (prev) { this.clearLook(); cx.notify(); }
       return;
     }
@@ -598,9 +670,10 @@ export default class Mascots extends View {
     }
     const turn = !v.nuzzling && v.face !== target.face;
     if (!v.done && target.nearHead && (!v.nearHead || Math.hypot(x - v.ax, y - v.ay) > 3)) {
-      v.ax = x; v.ay = y; v.restAt = now + M.NUZZLE_WAIT;
+      const delay = Personality.dwell(v.m, now, M.NUZZLE_WAIT);
+      v.ax = x; v.ay = y; v.restAt = now + delay;
       v.until = v.restAt + POINTER_GRACE;
-      if (!this.lookTask) this.waitForNuzzle(cx, v, M.NUZZLE_WAIT);
+      if (!this.lookTask) this.waitForNuzzle(cx, v, delay);
     }
     if (!v.nuzzling) v.face = target.face;
     else v.afterFace = target.face;
@@ -614,6 +687,10 @@ export default class Mascots extends View {
     // Stopped, so the press doesn't drag the window it is in.
     cx.stop_propagation();
     const now = Date.now();
+    if (this.friends) {
+      Friends.catchAt(this.friends, m, now);
+      this.friends = null;
+    }
     M.interruptScene(this.s, now);
     M.stopForPress(this.s, m, now);
     const p = { m, x0: e.position.x, y0: e.position.y, start: M.xAt(m, now), lift: m.lift, moved: false, petted: false };
@@ -623,7 +700,9 @@ export default class Mascots extends View {
     this.hold = cx.timer.after(M.HOLD, (cx) => {
       if (this.press !== p || p.moved) return;
       p.petted = true;
-      M.pet(this.s, m, Date.now());
+      const now = Date.now();
+      M.pet(this.s, m, now);
+      this.startFriends("jealous", now, m);
       this.schedule(cx);
       cx.notify();
     });
@@ -638,6 +717,7 @@ export default class Mascots extends View {
       if (Math.hypot(dx, dy) < M.DRAG) return;
       p.moved = true;
       this.hold?.cancel();
+      this.friends = null;
       M.grab(this.s, p.m, Date.now());
       this.schedule(cx);
     }
@@ -651,6 +731,7 @@ export default class Mascots extends View {
     const previous = this.s.signature;
     M.poke(this.s, m, now, Math.random, fxOn());
     if (this.s.signature !== previous) this.socialAt = now + SOCIAL_GAP;
+    if (m.clip === "sulk") this.startFriends("comfort", now, m);
   }
 
   release(cx) {
@@ -1028,14 +1109,80 @@ export default class Mascots extends View {
   }
 
   /** @param {*} m @param {number} centre @param {number} h @param {number} scale */
-  mascotArt(m, centre, h, scale) {
+  friendProp(m, pose, centre, h, scale) {
+    const dir = pose.face === "r" ? 1 : -1;
+    const edge = centre + dir * ART.species[m.kind].box.w * scale / 2;
+    if (pose.prop === "flower") return image(`${DIR}/item-flower.png`).absolute().left(edge - 7).top(h - 19).size(14);
+    if (pose.prop === "pat") {
+      const top = Math.max(0, h - 22 * scale);
+      return div().id(`pat-${m.kind}`).absolute().left(edge + dir * 6 - 5).top(top).w(10).h(5)
+        .bg("#ffd4ac").rounded(2).border(1).border_color("#784873")
+        .loop("top", { from: top, to: top + 4, period: 360, easing: "ease-in-out" });
+    }
+    const folded = pose.prop === "carry", width = folded ? 14 : Math.round(ART.species[m.kind].box.w * scale + 2);
+    return div().absolute().left((folded ? edge : centre) - width / 2).top(h - (folded ? 14 : 10))
+      .w(width).h(9).bg("#7971ce").rounded(2).border(1).border_color("#483f89")
+      .child(div().absolute().left(0).right(0).top(0).h(2).bg("#e2dbff"))
+      .children([0.25, 0.7].map(f => div().absolute().top(4).left(Math.round(width * f)).size(2).bg("#ffd982")));
+  }
+
+  gestureLayer(m, layer, centre, h, scale, face) {
+    const { gaze, box } = ART.species[m.kind];
+    const dir = face === "r" ? 1 : -1;
+    const x = face === "r" ? gaze.x : ART.w - gaze.x - gaze.w;
+    if (layer === "eyes") {
+      // Clip another view of the same cached PNG to the eyes. Moving this
+      // patch by one cell keeps the feet and the entire hit target still.
+      return div().absolute().left(x * scale).top(gaze.y * scale).w(gaze.w * scale).h(gaze.h * scale).overflow_hidden()
+        .child(image(still(m.kind, face)).absolute().left((dir * gaze.shift - x) * scale)
+          .top(-gaze.y * scale).w(ART.w * scale).h(h));
+    }
+    if (layer === "mouth") {
+      return div().absolute().left((x + gaze.w / 2 - 2) * scale)
+        .top(Math.min(h - 6 * scale, (gaze.y + gaze.h + 3) * scale))
+        .w(4 * scale).h(5 * scale).rounded(2).bg("#58223e").border(1).border_color("#281527");
+    }
+    const edge = centre + dir * (box.w / 2 - 1);
+    return div().absolute().left((edge - 5) * scale).top(h - 11 * scale).w(10 * scale).h(5 * scale)
+      .rounded(2).border(1).border_color("#402b46").bg(M.SIGNATURES[m.kind].color)
+      .child(div().absolute().left(dir > 0 ? 6 : 1).top(1).size(2).bg("#fff0d4"));
+  }
+
+  drawGesture(m, action, art, centre, h, scale, face) {
+    const dir = face === "r" ? 1 : -1;
+    const motion = action.motion;
+    const body = div().id(`gesture-${m.kind}-${m.serial}-${action.layer ?? action.clip}-${face}`)
+      .absolute().left(0).top(0).w(ART.w * scale).h(h).child(art)
+      .when(Boolean(action.layer), el => el.child(this.gestureLayer(m, action.layer, centre, h, scale, face)));
+    if (motion) body.loop(motion.axis, { from: 0, to: motion.amount * scale * (motion.axis === "left" ? dir : 1),
+      period: motion.period, easing: "ease-in-out" });
+    const room = M.floorHeight(this.s) - m.lift - h;
+    return body
+      .children(action.marks.map(mark => svg(`${ICONS}/${mark.icon}.svg`).absolute()
+        .left((centre + dir * mark.x) * scale - mark.size / 2)
+        .top(Math.max(-Math.max(0, room), h - mark.y * scale - mark.size / 2))
+        .size(mark.size).text_color(mark.color)));
+  }
+
+  personalityLabel(m, now) {
+    const friend = Personality.favorite(m, now);
+    const feeling = Personality.mood(m, now);
+    return `${MASCOT_NAMES[m.kind]} · ${Personality.PROFILES[m.kind].trait}`
+      + (feeling === "calm" ? "" : ` · ${feeling}`)
+      + (friend ? ` · Best friend: ${MASCOT_NAMES[friend]}` : "");
+  }
+
+  mascotArt(m, centre, h, scale, pose = null) {
     const effects = fxOn(), now = Date.now();
     if (effects && M.frogForm(this.s, m, now)) return this.frogSprite(m, centre, h, scale);
     const look = this.look?.m === m ? this.look : null;
-    const clip = look ? (look.nuzzling ? "nuzzle" : "look") : m.clip;
-    const face = look?.face ?? m.face;
+    const gesture = pose?.clip ? pose.gesture : look ? GESTURES[look.nuzzling ? "nuzzle" : "look"]
+      : effects ? petAction(m) : null;
+    const clip = gesture?.clip ?? pose?.clip ?? m.clip;
+    const face = pose?.face ?? look?.face ?? m.face;
     const art = image(clip === "idle" ? still(m.kind, face) : src(m.kind, clip, face))
-      .id(`mascot-${m.kind}-${m.serial}${look ? `-${clip}-${face}` : ""}`).absolute().left(0).top(0).w(ART.w * scale).h(h);
+      .id(`mascot-${m.kind}-${m.serial}${pose?.clip ? `-${pose.key}` : look ? `-${clip}-${face}` : ""}`).absolute().left(0).top(0).w(ART.w * scale).h(h);
+    if (gesture) return this.drawGesture(m, gesture, art, centre, h, scale, face);
     if (effects && M.surfing(this.s, m, now)) {
       return div().id(`surf-${m.kind}-${m.serial}`).absolute().left(0).top(0).w(ART.w * scale).h(h)
         .loop("top", { from: 0, to: -18 * scale, period: M.SURF_MS, easing: "ease-in-out" })
@@ -1096,6 +1243,7 @@ export default class Mascots extends View {
 
   mascot(m) {
     const b = ART.species[m.kind].box, base = M.baseOf(this.s, m);
+    const pose = this.friends ? Friends.pose(this.friends, m) : null;
     const warp = m.warp;
     /** @type {keyof typeof P.WARP_MS | "approach" | undefined} */
     const phase = warp?.phase;
@@ -1108,7 +1256,7 @@ export default class Mascots extends View {
     const clipTop = inverted ? floor - port.h : 0;
     // A tower moves as one: its foot's stroll, slide or fall carries the riders too.
     /** @type {Movement} */
-    const across = horiz && (phase === "sink" || phase === "emerge")
+    const across = pose ? { duration: pose.ms, easing: "linear" } : horiz && (phase === "sink" || phase === "emerge")
       ? { duration: P.WARP_MS[phase], easing: "linear" }
       : base.held ? INSTANT : base.walk ? { duration: Math.max(16, base.walk.ms), easing: "linear" }
       : base.slide ? { duration: M.SLIDE, easing: "ease-out" } : INSTANT;
@@ -1122,7 +1270,7 @@ export default class Mascots extends View {
       : INSTANT;
     // A mushroom eaten makes it bigger: grow around the body's middle, feet where they were.
     const sc = M.mascotScale(this.s, m), w = ART.w * sc, h = ART.h * sc, centre = b.x + b.w / 2;
-    const baseLeft = m.x - centre * (sc - 1);
+    const baseLeft = m.x + (pose?.dx ?? 0) - centre * (sc - 1);
     const left = horiz === "r" ? (submerged ? port.x + 2 : baseLeft)
       : horiz === "l" ? (submerged ? -w - 2 : baseLeft - port.x)
       : baseLeft;
@@ -1138,7 +1286,11 @@ export default class Mascots extends View {
       .left(Math.round(left * 2) / 2).transition("left", across)
       .top(Math.round(top * 2) / 2).transition("top", up)
       // A new id each clip, so it plays from its first frame; idle is a still.
-      .child(this.mascotArt(m, centre, h, sc))
+      .child(this.mascotArt(m, centre, h, sc, pose))
+      .when(Boolean(pose?.prop), el => el.child(this.friends?.office && pose.prop !== "blanket"
+        ? officeProp(div, m.kind, pose, centre * sc, h, sc)
+        : this.friendProp(m, pose, centre * sc, h, sc)))
+      .when(this.blanket?.m === m && !pose?.prop, el => el.child(this.friendProp(m, { prop: "blanket", face: m.face }, centre * sc, h, sc)))
       .when(effects && M.encounterRole(this.s, m) !== "air" && M.shielding(this.s, m), (el) => el.child(div().id(`mascot-${m.kind}-shield`)
         .absolute().left(b.x * sc - 4).top(b.y * sc - 4).w(b.w * sc + 8).h(b.h * sc + 8)
         .rounded(Math.min(b.w, b.h) * sc / 2 + 4).border(2).border_color("#83e4ed").bg("#83e4ed22")))
@@ -1149,8 +1301,7 @@ export default class Mascots extends View {
         .child(svg(`${ICONS}/${chargeFx.icon}`).size(badge - 7).text_color(chargeFx.edge))))
       .child(div().id(`mascot-${m.kind}-hit`).absolute().left(b.x * sc).top(b.y * sc).w(b.w * sc).h(b.h * sc)
         .when(m.held, (el) => el.cursor_grabbing()).when(!m.held, (el) => el.cursor_grab())
-        .tooltip(charged ? `${MASCOT_NAMES[m.kind]} · ${chargeFx.name} · looking for a companion · hold to pet`
-          : `${MASCOT_NAMES[m.kind]} · Click for trick · hold to pet`)
+        .tooltip(`${this.personalityLabel(m, now)} · ${charged ? `${chargeFx.name} · looking for a companion` : "Click for trick"} · hold to pet`)
         .on_mouse_down("left", (e, cx) => this.down(m, e, cx)));
     if (!clipped) return [sprite];
     if (horiz === "r") {
@@ -1344,6 +1495,11 @@ export default class Mascots extends View {
     if (this.launcher || this.spacer) return div();
     this.sync(cx);
     if (this.look && !this.lookValid()) this.clearLook();
+    if (this.friends && (!fxOn() || !this.shown() || this.quiet() || !Friends.valid(this.friends, this.s))) this.friends = null;
+    if (this.blanket) {
+      const { m, serial } = this.blanket;
+      if (!fxOn() || !m.asleep || m.serial !== serial || m.warp || !this.s.list.includes(m)) this.blanket = null;
+    }
     const preload = this.warmArt();
     // Low to high, so a rider draws over the one it stands on, and what's in hand over all.
     const inHand = (m) => (M.baseOf(this.s, m).held ? 1 : 0);
