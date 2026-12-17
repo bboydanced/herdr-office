@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
-import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
+import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import test from "node:test";
@@ -58,10 +58,22 @@ test("Office menu upgrade backs up retired mods and data; uninstall removes left
   assert.ok(!existsSync(log), "dry run did not call Herdr");
   assert.ok(!readdirSync(app).some((name) => name.startsWith("backup-office-")));
 
-  install();
+  const skill = join(home, ".agents/skills/office-boss/SKILL.md");
+  const policy = join(dirname(skill), "agents/openai.yaml");
+  const command = join(home, ".claude/commands/office-boss.md");
+  assert.ok(!existsSync(skill));
+  mkdirSync(dirname(skill), { recursive: true });
+  writeFileSync(skill, "personal skill");
+  assert.throws(() => install(), e => e.stdout.includes("REFUSED"));
+  assert.ok(!existsSync(log), "companion preflight failed before making changes");
+  install("--replace");
+  assert.deepEqual(readFileSync(skill), readFileSync(join(repo, "skills/office-boss/SKILL.md")));
+  assert.match(readFileSync(policy, "utf8"), /allow_implicit_invocation: false/);
+  assert.deepEqual(readFileSync(command), readFileSync(join(repo, "adapters/claude/commands/office-boss.md")));
   for (const path of generated) assert.ok(!existsSync(join(clean, path)), path);
   const backups = readdirSync(app).filter((name) => name.startsWith("backup-office-"));
   assert.equal(backups.length, 1);
+  assert.equal(readFileSync(join(app, backups[0], "swarm-companions/.agents/skills/office-boss/SKILL.md"), "utf8"), "personal skill");
   for (const dir of retired) {
     assert.ok(!existsSync(join(app, dir)), dir);
     assert.equal(readFileSync(join(app, backups[0], dir, "custom.txt"), "utf8"), `${dir}/custom.txt`);
@@ -77,7 +89,14 @@ test("Office menu upgrade backs up retired mods and data; uninstall removes left
   assert.match(readFileSync(log, "utf8"), /do layout\.switch \{"name":"office"\}/);
 
   for (const dir of retired) put(`${dir}/custom.txt`);
+  rmSync(command); // the source checkout was read-only
+  writeFileSync(command, "customized command");
+  rmSync(policy);
+  symlinkSync(command, policy);
+  assert.throws(() => install("--replace"), e => e.stdout.includes("symbolic link"));
   install("--uninstall");
+  assert.equal(existsSync(skill), false);
+  assert.equal(readFileSync(policy, "utf8"), "customized command");
   for (const dir of [...retired, "mods/office-menu"]) assert.ok(!existsSync(join(app, dir)), dir);
   assert.ok(existsSync(join(app, backups[0], "data/office-add/custom.txt")));
   assert.match(readFileSync(log, "utf8"), /do layout\.switch \{"name":"main"\}/);

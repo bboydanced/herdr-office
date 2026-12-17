@@ -7,7 +7,7 @@
 #   ./install.sh --dry-run    print what it would do, change nothing
 #   ./install.sh --uninstall  switch back to Herdr's main layout, remove the office files and
 #                             swarm's data home (git worktrees are left in place)
-#   ./install.sh --replace    also replace office-swarm companion files that differ from the
+#   ./install.sh --replace    also replace agent companion files that differ from the
 #                             repo's (the old copy is backed up, mode 0600, first). Without it a
 #                             differing companion file is refused, never silently overwritten.
 set -euo pipefail
@@ -39,6 +39,27 @@ SWARM_FILES="skills/office-swarm/SKILL.md:.agents/skills/office-swarm/SKILL.md
 skills/office-swarm/SKILL.md:.gemini/config/skills/office-swarm/SKILL.md
 extensions/office-swarm.ts:.pi/agent/extensions/office-swarm.ts
 adapters/claude/commands/office-swarm.md:.claude/commands/office-swarm.md"
+
+COMPANIONS="$SWARM_FILES
+skills/office-boss/SKILL.md:.agents/skills/office-boss/SKILL.md
+skills/office-boss/agents/openai.yaml:.agents/skills/office-boss/agents/openai.yaml
+adapters/claude/commands/office-boss.md:.claude/commands/office-boss.md"
+
+# Agent companion files are on shared ground, so they keep the stricter
+# rules of the swarm's upstream installer instead of copy_dir's: a symbolic link anywhere on the
+# destination path refuses the file; a destination that differs from the repo's is refused unless
+# --replace (which first backs the old copy up, mode 0600, into this run's backup folder); an
+# identical one is left alone. They are checked before anything is changed, so a refusal leaves
+# everything as it was.
+companion_state() { # $1: source under repo, $2: destination under $HOME -> link | same | differs | new
+  local p="$HOME/$2" top="${HOME%/}"
+  while [ "$p" != "$top" ] && [ "$p" != / ]; do
+    if [ -L "$p" ]; then echo link; return; fi
+    p=$(dirname "$p")
+  done
+  if [ ! -f "$here/$1" ] || { [ -e "$HOME/$2" ] && [ ! -f "$HOME/$2" ]; }; then echo invalid; return; fi
+  if [ ! -e "$HOME/$2" ]; then echo new; elif cmp -s "$here/$1" "$HOME/$2"; then echo same; else echo differs; fi
+}
 
 # office-swarm's shortcuts (keys.json in this repo) go into Herdr's own keys.json the way the
 # swarm's upstream installer adds them: only into a keys.json that is already there, only keys you
@@ -95,7 +116,12 @@ if [ $uninstall = 1 ]; then
   for d in $DATA; do [ -e "$home/data/$d" ] && run rm -rf "$home/data/$d"; done
   for o in $OBSOLETE; do [ -e "$home/$o" ] && run rm -rf "$home/$o"; done
   run rm -f "$home/layouts/office.json" "$home/layouts/office.png" "$home/themes/office-night.json"
-  while IFS=: read -r _ dst; do run rm -f "$HOME/$dst"; done <<< "$SWARM_FILES"
+  while IFS=: read -r src dst; do
+    case $(companion_state "$src" "$dst") in
+      same) run rm -f "$HOME/$dst" ;;
+      differs|link|invalid) say "  kept your companion file: $dst" ;;
+    esac
+  done <<< "$COMPANIONS"
   # Swarm's data home (swarm.py data_home() default). Member git worktrees under Herdr's
   # worktree directory are intentionally left in place; uninstall never deletes worktrees.
   [ -e "$HOME/.config/office-swarm" ] && run rm -rf "$HOME/.config/office-swarm"
@@ -130,28 +156,15 @@ copy_dir() { # $1: source dir under repo, $2: destination under home
   if [ $dry = 1 ]; then say "  would install: $2"; else say "  installed: $2"; fi
 }
 
-# The office-swarm companion files (SWARM_FILES) are on shared ground, so they keep the stricter
-# rules of the swarm's upstream installer instead of copy_dir's: a symbolic link anywhere on the
-# destination path refuses the file; a destination that differs from the repo's is refused unless
-# --replace (which first backs the old copy up, mode 0600, into this run's backup folder); an
-# identical one is left alone. They are checked before anything is changed, so a refusal leaves
-# everything as it was.
-swarm_state() { # $1: source under repo, $2: destination under $HOME -> link | same | differs | new
-  local p="$HOME/$2" top="${HOME%/}"
-  while [ "$p" != "$top" ] && [ "$p" != / ]; do
-    if [ -L "$p" ]; then echo link; return; fi
-    p=$(dirname "$p")
-  done
-  if [ ! -e "$HOME/$2" ]; then echo new; elif cmp -s "$here/$1" "$HOME/$2"; then echo same; else echo differs; fi
-}
 refused=0
 while IFS=: read -r src dst; do
-  case $(swarm_state "$src" "$dst") in
+  case $(companion_state "$src" "$dst") in
+    invalid) say "REFUSED (missing source or invalid destination): $dst"; refused=1 ;;
     link) say "REFUSED (symbolic link on path): $HOME/$dst"; refused=1 ;;
     differs) [ $replace = 1 ] || { say "REFUSED (differs from the repo's; re-run with --replace to back it up and overwrite): $HOME/$dst"; refused=1; } ;;
   esac
-done <<< "$SWARM_FILES"
-[ $refused = 0 ] || { say "Nothing changed: some office-swarm companion files were refused. Fix them (or re-run with --replace) and run this again."; exit 1; }
+done <<< "$COMPANIONS"
+[ $refused = 0 ] || { say "Nothing changed: some agent companion files were refused. Fix them (or re-run with --replace) and run this again."; exit 1; }
 
 # Validate every canonical helper before moving any previous installation.
 bash "$here/tools/sync-shared.sh" --check
@@ -190,9 +203,13 @@ done
 # A pristine or read-only checkout needs no generated files and no Node.
 run bash "$here/tools/sync-shared.sh" --to "$home/mods"
 
-# office-swarm's companion files (checked before the install began) and its shortcuts.
+# Agent companion files (checked before the install began), then Swarm shortcuts.
 while IFS=: read -r src dst; do
-  state=$(swarm_state "$src" "$dst")
+  state=$(companion_state "$src" "$dst")
+  case $state in
+    link|invalid) say "REFUSED (changed path): $HOME/$dst"; exit 1 ;;
+    differs) [ $replace = 1 ] || { say "REFUSED (changed file): $HOME/$dst"; exit 1; } ;;
+  esac
   if [ "$state" = same ]; then say "  up to date: $dst"; continue; fi
   if [ "$state" = differs ]; then
     backed_up=1
@@ -206,7 +223,7 @@ while IFS=: read -r src dst; do
   run mkdir -p "$(dirname "$HOME/$dst")"
   run cp "$here/$src" "$HOME/$dst"
   if [ $dry = 1 ]; then say "  would install: $dst"; else say "  installed: $dst"; fi
-done <<< "$SWARM_FILES"
+done <<< "$COMPANIONS"
 swarm_keys add
 
 if [ $backed_up = 1 ]; then if [ $dry = 1 ]; then say "Backups would go to: $backup"; else say "Backups: $backup"; fi; fi

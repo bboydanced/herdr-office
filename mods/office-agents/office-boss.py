@@ -1,0 +1,174 @@
+#!/usr/bin/env python3
+"""One-shot handoff to the Office panel. No daemon, terminal input or hiring here."""
+import json
+import os
+from pathlib import Path
+import re
+import secrets
+import stat
+import subprocess
+import sys
+import time
+
+MAX = 16 * 1024
+TTL = 30
+TOKEN = re.compile(r"[0-9a-f]{32}")
+ADDRESS = re.compile(r"t[1-9][0-9bcdfghjkmnpqrstvwxyz]*")
+
+
+class Refused(Exception):
+    pass
+
+
+def call(*cmd):
+    try:
+        r = subprocess.run(cmd, capture_output=True, stdin=subprocess.DEVNULL,
+                           timeout=5, check=True)
+        data = json.loads(r.stdout)
+        if isinstance(data, dict) and "error" not in data:
+            return data
+    except (OSError, ValueError, subprocess.SubprocessError):
+        pass
+    # Herdr diagnostics can include argument values; don't print them.
+    raise Refused(f"Cannot verify {cmd[0]} {cmd[1]}. Check the Office panel before retrying.")
+
+
+def agent(address, role):
+    if not isinstance(address, str) or not ADDRESS.fullmatch(address):
+        raise Refused("Use a local agent terminal in Herdr (HC_TERMINAL_ID required).")
+    term = call("hc", "get", address, "--json")
+    labels, status = term.get("labels"), term.get("status")
+    if (term.get("address") != address or term.get("state") != "live"
+            or term.get("parent") or not isinstance(labels, dict)
+            or labels.get("office.role", "") != role
+            or any(labels.get(k) for k in ("office.task", "office.piece", "herdr.swarm.member"))
+            or not isinstance(status, dict) or not status.get("app")
+            or status.get("state") not in ("idle", "working", "done")
+            or any(rec.get("state") == "blocked" for rec in term.get("records", {}).values())
+            or not term.get("pid") or not term.get("created_ms")):
+        raise Refused("Use an independent reporting agent and a ready Boss. Check Needs You first.")
+    # hc has no --if done. Normal (non-forced) panel Send is safe here
+    # only for a directly launched agent that cannot revert to a shell.
+    if role and status["state"] == "done":
+        argv = term.get("argv") or []
+        if term.get("keep", True) or not argv or Path(argv[0]).name not in ("claude", "codex"):
+            raise Refused("Use Send in Office for this finished turn.")
+    return [address, term["created_ms"], term["pid"], status["app"]], labels
+
+
+def route(caller):
+    source, labels = agent(caller, "")
+    space = labels.get("herdr.space", "")
+    if not isinstance(space, str) or not re.fullmatch(r"[A-Za-z0-9_-]{1,128}", space):
+        raise Refused("Cannot identify this terminal's local Space. Choose it in Office.")
+    rows = call("hc", "ls", "--json", "--label", "office.role=boss",
+                "--label", "office.space=" + space)["terminals"]
+    # hc ls has short rows (no labels) and may include connected machines.
+    targets = [row["address"] for row in rows if "/" not in row["address"]]
+    if not targets:
+        raise Refused(f"No verified Boss in Space {space}. Ask before Hire Boss in Office; check for a starting Boss first.")
+    if len(targets) != 1:
+        raise Refused(f"Multiple Boss terminals in Space {space}. Check Office.")
+    target, labels = agent(targets[0], "boss")
+    if labels.get("office.space") != space or labels.get("herdr.space", space) != space:
+        raise Refused("Boss Space mismatch. Check Office.")
+    return {"space": space, "caller": source, "boss": target}
+
+
+def inbox():
+    config = Path(os.environ.get("XDG_CONFIG_HOME") or Path.home() / ".config")
+    home = Path(os.environ.get("HERDR_APP_HOME") or config / "herdr-app")
+    if not home.is_absolute() or home.resolve() != home or not home.is_dir():
+        raise Refused("Use an absolute, local Herdr app home without symbolic links.")
+    path = home
+    for part in ("data", "office-agents", "handoffs"):
+        path /= part
+        path.mkdir(mode=0o700, exist_ok=True)
+        meta = path.lstat()
+        if (not stat.S_ISDIR(meta.st_mode) or meta.st_uid != os.getuid()
+                or meta.st_mode & (0o077 if part == "handoffs" else 0o022)):
+            raise Refused("Unsafe Office handoff directory. Check owner and permissions.")
+    return path
+
+
+def check_request(text):
+    if (not isinstance(text, str) or not text.strip() or len(text.encode()) > MAX
+            or re.search(r"[\x00-\x09\x0b-\x1f\x7f-\x9f]", text)):
+        raise Refused("Provide a non-empty request up to 16 KiB, without control characters.")
+
+
+def send():
+    raw = sys.stdin.buffer.read(MAX + 2)
+    if len(raw) > MAX and not (len(raw) == MAX + 1 and raw.endswith(b"\n")):
+        raise Refused("Request exceeds 16 KiB.")
+    request = raw.decode().replace("\r\n", "\n").removesuffix("\n")
+    check_request(request)
+    ticket = route(os.environ.get("HC_TERMINAL_ID"))
+    path = inbox()
+    # Clean abandoned tickets on demand. No watcher or background sweep.
+    for old in path.iterdir():
+        if TOKEN.fullmatch(old.name):
+            try:
+                if time.time() - old.lstat().st_mtime > TTL:
+                    old.unlink()
+            except FileNotFoundError:
+                pass
+    call("herdr-app", "do", "layout.select", "--stack", "panel-body", "--child", "office")
+    call("herdr-app", "do", "layout.show", "--id", "panel")
+    token = secrets.token_hex(16)
+    file = path / token
+    # The desktop broadcasts only the command suffix, and logs unknown
+    # commands. Pass an opaque token, never the prompt, on that channel.
+    fd = os.open(file, os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o600)
+    try:
+        with os.fdopen(fd, "w", encoding="utf-8") as f:
+            json.dump(dict(ticket, request=request), f, ensure_ascii=False)
+        if call("herdr-app", "do", "office-agents.boss-request:" + token).get("ok") is not True:
+            raise Refused("Dispatch unconfirmed. Check Office before retrying.")
+    except BaseException:
+        file.unlink(missing_ok=True)
+        raise
+    print(f"Forwarded to Office for Space {ticket['space']}. Check the panel for delivery; do not resend automatically.")
+
+
+def claim(token):
+    if not TOKEN.fullmatch(token):
+        raise Refused("Invalid handoff.")
+    file = inbox() / token
+    # Only the first shown panel to unlink this ticket can dispatch it.
+    try:
+        fd = os.open(file, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
+        with os.fdopen(fd, "rb") as f:
+            meta = os.fstat(fd)
+            if not meta.st_nlink:
+                return 3
+            if (not stat.S_ISREG(meta.st_mode) or meta.st_uid != os.getuid()
+                    or meta.st_mode & 0o077 or meta.st_nlink != 1 or meta.st_size > MAX * 3):
+                raise Refused("Invalid handoff.")
+            file.unlink()
+            ticket = json.load(f)
+    except FileNotFoundError:
+        return 3  # another copy already claimed it
+    check_request(ticket["request"])
+    current = route(ticket["caller"][0])
+    if not 0 <= time.time() - meta.st_mtime < TTL or any(ticket[k] != v for k, v in current.items()):
+        raise Refused("Space or Boss changed, or handoff expired. Nothing sent.")
+    print(json.dumps(dict(current, request=ticket["request"])))
+    return 0
+
+
+if __name__ == "__main__":
+    try:
+        if sys.argv[1:] == ["check"]:
+            target = route(os.environ.get("HC_TERMINAL_ID"))
+            print(f"Found Boss {target['boss'][0]} in Space {target['space']}. Routing only; nothing sent.")
+        elif sys.argv[1:] == ["send"]:
+            send()
+        elif len(sys.argv) == 3 and sys.argv[1] == "claim":
+            sys.exit(claim(sys.argv[2]))
+        else:
+            raise Refused("Run office-boss.py check or pipe a request to office-boss.py send.")
+    except Refused as e:
+        sys.exit(str(e))
+    except (OSError, ValueError, KeyError, TypeError, IndexError, AttributeError):
+        sys.exit("Invalid Office handoff or Herdr response. Check Office before retrying.")

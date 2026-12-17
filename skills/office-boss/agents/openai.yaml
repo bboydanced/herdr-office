@@ -1,0 +1,5 @@
+interface:
+  display_name: "Office Boss"
+  short_description: "Send a task to this Herdr Space’s Boss"
+policy:
+  allow_implicit_invocation: false
