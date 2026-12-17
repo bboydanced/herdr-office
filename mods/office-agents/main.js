@@ -37,7 +37,7 @@
 // its numbered choices (or Enter / Esc) pressed with `hc keys` when you click.
 import { View, div, image, svg } from "gpui-kit";
 import { Input, InputState, Popover, Textarea, TextareaState, h_flex, v_flex } from "gpui-base";
-import { glassControls, panelGlass } from "./glass.js";
+import { glassControls, panelGlass, watchFields, dialogFrame, deskPanelStyle } from "./glass.js";
 import { agents, appHome, closeOverlay, commands, exec, focused, hc, home, knownAgents, layout, machines, nextCommand, openOverlay, panes, props, readTextFile, run, setAgentOrder, setShared, settings, shared, spaces, terminals, theme, window as appWindow } from "herdr";
 import { WORKTREE_PROBE, STAFF_CAP, acceptMessage, ago, backings, bossBrief, bossStage, bossTabOf, deskColumns, requestOf, labelOf, deskJobs, deskLabel, deskState, deskTip, filterPlan, findBosses, firstLine, fitAcross, isBossTab, isHire, isSwarmMember, localId, mixHex, officePlan, oneLine, parseProbe, planAge, planNotes, portraitPath, screenLines, seatStep, shortPath, spaceColor, speechLine, splitTree, staffOf, standIn, tabDesks, tally, teamFinished, teamLeads, treeWidth, underHc, uniqueFaces, withAlpha, worktreeOf } from "./lib.js";
 import { briefFiles } from "./hiring.js";
@@ -263,7 +263,7 @@ const programIcon = (program, t, size = 14) => {
 };
 
 // The group dialog (name and the spaces in it): a group id, or "@new".
-const openGroupDialog = (group) => openOverlay({ mod: "office-space-new", kind: "popup", width: 420, height: 430, props: { group } });
+const openGroupDialog = (group) => openOverlay({ mod: "office-space-new", kind: "popup", ...dialogFrame(), width: 420, height: 430, props: { group } });
 // The sidebar list's rows: per space, its staff with the tab and pane each sits
 // in (spaces with nobody left out), folded into the groups you made.
 function listDeck(plan, groups) {
@@ -309,6 +309,7 @@ export default class Office extends View {
       // Multi-line, so a pasted spec keeps its lines (hc send pastes it whole).
       this.bossInput = TextareaState.new({ placeholder: "What should the team do?" });
       this.bossInput.set_auto_grow(2, 6);
+      watchFields(this, this.bossInput);
       // Redraw the history hint only when the box becomes empty or stops being empty.
       let empty = true;
       this.bossInput.on("change", (_e, cx) => {
@@ -427,7 +428,7 @@ export default class Office extends View {
   }
 
   desk(row, c, d, roles, t) {
-    const z = this.z;
+    const z = this.z, gs = this.glass;
     const { space } = row;
     const a = d.agent;
     const job = a ? roles.get(a.address) : null;
@@ -448,8 +449,13 @@ export default class Office extends View {
     const line = (h, size) => div().h(h).max_w(z.slot).px(4).flex().items_center().text_size(size).rounded(R.tag);
     // Wide, in a room on several branches: the one this desk's terminal is on.
     const branch = this.wide && (row.branches?.length ?? 0) > 1 ? d.pane?.branch ?? null : null;
-    const tag = (text) => line(z.label, z.text - 1.5).px(5).bg(TAG).font_bold().text_color("#fff0e6").child(div().min_w(0).truncate().child(text));
-    const name = line(z.label, z.text).bg(withAlpha(this.bk.shade, "b8"))
+    const tag = (text) => line(z.label, z.text - 1.5).px(6)
+      .when(!!gs, el => gs.pill(el, { danger: true, radius: 8 }))
+      .when(!gs, el => el.bg(TAG))
+      .font_bold().text_color("#fff0e6").child(div().min_w(0).truncate().child(text));
+    const name = line(z.label, z.text)
+      .when(!!gs, el => gs.pill(el.px(6), { active: focused, radius: 8 }))
+      .when(!gs, el => el.bg(withAlpha(this.bk.shade, "b8")))
       .text_color(focused ? t.accent : a ? t.foreground : t.muted)
       .child(div().min_w(0).truncate().child(deskLabel(d) || " "));
     // The sidebar has room for one line: who, or that they wait for you. Wide,
@@ -481,9 +487,13 @@ export default class Office extends View {
       .flex_none()
       .items_center()
       .gap(1)
-      .rounded(R.card)
+      .rounded(gs ? 12 : R.card)
+      .when(!!gs, el => el.pb(3).overflow_hidden()
+        .bg(picked ? "#f7ca8322" : "#ffffff10")
+        .border(1).border_color(picked ? "#f7ca83cc" : gs.edge)
+        .child(gs.topRim(10)))
       .cursor_pointer()
-      .hover((s) => s.bg(t.hover))
+      .hover((s) => gs ? s.bg(picked ? "#f7ca832e" : gs.hover).border_color(picked ? "#ffdda3" : gs.rim) : s.bg(t.hover))
       .tooltip(`${deskTip({ agent: a, pane: d.pane, space, tab: c.tab })}${branch ? `\nBranch: ${branch}` : ""}\n${this.wide && terminal ? "Click: their terminal in a window · Double-click: go there · " : ""}${movable ? "Drag to another tab's Move here: move it there · " : ""}Right-click: menu${terminal ? " · Middle-click: peek" : ""}`)
       .when(this.wide, (el) => el
         .on_mouse_down("left", () => {
@@ -511,7 +521,7 @@ export default class Office extends View {
       .children(lines)
       .children(shown.over)
       .children(d.pane ? this.fx.at(`pane:${d.pane.pane}`, { x: Math.round((z.slot - deskW) / 2 + (deskW * 22) / 36), top: Math.round(deskH * 0.7) }) : [])
-      .when(picked, (el) => el.child(div().absolute().top(-4).left(-4).right(-4).bottom(-4).rounded(R.card + 4).border(2).border_color(t.accent)));
+      .when(picked && !gs, (el) => el.child(div().absolute().top(-4).left(-4).right(-4).bottom(-4).rounded(R.card + 4).border(2).border_color(t.accent)));
   }
 
   // Desks the way the tab is split: a row for side by side, a column for stacked.
@@ -575,7 +585,7 @@ export default class Office extends View {
   }
 
   cubicle(row, c, roles, color, tree, t) {
-    const z = this.z;
+    const z = this.z, gs = this.glass;
     const m = row.space.machine ?? null;
     const here = row.space.active && c.tab.active;
     // Dragging a desk, the place to drop it goes beside a split that has room,
@@ -604,13 +614,15 @@ export default class Office extends View {
       .pb(this.wide ? 5 : 4)
       .gap(z.gap)
       .relative()
-      .rounded(R.card)
-      .bg(withAlpha(this.bk.shade, "70"))
-      // A faint line of the space's neon; the tab you are in lit in it, breathing
-      // (its name in amber; amber's bright frame stays the picked desk's).
-      .border(1)
-      .border_color(here ? "#00000000" : withAlpha(neonColor(color), "2e"))
-      .when(here, (el) => el.children(neonFrame(`cubicle-neon-${c.tab.id}`, color, R.card, { alpha: "b3" })))
+      .rounded(gs ? 14 : R.card)
+      .when(!!gs, el => el.overflow_hidden().bg(here ? "#ffffff15" : "#ffffff0b").border(1)
+        .border_color(this.hoverTab === c.tab.id ? gs.rim : here ? "#f7ca8399" : gs.edge)
+        .child(gs.topRim(12)))
+      .when(!gs, el => el.bg(withAlpha(this.bk.shade, "70"))
+        // A faint line of the space's neon; the tab you are in lit in it, breathing
+        // (its name in amber; amber's bright frame stays the picked desk's).
+        .border(1).border_color(here ? "#00000000" : withAlpha(neonColor(color), "2e")))
+      .when(here && !gs, (el) => el.children(neonFrame(`cubicle-neon-${c.tab.id}`, color, R.card, { alpha: "b3" })))
       .on_mouse_down("right", (_e, cx) => {
         cx.stop_propagation();
         this.menu("tab", { id: c.tab.id, space: row.space.id });
@@ -634,6 +646,7 @@ export default class Office extends View {
   // fainter, a branch where the number goes (`parent`: the room it is under).
   // Its terminals on several branches: how many, and each desk says its own.
   rug(row, roles, colors, trees, t, parent = null) {
+    const gs = this.glass;
     const color = spaceColor(t, colors, (parent ?? row).space.id);
     const branches = this.branches?.get(row.space.id) ?? [];
     const several = branches.length > 1;
@@ -652,14 +665,19 @@ export default class Office extends View {
       .pt(this.wide ? 5 : 3)
       .pb(this.wide ? 8 : 6)
       .gap(this.wide ? 7 : 5)
-      .rounded(R.room)
-      .bg(withAlpha(color, parent ? (hot ? "2e" : "17") : hot ? "3a" : "24"))
+      .rounded(gs ? 15 : R.room)
+      .when(!!gs, el => el.overflow_hidden().bg(hot ? gs.hover : gs.card).border(1)
+        .border_color(hot ? withAlpha(neonColor(color), "b8") : withAlpha(neonColor(color), parent ? "40" : "6e"))
+        .child(gs.topRim(16)))
+      .when(!gs, el => el.bg(withAlpha(color, parent ? (hot ? "2e" : "17") : hot ? "3a" : "24")))
       .on_hover((hov) => hoverSpace(row.space.id, hov))
       .on_mouse_down("right", (_e, cx) => {
         cx.stop_propagation();
         this.menu("space", { id: row.space.id });
       })
-      .child(dropShadow(R.room))
+      .when(!!gs, el => el.child(div().absolute().top(0).left(0).right(0).bottom(0).rounded(15)
+        .bg(withAlpha(color, parent ? "0e" : "16"))))
+      .child(dropShadow(gs ? 15 : R.room))
       .children(shown.under)
       .child(h_flex().h(this.wide ? 18 : 15).gap(6).items_center()
         // Wide, its room number in neon in its colour: the number on its door in
@@ -676,7 +694,10 @@ export default class Office extends View {
         .child(div().id(`rug-where-${row.space.id}`).flex_1().min_w(0).truncate().text_size(10.5).text_color(t.dim)
           .when(this.wide && several, (el) => el.tooltip(`Its terminals are on ${branches.length} branches:\n${branches.join("\n")}`))
           .child(!this.wide ? "" : several ? [row.space.machine, `${branches.length} branches`].filter(Boolean).join(" · ") : where(row.space)))
-        .when(status === "blocked", (el) => el.child(div().flex_none().px(5).rounded(R.tag).bg(TAG).text_size(10).font_bold().text_color("#ffffff")
+        .when(status === "blocked", (el) => el.child(div().flex_none().px(6)
+          .when(!!gs, e => gs.pill(e, { danger: true, radius: 8 }))
+          .when(!gs, e => e.rounded(R.tag).bg(TAG))
+          .text_size(10).font_bold().text_color("#ffffff")
           .child(`! ${count} need${count === 1 ? "s" : ""} you`)))
         .when(status === "working", (el) => el.child(div().flex_none().text_size(10).text_color(mixHex(t.working, "#ffffff", 0.3))
           .child(`● ${count} working`)))
@@ -689,7 +710,7 @@ export default class Office extends View {
         .children(row.tabs.map((c) => this.cubicle(room, c, roles, color, trees.get(c.tab.id) ?? null, t))))
       // Its edge a thin tube of its neon, breathing; glowing more under the
       // pointer. While someone works or waits there, the frames of that (activity) take over.
-      .when(!status, (el) => el.children(neonFrame(`rug-neon-${row.space.id}`, color, R.room, { alpha: parent ? (hot ? "99" : "4d") : hot ? "b3" : "66" })))
+      .when(!status && !gs, (el) => el.children(neonFrame(`rug-neon-${row.space.id}`, color, R.room, { alpha: parent ? (hot ? "99" : "4d") : hot ? "b3" : "66" })))
       .children(shown.over)
       .children(this.fx.at(`space:${row.space.id}`, { bottom: 8 }));
     if (parent || !row.kids?.length) return rug;
@@ -708,7 +729,7 @@ export default class Office extends View {
   // it, exactly as they would be on their own. It holds nothing else: making it,
   // naming it and picking its spaces is yours, not worked out from folders.
   groupBand(part, roles, colors, trees, t) {
-    const g = part.band;
+    const g = part.band, gs = this.glass;
     const all = part.rows.flatMap((row) => [row, ...(row.kids ?? [])]);
     const staff = all.flatMap((row) => row.tabs.flatMap((c) => c.desks.filter((d) => d.agent).map((d) => d.agent)));
     const status = urgent(staff);
@@ -719,18 +740,27 @@ export default class Office extends View {
       .gap(this.wide ? 8 : 6)
       // Its band edged in a cyan tube that holds still (the rugs under it breathe).
       .child(h_flex().relative().h(this.wide ? 26 : 22).gap(7).items_center().px(4)
-        .bg(withAlpha(this.bk.shade, "99")).rounded(R.card)
-        .children(neonFrame(`group-neon-${g.id}`, GROUP_NEON, R.card, { breathe: false, alpha: "66" }))
+        .rounded(gs ? 13 : R.card)
+        .when(!!gs, el => el.bg(gs.bar).border(1).border_color(gs.edge)
+          .child(div().absolute().top(0).left(12).right(12).h(1).bg("#ffffff30")))
+        .when(!gs, el => el.bg(withAlpha(this.bk.shade, "99")))
+        .when(!gs, el => el.children(neonFrame(`group-neon-${g.id}`, GROUP_NEON, R.card, { breathe: false, alpha: "66" })))
         .child(div().id(`group-fold-${g.id}`).size(14).flex_none().flex().items_center().justify_center()
           .cursor_pointer().hover((s) => s.opacity(0.7))
           .tooltip(g.folded ? "Show its spaces" : "Fold its spaces away")
           .on_click((_e, cx) => this.foldGroup(g.id, cx))
           .child(svg(`mods/office-chrome/chevron-${g.folded ? "right" : "down"}.svg`).size(10).flex_none().text_color(t.muted)))
         .child(div().min_w(0).truncate().text_size(this.wide ? 13 : 11.5).font_semibold().text_color(t.foreground).child(g.name))
-        .child(div().flex_none().px(6).rounded(R.control).bg(withAlpha(t.muted, "33")).text_size(9.5).text_color(t.foreground)
+        .child(div().flex_none().px(6)
+          .when(!!gs, e => gs.pill(e, { radius: 8 }))
+          .when(!gs, e => e.rounded(R.control).bg(withAlpha(t.muted, "33")))
+          .text_size(9.5).text_color(t.foreground)
           .child(roomCount(part.rows.length, all.length - part.rows.length)))
         .child(div().flex_1().min_w(0))
-        .when(status === "blocked", (el) => el.child(div().flex_none().px(5).rounded(R.tag).bg(TAG).text_size(10).font_bold()
+        .when(status === "blocked", (el) => el.child(div().flex_none().px(6)
+          .when(!!gs, e => gs.pill(e, { danger: true, radius: 8 }))
+          .when(!gs, e => e.rounded(R.tag).bg(TAG))
+          .text_size(10).font_bold()
           .text_color("#ffffff").child(`! ${count} need${count === 1 ? "s" : ""} you`)))
         .when(status === "working", (el) => el.child(div().flex_none().text_size(10).text_color(mixHex(t.working, "#ffffff", 0.3))
           .child(`\u25cf ${count} working`)))
@@ -932,10 +962,12 @@ export default class Office extends View {
     const lobbies = lobbyTabs(ps);
     const away = sp.flatMap((s) => (s.tabs ?? []).filter((tab) => tab.settled && tab.status !== "blocked" && !lobbies.has(tab.id)).map((tab) => ({ s, tab })));
     if (!away.length) return null;
-    return v_flex().flex_none().gap(5).p(8).rounded(R.room).bg(withAlpha(this.bk.shade, "70")).border(1).border_color(withAlpha(t.muted, "33"))
+    const gs = this.glass;
+    return v_flex().flex_none().gap(5).p(8).rounded(gs ? 14 : R.room)
+      .bg(gs?.card ?? withAlpha(this.bk.shade, "70")).border(1).border_color(gs?.edge ?? withAlpha(t.muted, "33"))
       .child(div().text_size(10.5).text_color(t.dim).child(`Put away · ${away.length}`))
       .child(h_flex().flex_wrap().gap(5).children(away.map(({ s, tab }) => div().id(`away-${tab.id}`).h(20).px(7).flex().items_center().rounded(R.control)
-        .text_size(11).text_color(t.muted).bg(t.raised).cursor_pointer().hover((st) => st.bg(t.hover).text_color(t.foreground))
+        .text_size(11).text_color(t.muted).bg(gs?.raised ?? t.raised).cursor_pointer().hover((st) => st.bg(gs?.hover ?? t.hover).text_color(t.foreground))
         .tooltip("Bring it back")
         .on_click(() => { if (!s.active) run("space.select", { id: s.id }); run("tab.select", { id: tab.id }); })
         .child(`${s.name} › ${tab.name}`))));
@@ -959,17 +991,21 @@ export default class Office extends View {
   // it, by the prompt, the mascots (office-mascots). One window: picking
   // someone else replaces it in place, where you last dropped it.
   openDesk(terminal) {
+    const glass = deskPanelStyle();
+    const glassOn = Boolean(glass.background);
     this.deskWindow = openOverlay({
       kind: "window",
       key: DESK_WINDOW,
+      ...dialogFrame(),
       width: 760,
       height: 540 + DESK_MASCOTS_H,
       layout: {
         id: "office-desk",
         type: "column",
+        ...glass,
         children: [
           { id: "office-desk-head", type: "block", content: { mod: "office-agents", props: { desk: terminal, job: this.roles?.get(terminal) ?? null } }, size: { px: DESK_HEAD_H } },
-          { id: "office-desk-terminal", type: "block", content: { terminal }, size: { weight: 1 } },
+          { id: "office-desk-terminal", type: "block", content: { terminal }, size: { weight: 1 }, ...(glassOn ? { background: "#00000000" } : {}) },
           { id: "office-desk-mascots", type: "block", content: { mod: "office-mascots" }, size: { px: DESK_MASCOTS_H } },
         ],
       },
@@ -1081,7 +1117,8 @@ export default class Office extends View {
 
   small(id, label, tip, t, action, icon) {
     return h_flex().id(id).h(26).px(6).gap(5).flex_none().items_center().rounded(6).text_size(11).text_color(t.muted)
-      .border(1).border_color(withAlpha(t.muted, "55")).bg(this.bk.button)
+      .border(1).border_color(this.glass?.edge ?? withAlpha(t.muted, "55")).bg(this.glass?.raised ?? this.bk.button)
+      .when(!!this.glass, el => this.glass.shine(el, id, 12))
       .cursor_pointer().hover((s) => s.bg(t.hover).text_color(t.foreground))
       .role("button").accessibility_label(tip).tooltip(tip).on_click(action).child(officeIcon(icon, t.foreground, 13))
       .when(Boolean(label), el => el.child(div().min_w(0).truncate().child(label)));
@@ -1585,17 +1622,17 @@ export default class Office extends View {
       .bg(this.glass?.raised ?? this.bk.button).border(1).border_color(open ? color : this.glass?.edge ?? t.border)
       .when(!!this.glass, el => this.glass.shine(el, `pick-${id}`, 13))
       .text_size(11.5).font_semibold().text_color(t.foreground)
-      .role("button").accessibility_label(tip).cursor_pointer().hover(s => s.bg(t.hover)).tooltip(tip)
+      .role("button").accessibility_label(tip).cursor_pointer().hover(s => s.bg(this.glass?.hover ?? t.hover)).tooltip(tip)
       .child(h_flex().min_w(0).gap(5).items_center().children(value))
       .child(officeIcon(open ? "up" : "down", t.muted, 12));
     const rows = v_flex().id(`pick-${id}-list`).max_h(264).overflow_y_scrollbar()
-      .children(options.map(o => menuLine(h_flex().id(`pick-${id}-${o.key}`), { on: o.on })
+      .children(options.map(o => menuLine(h_flex().id(`pick-${id}-${o.key}`), { on: o.on, glass: this.glass, id: `pick-${id}-${o.key}` })
         .on_click((_e, cx) => { this.picking = null; onPick(o.key); cx.notify(); })
         .children(o.label)
         .when(o.on, el => el.child(officeIcon("check", t.accent, 13)))));
     return Popover.new(`picker-${id}`).anchor("top_left").open(open)
       .on_open_change((on, cx) => { this.picking = on ? id : null; cx.notify(); })
-      .trigger(trigger).content(div().w(240).child(card(`pick-${id}-card`, title, [rows])));
+      .trigger(trigger).content(div().w(240).child(card(`pick-${id}-card`, title, [rows], this.glass)));
   }
 
   // A piece picks its hire's desk. Worktrees still need explicit confirmation
@@ -1709,6 +1746,7 @@ export default class Office extends View {
     return v_flex().min_w(0).gap(6)
       .child(v_flex().id("boss-request").min_h(48).rounded(this.glass ? 12 : R.card).bg(this.glass?.input ?? BOARD)
         .border(1).border_color(withAlpha(GROUP_NEON, empty ? "4d" : "99"))
+        .when(!!this.glass, el => this.glass.field(el, this.bossInput))
         .child(div().min_h(46).px(10).py(7).cursor_text().on_click(() => this.bossInput.focus())
           .child(Textarea.new(this.bossInput).w_full().text_size(13)))
         .child(h_flex().px(10).pb(8).pt(2).gap(8).items_center()
@@ -1719,8 +1757,9 @@ export default class Office extends View {
             .text_color(this.bossBusy ? t.accent : t.accent_foreground ?? BOARD)
             .bg(this.bossBusy ? withAlpha(t.accent, "26") : t.accent)
             .border(1).border_color(this.bossBusy ? withAlpha(t.accent, "66") : t.accent)
-            .when(!this.bossBusy && !!this.glass, el => this.glass.shine(el, "boss-assign", 14))
-            .when(!this.bossBusy, (el) => el.cursor_pointer().hover((s) => s.bg(mixHex(t.accent, "#ffffff", 0.2)))
+            .when(!this.bossBusy && !!this.glass, el => this.glass.primary(el, "boss-assign"))
+            .when(!this.bossBusy && !this.glass, el => el.hover(s => s.bg(mixHex(t.accent, "#ffffff", 0.2))))
+            .when(!this.bossBusy, (el) => el.cursor_pointer()
               .tooltip(`${tip} (Ctrl+Enter)`).on_click((_e, cx) => this.assign(cx)))
             .child(officeIcon(this.bossBusy ? "spinner" : bossAddr ? "send" : "plus", this.bossBusy ? t.accent : t.accent_foreground ?? BOARD, 13))
             .child(this.bossBusy ? (bossAddr ? "Sending…" : "Hiring…") : action))))
@@ -1733,6 +1772,7 @@ export default class Office extends View {
         .child(h_flex().px(2).gap(4).items_center()
           .child(div().flex_1().min_w(0).truncate().text_size(10).text_color(t.muted).child(`Last: ${oneLine(remembered)}`))
           .child(div().id("boss-request-again").flex_none().text_size(11).font_semibold().text_color(t.accent).cursor_pointer()
+            .when(!!this.glass, el => this.glass.shine(el.px(6).bg(this.glass.raised), "boss-request-again"))
             .tooltip("Put your last request back in the box")
             .on_click((_e, cx) => {
               // A click from the previous render must not overwrite new typing.
@@ -2077,7 +2117,7 @@ export default class Office extends View {
         .children(deck.map((part) => (part.band ? this.groupBand(part, roles, colors, trees, t) : this.rug(part.rows[0], roles, colors, trees, t))))
         .when(deck.length === 0, (el) => el.child(div().p(8).text_size(12).text_color(t.dim).child(empty ?? "Nobody here.")))
         .when(Boolean(away), (el) => el.child(away))
-        .when(this.wide, (el) => el.child(h_flex().flex_none().child(this.button("office-new-space", "+ New space", "A new space where you are now, or in a folder you pick", t, () => openOverlay({ mod: "office-space-new", kind: "dialog", width: 480, height: 480, props: { machine: spaces().find((s) => s.active)?.machine ?? null } }))))))
+        .when(this.wide, (el) => el.child(h_flex().flex_none().child(this.button("office-new-space", "+ New space", "A new space where you are now, or in a folder you pick", t, () => openOverlay({ mod: "office-space-new", kind: "dialog", ...dialogFrame(), width: 480, height: 480, props: { machine: spaces().find((s) => s.active)?.machine ?? null } }))))))
       .when(Boolean(target), (el) => el.child(this.inspector(target, roles, t)));
   }
 }

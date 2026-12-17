@@ -14,6 +14,7 @@ import { v_flex, h_flex } from "gpui-base";
 import { closeOverlay, exec, keys, knownAgents, openOverlay, panes, props, run, setShared, shared, spaces, terminals, window } from "herdr";
 import { LAMP, caption, card, ink, keyTag, line, rule } from "./card.js";
 import { lobbyTabs } from "./lobby.js";
+import { panelGlass } from "./glass.js";
 
 const WIDTH = 230;
 
@@ -167,12 +168,12 @@ function formattedShortcut(name) {
   }).join(" ");
 }
 
-function menuRow(id, mark, label, action, hint, style) {
-  return line(h_flex().id(id), style)
+function menuRow(glass, id, mark, label, action, hint, style) {
+  return line(h_flex().id(id), { ...style, glass, id })
     .on_click((_e, cx) => { if (style?.enabled !== false) action(cx); })
     .child(mark)
     .child(div().flex_1().min_w(0).truncate().child(label))
-    .when(Boolean(hint), (el) => el.child(keyTag(hint)));
+    .when(Boolean(hint), (el) => el.child(keyTag(hint, glass)));
 }
 
 export default class OfficeMenu extends View {
@@ -184,6 +185,7 @@ export default class OfficeMenu extends View {
   }
 
   render() {
+    this.glass = panelGlass(this);
     if (this.surface === "add") return this.renderAdd();
     if (this.surface === "new") return this.renderNew();
     return this.renderContext();
@@ -261,8 +263,8 @@ export default class OfficeMenu extends View {
     const c = ink();
     const bindings = keys().filter((b) => b.section === "global");
     const rows = list.flatMap((it, i) => [
-      ...(i > 0 && ((closes(it) && !closes(list[i - 1])) || it[1] === "app.help" || (it[1] === "app.theme" && list[i - 1][1] !== "app.theme")) ? [rule()] : []),
-      menuRow(`mi-${ids[i]}`, svg(menuIcon(it[1])).size(13).flex_none().text_color(closes(it) ? c.red : c.dim),
+      ...(i > 0 && ((closes(it) && !closes(list[i - 1])) || it[1] === "app.help" || (it[1] === "app.theme" && list[i - 1][1] !== "app.theme")) ? [rule(this.glass)] : []),
+      menuRow(this.glass, `mi-${ids[i]}`, svg(menuIcon(it[1])).size(13).flex_none().text_color(closes(it) ? c.red : c.dim),
         it[0], cx => this.choose(ids[i], cx), it[1] === "tabs.close" ? String(it[2].ids.length) : shortcut(it[1], it[2], bindings), { on: ids[i] === this.selected, danger: closes(it) }),
     ]);
     if (this.confirming) rows.unshift(caption(list.length > 1 ? "RUNNING TERMINALS WILL END" : "TABS CHANGED · TRY AGAIN"));
@@ -282,7 +284,7 @@ export default class OfficeMenu extends View {
         else return;
         cx.notify();
       })
-      .child(card("office-menu-card", title(p), rows));
+      .child(card("office-menu-card", title(p), rows, this.glass));
   }
 
   initAdd(cx) {
@@ -326,23 +328,25 @@ export default class OfficeMenu extends View {
     // Which way the new desk goes: two buttons, the chosen one highlighted and lamp-edged.
     const way = (dir, label) => {
       const on = this.dir === dir;
+      const g = this.glass;
       return div().id(`dir-${dir}`).flex_1().h(24).flex().items_center().justify_center().text_size(11.5)
-        .border(1).border_color(on ? LAMP : c.edge).text_color(on ? c.text : c.dim)
-        .bg(on ? c.pick : c.tag).when(on, (el) => el.font_semibold())
-        .cursor_pointer().hover((s) => s.bg(on ? c.pick : c.hover))
+        .border(1).border_color(g ? (on ? g.focus : g.edge) : (on ? LAMP : c.edge)).text_color(on ? c.text : c.dim)
+        .bg(g ? (on ? g.selected : g.raised) : (on ? c.pick : c.tag)).when(on, (el) => el.font_semibold())
+        .when(!!g, el => g.shine(el, `dir-${dir}`))
+        .cursor_pointer().hover((s) => s.bg(g ? (on ? "#ded4ff38" : g.hover) : (on ? c.pick : c.hover)))
         .on_click((_e, cx) => { this.dir = dir; cx.notify(); })
         .child(label);
     };
     const rows = [
       ...(p.where ? [div().px(10).pt(2).pb(4).flex_none().truncate().text_size(11).text_color(c.dim).child(p.where)] : []),
       ...(desk ? [h_flex().px(10).pb(6).gap(5).flex_none().child(way("right", "→ Split right")).child(way("down", "↓ Split down"))] : []),
-      rule(),
-      menuRow("add-terminal", svg("mods/office-chrome/terminal.svg").size(14).flex_none().text_color(c.dim), "Terminal", () => this.startAdd(null), "shell"),
+      rule(this.glass),
+      menuRow(this.glass, "add-terminal", svg("mods/office-chrome/terminal.svg").size(14).flex_none().text_color(c.dim), "Terminal", () => this.startAdd(null), "shell"),
       caption("OR AN AGENT"),
       ...(this.agents === null ? [div().h(28).px(10).flex().items_center().text_size(11.5).text_color(c.dim).child("Looking for agents…")] : []),
-      ...(this.agents ?? []).map((a, i) => menuRow(`add-agent-${i}`, agentIcon(a), a.name, () => this.startAdd(a.run), a.run[0])),
+      ...(this.agents ?? []).map((a, i) => menuRow(this.glass, `add-agent-${i}`, agentIcon(a), a.name, () => this.startAdd(a.run), a.run[0])),
     ];
-    return v_flex().w_full().min_h(0).child(card("office-add-card", desk ? "ADD A DESK" : "NEW TAB", rows));
+    return v_flex().w_full().min_h(0).child(card("office-add-card", desk ? "ADD A DESK" : "NEW TAB", rows, this.glass));
   }
 
   initNew(cx) {
@@ -380,7 +384,7 @@ export default class OfficeMenu extends View {
   }
 
   newRow(id, icon, name, action, hint = "", enabled = true) {
-    return menuRow(id, icon, name, () => this.launch(action), hint, { enabled });
+    return menuRow(this.glass, id, icon, name, () => this.launch(action), hint, { enabled });
   }
 
   renderNew() {
@@ -402,7 +406,7 @@ export default class OfficeMenu extends View {
           a.installed ? (i < 9 ? String(i + 1) : "") : "not installed", a.installed)))
         .when(this.failed || this.agents.length === 0, (el) => el.child(div().h(28).px(10).flex().items_center().text_size(11.5)
           .text_color(c.dim).child(this.failed ? "Could not check installed agents" : "Checking installed agents…"))),
-      rule(),
+      rule(this.glass),
       this.newRow("space", svg("mods/office-chrome/plus.svg").size(13).flex_none().text_color(c.dim), "New space", () => run("space.new"), formattedShortcut("space.new")),
       this.newRow("worktree", branch, "New worktree…", () => openOverlay({ mod: "worktree", kind: "dialog", width: 460, height: 280, props: { space: space?.id, folder: folder(), action: "new" } }), "", Boolean(space)),
       this.newRow("worktree-open", svg("mods/office-chrome/branch.svg").size(13).flex_none().text_color(c.dim), "Open worktree…", () => openOverlay({ mod: "worktree", kind: "dialog", width: 560, height: 480, props: { space: space?.id, folder: folder(), action: "open" } }), "", Boolean(space)),
@@ -415,6 +419,6 @@ export default class OfficeMenu extends View {
         if (!agent) return;
         this.launch(() => run("tab.new", { name: agent.name, space: space?.id, argv: agent.run }));
       })
-      .child(card("office-new-card", space?.name ? `NEW TAB · ${space.name}` : "NEW TAB", rows));
+      .child(card("office-new-card", space?.name ? `NEW TAB · ${space.name}` : "NEW TAB", rows, this.glass));
   }
 }

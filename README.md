@@ -102,10 +102,15 @@ keep the plain gray art.
   Graphite or Custom. For Custom, first put a JPEG at
   `~/.config/herdr-app/backgrounds/office.jpg`. Herdr stores layout choices
   in `settings.json`, so reinstalling Office keeps them. The installer copies
-  the wallpapers with `mods/office-aurora/` and the pointer reflection with
-  `mods/office-tabs/`. Glass uses rounded tabs with a moving highlight instead
-  of neon tab frames and panel signs. Regenerate these images with
-  `python3 tools/build-midnight.py` (Pillow).
+  the wallpapers with `mods/office-aurora/`; the pointer sheen is drawn
+  natively by the glass controls. Glass uses rounded tabs with a moving
+  highlight instead of neon tab frames and panel signs. New Tab / New Space /
+  New Group
+  dialogs, pickers, Git menus, desk window, file viewer, Boss/Swarm fields and
+  primary buttons share the same rounded glass controls; inputs get a violet
+  focus ring. The right panel's group bands, rooms, cubicles and desks use the
+  same glass surfaces.
+  Regenerate these images with `python3 tools/build-midnight.py` (Pillow).
 - **Aurora** restores animated edges around the terminal and sidebars. It uses
   stills while hidden, inactive, or with "Pixel effects: off". **Solid** uses
   opaque cards without a wallpaper. Both ignore Glass settings without erasing

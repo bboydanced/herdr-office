@@ -16,7 +16,7 @@
 // room into place is retried until every machine has echoed the move.
 
 import { View, div, image, svg } from "gpui-kit";
-import { glassControls } from "./glass.js";
+import { glassControls, dialogFrame } from "./glass.js";
 import { v_flex, h_flex } from "gpui-base";
 import { spaces, machines, panes, agents, run, openOverlay, exec, hc, home, theme, shared, setShared, watchFolder, window, layout } from "herdr";
 import { groupFolds, groupOf, loadGroups, regroup, saveGroups } from "./groups.js";
@@ -26,7 +26,7 @@ import { LOBBY_MOD, lobbyPlan, lobbyTabs } from "./lobby.js";
 import { branchesBySpace, roomCount } from "./worktrees.js";
 
 // The group dialog: a group id to edit, "@new" to make one.
-const openGroupDialog = (group) => openOverlay({ mod: "office-space-new", kind: "popup", width: 420, height: 430, props: { group } });
+const openGroupDialog = (group) => openOverlay({ mod: "office-space-new", kind: "popup", ...dialogFrame(), width: 420, height: 430, props: { group } });
 
 // A theme colour with a two-digit alpha (theme colours are #rrggbb).
 const alpha = (c, a) => (typeof c === "string" && /^#[0-9a-fA-F]{6}/.test(c) ? `${c.slice(0, 7)}${a}` : c);
@@ -131,7 +131,7 @@ const roomKey = (r) => JSON.stringify([r.machine ?? null, r.folder]);
 // The new-space dialog, on that machine (null: this computer).
 function newSpace(machine) {
   const rooms = (shared("office.rooms") ?? []).filter((r) => (r.machine ?? null) === (machine ?? null)).length;
-  openOverlay({ mod: "office-space-new", kind: "dialog", width: 480, height: 300 + Math.min(rooms + 3, 6) * 30, props: { machine: machine ?? null } });
+  openOverlay({ mod: "office-space-new", kind: "dialog", ...dialogFrame(), width: 480, height: 300 + Math.min(rooms + 3, 6) * 30, props: { machine: machine ?? null } });
 }
 
 // What a stored color name looks like on an avatar (the same in every mod

@@ -46,12 +46,3 @@ def silk(x, y):
 silk_bg = Image.new('RGB', (640, 360))
 silk_bg.putdata([silk(x/640, y/360) for y in range(360) for x in range(640)])
 silk_bg.resize((1920, 1080)).save(out.with_name('violet-silk.jpg'), quality=96)
-
-# A narrow top-edge glint with a feathered falloff into the control.
-glint = Image.new('RGBA', (144, 56))
-for y in range(glint.height):
-    for x in range(glint.width):
-        strength = 128*exp(-y*y/5) + 39*exp(-y*y/540)
-        alpha = round(strength * exp(-((x-72)/32)**2))
-        glint.putpixel((x, y), (249, 245, 255, alpha))
-glint.save(out.parents[1] / 'office-tabs/glint.png')

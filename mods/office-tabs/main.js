@@ -172,7 +172,6 @@ export default class OfficeTabs extends View {
         .border(1).border_color(rim).bg(fill).text_color(c.active ? t.foreground : t.muted)
         .hover(s => glass ? s.bg(c.active ? "#ffffff35" : "#ffffff1c").border_color("#ffffff52") : s.bg(t.hover))
         .map(reflect(`tab-${c.id}`))
-        .when(glass && c.active, el => el.child(div().absolute().top(0).left(16).right(16).h(1).bg("#ffffff47")))
         // The tab you are in, lit like a neon sign: a tube round it and its glow.
         // It does not breathe: a loop repaints the whole window every frame.
         .when(c.active && !glass, el => el.children(neonFrame(`tab-neon-${c.id}`, t.accent, 7, { width: 2, glow: "40", breathe: false })))

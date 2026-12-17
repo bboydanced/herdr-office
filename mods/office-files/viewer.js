@@ -16,6 +16,7 @@ import { div, image, svg } from "gpui-kit";
 import { Editor, Input, InputState, Popover, TextView, h_flex, v_flex } from "gpui-base";
 import { agents, closeOverlay, focused, hc, props, readTextFile, setShared, shared, terminals, theme } from "herdr";
 import { LAMP, ink } from "./card.js";
+import { panelGlass, watchFields } from "./glass.js";
 import { actions, button, detailCard, notice } from "./detail.js";
 import { claimFileTab } from "./file-tab.js";
 import { codeEditor, keepTheirs, picked, saveDoc, takeDisk } from "./editing.js";
@@ -43,6 +44,7 @@ export class Viewer {
     this.sendOpen = false;
     this.closingAll = false;
     this.sendNote = InputState.new({ placeholder: "What should they do with it? (optional)" });
+    watchFields(this, this.sendNote);
     this.handle = cx.focus_handle();
     if (file) this.add(file, cx);
     else this.take(cx);
@@ -354,22 +356,26 @@ export class Viewer {
   }
 
   sendMenu(tab, c) {
-    const list = this.targets(tab);
+    const list = this.targets(tab), glass = panelGlass(this);
     const trigger = button(c, "ofv-send", this.sending ? "Sending…" : "Send to", "Name this file (and the lines you picked) to an agent", () => {}, { on: this.sendOpen })
       .gap(4).child(svg(ICON("chevron-down")).size(11).flex_none().text_color(c.muted));
-    const card = v_flex().id("ofv-send-card").w(300).flex_none().bg(c.sheet).border(1).border_color(c.edge).on_mouse_down("left", stop)
-      .child(h_flex().h(20).px(9).gap(6).items_center().bg(c.tab).border_b(1).border_color(c.edge)
-        .child(div().w(7).h(4).flex_none().bg(LAMP))
+    const card = v_flex().id("ofv-send-card").relative().w(300).flex_none().bg(glass?.popup ?? c.sheet).border(1).border_color(glass?.rim ?? c.edge).on_mouse_down("left", stop)
+      .when(!!glass, el => el.rounded(15).p(4).overflow_hidden().child(glass.topRim(14)))
+      .child(h_flex().h(20).px(9).gap(6).items_center().bg(glass ? "#00000000" : c.tab).border_b(1).border_color(glass?.rule ?? c.edge)
+        .child(glass ? div().size(5).rounded_full().flex_none().bg("#cbbaff") : div().w(7).h(4).flex_none().bg(LAMP))
         .child(div().min_w(0).truncate().text_size(9.5).font_bold().text_color(c.muted).child(`SEND ${this.ref(tab, null).split("/").pop()}`)))
-      .child(div().px(8).py(6).border_b(1).border_color(c.rule).child(Input.new(this.sendNote).w_full().text_size(12)))
-      .child(v_flex().id("ofv-send-list").max_h(260).overflow_y_scrollbar()
+      .child(div().px(8).py(6).when(!glass, el => el.border_b(1).border_color(c.rule))
+        .when(!!glass, el => glass.field(el.my(3), this.sendNote)).child(Input.new(this.sendNote).w_full().text_size(12)))
+      .child(v_flex().id("ofv-send-list").max_h(260).when(!!glass, el => el.gap(2)).overflow_y_scrollbar()
         .children(list.map(({ a, name, boss }) => h_flex().id(`ofv-to-${a.address}`).h(28).px(10).gap(8).items_center().flex_none()
-          .border_b(1).border_color(c.rule).text_size(12).text_color(a.status === "blocked" ? c.dim : c.text)
+          .when(!glass, el => el.border_b(1).border_color(c.rule))
+          .when(!!glass, el => glass.shine(el, `ofv-to-${a.address}`))
+          .text_size(12).text_color(a.status === "blocked" ? c.dim : c.text)
           .cursor_pointer().hover((s) => s.bg(c.hover))
           .on_click((_e, cx) => this.send(tab, a, cx))
-          .child(div().size(6).flex_none().bg(theme()[a.status] ?? c.dim))
+          .child(div().size(6).flex_none().when(!!glass, el => el.rounded_full()).bg(theme()[a.status] ?? c.dim))
           .child(div().flex_1().min_w(0).truncate().child(name))
-          .when(boss, (el) => el.child(div().flex_none().px(4).text_size(9.5).font_bold().bg(LAMP).text_color("#2a1d10").child("BOSS")))
+          .when(boss, (el) => el.child(div().flex_none().px(glass ? 6 : 4).when(!!glass, e => e.py(1).rounded(7)).text_size(9.5).font_bold().bg(LAMP).text_color("#2a1d10").child("BOSS")))
           .child(div().flex_none().text_size(10.5).text_color(c.dim).child(a.status === "blocked" ? "needs you" : a.program?.name ?? ""))))
         .when(list.length === 0, (el) => el.child(div().p(10).text_size(11.5).text_color(c.dim).child("No agent running here"))));
     return Popover.new("ofv-send-pop").anchor("top_right").open(this.sendOpen)
@@ -381,22 +387,27 @@ export class Viewer {
     if (this.file) this.tabId ??= claimFileTab(this.file);
     else this.take(cx);
     const t = theme();
-    const c = ink();
+    const g = this.glass = panelGlass(this);
+    const base = ink();
+    const c = g ? { ...base, glass: g, sheet: g.popup, tab: g.bar, edge: g.edge, rule: g.rule,
+      hover: g.hover, pick: g.selected, tag: g.input } : base;
     const tab = this.tabs[this.at] ?? null;
     const md = tab && isMarkdown(tab.path);
     const remote = Boolean(tab?.on);
-    const tabsBar = this.file ? null : h_flex().id("ofv-tabs").h(30).flex_none().pl(4).gap(2).items_end().bg(c.tab).border_b(1).border_color(c.edge)
+    const tabsBar = this.file ? null : h_flex().id("ofv-tabs").h(30).flex_none().pl(4).gap(2).items_end()
+      .bg(c.tab).border_b(1).border_color(c.edge).when(!!g, el => el.rounded_t(16).overflow_hidden())
       .children(this.tabs.map((x, i) => {
         const on = i === this.at;
         const { name } = splitPath(x.path);
         return h_flex().id(`ofv-tab-${x.id}`).relative().h(26).max_w(200).pl(9).pr(4).gap(5).flex_none().items_center()
-          .bg(on ? c.sheet : "#00000000").border_t(1).border_l(1).border_r(1).border_color(on ? c.edge : "#00000000")
+          .when(!!g, el => el.rounded_t(10).bg(on ? g.selected : "#00000000").border_t(1).border_l(1).border_r(1).border_color(on ? g.edge : "#00000000"))
+          .when(!g, el => el.bg(on ? c.sheet : "#00000000").border_t(1).border_l(1).border_r(1).border_color(on ? c.edge : "#00000000"))
           .text_size(11.5).text_color(on ? c.text : c.muted).cursor_pointer().hover((s) => s.text_color(c.text))
           .tooltip(abs(x)).on_mouse_down("left", stop)
           .on_click((_e, cx) => { this.at = i; this.sendOpen = false; cx.notify(); })
-          .when(on, (el) => el.child(div().absolute().top(0).left(0).right(0).h(2).bg(LAMP)))
+          .when(on && !g, (el) => el.child(div().absolute().top(0).left(0).right(0).h(2).bg(LAMP)))
           .child(div().min_w(0).truncate().child(x.closing ? "Unsaved: close?" : name))
-          .when(x.dirty && !x.closing, (el) => el.child(div().size(6).flex_none().bg(LAMP)))
+          .when(x.dirty && !x.closing, (el) => el.child(div().size(6).flex_none().when(!!g, e => e.rounded_full()).bg(LAMP)))
           .child(div().id(`ofv-x-${x.id}`).size(16).flex().flex_none().items_center().justify_center().hover((s) => s.bg(c.hover))
             .rounded(5).role("button").accessibility_label(x.closing ? `Discard edits and close ${name}` : `Close ${name}`)
             .tooltip(x.closing ? "Close it, dropping your edits" : "Close").on_mouse_down("left", stop)
@@ -410,7 +421,8 @@ export class Viewer {
         .tooltip(this.closingAll ? "Close anyway, dropping unsaved edits" : "Close the window").on_mouse_down("left", stop)
         .on_click((_e, cx) => this.closeWindow(cx, this.closingAll))
         .child(svg(ICON("x")).size(13).text_color(this.closingAll ? c.red : c.muted)));
-    if (!tab) return v_flex().id("ofv").size_full().bg(c.sheet).border(1).border_color(c.edge).child(tabsBar)
+    if (!tab) return v_flex().id("ofv").size_full().bg(c.sheet).border(1).border_color(c.edge)
+      .when(!!g && !this.file, el => el.rounded(16).overflow_hidden()).child(tabsBar)
       .child(div().p(14).text_size(12).text_color(c.dim).child("Open a file from the Files panel"));
     const { name, dir } = splitPath(tab.path);
     const detail = this.note?.text ?? (remote ? `${tab.on} · Read-only` : dir || tab.root);
@@ -461,7 +473,8 @@ export class Viewer {
       : md && !tab.source ? div().id("ofv-md-view").size_full().px(18).py(10).child(TextView.markdown(`ofv-md-${tab.id}`, tab.text ?? "").scrollable(true).selectable(true).size_full()
         .on_selection_change((sel, cx) => { if (sel?.text) this.copyText(sel.text, cx); }))
       : Editor.new(tab.editor).size_full();
-    return v_flex().id("ofv").size_full().min_h(0).bg(c.sheet).text_color(c.text).border(1).border_color(c.edge)
+    return v_flex().id("ofv").relative().size_full().min_h(0).bg(c.sheet).text_color(c.text).border(1).border_color(c.edge)
+      .when(!!g && !this.file, el => el.rounded(16).overflow_hidden().border_color(g.rim).child(g.topRim(16)))
       .track_focus(this.handle)
       .on_key_down((e, cx) => {
         const mod = e.modifiers.control || e.modifiers.platform;

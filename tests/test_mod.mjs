@@ -163,7 +163,7 @@ sandbox.globalThis = sandbox;
 Object.assign(sandbox, { parsePrompt, screenLines });
 const glassSource = readFileSync(new URL("../mods/office-agents/glass.js", import.meta.url), "utf8");
 sandbox.layoutOptions = () => ({ office_style: "glass" });
-sandbox.panelGlass = vm.runInNewContext(glassSource.replace(/^import .*;$/gm, "").replaceAll("export function", "function") + "\npanelGlass", sandbox);
+Object.assign(sandbox, vm.runInNewContext(glassSource.replace(/^import .*;$/gm, "").replaceAll("export function", "function") + "\n({ panelGlass, watchFields })", sandbox));
 const iconsSource = readFileSync(new URL("../mods/office-swarm/icons.js", import.meta.url), "utf8");
 sandbox.officeIcon = vm.runInNewContext(iconsSource.replace(/^import .*;$/gm, "").replace("export function", "function") + "\nofficeIcon", sandbox);
 const approvalSource = readFileSync(new URL("../mods/office-swarm/approval.js", import.meta.url), "utf8");

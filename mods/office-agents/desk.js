@@ -12,6 +12,7 @@ import { div, image } from "gpui-kit";
 import { h_flex, v_flex } from "gpui-base";
 import { agents, appHome, closeOverlay, hc, panes, props, readTextFile, run, spaces, terminals, theme } from "herdr";
 import { DEFAULT_REPLIES, backings, deskLabel, deskState, firstLine, mixHex, parseReplies, portraitPath, shortPath, withAlpha } from "./lib.js";
+import { panelGlass } from "./glass.js";
 
 const REPLIES_FILE = `${appHome()}/mods/office-agents/replies.json`;
 
@@ -53,6 +54,7 @@ export class Desk {
   render(_cx) {
     const t = theme();
     const bk = backings(t);
+    const g = this.glass = panelGlass(this);
     const { desk: key, job, overlay } = props() ?? {};
     const a = agents().find((x) => x.address === key) ?? null;
     const pane = panes().find((p) => (a ? p.pane === a.pane : p.terminal === key)) ?? null;
@@ -81,12 +83,16 @@ export class Desk {
         run("pane.focus", { pane: pane.pane });
       } else run("terminal.peek", { terminal: key });
     };
-    const button = (id, label, tip, action, color) => div().id(id).h(22).px(8).flex().flex_none().items_center().max_w(220).rounded(5)
-      .text_size(11).text_color(color ?? t.muted).border(1).border_color(withAlpha(t.muted, "55")).bg(bk.button)
-      .cursor_pointer().hover((s) => s.bg(t.hover).text_color(t.foreground)).tooltip(tip)
-      .on_mouse_down("left", (_e, cx) => cx.stop_propagation())
-      .on_click(action)
-      .child(div().min_w(0).truncate().child(label));
+    const button = (id, label, tip, action, color) => {
+      const el = div().id(id).h(22).px(8).flex().flex_none().items_center().max_w(220).rounded(g ? 11 : 5)
+        .text_size(11).text_color(color ?? t.muted)
+        .border(1).border_color(g ? (color ? withAlpha(color, "66") : g.edge) : withAlpha(t.muted, "55"))
+        .bg(g?.raised ?? bk.button)
+        .cursor_pointer().hover((s) => s.bg(g?.hover ?? t.hover).text_color(t.foreground)).tooltip(tip)
+        .on_mouse_down("left", (_e, cx) => cx.stop_propagation())
+        .on_click(action);
+      return (g ? g.shine(el, id, 11) : el).child(div().min_w(0).truncate().child(label));
+    };
     const reply = (r) => (_e, cx) => {
       if (waiting) return this.flash("It waits for an answer: answer it in the terminal below", "blocked", cx);
       this.act(["send", key, "--", r], () => `Sent: ${r}`, cx);
@@ -96,10 +102,12 @@ export class Desk {
       try { outcome = JSON.parse(r.stdout)?.outcome ?? outcome; } catch {}
       return `Stop: ${String(outcome).replace(/_/g, " ")}`;
     }, cx);
-    if (!key) return div().size_full().bg(bk.panel);
-    return v_flex().id("desk-head").size_full().px(10).py(7).gap(6).bg(bk.panel).border_b(1).border_color(t.accent)
+    if (!key) return div().size_full().bg(g ? g.bar : bk.panel);
+    return v_flex().id("desk-head").relative().size_full().px(10).py(7).gap(6)
+      .bg(g ? g.bar : bk.panel).border_b(1).border_color(g?.rule ?? t.accent)
+      .when(!!g, el => el.rounded_t(17).overflow_hidden().child(g.topRim(16)))
       .child(h_flex().gap(8).items_center()
-        .child(div().size(30).flex_none().rounded(6).overflow_hidden().border(1).border_color(state ? t[state.status] ?? t.dim : t.dim).bg(t.raised)
+        .child(div().size(30).flex_none().rounded(g ? 10 : 6).overflow_hidden().border(1).border_color(state ? t[state.status] ?? t.dim : t.dim).bg(g?.raised ?? t.raised)
           .when(Boolean(src), (el) => el.child(image(src).size(28))))
         .child(v_flex().flex_1().min_w(0)
           .child(div().truncate().text_size(12.5).font_semibold().text_color(t.foreground).child(title))

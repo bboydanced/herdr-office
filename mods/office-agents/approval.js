@@ -110,26 +110,29 @@ export class Approval {
     const fade = { duration: 140, easing: "ease-out" };
     const active = Boolean(card.screen) && !card.sent && !this.sending;
     const tint = `${c.accent.slice(0, 7)}22`;
+    const g = c.glass;
     // Wrap whole groups, never a bare count or just one key from a pair.
     const group = id => h_flex().id(`ask-${id}`).flex_none().items_center().gap(2)
-      .rounded(7).bg(c.bg).border(1).border_color(c.border);
+      .rounded(g ? 10 : 7).bg(g?.raised ?? c.bg).border(1).border_color(g?.edge ?? c.border);
     const button = (id, icon, tip, click, label = "", enabled = true) => h_flex().id(`ask-${id}`)
-      .h(26).flex_none().px(7).gap(4).items_center().justify_center().rounded(6)
+      .h(26).flex_none().px(7).gap(4).items_center().justify_center().rounded(g ? 8 : 6)
       .text_size(11).text_color(c.fg).tooltip(tip).role("button").accessibility_label(label || tip).disabled(!enabled)
-      .when(enabled && !!c.glass, el => c.glass.shine(el, `ask-${id}`, 8))
-      .when(enabled, el => el.cursor_pointer().hover(s => s.bg(c.hover)).on_click(click))
+      .when(enabled && !!g, el => g.shine(el, `ask-${id}`, 8))
+      .when(enabled, el => el.cursor_pointer().hover(s => s.bg(g?.hover ?? c.hover)).on_click(click))
       .child(officeIcon(icon, c.fg, 13)).when(Boolean(label), el => el.child(label));
     const press = (key, icon, tip, label) => button(`key-${key}`, icon, tip,
       (_e, cx) => this.send(card, key, cx), label, active);
     const option = ({ key, label, selected }) => h_flex().id(`ask-key-${key}`).flex_none().min_h(30)
-      .items_center().gap(8).px(8).py(4).rounded(7).border(1).border_color(selected ? c.accent : c.border)
-      .bg(selected ? tint : c.bg).tooltip(`Press ${key} · ${label}`)
+      .items_center().gap(8).px(8).py(4).rounded(g ? 10 : 7).border(1).border_color(selected ? (g?.focus ?? c.accent) : (g?.edge ?? c.border))
+      .bg(selected ? (g?.selected ?? tint) : (g?.raised ?? c.bg)).tooltip(`Press ${key} · ${label}`)
       .role("button").accessibility_label(`${key}. ${label}`).disabled(!active)
-      .when(active && !!c.glass, el => c.glass.shine(el, `ask-key-${key}`))
-      .when(active, el => el.cursor_pointer().hover(s => s.border_color(c.accent).bg(c.hover))
+      .when(active && !!g, el => g.shine(el, `ask-key-${key}`))
+      .when(active, el => el.cursor_pointer().hover(s => s.border_color(g?.focus ?? c.accent).bg(g?.hover ?? c.hover))
         .on_click((_e, cx) => this.send(card, key, cx)))
-      .child(h_flex().id(`ask-number-${key}`).size(20).flex_none().items_center().justify_center().rounded(5)
-        .bg(selected ? c.accent : c.hover).text_size(11).font_semibold().text_color(selected ? c.ink : c.fg).child(key))
+      .child(h_flex().id(`ask-number-${key}`).size(20).flex_none().items_center().justify_center().rounded(g ? 7 : 5)
+        .when(!!g && !selected, el => g.pill(el, { radius: 7 }))
+        .when(!g || selected, el => el.bg(selected ? c.accent : c.hover))
+        .text_size(11).font_semibold().text_color(selected ? c.ink : c.fg).child(key))
       .child(div().id(`ask-label-${key}`).flex_1().min_w(0).text_size(12).text_color(c.fg).child(label))
       .when(selected, el => el.child(div().id(`ask-marker-${key}`).flex_none()
         .child(officeIcon("right", c.accent, 13))));
@@ -169,7 +172,9 @@ export class Approval {
         .child(officeIcon(pending ? "spinner" : "prompt", c.accent))
         .child(div().flex_1().min_w(0).text_color(c.accent).child(status))))
       .when(Boolean(card.screen), el => el.child(h_flex().id("ask-reply").h(34).items_center().gap(6).pl(9).pr(3)
-        .rounded(8).bg(c.bg).border(1).border_color(this.focused ? c.accent : c.border)
+        .rounded(c.glass ? 12 : 8).bg(c.glass?.input ?? c.bg).border(1)
+        .border_color(this.focused ? c.glass?.focus ?? c.accent : c.glass?.edge ?? c.border)
+        .when(!!c.glass && !this.focused, el => el.hover(s => s.border_color(c.glass.rim)))
         .child(officeIcon("edit", this.focused ? c.accent : c.muted, 13))
         .child(Input.new(this.input).flex_1().min_w(0).h(28).text_size(12).text_color(c.fg))
         .child(button("send", this.sending ? "spinner" : card.sent ? "check" : "send", status || "Send text reply",

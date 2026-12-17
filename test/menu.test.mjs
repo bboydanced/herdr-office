@@ -25,7 +25,7 @@ async function open(p, env = {}, wait = true) {
   const cx = { focus_handle: () => ({ focus() { focused++; } }), spawn: fn => jobs.push(fn(cx)), notify() {} };
   const Menu = vm.runInNewContext(script, {
     View: class {}, div: element, h_flex: element, v_flex: element, svg: element, image: element,
-    card: element, caption: element, keyTag: element, rule: element, line: e => e, ink: () => ({}), LAMP: "",
+    panelGlass: () => null, card: element, caption: element, keyTag: element, rule: element, line: e => e, ink: () => ({}), LAMP: "",
     props: () => ({ overlay: "overlay", ...p }),
     knownAgents: async opts => {
       lookups.push(opts?.on);

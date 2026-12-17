@@ -5,14 +5,41 @@ import vm from "node:vm";
 
 const source = readFileSync(new URL("../mods/office-agents/glass.js", import.meta.url), "utf8")
   .replace(/^import .*;$/gm, "").replaceAll("export function", "function");
+function mockDiv() {
+  const el = {};
+  for (const key of ["absolute", "top", "left", "right", "bottom", "h", "w", "rounded", "bg"])
+    el[key] = () => el;
+  return el;
+}
 function controls(style, zoom, view) {
   return vm.runInNewContext(`${source}\nglassControls`, {
+    div: mockDiv, PathBuilder: {}, Background: {},
     layoutOptions: () => ({ office_style: style }), settings: () => ({ zoom }),
   })(view);
 }
+test("glass inputs follow keyboard focus even when the previous blur arrives late", () => {
+  const { watchFields, panelGlass } = vm.runInNewContext(`${source}\n({watchFields, panelGlass})`, {
+    layoutOptions: () => ({ office_style: "glass" }), settings: () => ({ zoom: 1 }),
+  });
+  const input = () => ({ on(name, fn) { this[name] = fn; } });
+  const a = input(), b = input(), view = {}, cx = { notify() {} };
+  watchFields(view, a, b);
+  const glass = panelGlass(view);
+  const ring = state => glass.field({ rounded() { return this; }, border() { return this; },
+    border_color(color) { this.color = color; return this; }, bg() { return this; }, hover() { return this; } }, state).color;
+  a.focus(null, cx);
+  assert.equal(ring(a), glass.focus);
+  b.focus(null, cx);
+  a.blur(null, cx);
+  assert.equal(ring(a), glass.edge);
+  assert.equal(ring(b), glass.focus);
+  b.blur(null, cx);
+  assert.equal(ring(b), glass.edge);
+});
+
 function row() {
   return {
-    relative() { return this; }, overflow_hidden() { return this; }, active() { return this; },
+    relative() { return this; }, overflow_hidden() { return this; }, active() { return this; }, child() { return this; },
     on_mouse_move(fn) { this.move = fn; return this; }, on_hover(fn) { this.hover = fn; return this; },
     when() { return this; },
   };
@@ -41,6 +68,36 @@ test("sidebar glint tracks zoom, preserves drag and hover, and clears only its o
     second.hover(false, cx);
     assert.equal(view.glint, null);
   }
+});
+
+test("overlay windows fall back to the saved Office style", () => {
+  const run = style => vm.runInNewContext(`${source}\npanelGlass`, {
+    div: mockDiv, PathBuilder: {}, Background: {},
+    layoutOptions: () => ({}), shared: () => "office",
+    settings: () => ({ zoom: 1, layouts: { office: { office_style: style } } }),
+  })({ glint: null });
+  assert.ok(run("glass"));
+  assert.equal(run("aurora"), null);
+});
+
+test("deskPanelStyle matches the Office panel glass tint and disables on non-glass", () => {
+  const run = (opts, saved) => structuredClone(vm.runInNewContext(`${source}\ndeskPanelStyle`, {
+    div: mockDiv, PathBuilder: {}, Background: {},
+    layoutOptions: () => opts, shared: () => "office",
+    settings: () => ({ zoom: 1, layouts: { office: saved } }),
+  })());
+  assert.deepEqual(run({ office_style: "glass" }, {}), {
+    background: { gradient: ["#242033e6", "#12101cf0"], angle: 155 },
+    radius: 18,
+    shadow: "lg",
+    border: { width: 1, color: "#ffffff36" },
+  });
+  assert.deepEqual(run({ office_style: "glass", glass_tint: "light" }, {}).background,
+    { gradient: ["#262235d9", "#141120e6"], angle: 155 });
+  assert.deepEqual(run({}, { office_style: "glass", glass_tint: "dark" }).background,
+    { gradient: ["#151220f2", "#0c0a13f7"], angle: 155 });
+  assert.deepEqual(run({ office_style: "aurora" }, {}), {});
+  assert.deepEqual(run({ office_style: "solid" }, {}), {});
 });
 
 test("non-glass styles pass through original handlers without pointer effects", () => {

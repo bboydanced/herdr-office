@@ -37,7 +37,7 @@ import {
   settings,
 } from "herdr";
 import { Approval } from "./approval.js";
-import { panelGlass } from "./glass.js";
+import { panelGlass, watchFields } from "./glass.js";
 import { officeIcon } from "./icons.js";
 import { BOARD, neonColor, neonSign } from "./neon.js";
 
@@ -52,8 +52,9 @@ const NIGHT_TEXT = "#c3cbe6";
 const NIGHT_OFF = "#6f7898";
 const NIGHT_HOVER = "#241c42";
 // One native edge per section. Rows in the same card share their background.
-const sectionCard = (c, id, border = c.border) => v_flex().id(id).flex_none().min_w(0)
-  .rounded(c.glass ? 13 : R.room).bg(c.card).border(1).border_color(border).overflow_hidden();
+const sectionCard = (c, id, border = c.border) => v_flex().id(id).relative().flex_none().min_w(0)
+  .rounded(c.glass ? 13 : R.room).bg(c.card).border(1).border_color(border).overflow_hidden()
+  .when(!!c.glass, el => el.child(c.glass.topRim(13)));
 
 function sectionTitle(c, icon, title, count) {
   return h_flex().gap(7).items_center().min_w(0)
@@ -204,6 +205,12 @@ function buildPalette(t, embedded = false, glass = null) {
     accent: t.accent || GROUP_NEON,
     working: t.working || GROUP_NEON,
   };
+}
+
+function formField(c, state, { multiline = false, height = 32, border = c.border } = {}) {
+  const el = multiline ? Textarea.new(state).h(92).p(10) : Input.new(state).h(height).px(10).items_center();
+  el.text_color(c.fg);
+  return c.glass ? c.glass.field(el, state) : el.rounded(7).border(1).border_color(border).bg(c.inputBg);
 }
 
 function formatBoardTimestamp(epochSeconds) {
@@ -440,61 +447,42 @@ export default class SwarmPanel extends View {
 
     // Retained inputs
     this.searchInput = InputState.new({ placeholder: "Search" });
-    this.searchInput.on("focus", (_e, cx) => { this.inputFocused = true; cx.notify(); });
-    this.searchInput.on("blur", (_e, cx) => { this.inputFocused = false; cx.notify(); });
     this.searchInput.on("change", (_e, cx) => {
       this.searchQuery = this.searchInput.value();
       cx.notify();
     });
 
     this.postInput = InputState.new({ placeholder: "Post to shared board (use @coordinator / @all to wake)…" });
-    this.postInput.on("focus", (_e, cx) => { this.inputFocused = true; cx.notify(); });
-    this.postInput.on("blur", (_e, cx) => { this.inputFocused = false; cx.notify(); });
     this.postInput.on("submit", (_e, cx) => this.submitBoardPost(cx));
 
     this.swarmTitleInput = InputState.new({ placeholder: "Swarm title (e.g., API Auth & Test Refactor)" });
-    this.swarmTitleInput.on("focus", (_e, cx) => { this.inputFocused = true; cx.notify(); });
-    this.swarmTitleInput.on("blur", (_e, cx) => { this.inputFocused = false; cx.notify(); });
 
     this.swarmGoalInput = TextareaState.new({
       placeholder: "Describe the overall goal, module boundaries, and verification gate…",
       rows: 4,
     });
-    this.swarmGoalInput.on("focus", (_e, cx) => { this.inputFocused = true; cx.notify(); });
-    this.swarmGoalInput.on("blur", (_e, cx) => { this.inputFocused = false; cx.notify(); });
 
     this.memberNameInput = InputState.new({ placeholder: "Member handle (e.g., auth-api, verifier)" });
-    this.memberNameInput.on("focus", (_e, cx) => { this.inputFocused = true; cx.notify(); });
-    this.memberNameInput.on("blur", (_e, cx) => { this.inputFocused = false; cx.notify(); });
 
     this.memberThreadInput = InputState.new({ placeholder: "Optional Thread group (e.g., Final release verification gate)" });
-    this.memberThreadInput.on("focus", (_e, cx) => { this.inputFocused = true; cx.notify(); });
-    this.memberThreadInput.on("blur", (_e, cx) => { this.inputFocused = false; cx.notify(); });
 
     this.memberModelInput = InputState.new({ placeholder: "Optional model override (leave blank for default)" });
-    this.memberModelInput.on("focus", (_e, cx) => { this.inputFocused = true; cx.notify(); });
-    this.memberModelInput.on("blur", (_e, cx) => { this.inputFocused = false; cx.notify(); });
 
     this.memberBriefInput = TextareaState.new({
       placeholder: "Public assignment brief (owned files, constraints, verification gate, and who to @mention when done)…",
       rows: 4,
     });
-    this.memberBriefInput.on("focus", (_e, cx) => { this.inputFocused = true; cx.notify(); });
-    this.memberBriefInput.on("blur", (_e, cx) => { this.inputFocused = false; cx.notify(); });
 
     this.steerInput = InputState.new({ placeholder: "Direct 1-on-1 message to member terminal (off-board)…" });
-    this.steerInput.on("focus", (_e, cx) => { this.inputFocused = true; cx.notify(); });
-    this.steerInput.on("blur", (_e, cx) => { this.inputFocused = false; cx.notify(); });
     this.steerInput.on("submit", (_e, cx) => this.submitSteer(cx));
 
     this.switchModelInput = InputState.new({ placeholder: "Optional new model override (leave blank for default)" });
-    this.switchModelInput.on("focus", (_e, cx) => { this.inputFocused = true; cx.notify(); });
-    this.switchModelInput.on("blur", (_e, cx) => { this.inputFocused = false; cx.notify(); });
     this.switchModelInput.on("submit", (_e, cx) => this.submitSwitchEngine(cx));
 
     this.docAppendInput = InputState.new({ placeholder: "Append note, decision, or handoff checkpoint to .office-swarm/…" });
-    this.docAppendInput.on("focus", (_e, cx) => { this.inputFocused = true; cx.notify(); });
-    this.docAppendInput.on("blur", (_e, cx) => { this.inputFocused = false; cx.notify(); });
+    watchFields(this, this.searchInput, this.postInput, this.swarmTitleInput, this.swarmGoalInput,
+      this.memberNameInput, this.memberThreadInput, this.memberModelInput, this.memberBriefInput,
+      this.steerInput, this.switchModelInput, this.docAppendInput);
     this.docAppendInput.on("submit", (_e, cx) => this.submitDocAppend(cx));
 
     this.watchHandle = null;
@@ -1535,7 +1523,7 @@ export default class SwarmPanel extends View {
   }
 
   handleKey(e, cx) {
-    if (this.inputFocused) {
+    if (this.inputFocused || this.focusedField) {
       if (e.key === "escape") {
         this.searchInput.blur();
         this.postInput.blur();
@@ -1887,16 +1875,18 @@ export default class SwarmPanel extends View {
     const postCount = sw?.post_count ?? (this.detail?.posts?.length ?? 0);
     const activeMembersCount = members.filter(m => m.lifecycle !== "killed").length;
 
+    // Keep all 4 tabs equal-width so switching tabs never shifts their positions.
     const compact = this.logicalWidth < 480;
     const tabItem = (id, label, count = null) => {
       const active = this.tab === id && !this.drawer;
       return v_flex()
         .id(`tab-btn-${id}`)
-        .when(!!c.glass, el => c.glass.shine(el, `tab-btn-${id}`, 16)
-          .bg(active ? c.glass.selected : c.bg).hover(s => s.bg(c.cardHover)))
+        .flex_1().min_w(0)
+        .when(!!c.glass, el => c.glass.shine(el, `tab-btn-${id}`, 10)
+          .border(1).border_color(active ? c.glass.edge : "#00000000")
+          .bg(active ? c.glass.selected : "#00000000")
+          .hover(s => s.bg(active ? "#ded4ff38" : c.cardHover)))
         .role("button").accessibility_label(label).tooltip(count == null ? label : `${label} · ${count}`)
-        .when(compact && active, el => el.flex_none().px(4))
-        .when(!compact || !active, el => el.flex_1().min_w(0))
         .cursor_pointer()
         .on_click((_e, cx) => {
           this.tab = id;
@@ -1905,13 +1895,13 @@ export default class SwarmPanel extends View {
         })
         .child(
           h_flex()
-            .h(32).gap(4).items_center().justify_center()
-            .child(officeIcon(id, active ? neonColor(SWARM_NEON) : c.muted, 15))
+            .h(c.glass ? 30 : 32).px(4).gap(4).items_center().justify_center()
+            .child(officeIcon(id, active ? neonColor(SWARM_NEON) : c.muted, 14))
             .when(!compact || active, el => el.child(
-              div().text_size(12.5).font_medium().text_color(active ? neonColor(SWARM_NEON) : c.muted)
+              div().min_w(0).truncate().text_size(12).font_medium().text_color(active ? neonColor(SWARM_NEON) : c.muted)
                 .hover(s => s.text_color(c.fg)).child(label)))
             .when(count !== null, el =>
-              el.child(div().text_size(11).text_color(c.muted).child(count > 99 ? "99+" : String(count)))
+              el.child(div().flex_none().text_size(10.5).text_color(c.muted).child(count > 99 ? "99+" : String(count)))
             )
         )
         .when(!c.glass, el => el.child(div().id(`tab-light-${id}`).h(2).w_full().rounded(1).bg(neonColor(SWARM_NEON))
@@ -1919,13 +1909,12 @@ export default class SwarmPanel extends View {
     };
 
     return h_flex()
-      .px(8)
-      .gap(4)
+      .gap(c.glass ? 3 : 4)
       .flex_none()
-      .items_end()
-      .bg(c.chrome)
-      .border_b(1)
-      .border_color(c.borderSubtle)
+      .items_center()
+      .when(!!c.glass, el => el.relative().mx(10).mt(8).p(3).rounded(13).bg(c.card).border(1).border_color(c.border)
+        .overflow_hidden().child(c.glass.topRim(13)))
+      .when(!c.glass, el => el.px(8).items_end().bg(c.chrome).border_b(1).border_color(c.borderSubtle))
       .child(tabItem("overview", "Overview", null))
       .child(tabItem("board", "Board", postCount))
       .child(tabItem("members", "Members", activeMembersCount))
@@ -2013,116 +2002,124 @@ export default class SwarmPanel extends View {
     const compact = this.logicalWidth < 440;
     const disclosure = open => officeIcon(open ? "down" : "right", c.muted, 14);
 
-    return v_flex().id("overview-scroll").flex_1().min_h(0).p(10).gap(8).overflow_y_scrollbar()
-      .child(sectionCard(c, "overview-goal-card").p(12).gap(6)
-        .child(h_flex().items_center().justify_between()
+    return v_flex().flex_1().min_w(0).min_h(0).p(10).gap(8)
+      // Pinned top bar matching the exact height rhythm of Board, Members, and Graph.
+      .child(sectionCard(c, "overview-controls").px(10).py(7)
+        .child(h_flex().h(34).gap(8).items_center()
           .child(sectionTitle(c, "overview", "Goal"))
+          .child(div().flex_1())
+          .child(div().flex_none().text_size(11.5).text_color(allTasksDone ? c.green : c.muted)
+            .child(`${summary.done}/${summary.total} done`))
           .child(this.ghostBtn(c, "overview-open-docs",
             h_flex().items_center().gap(5).child(officeIcon("file", c.muted, 13))
               .child(`${handoffCount} handoff${handoffCount === 1 ? "" : "s"}`),
-            "Open worktree context and handoffs", (_e, cx) => this.openDocsDrawer("CONTEXT.md", cx))))
-        .child(div().text_size(14).font_semibold().text_color(c.fg).child(headline))
-        .when(Boolean(subline), el => el.child(div().text_size(12.5).line_height(1.4).text_color(c.body).child(subline))))
-      .child(sectionCard(c, "overview-tasks-card")
-        .child(h_flex().id("overview-tasks-toggle").px(12).h(38).gap(8).items_center()
-          .when(!!c.glass, el => c.glass.shine(el, "overview-tasks-toggle"))
-          .cursor_pointer().hover(s => s.bg(c.cardHover))
-          .tooltip(this.tasksExpanded ? "Collapse tasks" : "Show tasks")
-          .on_click((_e, cx) => { this.tasksExpanded = !this.tasksExpanded; cx.notify(); })
-          .child(sectionTitle(c, "check", "Tasks"))
-          .child(div().flex_1())
-          .child(div().text_size(12).text_color(allTasksDone ? c.green : c.muted).child(`${summary.done}/${summary.total} done`))
-          .child(disclosure(this.tasksExpanded)))
-        .when(this.tasksExpanded && tasks.length > 0, el => el.child(
-          v_flex().px(12).py(9).gap(7).border_t(1).border_color(c.borderSubtle)
-            .children(tasks.map(tk => {
-              const done = tk.status === "done";
-              const blocked = tk.status === "blocked";
-              const color = done ? c.green : blocked ? c.amber : tk.status === "in_progress" ? c.blue : c.dim;
-              return h_flex().id(`overview-task-${tk.id}`).gap(7).items_center()
-                .tooltip(`${tk.title} · ${tk.status}${tk.member ? " · @" + tk.member : ""}`)
-                .child(done || blocked ? officeIcon(done ? "check" : "prompt", color, 13)
-                  : div().size(7).mx(3).rounded(4).flex_none().bg(color))
-                .child(div().flex_1().min_w(0).truncate().text_size(12).text_color(done ? c.muted : c.fg).child(tk.title))
-                .when(Boolean(tk.member), x => x.child(
-                  div().min_w(0).max_w(compact ? 78 : 130).truncate().text_size(11).text_color(c.muted).child(`@${tk.member}`)));
-            })))))
-      .when(threads.length > 0, el => el.child(sectionCard(c, "overview-threads-card")
-        .child(sectionTitle(c, "branch", "Threads", threads.length).px(12).h(36))
-        .children(threads.map(th => {
-          const isDone = th.status === "done";
-          const isBlocked = th.status === "blocked";
-          const isActive = th.status === "active";
-          const dotColor = isDone ? c.green : isBlocked ? c.amber : isActive ? c.blue : c.dim;
-          const statusLabel = isDone ? "Done" : isBlocked ? "Needs you" : isActive ? "Active" : "Pending";
-          const expanded = this.expandedThreads.has(th.id);
-          const thMembers = (th.members || []).map(mn => memberMap.get(mn)).filter(Boolean);
-          return v_flex().id(`overview-thread-${th.id}`).border_t(1).border_color(c.borderSubtle)
-            .child(v_flex().id(`thread-toggle-${th.id}`).px(12).py(9).gap(4)
-              .when(!!c.glass, el => c.glass.shine(el, `thread-toggle-${th.id}`))
-              .cursor_pointer().hover(s => s.bg(c.cardHover)).tooltip(`${th.title} · ${statusLabel}`)
-              .on_click((_e, cx) => {
-                if (expanded) this.expandedThreads.delete(th.id);
-                else this.expandedThreads.add(th.id);
-                cx.notify();
-              })
-              .child(h_flex().gap(7).items_center()
-                .child(div().size(7).rounded(4).flex_none().bg(dotColor))
-                .child(div().flex_1().min_w(0).truncate().text_size(12.5).font_semibold().text_color(c.fg).child(th.title))
-                .child(div().flex_none().text_size(11).text_color(isBlocked ? c.amber : c.muted).child(statusLabel))
-                .when(!compact && th.total_count > 0, row => row.child(
-                  div().w(30).h(4).rounded(2).bg(c.trackBg)
-                    .child(div().w(Math.round(30 * Math.min(1, th.done_count / th.total_count))).h(4).rounded(2)
-                      .bg(isBlocked ? c.amber : c.green))))
-                .child(div().flex_none().text_size(11.5).text_color(c.body).child(`${th.done_count}/${th.total_count}`))
-                .child(disclosure(expanded)))
-              .when(Boolean(th.description), x => x.child(
-                div().pl(14).text_size(12).line_height(1.4).text_color(c.muted).child(th.description))))
-            .when(expanded, x => x.child(v_flex().px(12).py(6).gap(6).bg(c.cardRaised)
-              .children(thMembers.map(m => h_flex().gap(6).items_center()
-                .child(beeSprite(memberAvatarPath(m), 22, 5))
-                .child(div().flex_1().min_w(0).truncate().text_size(12).text_color(c.fg)
-                  .tooltip([`@${m.name}`, m.agent_label, m.branch].filter(Boolean).join(" · "))
-                  .child(`@${m.name}`))
-                .when(!compact, row => row.child(div().max_w(140).min_w(0).truncate().text_size(11).text_color(c.muted)
-                  .child([m.agent_label, m.branch?.split("/").pop()].filter(Boolean).join(" · "))))
-                .child(this.ghostBtn(c, `th-ho-${m.name}`, officeIcon("file", c.body), `Handoff for @${m.name}`,
-                  (_e, cx) => this.memberAction("handoff", m, cx)))
-                .child(this.ghostBtn(c, `th-board-${m.name}`, officeIcon("board", c.body), `Show posts for @${m.name}`,
-                  (_e, cx) => {
-                    this.memberFilter = m.name;
-                    this.tab = "board";
+            "Open worktree context and handoffs", (_e, cx) => this.openDocsDrawer("CONTEXT.md", cx)))))
+      // Full-height main card matching Board, Members, and Graph.
+      .child(sectionCard(c, "overview-main-card").flex_1().min_h(0)
+        .child(v_flex().id("overview-scroll").flex_1().min_h(0).overflow_y_scrollbar()
+          .child(v_flex().id("overview-goal-card").flex_none().p(12).gap(6)
+            .child(div().text_size(14).font_semibold().text_color(c.fg).child(headline))
+            .when(Boolean(subline), el => el.child(div().text_size(12.5).line_height(1.4).text_color(c.body).child(subline))))
+          .child(v_flex().id("overview-tasks-card").flex_none().border_t(1).border_color(c.borderSubtle)
+            .child(h_flex().id("overview-tasks-toggle").px(12).h(38).gap(8).items_center()
+              .when(!!c.glass, el => c.glass.shine(el, "overview-tasks-toggle"))
+              .cursor_pointer().hover(s => s.bg(c.cardHover))
+              .tooltip(this.tasksExpanded ? "Collapse tasks" : "Show tasks")
+              .on_click((_e, cx) => { this.tasksExpanded = !this.tasksExpanded; cx.notify(); })
+              .child(sectionTitle(c, "check", "Tasks"))
+              .child(div().flex_1())
+              .child(div().text_size(12).text_color(allTasksDone ? c.green : c.muted).child(`${summary.done}/${summary.total} done`))
+              .child(disclosure(this.tasksExpanded)))
+            .when(this.tasksExpanded && tasks.length > 0, el => el.child(
+              v_flex().px(12).py(9).gap(7).border_t(1).border_color(c.borderSubtle)
+                .children(tasks.map(tk => {
+                  const done = tk.status === "done";
+                  const blocked = tk.status === "blocked";
+                  const color = done ? c.green : blocked ? c.amber : tk.status === "in_progress" ? c.blue : c.dim;
+                  return h_flex().id(`overview-task-${tk.id}`).gap(7).items_center()
+                    .tooltip(`${tk.title} · ${tk.status}${tk.member ? " · @" + tk.member : ""}`)
+                    .child(done || blocked ? officeIcon(done ? "check" : "prompt", color, 13)
+                      : div().size(7).mx(3).rounded(4).flex_none().bg(color))
+                    .child(div().flex_1().min_w(0).truncate().text_size(12).text_color(done ? c.muted : c.fg).child(tk.title))
+                    .when(Boolean(tk.member), x => x.child(
+                      div().min_w(0).max_w(compact ? 78 : 130).truncate().text_size(11).text_color(c.muted).child(`@${tk.member}`)));
+                })))))
+          .when(threads.length > 0, el => el.child(v_flex().id("overview-threads-card").flex_none().border_t(1).border_color(c.borderSubtle)
+            .child(sectionTitle(c, "branch", "Threads", threads.length).px(12).h(36))
+            .children(threads.map(th => {
+              const isDone = th.status === "done";
+              const isBlocked = th.status === "blocked";
+              const isActive = th.status === "active";
+              const dotColor = isDone ? c.green : isBlocked ? c.amber : isActive ? c.blue : c.dim;
+              const statusLabel = isDone ? "Done" : isBlocked ? "Needs you" : isActive ? "Active" : "Pending";
+              const expanded = this.expandedThreads.has(th.id);
+              const thMembers = (th.members || []).map(mn => memberMap.get(mn)).filter(Boolean);
+              return v_flex().id(`overview-thread-${th.id}`).border_t(1).border_color(c.borderSubtle)
+                .child(v_flex().id(`thread-toggle-${th.id}`).px(12).py(9).gap(4)
+                  .when(!!c.glass, el => c.glass.shine(el, `thread-toggle-${th.id}`))
+                  .cursor_pointer().hover(s => s.bg(c.cardHover)).tooltip(`${th.title} · ${statusLabel}`)
+                  .on_click((_e, cx) => {
+                    if (expanded) this.expandedThreads.delete(th.id);
+                    else this.expandedThreads.add(th.id);
                     cx.notify();
-                  }))))));
-        }))))
-      .child(sectionCard(c, "overview-team-card")
-        .child(sectionTitle(c, "members", "Team", teamList.length).px(12).h(36))
-        .children(teamList.map(m => {
-          const isCoord = m.role === "coordinator";
-          const title = isCoord ? "Coordinator" : `@${m.name}`;
-          const subtitle = m.last_summary || m.liveTitle || (isCoord ? sw?.goal || sw?.title : m.brief) || "";
-          const peek = m.terminal_address && m.lifecycle !== "killed";
-          return h_flex().id(`team-card-${m.name}`).px(12).py(9).gap(9).items_center()
-            .when(!!c.glass, el => c.glass.shine(el, `team-card-${m.name}`))
-            .border_t(1).border_color(c.borderSubtle).cursor_pointer().hover(s => s.bg(c.cardHover))
-            .tooltip(`${peek ? "Preview terminal" : "Show members"} · @${m.name} · ${m.agent_label}\n${subtitle}`)
-            .on_click((_e, cx) => {
-              if (peek) run("terminal.peek", { terminal: m.terminal_address });
-              else {
-                this.tab = "members";
-                cx.notify();
-              }
-            })
-            .child(beeSprite(memberAvatarPath(m), 34, 8))
-            .child(v_flex().flex_1().min_w(0).gap(3)
-              .child(h_flex().gap(7).items_center()
-                .child(div().flex_1().min_w(0).truncate().text_size(13).font_semibold().text_color(c.fg).child(title))
-                .child(this.stateBadge(c, m.state)))
-              .child(h_flex().gap(5).items_center()
-                .when(Boolean(m.icon), x => x.child(agentIcon(m, 11, c.muted)))
-                .child(div().flex_1().min_w(0).truncate().text_size(11.5).text_color(c.muted)
-                  .child([m.agent_label, subtitle].filter(Boolean).join(" · ")))));
-        })));
+                  })
+                  .child(h_flex().gap(7).items_center()
+                    .child(div().size(7).rounded(4).flex_none().bg(dotColor))
+                    .child(div().flex_1().min_w(0).truncate().text_size(12.5).font_semibold().text_color(c.fg).child(th.title))
+                    .child(div().flex_none().text_size(11).text_color(isBlocked ? c.amber : c.muted).child(statusLabel))
+                    .when(!compact && th.total_count > 0, row => row.child(
+                      div().w(30).h(4).rounded(2).bg(c.trackBg)
+                        .child(div().w(Math.round(30 * Math.min(1, th.done_count / th.total_count))).h(4).rounded(2)
+                          .bg(isBlocked ? c.amber : c.green))))
+                    .child(div().flex_none().text_size(11.5).text_color(c.body).child(`${th.done_count}/${th.total_count}`))
+                    .child(disclosure(expanded)))
+                  .when(Boolean(th.description), x => x.child(
+                    div().pl(14).text_size(12).line_height(1.4).text_color(c.muted).child(th.description))))
+                .when(expanded, x => x.child(v_flex().px(12).py(6).gap(6).bg(c.cardRaised)
+                  .children(thMembers.map(m => h_flex().gap(6).items_center()
+                    .child(beeSprite(memberAvatarPath(m), 22, 5))
+                    .child(div().flex_1().min_w(0).truncate().text_size(12).text_color(c.fg)
+                      .tooltip([`@${m.name}`, m.agent_label, m.branch].filter(Boolean).join(" · "))
+                      .child(`@${m.name}`))
+                    .when(!compact, row => row.child(div().max_w(140).min_w(0).truncate().text_size(11).text_color(c.muted)
+                      .child([m.agent_label, m.branch?.split("/").pop()].filter(Boolean).join(" · "))))
+                    .child(this.ghostBtn(c, `th-ho-${m.name}`, officeIcon("file", c.body), `Handoff for @${m.name}`,
+                      (_e, cx) => this.memberAction("handoff", m, cx)))
+                    .child(this.ghostBtn(c, `th-board-${m.name}`, officeIcon("board", c.body), `Show posts for @${m.name}`,
+                      (_e, cx) => {
+                        this.memberFilter = m.name;
+                        this.tab = "board";
+                        cx.notify();
+                      }))))));
+            }))))
+          .child(v_flex().id("overview-team-card").flex_none().border_t(1).border_color(c.borderSubtle)
+            .child(sectionTitle(c, "members", "Team", teamList.length).px(12).h(36))
+            .children(teamList.map(m => {
+              const isCoord = m.role === "coordinator";
+              const title = isCoord ? "Coordinator" : `@${m.name}`;
+              const subtitle = m.last_summary || m.liveTitle || (isCoord ? sw?.goal || sw?.title : m.brief) || "";
+              const peek = m.terminal_address && m.lifecycle !== "killed";
+              return h_flex().id(`team-card-${m.name}`).px(12).py(9).gap(9).items_center()
+                .when(!!c.glass, el => c.glass.shine(el, `team-card-${m.name}`))
+                .border_t(1).border_color(c.borderSubtle).cursor_pointer().hover(s => s.bg(c.cardHover))
+                .tooltip(`${peek ? "Preview terminal" : "Show members"} · @${m.name} · ${m.agent_label}\n${subtitle}`)
+                .on_click((_e, cx) => {
+                  if (peek) run("terminal.peek", { terminal: m.terminal_address });
+                  else {
+                    this.tab = "members";
+                    cx.notify();
+                  }
+                })
+                .child(beeSprite(memberAvatarPath(m), 34, 8))
+                .child(v_flex().flex_1().min_w(0).gap(3)
+                  .child(h_flex().gap(7).items_center()
+                    .child(div().flex_1().min_w(0).truncate().text_size(13).font_semibold().text_color(c.fg).child(title))
+                    .child(this.stateBadge(c, m.state)))
+                  .child(h_flex().gap(5).items_center()
+                    .when(Boolean(m.icon), x => x.child(agentIcon(m, 11, c.muted)))
+                    .child(div().flex_1().min_w(0).truncate().text_size(11.5).text_color(c.muted)
+                      .child([m.agent_label, subtitle].filter(Boolean).join(" · ")))));
+            })))));
   }
 
   // ---------------------------------------------------------------------------
@@ -2212,8 +2209,10 @@ export default class SwarmPanel extends View {
       .min_w(0)
       .min_h(0)
       .p(10).gap(8)
-      // Search stays outside the scrollable feed.
+      // Search and filters live in the same top control card rhythm as Members and Graph.
       .child(
+        sectionCard(c, "board-controls").px(10).py(7).gap(6)
+          .child(
         h_flex()
           .gap(6)
           .flex_none()
@@ -2228,6 +2227,7 @@ export default class SwarmPanel extends View {
               .border(1)
               .border_color(c.border)
               .bg(c.inputBg)
+              .when(!!c.glass, el => c.glass.field(el, this.searchInput))
               .items_center()
               .child(officeIcon("search", c.muted))
               .child(
@@ -2235,7 +2235,7 @@ export default class SwarmPanel extends View {
                   .flex_1()
                   .h(30)
                   .items_center()
-                  .bg(c.inputBg)
+                  .bg(c.glass ? c.bg : c.inputBg)
                   .text_size(13)
                   .text_color(c.fg)
               )
@@ -2378,11 +2378,14 @@ export default class SwarmPanel extends View {
             )
         )
       )
+      )
       // Feed Stream
       .child(
         v_flex()
           .id("board-posts-list")
-          .flex_1().min_h(0).rounded(R.room).border(1).border_color(c.border).bg(c.card)
+          .relative().flex_1().min_h(0).rounded(c.glass ? 13 : R.room).border(1).border_color(c.border).bg(c.card)
+          .overflow_hidden()
+          .when(!!c.glass, el => el.child(c.glass.topRim(13)))
           .overflow_y_scrollbar()
           .track_scroll(this.boardScroll)
           .children(posts.map(postRow))
@@ -2438,17 +2441,7 @@ export default class SwarmPanel extends View {
               .gap(8)
               .items_center()
               .child(
-                Input.new(this.postInput)
-                  .flex_1().min_w(0)
-                  .h(32)
-                  .px(10)
-                  .items_center()
-                  .rounded(7)
-                  .border(1)
-                  .border_color(c.border)
-                  .bg(c.inputBg)
-                  .text_size(12.5)
-                  .text_color(c.fg)
+                formField(c, this.postInput).flex_1().min_w(0).text_size(12.5)
               )
               .child(
                 div()
@@ -2464,7 +2457,7 @@ export default class SwarmPanel extends View {
                   .justify_center()
                   .cursor_pointer()
                   .role("button").accessibility_label("Post to shared board").tooltip("Post to shared board & wake @mentioned members")
-                  .when(!!c.glass, el => c.glass.shine(el, "btn-post-board", 16))
+                  .when(!!c.glass, el => c.glass.primary(el, "btn-post-board"))
                   .on_click((_e, cx) => this.submitBoardPost(cx))
                   .child(officeIcon("send", c.solidFg, 15)).child("Post")
               )
@@ -2586,9 +2579,10 @@ export default class SwarmPanel extends View {
       .on_click((_e, cx) => this.openAddMemberDrawer(role, cx))
       .child(officeIcon("plus", c.body, 13)).child(label);
 
-    return v_flex().id("members-scroll").flex_1().min_w(0).min_h(0).p(10).gap(8).overflow_y_scrollbar()
-      .child(sectionCard(c, "members-controls").p(7)
-        .child(h_flex().gap(5).flex_wrap().items_center()
+    return v_flex().flex_1().min_w(0).min_h(0).p(10).gap(8)
+      // Pinned top bar matching Overview, Board, and Graph.
+      .child(sectionCard(c, "members-controls").px(10).py(7)
+        .child(h_flex().min_h(34).gap(5).flex_wrap().items_center()
           .child(add("quick-add-worker", "worker", "Worker"))
           .when(!hasVerifier, el => el.child(add("quick-add-verifier", "verifier", "Verifier")))
           .child(this.ghostBtn(c, "quick-open-docs", officeIcon("file", c.body), "Open worktree docs",
@@ -2598,29 +2592,32 @@ export default class SwarmPanel extends View {
               .rounded(R.control).text_size(11.5).text_color(c.green).cursor_pointer().hover(s => s.bg(c.greenSoft))
               .on_click((_e, cx) => this.setSwarmStatus("completed", cx))
               .child(officeIcon("check", c.green, 13)).child("Mark Complete")))))
-      .when(coord.length > 0, el => el.child(groupTitle("Coordinator", coord.length)).children(coord.map(m => this.renderMemberCard(c, m))))
-      .when(active.length > 0, el => el.child(groupTitle("Active", active.length)).children(active.map(m => this.renderMemberCard(c, m))))
-      .when(standing.length > 0, el => el.child(groupTitle("Standing by", standing.length)).children(standing.map(m => this.renderMemberCard(c, m))))
-      .when(retired.length > 0, el =>
-        el
-          .child(
-            h_flex()
-              .id("toggle-retired")
-              .pt(8)
-              .pb(2)
-              .items_center()
-              .justify_between()
-              .text_size(12)
-              .font_medium()
-              .text_color(c.dim)
-              .cursor_pointer()
-              .on_click((_e, cx) => { this.foldedRetired = !this.foldedRetired; cx.notify(); })
-              .gap(6).child(officeIcon(this.foldedRetired ? "right" : "down", c.muted, 13))
-              .child(div().flex_1().child("Stopped / Retired"))
-              .child(String(retired.length))
-          )
-          .when(!this.foldedRetired, x => x.children(retired.map(m => this.renderMemberCard(c, m))))
-      );
+      // Full-height main card matching Overview, Board, and Graph.
+      .child(sectionCard(c, "members-main-card").flex_1().min_h(0)
+        .child(v_flex().id("members-scroll").flex_1().min_w(0).min_h(0).p(10).gap(8).overflow_y_scrollbar()
+          .when(coord.length > 0, el => el.child(groupTitle("Coordinator", coord.length)).children(coord.map(m => this.renderMemberCard(c, m))))
+          .when(active.length > 0, el => el.child(groupTitle("Active", active.length)).children(active.map(m => this.renderMemberCard(c, m))))
+          .when(standing.length > 0, el => el.child(groupTitle("Standing by", standing.length)).children(standing.map(m => this.renderMemberCard(c, m))))
+          .when(retired.length > 0, el =>
+            el
+              .child(
+                h_flex()
+                  .id("toggle-retired")
+                  .pt(8)
+                  .pb(2)
+                  .items_center()
+                  .justify_between()
+                  .text_size(12)
+                  .font_medium()
+                  .text_color(c.dim)
+                  .cursor_pointer()
+                  .on_click((_e, cx) => { this.foldedRetired = !this.foldedRetired; cx.notify(); })
+                  .gap(6).child(officeIcon(this.foldedRetired ? "right" : "down", c.muted, 13))
+                  .child(div().flex_1().child("Stopped / Retired"))
+                  .child(String(retired.length))
+              )
+              .when(!this.foldedRetired, x => x.children(retired.map(m => this.renderMemberCard(c, m))))
+          )));
   }
 
   // ---------------------------------------------------------------------------
@@ -2655,252 +2652,264 @@ export default class SwarmPanel extends View {
     return v_flex()
       .id("graph-root")
       .flex_1()
+      .min_w(0)
       .min_h(0)
+      .p(10)
+      .gap(8)
       .bg(c.bg)
-      // Row 1: Timeline Playback Bar with real draggable GPUI Slider
+      // Pinned top playback bar matching the exact ~50px top card height of Overview/Board/Members.
       .child(
-        h_flex()
-          .bg(c.card).px(10).py(8).gap(this.logicalWidth < 400 ? 3 : 6)
-          .flex_none()
-          .items_center()
+        sectionCard(c, "graph-controls").px(10).py(7)
           .child(
-            ctrlIconBtn("rp-first", "mods/office-swarm/skip-start.svg", "Jump to post #1", (_e, cx) => {
-              this.stopPlayback();
-              this.setReplaySeq(maxSeq ? 1 : null, cx);
-            })
-          )
-          .child(
-            ctrlIconBtn("rp-prev", "mods/office-swarm/chev-left.svg", "Previous post", (_e, cx) => {
-              this.stopPlayback();
-              this.setReplaySeq(Math.max(1, curSeq - 1), cx);
-            })
-          )
-          .child(
-            ctrlIconBtn(
-              "rp-play",
-              this.replayPlaying ? "mods/office-swarm/pause.svg" : "mods/office-swarm/play.svg",
-              this.replayPlaying ? "Pause replay (Space)" : "Play timeline replay (Space)",
-              (_e, cx) => this.togglePlayback(cx),
-              true
-            )
-          )
-          .child(
-            ctrlIconBtn("rp-next", "mods/office-swarm/chev-right.svg", "Next post", (_e, cx) => {
-              this.stopPlayback();
-              const next = curSeq + 1;
-              this.setReplaySeq(next >= maxSeq ? null : next, cx);
-            })
-          )
-          .child(
-            div()
-              .flex_1()
-              .px(8)
+            h_flex()
+              .h(34).gap(this.logicalWidth < 400 ? 3 : 6)
+              .flex_none()
+              .items_center()
               .child(
-                Slider.new(this.replaySlider).child(
-                  SliderTrack.new(this.replaySlider)
-                    .flex()
-                    .items_center()
-                    .h(24)
-                    .w_full()
-                    .cursor_pointer()
-                    .child(
-                      SliderIndicator.new(this.replaySlider)
-                        .relative()
-                        .w_full()
-                        .h(3.5)
-                        .rounded(2)
-                        .bg(c.trackBg)
-                        .range_style(fill => fill.rounded(2).bg(c.trackFill))
-                        .child(
-                          SliderThumb.new(this.replaySlider)
-                            .id("replay-thumb")
-                            .size(11)
-                            .rounded(6)
-                            .bg(c.fg)
-                            .ml(-5.5)
-                            .mt(-3.75)
-                        )
-                    )
+                ctrlIconBtn("rp-first", "mods/office-swarm/skip-start.svg", "Jump to post #1", (_e, cx) => {
+                  this.stopPlayback();
+                  this.setReplaySeq(maxSeq ? 1 : null, cx);
+                })
+              )
+              .child(
+                ctrlIconBtn("rp-prev", "mods/office-swarm/chev-left.svg", "Previous post", (_e, cx) => {
+                  this.stopPlayback();
+                  this.setReplaySeq(Math.max(1, curSeq - 1), cx);
+                })
+              )
+              .child(
+                ctrlIconBtn(
+                  "rp-play",
+                  this.replayPlaying ? "mods/office-swarm/pause.svg" : "mods/office-swarm/play.svg",
+                  this.replayPlaying ? "Pause replay (Space)" : "Play timeline replay (Space)",
+                  (_e, cx) => this.togglePlayback(cx),
+                  true
                 )
               )
-          )
-          .child(
-            h_flex()
-              .id("rp-live")
-              .px(6)
-              .h(24)
-              .gap(5)
-              .rounded(6)
-              .flex_none()
-              .items_center()
-              .cursor_pointer()
-              .hover(s => s.bg(c.cardHover))
-              .on_click((_e, cx) => {
-                this.stopPlayback();
-                this.setReplaySeq(null, cx);
-              })
-              .child(div().size(7).rounded(4).bg(isLive ? c.green : c.dim))
-              .child(div().text_size(12.5).text_color(isLive ? c.fg : c.muted).child(isLive ? "Live" : `#${curSeq}`))
-          )
-      )
-      // Row 2: Stats ("122 posts over 24h 59m") + Segmented Hive/Mentions Toggle + Pacing + Speed
-      .child(
-        h_flex()
-          .bg(c.card).px(10).pb(8).gap(6)
-          .flex_none()
-          .items_center()
-          .child(
-            h_flex()
-              .gap(5)
-              .items_center()
-              .flex_1()
-              .min_w(0)
               .child(
-                div().min_w(0).truncate().text_size(12)
-                  .tooltip(`${maxSeq} posts ${formatDurationSpan(allPosts)}`)
-                  .font_semibold()
-                  .text_color(c.fg)
-                  .child(isLive ? `${maxSeq} posts` : `${curSeq} / ${maxSeq} posts`)
-              )
-              .when(this.logicalWidth >= 520, el => el.child(div().min_w(0).truncate().text_size(12).text_color(c.muted).child(formatDurationSpan(allPosts))))
-          )
-          // Hive | Mentions segmented pill
-          .child(
-            h_flex()
-              .p(2)
-              .rounded(8)
-              .border(1)
-              .border_color(c.border)
-              .bg(c.card)
-              .flex_none()
-              .child(
-                div()
-                  .id("graph-mode-hive")
-                  .px(11)
-                  .h(24)
-                  .rounded(6)
-                  .flex()
-                  .items_center()
-                  .cursor_pointer()
-                  .bg(this.graphMode === "hive" ? c.cardRaised : c.card)
-                  .when(!!c.glass, el => c.glass.shine(el, "graph-mode-hive"))
-                  .text_size(12)
-                  .font_medium()
-                  .text_color(this.graphMode === "hive" ? c.fg : c.muted)
-                  .on_click((_e, cx) => { this.graphMode = "hive"; cx.notify(); })
-                  .child("Hive")
-              )
-              .child(
-                div()
-                  .id("graph-mode-mentions")
-                  .px(11)
-                  .h(24)
-                  .rounded(6)
-                  .flex()
-                  .items_center()
-                  .cursor_pointer()
-                  .bg(this.graphMode === "mentions" ? c.cardRaised : c.card)
-                  .when(!!c.glass, el => c.glass.shine(el, "graph-mode-mentions"))
-                  .text_size(12)
-                  .font_medium()
-                  .text_color(this.graphMode === "mentions" ? c.fg : c.muted)
-                  .on_click((_e, cx) => { this.graphMode = "mentions"; cx.notify(); })
-                  .child("Mentions")
-              )
-          )
-          // Pacing selector
-          .when(logicalW >= 460, el =>
-            el.child(
-              h_flex()
-                .id("rp-pacing")
-                .px(8)
-                .h(26)
-                .gap(5)
-                .rounded(6)
-                .flex_none()
-                .items_center()
-                .cursor_pointer()
-                .hover(s => s.bg(c.cardHover))
-                .on_click((_e, cx) => {
-                  this.replayPacing = this.replayPacing === "even" ? "realtime" : "even";
-                  cx.notify();
+                ctrlIconBtn("rp-next", "mods/office-swarm/chev-right.svg", "Next post", (_e, cx) => {
+                  this.stopPlayback();
+                  const next = curSeq + 1;
+                  this.setReplaySeq(next >= maxSeq ? null : next, cx);
                 })
-                .child(div().text_size(12).text_color(c.muted).child(this.replayPacing === "even" ? "Even pacing" : "Real time"))
-                .child(svg("mods/office-swarm/chev-down.svg").size(11).text_color(c.dim))
-            )
-          )
-          // Speed cycler
-          .child(
-            div()
-              .id("rp-speed")
-              .px(7)
-              .h(26)
-              .rounded(6)
-              .flex_none()
-              .flex()
-              .items_center()
-              .cursor_pointer()
-              .text_size(12)
-              .text_color(c.muted)
-              .hover(s => s.bg(c.cardHover).text_color(c.fg))
-              .on_click((_e, cx) => {
-                const speeds = [1, 2, 4, 0.5];
-                const next = speeds[(speeds.indexOf(this.replaySpeed) + 1) % speeds.length];
-                this.replaySpeed = next;
-                cx.notify();
-              })
-              .child(`${this.replaySpeed}×`)
+              )
+              .child(
+                div()
+                  .flex_1()
+                  .px(8)
+                  .child(
+                    Slider.new(this.replaySlider).child(
+                      SliderTrack.new(this.replaySlider)
+                        .flex()
+                        .items_center()
+                        .h(24)
+                        .w_full()
+                        .cursor_pointer()
+                        .child(
+                          SliderIndicator.new(this.replaySlider)
+                            .relative()
+                            .w_full()
+                            .h(3.5)
+                            .rounded(2)
+                            .bg(c.trackBg)
+                            .range_style(fill => fill.rounded(2).bg(c.trackFill))
+                            .child(
+                              SliderThumb.new(this.replaySlider)
+                                .id("replay-thumb")
+                                .size(11)
+                                .rounded(6)
+                                .bg(c.fg)
+                                .ml(-5.5)
+                                .mt(-3.75)
+                            )
+                        )
+                    )
+                  )
+              )
+              .child(
+                h_flex()
+                  .id("rp-live")
+                  .px(6)
+                  .h(24)
+                  .gap(5)
+                  .rounded(6)
+                  .flex_none()
+                  .items_center()
+                  .cursor_pointer()
+                  .hover(s => s.bg(c.cardHover))
+                  .on_click((_e, cx) => {
+                    this.stopPlayback();
+                    this.setReplaySeq(null, cx);
+                  })
+                  .child(div().size(7).rounded(4).bg(isLive ? c.green : c.dim))
+                  .child(div().text_size(12.5).text_color(isLive ? c.fg : c.muted).child(isLive ? "Live" : `#${curSeq}`))
+              )
           )
       )
-      // Main Graph Canvas (Scrollable)
+      // Full-height main card (stats/mode header + scrollable canvas) matching Overview/Board/Members.
       .child(
-        v_flex()
-          .id("graph-scroll")
+        sectionCard(c, "graph-canvas-card")
           .flex_1()
           .min_h(0)
-          .items_center()
-          .overflow_y_scrollbar()
-          .when(this.graphMode === "hive", el => el.child(this.renderHiveCanvas(c, members, snap, logicalW)))
-          .when(this.graphMode === "mentions", el => el.child(this.renderMentionsCanvas(c, members, snap, logicalW)))
+          .child(
+            h_flex()
+              .px(10).py(7).gap(6)
+              .border_b(1).border_color(c.borderSubtle)
+              .flex_none()
+              .items_center()
+              .child(
+                h_flex()
+                  .gap(5)
+                  .items_center()
+                  .flex_1()
+                  .min_w(0)
+                  .child(
+                    div().min_w(0).truncate().text_size(12)
+                      .tooltip(`${maxSeq} posts ${formatDurationSpan(allPosts)}`)
+                      .font_semibold()
+                      .text_color(c.fg)
+                      .child(isLive ? `${maxSeq} posts` : `${curSeq} / ${maxSeq} posts`)
+                  )
+                  .when(this.logicalWidth >= 520, el => el.child(div().min_w(0).truncate().text_size(12).text_color(c.muted).child(formatDurationSpan(allPosts))))
+              )
+              // Hive | Mentions segmented pill
+              .child(
+                h_flex()
+                  .p(2)
+                  .rounded(8)
+                  .border(1)
+                  .border_color(c.border)
+                  .bg(c.glass ? c.cardRaised : c.card)
+                  .flex_none()
+                  .child(
+                    div()
+                      .id("graph-mode-hive")
+                      .px(11)
+                      .h(24)
+                      .rounded(6)
+                      .flex()
+                      .items_center()
+                      .cursor_pointer()
+                      .bg(this.graphMode === "hive" ? (c.glass?.selected ?? c.cardRaised) : "#00000000")
+                      .when(!!c.glass, el => c.glass.shine(el, "graph-mode-hive"))
+                      .text_size(12)
+                      .font_medium()
+                      .text_color(this.graphMode === "hive" ? c.fg : c.muted)
+                      .on_click((_e, cx) => { this.graphMode = "hive"; cx.notify(); })
+                      .child("Hive")
+                  )
+                  .child(
+                    div()
+                      .id("graph-mode-mentions")
+                      .px(11)
+                      .h(24)
+                      .rounded(6)
+                      .flex()
+                      .items_center()
+                      .cursor_pointer()
+                      .bg(this.graphMode === "mentions" ? (c.glass?.selected ?? c.cardRaised) : "#00000000")
+                      .when(!!c.glass, el => c.glass.shine(el, "graph-mode-mentions"))
+                      .text_size(12)
+                      .font_medium()
+                      .text_color(this.graphMode === "mentions" ? c.fg : c.muted)
+                      .on_click((_e, cx) => { this.graphMode = "mentions"; cx.notify(); })
+                      .child("Mentions")
+                  )
+              )
+              // Pacing selector
+              .when(logicalW >= 460, el =>
+                el.child(
+                  h_flex()
+                    .id("rp-pacing")
+                    .px(8)
+                    .h(26)
+                    .gap(5)
+                    .rounded(6)
+                    .flex_none()
+                    .items_center()
+                    .cursor_pointer()
+                    .hover(s => s.bg(c.cardHover))
+                    .on_click((_e, cx) => {
+                      this.replayPacing = this.replayPacing === "even" ? "realtime" : "even";
+                      cx.notify();
+                    })
+                    .child(div().text_size(12).text_color(c.muted).child(this.replayPacing === "even" ? "Even pacing" : "Real time"))
+                    .child(svg("mods/office-swarm/chev-down.svg").size(11).text_color(c.dim))
+                )
+              )
+              // Speed cycler
+              .child(
+                div()
+                  .id("rp-speed")
+                  .px(7)
+                  .h(26)
+                  .rounded(6)
+                  .flex_none()
+                  .flex()
+                  .items_center()
+                  .cursor_pointer()
+                  .text_size(12)
+                  .text_color(c.muted)
+                  .hover(s => s.bg(c.cardHover).text_color(c.fg))
+                  .on_click((_e, cx) => {
+                    const speeds = [1, 2, 4, 0.5];
+                    const next = speeds[(speeds.indexOf(this.replaySpeed) + 1) % speeds.length];
+                    this.replaySpeed = next;
+                    cx.notify();
+                  })
+                  .child(`${this.replaySpeed}×`)
+              )
+          )
+          .child(
+            v_flex()
+              .id("graph-scroll")
+              .flex_1()
+              .min_h(0)
+              .items_center()
+              .overflow_y_scrollbar()
+              .when(this.graphMode === "hive", el => el.child(this.renderHiveCanvas(c, members, snap, logicalW)))
+              .when(this.graphMode === "mentions", el => el.child(this.renderMentionsCanvas(c, members, snap, logicalW)))
+          )
       )
       // Current Replay Post Callout (shown when scrubbing or when a hex is selected)
       .when((!isLive && Boolean(snap.latestPost)) || Boolean(this.selectedHexId), el =>
         el.child(this.renderGraphSelectionBar(c, members, snap))
       )
-      // Let the legend wrap rather than dropping the final key in a narrow panel.
+      // Legend card matching the other panes
       .child(
-        h_flex()
-          .bg(c.card).px(10).py(8).gap(10).flex_wrap()
-          .items_center()
-          .border_t(1)
-          .border_color(c.borderSubtle)
+        sectionCard(c, "graph-legend-card").px(10).py(8)
           .child(
             h_flex()
-              .gap(7)
-              .items_center()
-              .child(div().w(16).h(2).rounded(1).bg(c.green))
-              .child(div().text_size(12).text_color(c.muted).child("Tasks done"))
-          )
-          .child(
-            h_flex()
-              .gap(7)
-              .items_center()
-              .child(div().w(16).h(2).rounded(1).bg(c.blue))
-              .child(div().text_size(12).text_color(c.muted).child("Message just sent"))
-          )
-          .child(
-            h_flex()
-              .gap(7)
+              .gap(10).flex_wrap()
               .items_center()
               .child(
                 h_flex()
-                  .gap(2)
+                  .gap(7)
                   .items_center()
-                  .child(div().w(4).h(2).bg(c.amber))
-                  .child(div().w(4).h(2).bg(c.amber))
-                  .child(div().text_size(9).text_color(c.amber).child("▶"))
+                  .child(div().w(16).h(2).rounded(1).bg(c.green))
+                  .child(div().text_size(12).text_color(c.muted).child("Tasks done"))
               )
-              .child(div().text_size(12).text_color(c.muted).child("Waiting on"))
+              .child(
+                h_flex()
+                  .gap(7)
+                  .items_center()
+                  .child(div().w(16).h(2).rounded(1).bg(c.blue))
+                  .child(div().text_size(12).text_color(c.muted).child("Message just sent"))
+              )
+              .child(
+                h_flex()
+                  .gap(7)
+                  .items_center()
+                  .child(
+                    h_flex()
+                      .gap(2)
+                      .items_center()
+                      .child(div().w(4).h(2).bg(c.amber))
+                      .child(div().w(4).h(2).bg(c.amber))
+                      .child(div().text_size(9).text_color(c.amber).child("▶"))
+                  )
+                  .child(div().text_size(12).text_color(c.muted).child("Waiting on"))
+              )
           )
       );
   }
@@ -3489,6 +3498,7 @@ export default class SwarmPanel extends View {
                 .bg(on ? c.blueSoft : c.card)
                 .text_size(11.5)
                 .text_color(on ? c.fg : c.muted)
+                .when(!!c.glass, el => c.glass.shine(el, `doc-${tb.id}`))
                 .on_click((_e, cx) => { this.activeDocTab = tb.id; cx.notify(); })
                 .child(tb.label);
             })
@@ -3525,17 +3535,7 @@ export default class SwarmPanel extends View {
             .border_t(1)
             .border_color(c.borderSubtle)
             .child(
-              Input.new(this.docAppendInput)
-                .flex_1().min_w(0)
-                .h(32)
-                .px(10)
-                .items_center()
-                .rounded(7)
-                .border(1)
-                .border_color(c.border)
-                .bg(c.inputBg)
-                .text_size(12.5)
-                .text_color(c.fg)
+              formField(c, this.docAppendInput).flex_1().min_w(0).text_size(12.5)
             )
             .child(
               div()
@@ -3550,6 +3550,7 @@ export default class SwarmPanel extends View {
                 .flex()
                 .items_center()
                 .cursor_pointer()
+                .when(!!c.glass, el => c.glass.primary(el, "btn-append-doc"))
                 .on_click((_e, cx) => this.submitDocAppend(cx))
                 .gap(5).child(officeIcon("plus", c.solidFg, 13))
                 .child(current.id === "DECISIONS.md" ? "Decision" : "Append")
@@ -3601,13 +3602,14 @@ export default class SwarmPanel extends View {
         .h(26)
         .rounded(7)
         .border(1)
-        .border_color(on ? c.blue : c.border)
-        .bg(on ? c.blueSoft : c.card)
+        .border_color(c.glass ? (on ? c.glass.focus : c.glass.edge) : (on ? c.blue : c.border))
+        .bg(c.glass ? (on ? c.glass.selected : c.glass.raised) : (on ? c.blueSoft : c.card))
         .text_size(12)
         .text_color(on ? c.fg : c.muted)
         .flex()
         .items_center()
         .cursor_pointer()
+        .when(!!c.glass, el => c.glass.shine(el, `coord-mode-${id}`, 13).hover(s => s.bg(on ? "#ded4ff38" : c.cardHover)))
         .on_click((_e, cx) => { this.coordMode = id; cx.notify(); })
         .child(label);
     };
@@ -3618,25 +3620,10 @@ export default class SwarmPanel extends View {
       .child(this.drawerTitle(c, "cancel-new-swarm", "members", "New swarm"))
       .child(div().text_size(12).text_color(c.muted).child("Claude Code or Codex can lead. Claude Code or Pi can join the team. Antigravity uses its own swarm."))
       .child(
-        Input.new(this.swarmTitleInput)
-          .h(34)
-          .px(10)
-          .items_center()
-          .rounded(7)
-          .border(1)
-          .border_color(c.border)
-          .bg(c.inputBg)
-          .text_color(c.fg)
+        formField(c, this.swarmTitleInput, { height: 34 })
       )
       .child(
-        Textarea.new(this.swarmGoalInput)
-          .h(92)
-          .p(10)
-          .rounded(7)
-          .border(1)
-          .border_color(c.border)
-          .bg(c.inputBg)
-          .text_color(c.fg)
+        formField(c, this.swarmGoalInput, { multiline: true })
       )
       .child(sectionTitle(c, "terminal", "Coordinator").pt(6).border_t(1).border_color(c.borderSubtle))
       .child(
@@ -3663,8 +3650,9 @@ export default class SwarmPanel extends View {
                   .items_center()
                   .cursor_pointer()
                   .border(1)
-                  .border_color(on ? c.blue : c.border)
-                  .bg(on ? c.blueSoft : c.card)
+                  .border_color(c.glass ? (on ? c.glass.focus : c.glass.edge) : (on ? c.blue : c.border))
+                  .bg(c.glass ? (on ? c.glass.selected : c.glass.raised) : (on ? c.blueSoft : c.card))
+                  .when(!!c.glass, el => c.glass.shine(el, `pick-existing-${a.address}`).hover(s => s.bg(on ? "#ded4ff38" : c.cardHover)))
                   .on_click((_e, cx) => { this.coordAddress = a.address; cx.notify(); })
                   .when(Boolean(a.program?.icon), x => x.child(agentIcon(a.program, 14, c.fg)))
                   .child(div().flex_1().truncate().text_size(12.5).text_color(c.fg).child(`${a.program?.name || a.app || "Agent"} · ${a.address}`))
@@ -3695,7 +3683,7 @@ export default class SwarmPanel extends View {
               .font_semibold()
               .flex()
               .items_center()
-              .when(!!c.glass && canCreate, el => c.glass.shine(el, "btn-create-swarm", 16))
+              .when(!!c.glass && canCreate, el => c.glass.primary(el, "btn-create-swarm"))
               .when(canCreate, el => el.cursor_pointer().on_click((_e, cx) => this.submitCreateSwarm(cx)))
               .when(!canCreate, el => el.opacity(0.55))
               .gap(5).child(officeIcon("plus", c.solidFg, 14)).child(this.busy ? "Creating…" : "Create Swarm")
@@ -3713,13 +3701,14 @@ export default class SwarmPanel extends View {
         .h(26)
         .rounded(7)
         .border(1)
-        .border_color(on ? c.blue : c.border)
-        .bg(on ? c.blueSoft : c.card)
+        .border_color(c.glass ? (on ? c.glass.focus : c.glass.edge) : (on ? c.blue : c.border))
+        .bg(c.glass ? (on ? c.glass.selected : c.glass.raised) : (on ? c.blueSoft : c.card))
         .text_size(12)
         .text_color(on ? c.fg : c.muted)
         .flex()
         .items_center()
         .cursor_pointer()
+        .when(!!c.glass, el => c.glass.shine(el, id, 13).hover(s => s.bg(on ? "#ded4ff38" : c.cardHover)))
         .on_click(onClick)
         .child(label);
 
@@ -3761,16 +3750,7 @@ export default class SwarmPanel extends View {
         (this.logicalWidth < 410 ? v_flex() : h_flex())
           .gap(8)
           .child(
-            Input.new(this.memberNameInput)
-              .when(this.logicalWidth >= 410, el => el.flex_1().min_w(0))
-              .h(32)
-              .px(10)
-              .items_center()
-              .rounded(7)
-              .border(1)
-              .border_color(c.border)
-              .bg(c.inputBg)
-              .text_color(c.fg)
+            formField(c, this.memberNameInput).when(this.logicalWidth >= 410, el => el.flex_1().min_w(0))
           )
           .child(
             h_flex()
@@ -3795,38 +3775,9 @@ export default class SwarmPanel extends View {
             this.newMemberWorkspace = "inherit"; cx.notify();
           }))
       )
-      .child(
-        Input.new(this.memberThreadInput)
-          .h(32)
-          .px(10)
-          .items_center()
-          .rounded(7)
-          .border(1)
-          .border_color(c.border)
-          .bg(c.inputBg)
-          .text_color(c.fg)
-      )
-      .child(
-        Input.new(this.memberModelInput)
-          .h(32)
-          .px(10)
-          .items_center()
-          .rounded(7)
-          .border(1)
-          .border_color(c.border)
-          .bg(c.inputBg)
-          .text_color(c.fg)
-      )
-      .child(
-        Textarea.new(this.memberBriefInput)
-          .h(92)
-          .p(10)
-          .rounded(7)
-          .border(1)
-          .border_color(c.border)
-          .bg(c.inputBg)
-          .text_color(c.fg)
-      )
+      .child(formField(c, this.memberThreadInput))
+      .child(formField(c, this.memberModelInput))
+      .child(formField(c, this.memberBriefInput, { multiline: true }))
       .child(
         h_flex()
           .pt(4)
@@ -3843,7 +3794,7 @@ export default class SwarmPanel extends View {
               .font_semibold()
               .flex()
               .items_center()
-              .when(!!c.glass && canAdd, el => c.glass.shine(el, "btn-spawn-member", 16))
+              .when(!!c.glass && canAdd, el => c.glass.primary(el, "btn-spawn-member"))
               .when(canAdd, el => el.cursor_pointer().on_click((_e, cx) => this.submitAddMember(cx)))
               .when(!canAdd, el => el.opacity(0.55))
               .gap(5).child(officeIcon("send", c.solidFg, 14)).child(this.busy ? "Spawning…" : "Spawn & Post Brief")
@@ -3877,16 +3828,7 @@ export default class SwarmPanel extends View {
         h_flex()
           .gap(8)
           .child(
-            Input.new(this.steerInput)
-              .flex_1().min_w(0)
-              .h(32)
-              .px(10)
-              .items_center()
-              .rounded(7)
-              .border(1)
-              .border_color(c.blue)
-              .bg(c.inputBg)
-              .text_color(c.fg)
+            formField(c, this.steerInput, { border: c.blue }).flex_1().min_w(0)
           )
           .child(
             div()
@@ -3901,6 +3843,7 @@ export default class SwarmPanel extends View {
               .flex()
               .items_center()
               .cursor_pointer()
+              .when(!!c.glass, el => c.glass.primary(el, "btn-send-steer"))
               .on_click((_e, cx) => this.submitSteer(cx))
               .gap(5).child(officeIcon("send", c.solidFg, 14)).child("Send")
           )
@@ -3926,16 +3869,7 @@ export default class SwarmPanel extends View {
         h_flex()
           .gap(8)
           .child(
-            Input.new(this.switchModelInput)
-              .flex_1().min_w(0)
-              .h(32)
-              .px(10)
-              .items_center()
-              .rounded(7)
-              .border(1)
-              .border_color(c.border)
-              .bg(c.inputBg)
-              .text_color(c.fg)
+            formField(c, this.switchModelInput).flex_1().min_w(0)
           )
           .child(
             div()
@@ -3949,7 +3883,7 @@ export default class SwarmPanel extends View {
               .font_semibold()
               .flex()
               .items_center()
-              .when(!!c.glass && canSwitch, el => c.glass.shine(el, "btn-confirm-switch", 16))
+              .when(!!c.glass && canSwitch, el => c.glass.primary(el, "btn-confirm-switch"))
               .when(canSwitch, el => el.cursor_pointer().on_click((_e, cx) => this.submitSwitchEngine(cx)))
               .when(!canSwitch, el => el.opacity(0.55))
               .gap(5).child(officeIcon("settings", c.solidFg, 14)).child(this.busy ? "Switching…" : "Switch Now")
@@ -3990,7 +3924,7 @@ export default class SwarmPanel extends View {
           .flex()
           .items_center()
           .cursor_pointer()
-          .when(!!c.glass, el => c.glass.shine(el, "empty-create-swarm", 16))
+          .when(!!c.glass, el => c.glass.primary(el, "empty-create-swarm"))
           .on_click((_e, cx) => this.openNewSwarmDrawer(cx))
           .gap(5).child(officeIcon("plus", c.solidFg, 15)).child("New Swarm")
       )
@@ -4007,7 +3941,8 @@ export default class SwarmPanel extends View {
   render() {
     const t = theme();
     const embedded = props()?.aurora === true;
-    const c = buildPalette(t, embedded, embedded ? panelGlass(this) : null);
+    const glass = embedded || Boolean(this.overlayId) ? panelGlass(this) : null;
+    const c = buildPalette(t, embedded, glass);
     // Herdr reports physical window pixels; breakpoints and card sizes are points.
     this.logicalWidth = this.width / (Number(settings()?.zoom) || 1);
     const members = this.enrichedMembers();
@@ -4030,7 +3965,8 @@ export default class SwarmPanel extends View {
       .min_h(0)
       .relative()
       .overflow_hidden()
-      .bg(embedded ? c.bg : CARPET)
+      .bg(embedded ? c.bg : c.glass ? c.glass.popup : CARPET)
+      .when(!embedded && Boolean(this.overlayId) && Boolean(c.glass), el => el.rounded(16).border(1).border_color(c.glass.rim).child(c.glass.topRim(16)))
       .text_color(c.body)
       .text_size(13)
       .child(this.renderHeader(c, members))

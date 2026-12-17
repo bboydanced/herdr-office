@@ -138,7 +138,7 @@ function composerUI(bindings = {}) {
 test("composer separates prompt and action, including at the 280-point minimum", () => {
   const c = composerUI();
   const lit = [];
-  c.view.glass = { shine(el, id) { lit.push(id); return el; } };
+  c.view.glass = { field: el => el, primary(el, id) { lit.push(id); return el; } };
   const compact = c.render(280, null);
   assert.ok(compact.some(n => n.id === "boss-request"));
   assert.ok(compact.includes("Ctrl+Enter"));

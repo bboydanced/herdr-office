@@ -8,20 +8,25 @@ import { LAMP } from "./card.js";
 export const actions = () => h_flex().flex_none().max_w_full().flex_wrap().items_center().gap(4);
 
 export function detailCard(c, id, title, tools) {
-  return h_flex().id(id).flex_none().mx(6).my(5).px(7).py(5).gap(6).items_center().flex_wrap()
-    .rounded(8).bg(c.tab).border(1).border_color(c.edge)
+  const el = h_flex().id(id).flex_none().mx(6).my(5).px(7).py(5).gap(6).items_center().flex_wrap()
+    .rounded(c.glass ? 13 : 8).bg(c.glass?.bar ?? c.tab).border(1).border_color(c.glass?.edge ?? c.edge);
+  return (c.glass ? c.glass.shine(el, id, 13) : el)
     .child(title.flex_1().min_w(160).max_w_full())
     .child(tools);
 }
 
 export function button(c, id, label, tip, action, { icon, symbol, enabled = true, on = false, tone } = {}) {
   const color = !enabled ? c.dim : tone ?? (on ? c.text : c.muted);
-  return h_flex().id(id).h(26).flex_none().items_center().justify_center().rounded(6)
+  const el = h_flex().id(id).h(26).flex_none().items_center().justify_center().rounded(c.glass ? 11 : 6)
     .role("button").accessibility_label(label || tip).tooltip(tip).disabled(!enabled)
     .text_size(11.5).text_color(color)
-    .when(!label, (el) => el.w(26))
-    .when(Boolean(label), (el) => el.px(7).border(1).border_color(on && enabled ? LAMP : c.edge).bg(on && enabled ? c.pick : c.sheet))
-    .when(enabled, (el) => el.cursor_pointer().hover((s) => s.bg(c.hover).text_color(tone ?? c.text)))
+    .when(!label, (x) => x.w(26).when(!!c.glass, y => y.border(1).border_color(c.glass.edge).bg(c.glass.raised)))
+    .when(Boolean(label), (x) => x.px(7).border(1)
+      .border_color(on && enabled ? LAMP : c.glass?.edge ?? c.edge)
+      .bg(c.glass ? (on && enabled ? c.glass.selected : c.glass.raised) : (on && enabled ? c.pick : c.sheet)))
+    .when(enabled, (x) => x.cursor_pointer().hover((s) => s.bg(c.glass?.hover ?? c.hover).text_color(tone ?? c.text)))
+    .when(enabled && !!c.glass, (x) => c.glass.shine(x, id, 11));
+  return el
     .on_click((_e, cx) => { if (enabled) action(cx); })
     .when(Boolean(icon), (el) => el.child(svg(icon).size(14).flex_none().text_color(color)))
     .when(Boolean(symbol), (el) => el.text_size(15).child(symbol))

@@ -14,6 +14,7 @@
 import { View, div, svg } from "gpui-kit";
 import { h_flex, v_flex, InputState, Input } from "gpui-base";
 import { closeOverlay, exec, home, panes, pickFolder, props, run, setShared, shared, spaces, theme } from "herdr";
+import { panelGlass, watchFields } from "./glass.js";
 import { loadGroups, newGroupId, putGroup, saveGroups } from "./groups.js";
 
 const INK = "#1d2733";
@@ -47,6 +48,7 @@ export default class OfficeSpaceNew extends View {
     const front = spaces().find((s) => s.active && (s.machine ?? null) === this.machine);
     this.folder = InputState.new({ value: this.short(front ? place(front, panes()) : ""), placeholder: "~ (home)" });
     this.name = InputState.new({ value: "", placeholder: "Optional: named after its repo or folder" });
+    watchFields(this, this.folder, this.name);
     this.folder.on("change", (_e, cx) => { this.error = null; cx.notify(); });
     for (const input of [this.folder, this.name]) input.on("submit", (_e, cx) => this.create(cx));
     const end = this.folder.value().length;
@@ -147,6 +149,7 @@ export default class OfficeSpaceNew extends View {
     this.picked = new Set(found?.spaces ?? []);
     this.error = null;
     this.groupBusy = false;
+    watchFields(this, this.groupName);
     this.groupName.on("submit", (_e, cx) => this.saveGroup(cx));
     this.groupName.focus();
   }
@@ -177,14 +180,38 @@ export default class OfficeSpaceNew extends View {
     closeOverlay(props()?.overlay);
   }
 
+  controls() {
+    const t = theme(), glass = panelGlass(this);
+    const shell = id => v_flex().id(id).relative().size_full().min_h(0).p(18).gap(14).text_color(t.foreground)
+      .bg(glass?.popup ?? t.popover)
+      .when(!!glass, el => el.rounded(18).border(1).border_color(glass.rim).overflow_hidden().child(glass.topRim(18)));
+    const box = input => div().h(34).px(10).flex().items_center().border_1().border_color(t.input).bg(t.background)
+      .when(!!glass, el => glass.field(el, input))
+      .child(Input.new(input).w_full().text_size(13).text_color(t.foreground));
+    const esc = () => glass
+      ? glass.pill(div().h(20).px(7).flex().flex_none().items_center().text_size(10.5).text_color(t.muted), { radius: 7 }).child("Esc")
+      : div().text_size(11).text_color(t.dim).child("Esc");
+    const button = (id, text, primary, action) => {
+      const danger = id === "group-delete";
+      return h_flex().id(id).h(32).px(14).flex_none().items_center().border_1()
+        .border_color(primary ? t.solid : glass?.edge ?? t.input).bg(primary ? t.solid : glass?.raised ?? t.raised)
+        .text_color(primary ? t.solid_foreground : danger ? t.blocked : t.foreground).text_size(12.5).font_medium()
+        .when(!!glass, el => el.rounded(15))
+        .when(!!this.busy && primary, el => el.opacity(0.6))
+        .when(!this.busy || !primary, el => el.cursor_pointer().on_click(action)
+          .when(!!glass, e => primary ? glass.primary(e, id)
+            : danger ? glass.danger(e, id, 15)
+            : glass.shine(e, id, 15).hover(s => s.bg(glass.hover)))
+          .when(!glass, e => e.hover(s => s.opacity(0.88))))
+        .child(text);
+    };
+    return { t, glass, shell, box, button, esc };
+  }
+
   renderGroup() {
-    const t = theme();
+    const { t, glass, shell, box, button, esc } = this.controls();
     const overlay = props()?.overlay;
     const label = (text) => div().text_size(11.5).font_semibold().text_color(t.muted).child(text);
-    const button = (id, text, primary, action) => h_flex().id(id).h(32).px(14).flex_none().items_center().border_1()
-      .border_color(primary ? t.solid : t.input).bg(primary ? t.solid : t.raised)
-      .text_color(primary ? t.solid_foreground : t.foreground).text_size(12.5).font_medium().cursor_pointer()
-      .hover((s) => s.opacity(0.88)).on_click(action).child(text);
     const list = this.candidates();
     const elsewhere = new Map();
     for (const g of this.groups()) if (g.id !== this.group) for (const s of g.spaces) if (!elsewhere.has(s)) elsewhere.set(s, g.name);
@@ -196,43 +223,48 @@ export default class OfficeSpaceNew extends View {
       const on = this.picked.has(r.s.id);
       const other = elsewhere.get(r.s.id);
       return h_flex().id(`group-space-${i}`).relative().h(30).px(10).gap(9).items_center().flex_none().cursor_pointer()
-        .border_b_1().border_color(t.border)
-        .when(on, (el) => el.bg(t.selected ?? t.hover).child(div().absolute().left(0).top(0).bottom(0).w(2).bg(LAMP)))
-        .hover((s) => s.bg(on ? t.selected ?? t.hover : t.hover))
+        .when(!!glass, el => glass.shine(el, `group-space-${i}`))
+        .when(!glass, el => el.border_b_1().border_color(t.border))
+        .when(on, el => el.bg(glass?.selected ?? t.selected ?? t.hover))
+        .hover((s) => s.bg(glass ? (on ? "#ded4ff38" : glass.hover) : (on ? t.selected ?? t.hover : t.hover)))
         .on_click((_e, cx) => this.toggleSpace(r.s.id, cx))
         .child(div().size(14).flex_none().flex().items_center().justify_center().border_1().border_color(on ? STAMP : t.input ?? t.border)
-          .bg(on ? STAMP : t.background).text_size(10).font_bold().text_color("#fbf6e6").child(on ? "✓" : ""))
-        .child(div().size(8).flex_none().bg(t[colors[r.s.id]] ?? t.muted))
+          .bg(on ? STAMP : t.background).when(!!glass, el => glass.check(el, on))
+          .text_size(10).font_bold().text_color("#fbf6e6").child(on ? "✓" : ""))
+        .child(div().size(8).flex_none().when(!!glass, el => el.rounded_full()).bg(t[colors[r.s.id]] ?? t.muted))
         .child(div().flex_none().max_w(150).truncate().text_size(12.5).font_medium().text_color(t.foreground).child(r.s.name))
         .child(div().flex_1().min_w(0).truncate().text_size(11).text_color(t.dim).child(r.s.machine ? `${r.s.machine} · ${r.where}` : r.where))
-        .when(Boolean(other), (el) => el.child(div().flex_none().max_w(110).px(4).truncate().text_size(10).font_semibold()
-          .bg(on ? "#c8392f" : t.raised).text_color(on ? "#ffffff" : t.muted)
+        .when(Boolean(other), (el) => el.child(div().flex_none().max_w(110).px(glass ? 6 : 4).when(!!glass, e => glass.pill(e.py(1), { danger: on, radius: 8 }))
+          .truncate().text_size(10).font_semibold()
+          .when(!glass, e => e.bg(on ? "#c8392f" : t.raised))
+          .text_color(on ? "#ffffff" : t.muted)
           .child(on ? `moves from ${other}` : `in ${other}`)));
     };
     // A manila folder: the dialog's mark, as the new-space dialog has a door.
     const folder = div().relative().w(22).h(18).flex_none()
-      .child(div().absolute().top(0).left(0).w(9).h(4).bg("#c9a24e"))
-      .child(div().absolute().top(3).left(0).w(22).h(15).bg(MANILA).border_1().border_color("#a8863f"))
+      .child(div().absolute().top(0).left(0).w(9).h(4).when(!!glass, el => el.rounded_t(3)).bg("#c9a24e"))
+      .child(div().absolute().top(3).left(0).w(22).h(15).when(!!glass, el => el.rounded(4)).bg(MANILA).border_1().border_color("#a8863f"))
       .child(div().absolute().top(8).left(4).w(14).h(1).bg("#a8863f"));
-    return v_flex().id("office-group").w_full().h_full().min_h(0).p(18).gap(14).bg(t.popover).text_color(t.foreground)
+    return shell("office-group")
       .on_key_down((e, cx) => { if (e.key === "escape") { closeOverlay(overlay); cx.stop_propagation(); } })
       .child(h_flex().gap(10).items_center().flex_none()
         .child(folder)
         .child(v_flex().flex_1().min_w(0)
           .child(div().text_size(15).font_semibold().child(this.group ? "Edit group" : "New group"))
           .child(div().text_size(11.5).text_color(t.dim).child("A group only holds spaces together; nothing moves.")))
-        .child(div().text_size(11).text_color(t.dim).child("Esc")))
+        .child(esc()))
       .child(v_flex().gap(6).flex_none()
         .child(label("Name"))
-        .child(div().h(34).px(10).flex().items_center().border_1().border_color(t.input).bg(t.background)
-          .child(Input.new(this.groupName).w_full().text_size(13).text_color(t.foreground)))
+        .child(box(this.groupName))
         .when(Boolean(this.error), (el) => el.child(div().text_size(11.5).text_color(t.blocked).child(this.error))))
-      .child(v_flex().gap(4).flex_1().min_h(0)
+      .child(v_flex().gap(6).flex_1().min_h(0)
         .child(h_flex().flex_none()
-          .child(h_flex().h(20).px(9).gap(6).items_center().bg(t.raised).border_t_1().border_l_1().border_r_1().border_color(t.border)
-            .child(div().w(7).h(4).flex_none().bg(LAMP))
+          .child(h_flex().h(20).px(9).gap(6).items_center().rounded(9).bg(t.raised)
+            .when(!!glass, el => glass.pill(el, { radius: 9 }))
+            .child(div().when(!!glass, el => el.size(5).rounded_full()).when(!glass, el => el.w(7).h(4)).flex_none().bg(LAMP))
             .child(div().text_size(10).font_bold().text_color(t.muted).child(`SPACES · ${this.picked.size} PICKED`))))
-        .child(v_flex().flex_1().min_h(150).border_1().border_color(t.border).overflow_y_scrollbar().mode("always")
+        .child(v_flex().flex_1().min_h(150).border_1().border_color(t.border)
+          .when(!!glass, el => glass.well(el, 12).p(4).gap(2)).overflow_y_scrollbar().mode("always")
           .when(list.length === 0, (el) => el.child(div().p(8).text_size(11.5).text_color(t.dim).child("No spaces yet.")))
           .children(list.map(row))))
       .child(h_flex().flex_none().pt(2).gap(8).items_center()
@@ -244,51 +276,48 @@ export default class OfficeSpaceNew extends View {
 
   render() {
     if (typeof props()?.group === "string") return this.renderGroup();
-    const t = theme();
+    const { t, glass, shell, box, button, esc } = this.controls();
     const overlay = props()?.overlay;
     const label = (text) => div().text_size(11.5).font_semibold().text_color(t.muted).child(text);
-    const box = (input) => div().flex_1().min_w(0).h(34).px(10).flex().items_center().border_1().border_color(t.input).bg(t.background)
-      .child(Input.new(input).w_full().text_size(13).text_color(t.foreground));
-    const button = (id, text, primary, action) => h_flex().id(id).h(32).px(14).flex_none().items_center().border_1()
-      .border_color(primary ? t.solid : t.input).bg(primary ? t.solid : t.raised)
-      .text_color(primary ? t.solid_foreground : t.foreground).text_size(12.5).font_medium().cursor_pointer()
-      .when(this.busy && primary, (el) => el.opacity(0.6))
-      .hover((s) => s.opacity(0.88)).on_click(action).child(text);
     const rooms = this.recent();
-    const room = (r, i) => h_flex().id(`recent-${i}`).h(26).px(6).gap(6).items_center().flex_none().rounded(5).cursor_pointer()
+    const room = (r, i) => h_flex().id(`recent-${i}`).h(28).px(8).gap(7).items_center().flex_none().rounded(5).cursor_pointer()
+      .when(!!glass, el => glass.shine(el, `recent-${i}`))
       .tooltip(`${this.short(r.folder)} · click to use${r.open ? "" : " (closed)"}`)
-      .hover((s) => s.bg(t.hover))
+      .hover((s) => s.bg(glass?.hover ?? t.hover))
       .on_click((_e, cx) => this.take(r, cx))
       .child(div().relative().w(9).h(13).flex_none().rounded_t(2).rounded_b(1).bg(t[r.color] ?? t.muted).opacity(r.open ? 1 : 0.45)
         .child(div().absolute().top(3).left(2).w(5).h(3).bg(r.open ? "#f0c06ecc" : "#16202b")))
       .child(div().flex_none().max_w(140).truncate().text_size(12).text_color(r.open ? t.foreground : t.muted).child(r.name ?? (lastPart(r.folder) || "~")))
       .child(div().flex_1().min_w(0).truncate().text_size(10.5).text_color(t.dim).child(this.short(r.folder)))
-      .child(div().flex_none().px(4).py(1).rounded(3).bg(t.raised).text_size(9.5).text_color(r.open ? t.muted : t.dim).child(r.open ? "open" : "closed"));
-    return v_flex().id("office-space-new").w_full().h_full().min_h(0).p(18).gap(14).bg(t.popover).text_color(t.foreground)
+      .child(div().flex_none().px(glass ? 6 : 4).py(1).rounded(3).bg(t.raised)
+        .when(!!glass, el => glass.pill(el, { radius: 7 }))
+        .text_size(9.5).text_color(r.open ? t.muted : t.dim).child(r.open ? "open" : "closed"));
+    return shell("office-space-new")
       .on_key_down((e, cx) => { if (e.key === "escape") { closeOverlay(overlay); cx.stop_propagation(); } })
       .child(h_flex().gap(10).items_center().flex_none()
-        .child(div().relative().w(18).h(22).flex_none().bg(t.accent)
-          .child(div().absolute().top(4).left(3).w(12).h(5).bg("#f0c06ecc"))
-          .child(div().absolute().top(12).left(13).size(2).bg(INK)))
+        .child(div().relative().w(18).h(22).flex_none().when(!!glass, el => el.rounded_t(4).rounded_b(2)).bg(t.accent)
+          .child(div().absolute().top(4).left(3).w(12).h(5).when(!!glass, el => el.rounded(1)).bg("#f0c06ecc"))
+          .child(div().absolute().top(12).left(13).size(2).when(!!glass, el => el.rounded_full()).bg(INK)))
         .child(v_flex().flex_1().min_w(0)
           .child(div().text_size(15).font_semibold().child("New space"))
           .child(div().text_size(11.5).text_color(t.dim).child(`A new room on ${this.machine ?? "this computer"}`)))
-        .child(div().text_size(11).text_color(t.dim).child("Esc")))
+        .child(esc()))
       // The form scrolls; the buttons stay at the bottom however many rooms are
       // remembered, so the dialog never hides them whatever height it opens at.
       .child(v_flex().flex_1().min_h(0).gap(14).overflow_y_scrollbar().mode("always")
         .child(v_flex().gap(6).flex_none()
           .child(label("Folder"))
-          .child(h_flex().gap(8).child(box(this.folder))
+          .child(h_flex().gap(8).items_center().child(box(this.folder).flex_1().min_w(0))
             .when(!this.machine, (el) => el.child(button("space-new-choose", "Choose…", false, (_e, cx) => this.choose(cx)))))
           .child(div().text_size(11.5).text_color(this.error ? t.blocked : t.dim)
             .child(this.error ?? "Its terminals start here. Empty: the machine's home.")))
         .child(v_flex().gap(6).flex_none()
           .child(label("Name"))
-          .child(h_flex().child(box(this.name))))
-        .when(rooms.length > 0, (el) => el.child(v_flex().gap(4).flex_none()
+          .child(h_flex().child(box(this.name).flex_1().min_w(0))))
+        .when(rooms.length > 0, (el) => el.child(v_flex().gap(6).flex_none()
           .child(label("Recent rooms"))
-          .child(v_flex().border_1().border_color(t.border).children(rooms.map(room))))))
+          .child(v_flex().border_1().border_color(t.border)
+            .when(!!glass, el => glass.well(el, 12).p(4).gap(2)).children(rooms.map(room))))))
       .child(h_flex().flex_none().pt(2).gap(8).justify_end()
         .child(button("space-new-cancel", "Cancel", false, () => closeOverlay(overlay)))
         .child(button("space-new-create", this.busy ? "Opening…" : "Open space", true, (_e, cx) => this.create(cx))));

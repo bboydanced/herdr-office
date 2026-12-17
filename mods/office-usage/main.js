@@ -8,7 +8,7 @@
 import { View, div, image, svg } from "gpui-kit";
 import { h_flex, v_flex } from "gpui-base";
 import { theme, shared, setShared, layoutOptions } from "herdr";
-import { glassControls } from "./glass.js";
+import { glassControls, panelGlass } from "./glass.js";
 import { card } from "./card.js";
 
 const METER_W = 168;
@@ -113,10 +113,12 @@ export default class OfficeUsage extends View {
   refreshButton(t) {
     const busy = this.refreshing();
     return h_flex().id("usage-refresh").flex_none().h(this.glass ? 28 : 22).px(8).gap(5).items_center().rounded(this.glass ? 14 : 6)
-      .when(this.glass, el => el.border(1).border_color("#ffffff2e").bg("#ffffff12"))
+      .when(this.glass, el => el.border(1).border_color(this.glass.edge).bg(this.glass.raised))
       .text_size(10.5).text_color(busy ? t.dim : t.muted)
       .tooltip(busy ? "Reading the logs and quotas again…" : "Refresh now (quota caches skipped)")
-      .when(!busy, (el) => el.map(glassControls(this)("usage-refresh")).cursor_pointer().hover((s) => s.bg(t.hover).text_color(t.foreground))
+      .when(!busy, (el) => el.when(!!this.glass, e => this.glass.shine(e, "usage-refresh", 14))
+        .when(!this.glass, e => e.map(glassControls(this)("usage-refresh")))
+        .cursor_pointer().hover((s) => s.bg(this.glass?.hover ?? t.hover).text_color(t.foreground))
         .on_click((_e, cx) => this.refresh(cx)))
       .child(svg("mods/office-usage/refresh.svg").size(12).flex_none().text_color(busy ? t.dim : t.muted))
       .child(div().child(busy ? "Refreshing…" : "Refresh"));
@@ -124,7 +126,7 @@ export default class OfficeUsage extends View {
 
   render() {
     const t = theme() ?? {};
-    this.glass = layoutOptions().office_style === "glass";
+    const g = this.glass = panelGlass(this);
     if (this.refreshing()) this.glint = null;
     const bar = shared("office.usageBar");
     const items = (bar?.items ?? []).slice().sort((a, b) => {
@@ -140,9 +142,10 @@ export default class OfficeUsage extends View {
         .child(div().pl(6).text_size(10).text_color(t.dim).child("TIGHTEST LIMIT FIRST"))
         .children(body)
       : card("usage-quota", "TIGHTEST LIMIT FIRST", body);
-    return v_flex().size_full().p(this.glass ? 12 : 8).gap(6).rounded(this.glass ? 18 : 10).overflow_hidden()
-      .bg(this.glass ? "#1c192bed" : t.popover ?? t.chrome ?? t.background)
-      .border(1).border_color(this.glass ? "#ffffff40" : t.border)
+    return v_flex().relative().size_full().p(this.glass ? 12 : 8).gap(6).rounded(this.glass ? 18 : 10).overflow_hidden()
+      .bg(g ? g.popup : t.popover ?? t.chrome ?? t.background)
+      .border(1).border_color(g ? g.rim : t.border)
+      .when(!!g, el => el.child(g.topRim(18)))
       .child(h_flex().flex_none().px(2).items_center()
         .child(div().flex_1().text_size(11).font_bold().text_color(t.foreground).child("USAGE & QUOTA"))
         .child(this.refreshButton(t)))
