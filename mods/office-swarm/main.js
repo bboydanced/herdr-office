@@ -37,6 +37,7 @@ import {
   settings,
 } from "herdr";
 import { Approval } from "./approval.js";
+import { panelGlass } from "./glass.js";
 import { officeIcon } from "./icons.js";
 import { BOARD, neonColor, neonSign } from "./neon.js";
 
@@ -52,7 +53,7 @@ const NIGHT_OFF = "#6f7898";
 const NIGHT_HOVER = "#241c42";
 // One native edge per section. Rows in the same card share their background.
 const sectionCard = (c, id, border = c.border) => v_flex().id(id).flex_none().min_w(0)
-  .rounded(R.room).bg(c.card).border(1).border_color(border).overflow_hidden();
+  .rounded(c.glass ? 13 : R.room).bg(c.card).border(1).border_color(border).overflow_hidden();
 
 function sectionTitle(c, icon, title, count) {
   return h_flex().gap(7).items_center().min_w(0)
@@ -166,21 +167,22 @@ function agentIcon(meta, size, color) {
 
 // Keep the night palette even when the app uses a light theme.
 // 'bg' is transparent for the gutter, never behind message or task content.
-function buildPalette(t, embedded = false) {
+function buildPalette(t, embedded = false, glass = null) {
   return {
+    glass,
     dark: true,
     bg: "#00000000",
-    chrome: embedded ? "#110e1952" : "#1b1830",
-    card: BOARD,
-    cardRaised: "#211a3b",
-    cardHover: NIGHT_HOVER,
-    inputBg: "#120e22",
-    border: "#3a3360",
-    borderSubtle: "#2a2448",
+    chrome: glass?.bar ?? (embedded ? "#110e1952" : "#1b1830"),
+    card: glass?.card ?? BOARD,
+    cardRaised: glass?.raised ?? "#211a3b",
+    cardHover: glass?.hover ?? NIGHT_HOVER,
+    inputBg: glass?.input ?? "#120e22",
+    border: glass?.edge ?? "#3a3360",
+    borderSubtle: glass?.rule ?? "#2a2448",
     fg: "#eef1ff",
     body: NIGHT_TEXT,
-    muted: "#9aa3c4",
-    dim: NIGHT_OFF,
+    muted: glass ? t.muted : "#9aa3c4",
+    dim: glass ? t.dim : NIGHT_OFF,
     green: DONE_NEON,
     greenSoft: "#1f2e2a",
     greenHexFill: "#18211f",
@@ -193,7 +195,7 @@ function buildPalette(t, embedded = false) {
     danger: t.blocked || STOP_NEON,
     hexFillIdle: "#1a1531",
     hexBorderIdle: "#3b3366",
-    pillBg: "#2a2248",
+    pillBg: glass?.selected ?? "#2a2248",
     pillText: NIGHT_TEXT,
     trackBg: "#2e2850",
     trackFill: GROUP_NEON,
@@ -1696,6 +1698,7 @@ export default class SwarmPanel extends View {
       .rounded(6)
       .text_size(11.5)
       .bg(active ? c.cardRaised : c.bg)
+      .when(!!c.glass, el => c.glass.shine(el, id, 12))
       .text_color(active ? c.fg : c.muted)
       .hover(s => s.bg(c.cardHover).text_color(c.fg))
       .cursor_pointer()
@@ -1856,6 +1859,7 @@ export default class SwarmPanel extends View {
                 const on = s.swarm_id === sw?.swarm_id;
                 return h_flex()
                   .id(`sw-pill-${s.swarm_id}`)
+                  .when(!!c.glass, el => c.glass.shine(el, `sw-pill-${s.swarm_id}`))
                   .h(22)
                   .px(8)
                   .gap(5)
@@ -1888,6 +1892,8 @@ export default class SwarmPanel extends View {
       const active = this.tab === id && !this.drawer;
       return v_flex()
         .id(`tab-btn-${id}`)
+        .when(!!c.glass, el => c.glass.shine(el, `tab-btn-${id}`, 16)
+          .bg(active ? c.glass.selected : c.bg).hover(s => s.bg(c.cardHover)))
         .role("button").accessibility_label(label).tooltip(count == null ? label : `${label} · ${count}`)
         .when(compact && active, el => el.flex_none().px(4))
         .when(!compact || !active, el => el.flex_1().min_w(0))
@@ -1908,9 +1914,8 @@ export default class SwarmPanel extends View {
               el.child(div().text_size(11).text_color(c.muted).child(count > 99 ? "99+" : String(count)))
             )
         )
-        // The open tab is lit: a neon tube under it, in the Swarm sign's colour.
-        .child(div().id(`tab-light-${id}`).h(2).w_full().rounded(1).bg(neonColor(SWARM_NEON))
-          .opacity(active ? 1 : 0).transition("opacity", { duration: 150, easing: "ease-out" }));
+        .when(!c.glass, el => el.child(div().id(`tab-light-${id}`).h(2).w_full().rounded(1).bg(neonColor(SWARM_NEON))
+          .opacity(active ? 1 : 0).transition("opacity", { duration: 150, easing: "ease-out" })));
     };
 
     return h_flex()
@@ -1987,7 +1992,7 @@ export default class SwarmPanel extends View {
       );
     return v_flex().flex_none().mx(10).my(6).rounded(10).overflow_hidden().border(1)
       .border_color(c.amber + "66").bg(c.card).child(header)
-      .child(this.approval.body({ bg: c.cardRaised, border: c.border, fg: c.fg, accent: c.amber,
+      .child(this.approval.body({ glass: c.glass, bg: c.cardRaised, border: c.border, fg: c.fg, accent: c.amber,
         hover: c.cardHover, muted: c.muted, ink: CARPET }).px(10).py(8));
   }
 
@@ -2020,6 +2025,7 @@ export default class SwarmPanel extends View {
         .when(Boolean(subline), el => el.child(div().text_size(12.5).line_height(1.4).text_color(c.body).child(subline))))
       .child(sectionCard(c, "overview-tasks-card")
         .child(h_flex().id("overview-tasks-toggle").px(12).h(38).gap(8).items_center()
+          .when(!!c.glass, el => c.glass.shine(el, "overview-tasks-toggle"))
           .cursor_pointer().hover(s => s.bg(c.cardHover))
           .tooltip(this.tasksExpanded ? "Collapse tasks" : "Show tasks")
           .on_click((_e, cx) => { this.tasksExpanded = !this.tasksExpanded; cx.notify(); })
@@ -2053,6 +2059,7 @@ export default class SwarmPanel extends View {
           const thMembers = (th.members || []).map(mn => memberMap.get(mn)).filter(Boolean);
           return v_flex().id(`overview-thread-${th.id}`).border_t(1).border_color(c.borderSubtle)
             .child(v_flex().id(`thread-toggle-${th.id}`).px(12).py(9).gap(4)
+              .when(!!c.glass, el => c.glass.shine(el, `thread-toggle-${th.id}`))
               .cursor_pointer().hover(s => s.bg(c.cardHover)).tooltip(`${th.title} · ${statusLabel}`)
               .on_click((_e, cx) => {
                 if (expanded) this.expandedThreads.delete(th.id);
@@ -2096,6 +2103,7 @@ export default class SwarmPanel extends View {
           const subtitle = m.last_summary || m.liveTitle || (isCoord ? sw?.goal || sw?.title : m.brief) || "";
           const peek = m.terminal_address && m.lifecycle !== "killed";
           return h_flex().id(`team-card-${m.name}`).px(12).py(9).gap(9).items_center()
+            .when(!!c.glass, el => c.glass.shine(el, `team-card-${m.name}`))
             .border_t(1).border_color(c.borderSubtle).cursor_pointer().hover(s => s.bg(c.cardHover))
             .tooltip(`${peek ? "Preview terminal" : "Show members"} · @${m.name} · ${m.agent_label}\n${subtitle}`)
             .on_click((_e, cx) => {
@@ -2137,6 +2145,7 @@ export default class SwarmPanel extends View {
         .id(`post-${p.seq}`)
         .px(10).py(10).gap(9).flex_none().items_start()
         .bg(selected ? c.cardRaised : c.card)
+        .when(!!c.glass, el => c.glass.shine(el, `post-${p.seq}`))
         .border_b(1).border_color(c.borderSubtle)
         .hover(s => s.bg(selected ? c.cardRaised : c.cardHover))
         .cursor_pointer()
@@ -2256,6 +2265,7 @@ export default class SwarmPanel extends View {
               .justify_center()
               .cursor_pointer()
               .bg(this.showFilterBar || hasFilters ? c.cardRaised : c.bg)
+              .when(!!c.glass, el => c.glass.shine(el, "toggle-board-filters"))
               .border(1)
               .border_color(hasFilters ? c.blue : c.bg)
               .hover(s => s.bg(c.cardHover))
@@ -2327,6 +2337,7 @@ export default class SwarmPanel extends View {
                 const on = this.memberFilter === m.name;
                 return div()
                   .id(`flt-${m.name}`)
+                  .when(!!c.glass, el => c.glass.shine(el, `flt-${m.name}`))
                   .px(8)
                   .h(22)
                   .rounded(6)
@@ -2405,6 +2416,7 @@ export default class SwarmPanel extends View {
                 activeHandles.slice(0, 8).map(h =>
                   div()
                     .id(`quick-at-${h}`)
+                    .when(!!c.glass, el => c.glass.shine(el, `quick-at-${h}`))
                     .px(7)
                     .h(20)
                     .rounded(5)
@@ -2452,6 +2464,7 @@ export default class SwarmPanel extends View {
                   .justify_center()
                   .cursor_pointer()
                   .role("button").accessibility_label("Post to shared board").tooltip("Post to shared board & wake @mentioned members")
+                  .when(!!c.glass, el => c.glass.shine(el, "btn-post-board", 16))
                   .on_click((_e, cx) => this.submitBoardPost(cx))
                   .child(officeIcon("send", c.solidFg, 15)).child("Post")
               )
@@ -2473,6 +2486,7 @@ export default class SwarmPanel extends View {
       const ink = danger ? c.danger : c.body;
       return h_flex().id(`act-${action}-${m.name}`).px(6).h(26).gap(4).flex_none().items_center()
         .rounded(R.control).bg(c.cardRaised).text_size(11).text_color(ink)
+        .when(!!c.glass, el => c.glass.shine(el, `act-${action}-${m.name}`, 13))
         .cursor_pointer().hover(s => s.bg(c.cardHover)).role("button").accessibility_label(`${label} · @${m.name}`).tooltip(`${label} · ${tip}`)
         .on_click((e, cx) => {
           cx.stop_propagation();
@@ -2567,6 +2581,7 @@ export default class SwarmPanel extends View {
       .font_medium().text_color(c.muted).child(label).child(String(count));
     const add = (id, role, label) => h_flex().id(id).flex_none().h(26).px(7).gap(4).items_center()
       .rounded(R.control).bg(c.cardRaised).text_size(11.5).text_color(c.fg)
+      .when(!!c.glass, el => c.glass.shine(el, id, 13))
       .cursor_pointer().hover(s => s.bg(c.cardHover)).tooltip(`Add ${role}`)
       .on_click((_e, cx) => this.openAddMemberDrawer(role, cx))
       .child(officeIcon("plus", c.body, 13)).child(label);
@@ -2629,6 +2644,7 @@ export default class SwarmPanel extends View {
         .justify_center()
         .cursor_pointer()
         .bg(highlighted ? c.cardRaised : c.bg)
+        .when(!!c.glass, el => c.glass.shine(el, id))
         .border(1)
         .border_color(highlighted ? c.border : c.bg)
         .hover(s => s.bg(c.cardHover))
@@ -2767,6 +2783,7 @@ export default class SwarmPanel extends View {
                   .items_center()
                   .cursor_pointer()
                   .bg(this.graphMode === "hive" ? c.cardRaised : c.card)
+                  .when(!!c.glass, el => c.glass.shine(el, "graph-mode-hive"))
                   .text_size(12)
                   .font_medium()
                   .text_color(this.graphMode === "hive" ? c.fg : c.muted)
@@ -2783,6 +2800,7 @@ export default class SwarmPanel extends View {
                   .items_center()
                   .cursor_pointer()
                   .bg(this.graphMode === "mentions" ? c.cardRaised : c.card)
+                  .when(!!c.glass, el => c.glass.shine(el, "graph-mode-mentions"))
                   .text_size(12)
                   .font_medium()
                   .text_color(this.graphMode === "mentions" ? c.fg : c.muted)
@@ -3557,6 +3575,7 @@ export default class SwarmPanel extends View {
             .border(1)
             .border_color(on ? c.blue : c.border)
             .bg(on ? c.blueSoft : c.card)
+            .when(!!c.glass && !!ag.installed, el => c.glass.shine(el, `${prefix}-${ag.key}`))
             .when(!ag.installed, el => el.opacity(0.55))
             .when(ag.installed, el => el.cursor_pointer().hover(s => s.bg(c.cardHover)).on_click((_e, cx) => onPick(ag.key, cx)))
             .when(Boolean(ag.icon), el => el.child(agentIcon(ag, 13, on ? c.fg : c.muted)))
@@ -3676,6 +3695,7 @@ export default class SwarmPanel extends View {
               .font_semibold()
               .flex()
               .items_center()
+              .when(!!c.glass && canCreate, el => c.glass.shine(el, "btn-create-swarm", 16))
               .when(canCreate, el => el.cursor_pointer().on_click((_e, cx) => this.submitCreateSwarm(cx)))
               .when(!canCreate, el => el.opacity(0.55))
               .gap(5).child(officeIcon("plus", c.solidFg, 14)).child(this.busy ? "Creating…" : "Create Swarm")
@@ -3823,6 +3843,7 @@ export default class SwarmPanel extends View {
               .font_semibold()
               .flex()
               .items_center()
+              .when(!!c.glass && canAdd, el => c.glass.shine(el, "btn-spawn-member", 16))
               .when(canAdd, el => el.cursor_pointer().on_click((_e, cx) => this.submitAddMember(cx)))
               .when(!canAdd, el => el.opacity(0.55))
               .gap(5).child(officeIcon("send", c.solidFg, 14)).child(this.busy ? "Spawning…" : "Spawn & Post Brief")
@@ -3928,6 +3949,7 @@ export default class SwarmPanel extends View {
               .font_semibold()
               .flex()
               .items_center()
+              .when(!!c.glass && canSwitch, el => c.glass.shine(el, "btn-confirm-switch", 16))
               .when(canSwitch, el => el.cursor_pointer().on_click((_e, cx) => this.submitSwitchEngine(cx)))
               .when(!canSwitch, el => el.opacity(0.55))
               .gap(5).child(officeIcon("settings", c.solidFg, 14)).child(this.busy ? "Switching…" : "Switch Now")
@@ -3968,6 +3990,7 @@ export default class SwarmPanel extends View {
           .flex()
           .items_center()
           .cursor_pointer()
+          .when(!!c.glass, el => c.glass.shine(el, "empty-create-swarm", 16))
           .on_click((_e, cx) => this.openNewSwarmDrawer(cx))
           .gap(5).child(officeIcon("plus", c.solidFg, 15)).child("New Swarm")
       )
@@ -3984,7 +4007,7 @@ export default class SwarmPanel extends View {
   render() {
     const t = theme();
     const embedded = props()?.aurora === true;
-    const c = buildPalette(t, embedded);
+    const c = buildPalette(t, embedded, embedded ? panelGlass(this) : null);
     // Herdr reports physical window pixels; breakpoints and card sizes are points.
     this.logicalWidth = this.width / (Number(settings()?.zoom) || 1);
     const members = this.enrichedMembers();

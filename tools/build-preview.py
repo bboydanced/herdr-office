@@ -7,7 +7,7 @@ reviewed without Herdr. Not part of the mods - nothing reads this file.
 
 The mock follows layouts/office.json and the sizes the mods ask for: a 300 px
 sidebar (54 brand, Spaces, the Office Agent list, 69 footer), 48 px tab bar,
-8 px padding, and the side panel open on the Office tab at its first width,
+10 px padding, and the side panel open on the Office tab at its first width,
 640 px. The office's night neon is the mods' own: the walls, the desks, the
 people and every neon sign (door and rug numbers, the panel buttons, PLAN)
 are drawn by the mods' code (tools/preview-figure.mjs --parts); what is
@@ -42,7 +42,7 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 W, H = 1600, 900
 SIDEBAR = 300
 TABS = 48
-PAD = 8
+PAD = 10
 # The sidebar's Spaces part: its share (0.62 of 2) of what the logo and the footer leave.
 BRAND_H = 54
 SPACES_H = round((H - BRAND_H - 69) * 0.62 / 2)
@@ -234,10 +234,28 @@ def urgent(sts) -> str | None:
     return "blocked" if "blocked" in sts else "working" if "working" in sts else None
 
 
-def wallpaper(size: tuple[int, int]) -> Image.Image:
-    paper = load("mods/office-chrome/wallpaper.png").convert("RGB")
-    scale = max(size[0] / paper.width, size[1] / paper.height)  # "cover", as the layout asks
-    return paper.resize((int(paper.width * scale) + 1, int(paper.height * scale) + 1)).crop((0, 0, *size)).convert("RGBA")
+def glass_window(content, pane, panel):
+    # A single continuous wallpaper behind the floating Glass surfaces.
+    from PIL import ImageOps
+    layout = json.load(open(os.path.join(ROOT, 'layouts/office.json')))
+    window = ImageOps.fit(load(layout['background']['image']), (W + 2 * PAD, H + 2 * PAD))
+    for box in [(0, 0, SIDEBAR, H - 28 - PAD), (SIDEBAR + PAD, 0, W - PAD, TABS),
+                pane, panel, (0, H - 28, W - PAD, H)]:
+        layer = content.crop(box)
+        if box == pane:
+            base = Image.new('RGBA', layer.size, '#181724b3')
+        else:
+            base = Image.new('RGBA', (1, 2))
+            base.putdata([(41, 38, 55, 115), (16, 14, 26, 166)])
+            base = base.resize(layer.size, Image.BILINEAR)
+        base.alpha_composite(layer)
+        mask = Image.new('L', layer.size)
+        bounds = (0, 0, layer.width - 1, layer.height - 1)
+        ImageDraw.Draw(mask).rounded_rectangle(bounds, 14, fill=255)
+        base.putalpha(Image.composite(base.getchannel('A'), mask, mask))
+        ImageDraw.Draw(base).rounded_rectangle(bounds, 14, outline='#a59ab8a0')
+        window.alpha_composite(base, (box[0] + PAD, box[1] + PAD))
+    return window.convert('RGB')
 
 
 def darken(key: str, k: float) -> tuple[int, int, int, int]:
@@ -699,7 +717,7 @@ def draw_agents(sb: Image.Image, top: int, bottom: int) -> None:
                need, font=font(11.5), fill=hexa("blocked"))
 
     sb.alpha_composite(part("wall"), (0, top + 28))
-    tint(sb, [0, top + 72, SIDEBAR, bottom], hexa("canvas", 0xD9))
+    tint(sb, [0, top + 72, SIDEBAR, bottom], hexa("canvas", 0x35))
 
     owner = {name: band for band, names in GROUPS for name in names}
     y, banded = top + 80, set()
@@ -908,10 +926,7 @@ def draw_panel(im: Image.Image, box) -> None:
     (desks two lines under each) and the inspector."""
     x0, y0, x1, y1 = box
     pw, ph = x1 - x0, y1 - y0
-    p = Image.new("RGBA", (pw, ph), hexa("#242738"))
-    floor = load("mods/office-agents/room/floor-tiles.png")
-    floor = floor.resize((floor.width // 2, floor.height // 2), Image.NEAREST)
-    p.alpha_composite(floor.crop((0, 0, pw, min(ph, floor.height))), (0, 0))
+    p = Image.new("RGBA", (pw, ph))
     d = ImageDraw.Draw(p, "RGBA")
     people = [st for s in SPACES for _, st in staff(s)]
 
@@ -924,7 +939,7 @@ def draw_panel(im: Image.Image, box) -> None:
     # Boss controls sit on a plain background, with the figure on its own tile.
     by = 26
     band = draw_boss(Image.new("RGBA", (pw, ph)), ImageDraw.Draw(Image.new("RGBA", (pw, ph))), by, pw)
-    rfill(p, [0, by, pw - 1, by + band - 1], hexa("chrome"))
+    rfill(p, [0, by, pw - 1, by + band - 1], hexa("chrome", 55))
     d.line([0, by + band - 1, pw, by + band - 1], fill=hexa("border"))
     draw_boss(p, d, by, pw)
 
@@ -1114,7 +1129,7 @@ def draw_tabs(im: Image.Image) -> None:
     """The tab bar: the tab you are in lit like a neon sign (a tube in the
     accent, its glow round it), then the side panels' buttons, each its picture
     and its neon sign, lit while its panel is open."""
-    tint(im, [SIDEBAR, 0, W, TABS], hexa("chrome", 0x99))
+    tint(im, [SIDEBAR, 0, W, TABS], hexa("chrome", 0x22))
     td = ImageDraw.Draw(im, "RGBA")
     td.line([SIDEBAR, TABS, W, TABS], fill=hexa("border", 0x66))
     x = SIDEBAR + 10
@@ -1149,13 +1164,10 @@ def draw_tabs(im: Image.Image) -> None:
 
 
 def main() -> None:
-    im = Image.new("RGBA", (W, H), hexa("canvas"))
-    im.paste(wallpaper((W, H)), (0, 0))
+    im = Image.new("RGBA", (W, H))
     panel = (W - PAD - PANEL, TABS + PAD, W - PAD, H - 28 - PAD)
     pane = (SIDEBAR + PAD, TABS + PAD, panel[0] - PAD, H - 28 - PAD)
-    pw, ph = pane[2] - pane[0], pane[3] - pane[1]
-    im.paste(wallpaper((pw, ph)), pane[:2])
-    tint(im, pane, hexa("background", 0xDB))  # terminal_opacity 0.86 over the wallpaper
+
     tint(im, [pane[0], pane[1], pane[2], pane[1] + 30], hexa("chrome", 0xC8))
     d = ImageDraw.Draw(im, "RGBA")
     d.rectangle(pane, outline=hexa("border", 0x4D))
@@ -1175,8 +1187,7 @@ def main() -> None:
             d.text((pane[0] + 14, y), text, font=font(14, bold=text.startswith("●")), fill=hexa(key))
         y += 22
 
-    sb = Image.new("RGBA", (SIDEBAR, H), hexa("canvas"))
-    sb.paste(wallpaper((SIDEBAR, H)), (0, 0))
+    sb = Image.new("RGBA", (SIDEBAR, H))
     sd = ImageDraw.Draw(sb, "RGBA")
     sd.rectangle([0, 0, SIDEBAR, BRAND_H], fill=hexa("chrome", 0xC8))
     sb.alpha_composite(part("logo"), (14, 11))
@@ -1190,27 +1201,26 @@ def main() -> None:
     draw_spaces(sb, BRAND_H)
     draw_agents(sb, BRAND_H + SPACES_H, H - 69)
     sd = ImageDraw.Draw(sb, "RGBA")
-    sd.rectangle([0, H - 69, SIDEBAR, H], fill=hexa("chrome"))
+    sd.rectangle([0, H - 69, SIDEBAR, H], fill=hexa("chrome", 70))
     sd.line([0, H - 69, SIDEBAR, H - 69], fill=hexa("border", 0x66))
     sd.text((16, H - 60), "Settings", font=font(13), fill=hexa("muted"))
-    sd.text((16, H - 34), "Add machine", font=font(13), fill=hexa("dim"))
+
     im.alpha_composite(sb, (0, 0))
 
     draw_tabs(im)
     # The panel column reserves 92 px at the bottom for the mascot strip.
-    rfill(im, [panel[0], panel[1], panel[2], panel[3]], hexa("chrome"), 10)
+
     rline(im, [panel[0], panel[1], panel[2], panel[3]], hexa("border", 0x40), 10)
     draw_panel(im, (panel[0], panel[1], panel[2], panel[3] - 92))
     draw_mascot_spots(im, pane, panel)
     td = ImageDraw.Draw(im, "RGBA")
-    td.rectangle([SIDEBAR, H - 28, W, H], fill=hexa("chrome"))
+    td.text((16, H - 22), "Add machine", font=font(12), fill=hexa("muted"))
     td.text((SIDEBAR + 14, H - 22), "office · 3 spaces · 8 agents", font=font(11), fill=hexa("dim"))
 
-    out = im.convert("RGB")
+    out = glass_window(im, pane, panel).resize((W, H), Image.LANCZOS)
     out.save(os.path.join(ROOT, "preview.png"))
-    # Layout picker thumbnail: the left of the window, where the office is.
-    thumb = out.resize((round(W * 468 / H), 468), Image.LANCZOS).crop((0, 0, 640, 468))
-    thumb.quantize(colors=128).save(os.path.join(ROOT, "layouts/office.png"), optimize=True)
+    # Show all three columns in the wide layout picker.
+    out.resize((640, 360), Image.LANCZOS).save(os.path.join(ROOT, "layouts/office.png"))
     print("wrote preview.png and layouts/office.png")
 
 

@@ -23,6 +23,7 @@ import { spaces, panes, focused, exec, watchFolder, theme, settings, notify, sha
 import { MESSAGE, MESSAGE_PROMPT, cleanMessage, opensOutside, writersOf, writerArgs } from "../lib.js";
 import { openOutside } from "../preview.js";
 import { LAMP, alpha, palette } from "./office.js";
+import { panelGlass } from "../glass.js";
 import * as G from "./git.js";
 import { icon, menuHeight, writerIcon } from "./menu.js";
 import { canEdit, showInTab, shownIn, shownSource, getLayout, setLayout } from "./diff.js";
@@ -54,7 +55,7 @@ async function readTrackedStatus(root, on) {
   if (r.code !== 0) throw new Error(G.gitError(r));
   return G.parseStatus(r.stdout);
 }
-const card = (el, t) => el.rounded(8).bg(t.background).border_1().border_color(t.border).overflow_hidden();
+const card = (el, t) => el.rounded(t.glass ? 13 : 8).bg(t.background).border_1().border_color(t.border).overflow_hidden();
 const stageState = (list) => list.every((e) => e.staged === "all") ? "all" : list.some((e) => e.staged !== "none") ? "some" : "none";
 const plain = (it) => JSON.parse(JSON.stringify(it));
 const mono = () => settings().font_family ?? "JetBrains Mono";
@@ -653,6 +654,7 @@ export class Panel {
     const armed = this.armed === id, danger = Boolean(confirm);
     if (armed) tip = `Click again to confirm: ${tip}`;
     return h_flex().id(id).h(size).min_w(size).px(label || armed ? 5 : 4).gap(4).flex_none().items_center().justify_center().rounded(6)
+      .when(!disabled && !!this.glass, el => this.glass.shine(el, id))
       .role("button").accessibility_label(tip).disabled(Boolean(disabled))
       .text_color(disabled ? t.dim : armed || danger ? t.ansi1 : t.muted).text_size(12).tooltip(tip)
       .when(armed, (e) => e.bg(alpha(t.ansi1, "22"))).when(Boolean(active) && !disabled, (e) => e.bg(t.selected).text_color(t.accent))
@@ -667,6 +669,7 @@ export class Panel {
   pills(id, choices, value, onPick, t) {
     return h_flex().p(1).gap(2).flex_none().rounded(6).bg(t.tag).children(choices.map(([v, name, tip, label]) =>
       h_flex().id(`${id}-${v}`).h(22).min_w(22).items_center().justify_center().rounded(5).cursor_pointer()
+        .when(!!this.glass, el => this.glass.shine(el, `${id}-${v}`, 7))
         .role("button").accessibility_label(tip).tooltip(tip).aria_selected(value === v)
         .text_color(value === v ? t.accent : t.muted).when(value === v, (e) => e.bg(t.selected)).hover((s) => s.bg(value === v ? t.selected : t.hover))
         .on_mouse_down("left", (_e, cx) => cx.stop_propagation())
@@ -684,6 +687,7 @@ export class Panel {
     return h_flex().id(id).h(28).flex_none().items_center().rounded(6).border_1().border_color(primary && enabled ? t.solid : t.border).bg(bg).text_color(fg).text_size(12)
       .child(h_flex().id(`${id}-main`).h_full().px(7).gap(4).items_center().rounded_l(6)
         .role("button").accessibility_label(text ? `${text}: ${tip}` : tip).tooltip(tip).disabled(!enabled)
+        .when(enabled && !!this.glass, el => this.glass.shine(el, `${id}-main`, 6))
         .when(enabled, (e) => e.cursor_pointer().hover((s) => s.bg(primary ? t.solid : t.hover).opacity(0.88)))
         .on_click((_e, cx) => { if (enabled && current()) onClick(cx); })
         .when(Boolean(agent), (e) => e.child(writerIcon(agent, fg)))
@@ -691,6 +695,7 @@ export class Panel {
         .when(Boolean(text), (e) => e.child(text)))
       .child(div().w(1).h(14).bg(primary && enabled ? alpha(t.solid_foreground, "44") : t.border))
       .child(h_flex().id(`${id}-menu`).h_full().px(6).items_center().rounded_r(6)
+        .when(!!this.glass, el => this.glass.shine(el, `${id}-menu`, 6))
         .role("button").accessibility_label(menuTip).tooltip(menuTip).cursor_pointer().hover((s) => s.bg(primary && enabled ? t.solid : t.hover).opacity(0.88))
         .on_click((_e, cx) => { if (current()) onMenu(cx); })
         .child(svg(icon("chevron-down")).size(12).text_color(primary && enabled ? t.solid_foreground : t.muted)));
@@ -711,6 +716,7 @@ export class Panel {
     const folded = this.collapsed[area], conflict = area === "conflict";
     const tip = `${folded ? "Expand" : "Collapse"} ${title} (${list.length})`;
     return h_flex().id(`section-${area}`).h(28).flex_none().px(8).gap(6).items_center().bg(t.raised)
+      .when(!!this.glass, el => this.glass.shine(el, `section-${area}`, 8))
       .role("button").accessibility_label(tip).tooltip(tip).cursor_pointer().hover((s) => s.bg(t.hover))
       .on_click((_e, cx) => { this.collapsed[area] = !folded; localStorage.setItem("collapsed", JSON.stringify(this.collapsed)); cx.notify(); })
       .child(svg(icon(folded ? "chevron-right" : "chevron-down")).size(12).flex_none().text_color(t.muted))
@@ -839,6 +845,7 @@ export class Panel {
       const on = active === id, count = id === "changes" && same && this.entries.length ? `${this.entries.length}${this.limited ? "+" : ""}` : "";
       const tip = count ? `${title} (${count})` : title;
       return h_flex().id(`tab-${id}`).h(28).min_w(26).px(5).gap(4).rounded(6).items_center().justify_center()
+        .when(!!this.glass, el => this.glass.shine(el, `tab-${id}`, 14))
         .flex_auto()
         .role("tab").aria_selected(on).accessibility_label(tip).tooltip(tip).cursor_pointer()
         .text_size(10).font_bold().text_color(on ? t.accent : t.muted).when(on, (e) => e.bg(t.selected))
@@ -1011,7 +1018,9 @@ export class Panel {
     const changed = shared("git-graph.changed");
     if (changed !== this.seenChange) { this.seenChange = changed; if (!this.busy) this.refresh(cx); }
     this.takePick(cx);
-    const t = palette();
+    const g = this.glass = props()?.aurora === true ? panelGlass(this) : null;
+    const t = g ? { ...palette(), glass: g, background: g.card, chrome: g.card, raised: g.bar,
+      tag: g.input, border: g.edge, rule: g.rule, selected: g.selected, hover: g.hover } : palette();
     this.shownNow = this.shown();
     // The mascots' strip over the panel's bottom takes its clicks; keep the content above it.
     const strip = Number(shared("office-mascots.strip")) || 0;

@@ -24,6 +24,7 @@ function element(tag = "div") {
       if (prop === "id") return id => { target.id = id; return proxy; };
       if (prop === "range_style") return fn => { fn(element("range")); return proxy; };
       if (prop === "on_click") return fn => { target.click = fn; return proxy; };
+      if (prop === "on_mouse_move") return fn => { target.move = fn; return proxy; };
       if (prop === "nodes") return target.children;
       if (prop === "tooltip" || prop === "accessibility_label" || prop === "role") {
         return value => { target[prop] = value; return proxy; };
@@ -160,6 +161,9 @@ const sandbox = {
 };
 sandbox.globalThis = sandbox;
 Object.assign(sandbox, { parsePrompt, screenLines });
+const glassSource = readFileSync(new URL("../mods/office-agents/glass.js", import.meta.url), "utf8");
+sandbox.layoutOptions = () => ({ office_style: "glass" });
+sandbox.panelGlass = vm.runInNewContext(glassSource.replace(/^import .*;$/gm, "").replaceAll("export function", "function") + "\npanelGlass", sandbox);
 const iconsSource = readFileSync(new URL("../mods/office-swarm/icons.js", import.meta.url), "utf8");
 sandbox.officeIcon = vm.runInNewContext(iconsSource.replace(/^import .*;$/gm, "").replace("export function", "function") + "\nofficeIcon", sandbox);
 const approvalSource = readFileSync(new URL("../mods/office-swarm/approval.js", import.meta.url), "utf8");
@@ -325,11 +329,15 @@ await flushAsk();
 assert.equal(sent.length, 3, "no reply to a terminal that resumed work");
 assert(ask("status") && !ask("keys") && !ask("choices") && !ask("reply"));
 
+// Exercise the embedded glass panel as well as the standalone view above.
+const standaloneProps = sandbox.props;
+sandbox.props = () => ({ aurora: true });
 // Board tab + search filtering
 view.tab = "board";
 elements = [];
 assert.doesNotThrow(() => view.render());
 assert(elements.some(e => e.id === "post-1") && elements.some(e => e.id === "post-2"), "Board posts rendered");
+assert.equal(typeof elements.find(e => e.id === "tab-btn-board").move, "function");
 view.searchQuery = "make test";
 elements = [];
 assert.doesNotThrow(() => view.render());
@@ -385,6 +393,7 @@ for (const dr of ["new-swarm", "add-member", "steer", "switch", "diff", "docs"])
   assert.doesNotThrow(() => view.render(), `drawer ${dr} must render cleanly`);
   assert(elements.some(e => e.id === `drawer-${dr}`), `drawer-${dr} rendered`);
 }
+sandbox.props = standaloneProps;
 view.drawer = null;
 view.replaySeq = null;
 view.tab = "overview";

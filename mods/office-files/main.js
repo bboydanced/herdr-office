@@ -34,12 +34,17 @@ import { openOutside } from "./preview.js";
 const ICON = (name) => `mods/office-files/${name}.svg`;
 const glyph = (name, color, size = 13) => svg(ICON(name)).size(size).flex_none().text_color(color);
 // One edge around each section, not one per file. Keep room for a name even in deep trees.
-const section = (id, c) => v_flex().id(id).min_w(0).flex_none().rounded(8).overflow_hidden().bg(c.sheet).border(1).border_color(c.edge);
+const fileInk = glass => glass ? {
+  ...ink(), glass, sheet: glass.card, tab: glass.bar, tag: glass.input,
+  edge: glass.edge, rule: glass.rule, hover: glass.hover, pick: glass.selected,
+} : ink();
+const section = (id, c) => v_flex().id(id).min_w(0).flex_none().rounded(c.glass ? 13 : 8).overflow_hidden().bg(c.sheet).border(1).border_color(c.edge);
 const indent = (depth) => 6 + Math.min(depth, 7) * 14;
 const field = (state, icon, c) => h_flex().h(28).flex_none().px(6).gap(6).items_center().rounded(6).bg(c.tag).border(1).border_color(c.edge)
   .child(glyph(icon, c.muted))
   .child(div().flex_1().min_w(0).child(Input.new(state).w_full().text_size(12).text_color(c.text)));
 const tool = (id, tip, c) => h_flex().id(id).size(24).flex_none().items_center().justify_center().rounded(6)
+  .when(!!c.glass, el => c.glass.shine(el, id))
   .role("button").accessibility_label(tip).tooltip(tip).cursor_pointer().hover((s) => s.bg(c.hover));
 const countTag = (n, c) => div().flex_none().px(5).rounded(4).bg(c.tag).text_size(10.5).text_color(c.muted).child(String(n));
 const FOLLOW = "office-files.follow";
@@ -449,6 +454,7 @@ export default class OfficeFiles extends View {
         continue;
       }
       out.push(h_flex().id(`of-${path}`).h(24).flex_none().pl(indent(depth)).pr(8).gap(6).items_center()
+        .when(!!c.glass, el => c.glass.shine(el, `of-${path}`, 7))
         .cursor_pointer().hover((s) => s.bg(c.hover)).text_size(12)
         .text_color(mark || e.dir ? c.text : c.muted).tooltip(path)
         .on_click((_e, cx) => (e.dir ? this.toggle(path, cx) : this.open(this.ctx.root, path)))
@@ -467,6 +473,7 @@ export default class OfficeFiles extends View {
   fileRow(id, dir, f, c) {
     const { name, dir: folder } = splitPath(f.path);
     return h_flex().id(id).h(24).flex_none().pl(10).pr(8).gap(6).items_center().cursor_pointer().hover((s) => s.bg(c.hover)).text_size(12)
+      .when(!!c.glass, el => c.glass.shine(el, id, 7))
       .tooltip(`${f.path}\nClick: open it · right-click: more`)
       .on_click(() => this.open(dir, f.path))
       .on_mouse_down("right", (_ev, cx) => { cx.stop_propagation(); this.fileMenu(dir, f.path, cx); })
@@ -620,6 +627,7 @@ export default class OfficeFiles extends View {
     const chip = (id, label, key, tip) => {
       const on = this.sOpts[key];
       return h_flex().id(`search-${id}`).h(22).px(6).flex_none().items_center().rounded(6).cursor_pointer()
+        .when(!!c.glass, el => c.glass.shine(el, `search-${id}`))
         .role("button").accessibility_label(`${tip}: ${on ? "on" : "off"}`).tooltip(tip)
         .text_size(10.5).font_semibold().text_color(on ? c.text : c.muted).bg(on ? c.pick : c.sheet)
         .border(1).border_color(on ? LAMP : c.edge).hover((s) => s.text_color(c.text))
@@ -627,6 +635,7 @@ export default class OfficeFiles extends View {
     };
     const action = (id, label, enabled, run) => h_flex().id(id).w(66).h(22).flex_none().items_center().justify_center().rounded(6)
       .role("button").accessibility_label(label).disabled(!enabled).text_size(11).font_semibold().text_color(enabled ? c.text : c.dim)
+      .when(enabled && !!c.glass, el => c.glass.shine(el, id))
       .when(enabled, (el) => el.bg(c.pick).cursor_pointer().hover((s) => s.bg(c.hover)).on_click(run)).child(label);
     return section("search-tools", c).p(6).gap(5)
       .child(field(this.sInput, "search", c)
@@ -678,7 +687,7 @@ export default class OfficeFiles extends View {
 
   renderSearch(cx) {
     this.resolve(cx);
-    const c = ink();
+    const c = fileInk(this.panel?.glass);
     const ctx = this.resolving ? null : this.ctx;
     const res = this.sResults;
     const plan = ctx && this.sConfirm;
@@ -695,6 +704,7 @@ export default class OfficeFiles extends View {
           .child(div().flex_1().min_w(0).truncate().text_size(11.5).font_semibold().child(g.path))
           .child(countTag(g.hits.length, c)));
         for (const h of g.hits) body.push(h_flex().id(`hit-${g.path}-${h.line}`).h(22).flex_none().px(8).gap(6).items_center().cursor_pointer()
+          .when(!!c.glass, el => c.glass.shine(el, `hit-${g.path}-${h.line}`, 7))
           .hover((s) => s.bg(c.hover)).tooltip(`Open ${g.path} at line ${h.line}`)
           .role("button").accessibility_label(`Open ${g.path} at line ${h.line}`)
           .on_click(() => { if (this.ctx === ctx && !this.resolving) this.open(ctx.root, g.path, ctx.on, false, h.line); })
@@ -712,7 +722,7 @@ export default class OfficeFiles extends View {
 
   renderFiles(cx) {
     this.resolve(cx);
-    const c = ink();
+    const c = fileInk(this.panel?.glass);
     const ctx = this.resolving ? null : this.ctx;
     const pinned = this.follow === "space";
     const pinTip = pinned ? "Pinned to the space's folder · click to follow the focused pane" : "Following the focused pane · click to pin to the space's folder";
@@ -731,6 +741,7 @@ export default class OfficeFiles extends View {
           .child(glyph("folder", LAMP, 14))
           .child(div().flex_1().min_w(0).truncate().text_size(12).font_semibold().tooltip(ctx?.root ?? "").child(name))
           .child(h_flex().id("of-search").h(24).px(7).gap(4).flex_none().items_center().rounded(6).bg(c.tag)
+            .when(!!c.glass, el => c.glass.shine(el, "of-search"))
             .role("button").accessibility_label("Search project contents").tooltip("Search project contents").cursor_pointer()
             .text_size(11.5).font_semibold().hover((s) => s.bg(c.hover))
             .on_click((_e, cx) => this.panel.setTab("search", cx))
@@ -745,6 +756,7 @@ export default class OfficeFiles extends View {
             .on_click((_e, cx) => { this.query = ""; this.filter.set_value(""); this.filter.focus(); cx.notify(); })
             .child(glyph("x", c.muted)))))
         .child(h_flex().id("of-history").h(24).px(6).gap(6).flex_none().items_center().rounded(6)
+          .when(!!c.glass, el => c.glass.shine(el, "of-history"))
           .role("button").accessibility_label("Git history for this folder").tooltip("Git history for this folder")
           .cursor_pointer().text_size(11.5).text_color(c.muted).hover((s) => s.bg(c.hover).text_color(c.text))
           .on_click((_e, cx) => this.panel.setTab("history", cx))

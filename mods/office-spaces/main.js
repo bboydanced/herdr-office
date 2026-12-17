@@ -16,6 +16,7 @@
 // room into place is retried until every machine has echoed the move.
 
 import { View, div, image, svg } from "gpui-kit";
+import { glassControls } from "./glass.js";
 import { v_flex, h_flex } from "gpui-base";
 import { spaces, machines, panes, agents, run, openOverlay, exec, hc, home, theme, shared, setShared, watchFolder, window, layout } from "herdr";
 import { groupFolds, groupOf, loadGroups, regroup, saveGroups } from "./groups.js";
@@ -759,6 +760,7 @@ export default class Spaces extends View {
       .justify_center().bg(active && g.folded ? alpha(t.accent, "18") : t.surface)
       .border(1).border_color(alpha(tint, active ? "80" : "36"))
       .cursor_pointer().hover(s => s.bg(t.hover).border_color(alpha(tint, "88")))
+      .map(this.reflect(id))
       .tooltip(`${g.name} · ${label}${range ? ` · ${range}` : ""}`)
       .on_click((_e, cx) => this.foldGroup(g.id, cx))
       .child(h_flex().gap(collapsed ? 3 : 7).items_center()
@@ -815,10 +817,21 @@ export default class Spaces extends View {
       .when(!on, (el) => el.hover((s) => s.bg(t.hover)))
       // Lit from the office: its rug is under the pointer there.
       .when(hot && !on, (el) => el.bg(t.hover))
-      .on_hover((hov) => {
-        this.hovering = hov ? w.id : this.hovering === w.id ? null : this.hovering;
-        hoverSpace(w.id, hov);
-      })
+      .map(this.reflect(`space-${w.id}`, {
+        hover: hov => {
+          this.hovering = hov ? w.id : this.hovering === w.id ? null : this.hovering;
+          hoverSpace(w.id, hov);
+        },
+        move: (_e, cx) => {
+          if (this.pressed === null) return;
+          const source = spaces()[this.pressed];
+          const over = source && (source.machine ?? null) === (w.machine ?? null) ? i : null;
+          if (this.over !== over) {
+            this.over = over;
+            cx.notify();
+          }
+        },
+      }))
       .when(this.pressed === i && this.over !== i, (el) => el.opacity(0.5))
       .when(this.pressed !== null && this.over === i && this.pressed !== i, (el) => el.child(
         div().absolute().left(0).right(0).h(2).bg(t.accent)
@@ -828,14 +841,6 @@ export default class Spaces extends View {
       .on_mouse_down("left", () => {
         this.pressed = i;
         this.over = i;
-      })
-      .on_mouse_move((_e, cx) => {
-        const source = spaces()[this.pressed];
-        const over = source && (source.machine ?? null) === (w.machine ?? null) ? i : null;
-        if (this.pressed !== null && this.over !== over) {
-          this.over = over;
-          cx.notify();
-        }
       })
       .on_mouse_up("left", (_e, cx) => {
         const from = this.pressed;
@@ -945,7 +950,7 @@ export default class Spaces extends View {
       .when(w.active, (el) => el.bg(t.raised))
       .when(!w.active, (el) => el.hover((s) => s.bg(t.hover)))
       .when(hot, (el) => el.bg(t.hover))
-      .on_hover((hov) => hoverSpace(w.id, hov))
+      .map(this.reflect(`space-${w.id}`, { hover: hov => hoverSpace(w.id, hov) }))
       .on_click(() => run("space.select", { id: w.id }))
       .child(tree
         ? svg("mods/office-chrome/branch.svg").size(12).text_color(w.active ? t.foreground : t.dim)
@@ -954,6 +959,7 @@ export default class Spaces extends View {
   }
 
   render() {
+    this.reflect = glassControls(this);
     const t = theme();
     const collapsed = narrow();
     const palette = ["ansi6", "ansi3", "ansi4", "ansi5", "ansi2", "ansi1"];
@@ -989,9 +995,11 @@ export default class Spaces extends View {
         .when(!collapsed, el => el.child(div().flex_1()))
         .when(!collapsed, el => el.child(div().id("group-new").size(26).flex_none().flex().items_center().justify_center().rounded(6)
           .hover(s => s.bg(t.hover).text_color(t.foreground)).tooltip("New group of spaces")
+          .map(this.reflect("group-new")).cursor_pointer()
           .on_click(() => openGroupDialog("@new"))
           .child("\u25a4")))
         .child(div().id("space-new").size(26).flex_none().flex().items_center().justify_center().rounded(6).hover(s => s.bg(t.hover).text_color(t.foreground))
+          .map(this.reflect("space-new")).cursor_pointer()
           .tooltip("New space").on_click(() => newSpace(spaces().find((s) => s.active)?.machine ?? null))
           .child(svg("mods/office-chrome/plus.svg").size(14))))
       .child(v_flex().flex_1().min_h(0).px(collapsed ? 0 : 8).pb(14).overflow_y_scrollbar().mode("always")

@@ -3,8 +3,9 @@
 // Herdr's workspace-chrome.
 import { View, div, image, svg } from "gpui-kit";
 import { h_flex, v_flex } from "gpui-base";
-import { theme, run, openOverlay, props, window, shared, setShared, updates, layout } from "herdr";
+import { theme, run, openOverlay, props, window, shared, setShared, updates, layout, layoutOptions } from "herdr";
 import { logo } from "./logo.js";
+import { glassControls } from "./glass.js";
 import { SEGMENT_W, TASK_BOSS, taskBossStatus } from "./task-boss.js";
 
 function find(node, id) {
@@ -33,6 +34,7 @@ export default class WorkspaceChrome extends View {
   button(id, label, action) {
     const t = theme();
     return div().id(id).size(26).flex_none().flex().items_center().justify_center().rounded(6).text_color(t.muted).hover(s => s.bg(t.hover).text_color(t.foreground))
+      .map(this.reflect(id)).cursor_pointer()
       .on_mouse_down("left", (_e, cx) => cx.stop_propagation()).on_click(action).child(label);
   }
 
@@ -70,31 +72,39 @@ export default class WorkspaceChrome extends View {
       // A rounded card like the panes above it, spanning the whole bottom bar —
       // it replaced Herdr's workspace-status readout in this layout.
       // The layout paints the frame so the status bar follows the selected tint.
-      const frame = h_flex().size_full().overflow_hidden()
-        .pr(8).gap(6).items_center();
+      const glass = layoutOptions().office_style === "glass";
+      const frame = h_flex().size_full().rounded(13).overflow_hidden()
+        .px(2).gap(4).items_center();
       const bar = shared("office.usageBar");
       const badge = this.bossBadge(cx);
-      const usage = h_flex().flex_1().min_w(0).h_full().pl(12).gap(9).items_center().overflow_hidden().cursor_pointer()
-        .hover((s) => s.bg(t.hover))
+      // Round the painted hover surface itself, not just the layout frame.
+      const usage = h_flex().id("office-usage-bar").flex_1().min_w(0).h(22).rounded(11)
+        .pl(glass ? 2 : 10).gap(glass ? 4 : 9).items_center().overflow_hidden().cursor_pointer()
+        .map(glassControls(this)("office-usage-bar"))
+        .hover((s) => s.bg(glass ? "#ffffff0d" : t.hover))
         .on_click(() => openOverlay({ mod: "office-usage", kind: "popup", frame: "none", width: 520, height: 500 }));
+      const chip = id => h_flex().id(id).flex_none().gap(4).items_center()
+        .when(glass, el => el.h(20).px(6).rounded(10).border(1).border_color("#ffffff21")
+          .bg("#ffffff0e").hover(s => s.bg("#ffffff21").border_color("#ffffff42")));
       if (bar?.items?.length) usage
-        .child(h_flex().flex_none().gap(5).items_center().tooltip(bar.total?.tip ?? "")
+        .child(chip("usage-total").tooltip(bar.total?.tip ?? "")
           .child(div().text_size(9).font_bold().text_color(t.dim).child(bar.label))
           .child(div().text_size(11).font_semibold().text_color(t.foreground).child(bar.total?.text ?? "")))
-        .children(bar.items.map((it) => h_flex().flex_none().gap(4).items_center()
+        .children(bar.items.map((it, i) => chip(`usage-item-${i}`)
           .tooltip(it.tip ?? "")
           .when(Boolean(it.icon), (el) => el.child(image(it.icon).w(13).h(13).flex_none()))
           .when(Boolean(it.quota), (el) => el
             .child(div().text_size(11).font_semibold().text_color(it.quota.tone === "crit" ? t.blocked : it.quota.tone === "low" ? t.accent : t.done).child(`${it.quota.label ?? it.quota.pct}%`))
             .when(Boolean(it.quota.tag), (el2) => el2.child(div().text_size(9).text_color(t.dim).child(it.quota.tag))))
           .when(!it.quota, (el) => el.child(div().text_size(10.5).text_color(t.dim).child(it.text)))));
-      return frame.child(usage).when(Boolean(badge), (el) => el.child(badge));
+      return frame.child(usage).when(Boolean(badge), (el) => el.pr(8).child(badge));
     }
+    this.reflect = glassControls(this);
     const collapsed = narrow(find(layout(), "sidebar")?.size?.px);
     if (options?.footer) {
       const row = (id, icon, label, dim, action) => h_flex().id(id).h(28).px(8).gap(9).items_center().rounded(8)
         .text_color(dim ? t.dim : t.muted).hover(s => s.bg(t.hover).text_color(t.foreground)).cursor_pointer()
-        .on_click(action).child(svg(`mods/office-chrome/${icon}.svg`).size(14))
+        .map(this.reflect(id)).on_click(action).child(svg(`mods/office-chrome/${icon}.svg`).size(14))
         .when(!collapsed, el => el.child(label));
       return v_flex().size_full().border_t(1).border_color(t.border).px(8).pt(4).pb(8).text_size(13)
         .child(row("settings", "settings", "Settings", false, () => run("app.settings"))

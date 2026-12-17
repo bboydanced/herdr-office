@@ -7,6 +7,7 @@ import { h_flex, ScrollHandle } from "gpui-base";
 import { agents, spaces, panes, run, openOverlay, theme, window, shared, layout, layoutOptions, settings, appHome, readTextFile, exec } from "herdr";
 import { deskJobs, portraitPath, tabDesks } from "./lib.js";
 import { NEON, neonFrame, neonSign } from "./neon.js";
+import { glassControls } from "./glass.js";
 import { lobbyTabs } from "./lobby.js";
 
 const JOBS_FILE = `${appHome()}/mods/office-agents/jobs.json`;
@@ -103,24 +104,6 @@ export default class OfficeTabs extends View {
     localStorage.setItem("panels", JSON.stringify(this.panels));
   }
 
-  // Pointer-driven reflection, in local coordinates. No animation or idle timer.
-  reflection(el, id, zoom) {
-    return el.relative().overflow_hidden()
-      .on_mouse_move((e, cx) => {
-        if (e.pressed_button) return;
-        const width = e.bounds.width / zoom;
-        const x = Math.max(16, Math.min(width - 16, Math.round(e.local_position.x / zoom / 5) * 5));
-        if (this.glint?.id === id && this.glint.x === x) return;
-        this.glint = { id, x };
-        cx.notify();
-      })
-      .on_hover((over, cx) => {
-        if (!over && this.glint?.id === id) { this.glint = null; cx.notify(); }
-      })
-      .when(this.glint?.id === id, box => box.child(image("mods/office-tabs/glint.png")
-        .absolute().left(this.glint.x - 36).top(0).w(72).h(28)));
-  }
-
   render() {
     const t = theme();
     const sp = spaces(), ps = panes(), list = agents();
@@ -172,7 +155,7 @@ export default class OfficeTabs extends View {
         .when(staff.length > 4, el => el.child(div().absolute().right(0).bottom(0).px(3).bg(t.chrome).text_size(10).text_color(t.foreground).child(`+${staff.length - 4}`)));
     };
     const glass = layoutOptions().office_style === "glass";
-    const scale = Number(settings().zoom) || 1;
+    const reflect = glassControls(this);
     const item = (c, i) => {
       const seats = desks.get(c.id) ?? [];
       const staff = seats.filter(d => d.agent).map(d => d.agent);
@@ -188,7 +171,7 @@ export default class OfficeTabs extends View {
         .when(i <= active, el => el.on_size_change(reveal))
         .border(1).border_color(rim).bg(fill).text_color(c.active ? t.foreground : t.muted)
         .hover(s => glass ? s.bg(c.active ? "#ffffff35" : "#ffffff1c").border_color("#ffffff52") : s.bg(t.hover))
-        .when(glass, el => this.reflection(el, `tab-${c.id}`, scale))
+        .map(reflect(`tab-${c.id}`))
         .when(glass && c.active, el => el.child(div().absolute().top(0).left(16).right(16).h(1).bg("#ffffff47")))
         // The tab you are in, lit like a neon sign: a tube round it and its glow.
         // It does not breathe: a loop repaints the whole window every frame.
@@ -228,7 +211,8 @@ export default class OfficeTabs extends View {
     const panelButton = (id, label, icon) => {
       const on = Boolean(panel && !panel.hidden && body?.active === id);
       return h_flex().id(`panel-${id}`).h(glass ? 30 : 26).px(glass ? 8 : 4).gap(4).flex_none().items_center().rounded(glass ? 15 : 5).cursor_pointer()
-        .when(glass, el => this.reflection(el.border(1).border_color(on ? "#ffffff35" : "#00000000"), `panel-${id}`, scale))
+        .when(glass, el => el.border(1).border_color(on ? "#ffffff35" : "#00000000"))
+        .map(reflect(`panel-${id}`))
         .when((glass || this.compact) && on, el => el.bg(t.selected))
         .hover(s => s.bg(t.hover)).on_mouse_down("left", stop)
         .tooltip(on ? `Close ${label}` : `Open ${label}`)

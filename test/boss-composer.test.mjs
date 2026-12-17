@@ -137,6 +137,8 @@ function composerUI(bindings = {}) {
 
 test("composer separates prompt and action, including at the 280-point minimum", () => {
   const c = composerUI();
+  const lit = [];
+  c.view.glass = { shine(el, id) { lit.push(id); return el; } };
   const compact = c.render(280, null);
   assert.ok(compact.some(n => n.id === "boss-request"));
   assert.ok(compact.includes("Ctrl+Enter"));
@@ -145,8 +147,11 @@ test("composer separates prompt and action, including at the 280-point minimum",
   compact.find(n => n.id === "boss-assign").on_click(null, c.cx);
   assert.equal(c.submits, 1);
   assert.ok(c.render(640, "build/boss").includes("Send"));
+  assert.ok(lit.includes("boss-assign"));
+  lit.length = 0;
   c.view.bossBusy = true;
   const busy = c.render(640, "build/boss");
+  assert.ok(!lit.includes("boss-assign"), "busy Send has no click reflection");
   assert.ok(busy.includes("Sending…"));
   assert.ok(busy.some(n => n.icon === "spinner"));
   assert.ok(!("on_click" in busy.find(n => n.id === "boss-assign")));

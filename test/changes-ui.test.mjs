@@ -73,6 +73,7 @@ export const agents = () => [], terminals = () => [], hc = async () => ({ code: 
 export const spaces = () => H.spaces, panes = () => H.panes, focused = () => H.focused, layout = () => ({});
 export const theme = () => new Proxy({}, { get: (_t, k) => "#" + String(k).padEnd(6, "0").slice(0, 6) });
 export const settings = () => ({ zoom: 1, font_family: "Mono" });
+export const layoutOptions = () => ({ office_style: "glass" });
 export const props = () => H.props();
 export const shared = (k) => H.shared[k];
 export const setShared = (k, v) => { H.shared[k] = v; return null; };
@@ -1138,14 +1139,19 @@ await test("Agent worktrees skips the current checkout, but retains committed an
   };
   try {
     H.spaces = [{ id: "worktree-test", active: true, folder: root }];
-    H.currentProps = { folder: root, tab: "files" };
+    H.currentProps = { folder: root, tab: "files", aurora: true };
     const host = new OfficeFiles(); host.init({}, cx);
     host.tops.set(JSON.stringify([null, root]), { root, on: null, git: true });
     host.render(cx); await settle();
     let tree = host.render(cx);
     assert.ok(!texts(tree).includes("Your checkout"));
     assert.ok(!byId(tree, "of-agent-worktrees"));
-    assert.ok(texts(byId(tree, "of-README.md")).includes("M"), "the local tree still marks dirty files");
+    const readme = byId(tree, "of-README.md");
+    assert.ok(texts(readme).includes("M"), "the local tree still marks dirty files");
+    readme.handlers.mouse_move({ bounds: { width: 300 }, local_position: { x: 95 } }, cx);
+    assert.equal(host.panel.glint.id, "of-README.md");
+    readme.handlers.hover(false, cx);
+    assert.equal(host.panel.glint, null);
     assert.deepEqual(stampDirs, [], "no timestamp reads for the local checkout");
 
     run(root, "worktree", "add", "-q", "-b", "agent-worker", worker);

@@ -37,6 +37,7 @@
 // its numbered choices (or Enter / Esc) pressed with `hc keys` when you click.
 import { View, div, image, svg } from "gpui-kit";
 import { Input, InputState, Popover, Textarea, TextareaState, h_flex, v_flex } from "gpui-base";
+import { glassControls, panelGlass } from "./glass.js";
 import { agents, appHome, closeOverlay, commands, exec, focused, hc, home, knownAgents, layout, machines, nextCommand, openOverlay, panes, props, readTextFile, run, setAgentOrder, setShared, settings, shared, spaces, terminals, theme, window as appWindow } from "herdr";
 import { WORKTREE_PROBE, STAFF_CAP, acceptMessage, ago, backings, bossBrief, bossStage, bossTabOf, deskColumns, requestOf, labelOf, deskJobs, deskLabel, deskState, deskTip, filterPlan, findBosses, firstLine, fitAcross, isBossTab, isHire, isSwarmMember, localId, mixHex, officePlan, oneLine, parseProbe, planAge, planNotes, portraitPath, screenLines, seatStep, shortPath, spaceColor, speechLine, splitTree, staffOf, standIn, tabDesks, tally, teamFinished, teamLeads, treeWidth, underHc, uniqueFaces, withAlpha, worktreeOf } from "./lib.js";
 import { briefFiles } from "./hiring.js";
@@ -763,7 +764,7 @@ export default class Office extends View {
       return h_flex().id(`agent-${a.address}`).flex_none().h(30).px(6).gap(6).items_center().rounded(R.card)
         .cursor_pointer().hover((s) => s.bg(t.hover))
         .when(this.hot === space.id, (el) => el.bg(withAlpha(t.accent, "22")))
-        .on_hover((hov) => hoverSpace(space.id, hov))
+        .map(this.reflect(`agent-${a.address}`, { hover: hov => hoverSpace(space.id, hov) }))
         .tooltip(`${deskTip({ agent: a, pane, space, tab })}\nClick: go to its terminal · Right-click: menu · Middle-click: peek`)
         .on_click(() => reach(a, space, tab, pane, a.address))
         .on_mouse_down("right", (_e, cx) => {
@@ -830,7 +831,8 @@ export default class Office extends View {
         return div().id(`face-${a.address}`).size(30).flex_none().rounded(R.card).overflow_hidden().border(2).border_color(t[a.status] ?? t.dim)
           .cursor_pointer().tooltip(deskLabel({ agent: a }))
           .on_click(() => reach(a, null, null, null, a.address))
-          .when(Boolean(src), (el) => el.child(image(src).size(26)));
+          .when(Boolean(src), (el) => el.child(image(src).size(26)))
+          .map(this.reflect(`face-${a.address}`));
       }));
   }
 
@@ -918,7 +920,8 @@ export default class Office extends View {
 
   button(id, label, tip, t, action) {
     return div().id(id).h(20).px(7).flex().flex_none().items_center().rounded(R.control).text_size(10.5).text_color(t.muted)
-      .border(1).border_color(withAlpha(t.muted, "55")).bg(withAlpha(this.bk.shade, "99"))
+      .border(1).border_color(this.glass?.edge ?? withAlpha(t.muted, "55")).bg(this.glass?.raised ?? withAlpha(this.bk.shade, "99"))
+      .when(!!this.glass, el => this.glass.shine(el, id))
       .cursor_pointer().hover((s) => s.bg(t.hover).text_color(t.foreground))
       .role("button").accessibility_label(tip).tooltip(tip).on_click(action).child(label);
   }
@@ -1168,7 +1171,8 @@ export default class Office extends View {
         const count = key === "all" ? total : n[key];
         return h_flex().id(`filter-${key}`).h(24).px(5).gap(3).flex_none().items_center().text_size(11).rounded(R.control)
           .border(1).border_color(on ? t.accent : "#00000000").text_color(on ? t.foreground : t.muted)
-          .when(on, (el) => el.bg(withAlpha(t.accent, "26")))
+          .when(!!this.glass, el => this.glass.shine(el, `filter-${key}`, 12))
+          .when(on, (el) => el.bg(this.glass?.selected ?? withAlpha(t.accent, "26")))
           .cursor_pointer().hover((s) => s.bg(t.hover)).tooltip(`${label}: ${count}`)
           .on_click((_e, cx) => this.setFilter(key, cx))
           .when(width >= 400, el => el.child(officeIcon(({ all: "members", working: "play", blocked: "prompt", done: "check" })[key], on ? t.accent : t.muted, 12)))
@@ -1578,7 +1582,8 @@ export default class Office extends View {
   picker(id, t, value, tip, options, onPick, { title, color = GROUP_NEON, maxW = 170 }) {
     const open = this.picking === id;
     const trigger = h_flex().id(`pick-${id}`).h(26).px(7).gap(5).flex_none().max_w(maxW).items_center().rounded(R.card)
-      .bg(this.bk.button).border(1).border_color(open ? color : t.border)
+      .bg(this.glass?.raised ?? this.bk.button).border(1).border_color(open ? color : this.glass?.edge ?? t.border)
+      .when(!!this.glass, el => this.glass.shine(el, `pick-${id}`, 13))
       .text_size(11.5).font_semibold().text_color(t.foreground)
       .role("button").accessibility_label(tip).cursor_pointer().hover(s => s.bg(t.hover)).tooltip(tip)
       .child(h_flex().min_w(0).gap(5).items_center().children(value))
@@ -1616,6 +1621,7 @@ export default class Office extends View {
     const passed = notes.filter((n) => n.state === "ok" || n.state === "merged").length;
     const chip = (id, text, color, tip, action) => h_flex().id(id).h(20).px(6).flex_none().items_center().rounded(R.control)
       .bg(withAlpha(color, "22")).border(1).border_color(withAlpha(color, "66"))
+      .when(!!this.glass, el => this.glass.shine(el, id))
       .role("button").accessibility_label(tip).text_size(10).font_semibold().text_color(color).cursor_pointer().hover(s => s.bg(withAlpha(color, "38"))).tooltip(tip)
       .on_mouse_down("left", (_e, cx) => { cx.stop_propagation(); action(cx); cx.notify(); })
       .child(text);
@@ -1651,12 +1657,13 @@ export default class Office extends View {
         .bg(withAlpha(lit, "10")).border(1).border_color(withAlpha(lit, FAINT.has(n.state) ? "33" : "66"))
         .when(n.state === "merged" || n.state === "skipped", el => el.opacity(0.7))
         .tooltip(tip)
+        .when(!!this.glass && !!n.hire, el => this.glass.shine(el, `wb-${i}`, 8))
         .when(Boolean(n.hire), el => el.cursor_pointer().hover(s => s.bg(withAlpha(lit, "1c"))).on_click((_e, cx) => this.pick(n.hire.address, cx)))
         .child(div().min_w(0).truncate().text_size(11).font_semibold().text_color("#eef1ff").child(n.piece))
         .child(h_flex().h(20).gap(4).items_center().text_size(10).text_color(lit).children(foot));
     };
     const gold = neonColor(NOTE.working.neon);
-    return v_flex().id("whiteboard").flex_none().min_w(0).p(6).gap(5).rounded(R.room).bg(BOARD)
+    return v_flex().id("whiteboard").flex_none().min_w(0).p(6).gap(5).rounded(this.glass ? 12 : R.room).bg(this.glass?.card ?? BOARD)
       .border(1).border_color(withAlpha(GROUP_NEON, "4d"))
       .child(h_flex().min_h(16).gap(5).items_center().text_size(10.5).text_color(NIGHT_TEXT)
         .child(officeIcon("overview", GROUP_NEON, 14))
@@ -1700,7 +1707,7 @@ export default class Office extends View {
     const action = bossAddr ? "Send" : "Hire Boss";
     const tip = bossAddr ? "Send to the current boss" : `Hire ${pick?.name ?? "an agent"} as the boss with this request`;
     return v_flex().min_w(0).gap(6)
-      .child(v_flex().id("boss-request").min_h(48).rounded(R.card).bg(BOARD)
+      .child(v_flex().id("boss-request").min_h(48).rounded(this.glass ? 12 : R.card).bg(this.glass?.input ?? BOARD)
         .border(1).border_color(withAlpha(GROUP_NEON, empty ? "4d" : "99"))
         .child(div().min_h(46).px(10).py(7).cursor_text().on_click(() => this.bossInput.focus())
           .child(Textarea.new(this.bossInput).w_full().text_size(13)))
@@ -1712,6 +1719,7 @@ export default class Office extends View {
             .text_color(this.bossBusy ? t.accent : t.accent_foreground ?? BOARD)
             .bg(this.bossBusy ? withAlpha(t.accent, "26") : t.accent)
             .border(1).border_color(this.bossBusy ? withAlpha(t.accent, "66") : t.accent)
+            .when(!this.bossBusy && !!this.glass, el => this.glass.shine(el, "boss-assign", 14))
             .when(!this.bossBusy, (el) => el.cursor_pointer().hover((s) => s.bg(mixHex(t.accent, "#ffffff", 0.2)))
               .tooltip(`${tip} (Ctrl+Enter)`).on_click((_e, cx) => this.assign(cx)))
             .child(officeIcon(this.bossBusy ? "spinner" : bossAddr ? "send" : "plus", this.bossBusy ? t.accent : t.accent_foreground ?? BOARD, 13))
@@ -1778,7 +1786,8 @@ export default class Office extends View {
       this.bossInput.focus();
     };
     const foldTip = this.bandFolded ? "Show the boss" : "Fold the boss away";
-    const fold = div().id("boss-fold").size(24).flex().flex_none().items_center().justify_center().rounded(R.control).bg(withAlpha(this.bk.shade, "cc"))
+    const fold = div().id("boss-fold").size(24).flex().flex_none().items_center().justify_center().rounded(R.control).bg(this.glass?.raised ?? withAlpha(this.bk.shade, "cc"))
+      .when(!!this.glass, el => this.glass.shine(el, "boss-fold", 12))
       .text_size(11).text_color(t.dim).cursor_pointer().hover((s) => s.text_color(t.foreground))
       .role("button").accessibility_label(foldTip).tooltip(foldTip)
       .on_click((_e, cx) => { this.foldBand(!this.bandFolded); cx.notify(); })
@@ -1791,13 +1800,14 @@ export default class Office extends View {
     const stopButton = stoppable.length ? h_flex().id("boss-stop").h(26).px(7).flex_none().items_center().gap(4).rounded(R.card)
       .text_size(11).font_semibold().text_color("#ffd9d2").bg("#381e2c")
       .border(1).border_color(withAlpha(STOP_NEON, "66"))
+      .when(!!this.glass, el => this.glass.shine(el, "boss-stop", 13))
       .cursor_pointer().hover((s) => s.bg("#3a1630"))
       .role("button").accessibility_label(stopTip).tooltip(stopTip)
       .on_click((_e, cx) => this.stop(stoppable, cx))
       .child(officeIcon(this.stopping ? "spinner" : "stop", "#ffd9d2", 12))
       .child(this.stopping ? "Stopping…" : "Stop") : null;
     if (this.bandFolded) {
-      return h_flex().id("boss-band").h(BAND_FOLDED_H).flex_none().px(10).gap(8).items_center().bg(this.bk.panel).border_b(1).border_color(this.bk.edge)
+      return h_flex().id("boss-band").h(BAND_FOLDED_H).flex_none().px(10).gap(8).items_center().bg(this.glass?.bar ?? this.bk.panel).border_b(1).border_color(this.glass?.rule ?? this.bk.edge)
         .child(div().id("boss").size(24).flex_none().border(1).border_color(t[state] ?? t.dim).bg(t.raised)
           .cursor_pointer().role("button").accessibility_label(tip).tooltip(tip).on_click(onBoss)
           .child(image(portraitPath("manager")).size(22)))
@@ -1857,9 +1867,9 @@ export default class Office extends View {
         .when(Boolean(bossAddr), el => el.child(div().truncate().text_size(10).text_color(stateColor).child(stateText))))
       .when(kudos, el => el.child(div().relative().size(0).children(this.fx.at(KUDOS_FX, { top: 8, scale: 0.4 }))));
     return v_flex().id("boss-band").flex_none().p(BOSS_INSET)
-      .bg(this.bk.panel).border_b(1).border_color(this.bk.edge)
-      .child(v_flex().id("boss-controls").w_full().min_w(0).p(10).gap(8).rounded(R.room)
-        .bg(t.canvas ?? BOARD).border(1).border_color(t.border)
+      .bg(this.glass?.bar ?? this.bk.panel).border_b(1).border_color(this.glass?.rule ?? this.bk.edge)
+      .child(v_flex().id("boss-controls").w_full().min_w(0).p(10).gap(8).rounded(this.glass ? 14 : R.room)
+        .bg(this.glass?.card ?? t.canvas ?? BOARD).border(1).border_color(this.glass?.edge ?? t.border)
         .child(h_flex().id("boss-header").h(30).gap(6).items_center()
           .child(portrait)
           .when(!rooms, el => el.child(div().min_w(0).truncate().text_size(11).text_color(t.muted).child("Open a space first")))
@@ -1903,7 +1913,7 @@ export default class Office extends View {
         .child(this.small("ask-inspect", "", "Inspect · Preview terminal", t, () => run("terminal.peek", { terminal: a.address }), "peek"))
         .child(this.small("ask-details", "", "Terminal in a window", t, (_e, cx) => this.pick(a.address, cx), "terminal"))
         .child(this.small("ask-open", "", "Open terminal in its tab", t, () => run("agent.focus", { terminal: a.address }), "expand")))
-      .child(this.approval.body({ bg: this.bk.panel, border: t.border, fg: t.foreground, accent: t.blocked,
+      .child(this.approval.body({ glass: this.glass, bg: this.glass?.input ?? this.bk.panel, border: this.glass?.edge ?? t.border, fg: t.foreground, accent: t.blocked,
         hover: t.hover, muted: t.muted, ink: BOARD }, mono));
   }
 
@@ -1942,6 +1952,7 @@ export default class Office extends View {
     const ps = panes();
     const terms = terminals() ?? [];
     this.wide = Boolean(props()?.wide);
+    this.glass = this.wide && props()?.aurora === true ? panelGlass(this) : null;
     this.hot = shared("office.hover") ?? null;
     // Only the panel lays desks out the way a tab is split (Herdr's layout document).
     if (this.wide) this.watchShape(cx, sp, ps);
@@ -1983,6 +1994,7 @@ export default class Office extends View {
     const roles = uniqueFaces(seats, bosses);
     this.roles = roles; // the desk window's header wears the same face
     if (!this.wide) {
+      this.reflect = glassControls(this);
       this.shareTaskBoss(sp.find((s) => s.active)?.id, team, list, terms);
       this.shareFaces(roles);
       // agent.next / agent.prev walk the agents in the order they are drawn.

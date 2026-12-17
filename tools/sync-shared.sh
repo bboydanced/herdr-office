@@ -26,6 +26,7 @@ copy() {
 }
 
 copy card.js menu files usage
+copy glass.js chrome spaces tabs usage files swarm
 copy neon.js spaces tabs lobby swarm
 copy prompts.js swarm
 copy approval.js swarm
