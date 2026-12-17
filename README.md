@@ -533,15 +533,20 @@ writer of the project's `LESSONS.md` — the record of past mistakes that the
 boss and every hire read before starting work, through the rules in their
 first message and a line in every task.
 
-**The Files panel** (`office-files`, the top bar's `Files`) has four tabs:
-`Changes`, `Files`, `Search` and `History`. Files and Changes group related
-controls and content into cards. Routine buttons use icons with tooltips;
+**The Files panel** (`office-files`, the top bar's `Files`) has two tabs:
+`Changes` and `Files`. Use **Search** in Files to search file contents, or
+**History** beneath its tools to see the Git log for the repository that
+Files is pinned to or following. Both open inside Files, with a way back to
+the tree. Changes still follows the focused repository. Files and
+Changes group related controls and content into cards. Routine buttons use icons with tooltips;
 `Commit`, `Save` and confirmation actions keep their text.
 
 - **Changes** and **History** are a fork of
   [Git Changes](https://github.com/aBER0724/herdr-git-changes) (MIT, see
   `mods/office-files/changes/NOTICE`): the focused pane's repo, files grouped
-  Conflicts / Tracked / Untracked with a staging checkbox each, stashes, the
+  Conflicts / Tracked / Untracked with a staging checkbox each. The default
+  **Folder tree** shows how many changes are in each folder; **Flat list** is
+  still available. Changes also shows stashes, the
   branch with fetch / pull / push, the commit box (amend, signoff, commit &
   push, uncommit) and the commit graph. **Staged** next to Commit previews the
   exact index in the same diff tab, including partially staged files. **View
@@ -953,8 +958,9 @@ counted in tokens, without a cost.
 
 ### Search the whole project
 
-The Files panel has a fourth tab, **Search**: ripgrep over the whole repo (regex,
-whole-word, case and ignored-files toggles), matches grouped by file. Click a result to open its source line.
+Open **Search** in Files to run ripgrep over the whole repo (regex, whole-word,
+case and ignored-files toggles). This is separate from filtering file names in
+the Files tree. Matches are grouped by file; click one to open its source line.
 **Replace** first shows the find text, replacement and eligible files. The
 search preview can cap hit counts; confirming replaces all matches in the
 listed files, not just the previewed hits. Git status is checked again before

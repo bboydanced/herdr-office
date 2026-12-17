@@ -61,7 +61,7 @@ export function v_virtual_list(id, count, _h, key, render) {
   return e;
 }
 export const Scrollbar = { vertical: () => el("bar") };
-const state = () => ({ v: "", value() { return this.v; }, set_value(v) { this.v = v; }, on() {}, focus() {}, set_auto_grow() {}, set_selected_range() {} });
+const state = () => ({ v: "", value() { return this.v; }, set_value(v) { this.v = v; }, handlers: {}, on(ev, fn) { this.handlers[ev] = fn; }, focus() {}, set_auto_grow() {}, set_selected_range() {} });
 export const InputState = { new: state }, TextareaState = { new: state };
 // The editor keeps its handlers and selection, so a test can type and see where the cursor went.
 export const EditorState = { new: (o = {}) => ({ ...state(), v: o.value ?? "", readonly: o.readonly, handlers: {}, range: null,
@@ -263,7 +263,7 @@ await test("compact panel keeps every tab, staging action and commit menu named"
   for (const width of [280, 320, 370, 400, 780]) {
     view.render(cx).handlers.size_change({ width }, cx);
     const tree = view.render(cx);
-    for (const id of ["tab-changes", "tab-files", "tab-search", "tab-history", "view-diff", "stage-all", "list-tree",
+    for (const id of ["tab-changes", "tab-files", "view-diff", "stage-all", "list-tree",
       "list-flat", "layout-unified", "layout-split", "options", "write-main", "write-menu", "commit-main", "commit-menu"]) {
       const n = byId(tree, id);
       assert.ok(n?.props.tooltip?.[0] && n.props.accessibility_label?.[0], `${id} at ${width}`);
@@ -271,6 +271,8 @@ await test("compact panel keeps every tab, staging action and commit menu named"
       assert.ok(walk(n).some((item) => item.kind === "svg") || (id === "write-main" && texts(n).includes("✦ Write")), id);
     }
     assert.equal(byId(tree, "tab-changes").props.aria_selected[0], true);
+    assert.ok(!byId(tree, "tab-search") && !byId(tree, "tab-history"));
+    assert.ok(texts(tree).includes("CHANGES") && texts(tree).includes("FILES"));
     assert.ok(texts(byId(tree, "stage-all")).includes("Stage All"));
     assert.ok(byId(byId(tree, "group-tracked"), "row-src/app.ts"));
     assert.ok(byId(byId(tree, "commit-card"), "commit-editor"));
@@ -616,6 +618,12 @@ await test("History renders the graph and a commit opens in the diff tab", async
   await settle();
   const tree = panel.render(cx);
   assert.ok(texts(tree).includes("init"), "the commit row");
+  assert.ok(byId(tree, "commit-card") && !byId(tree, "files-back"), "standalone History keeps its footer");
+  const standalone = Object.create(panel);
+  let commits = 0;
+  standalone.commit = () => commits++;
+  standalone.render(cx).handlers.key_down({ keystroke: "ctrl-enter" }, cx);
+  assert.equal(commits, 1);
   const list = walk(tree).find((n) => n.kind === "list" && n.id.startsWith("gc-history"));
   H.runs = []; H.shared["office-files.view"] = {};
   list.handlers.item_click(list.keys[1], cx);
@@ -966,7 +974,7 @@ await test("the Files tab shows what the host draws, and asks it to read", async
   const all = texts(host.render(cx));
   assert.equal(shown, 1, "show() ran once on switching");
   assert.ok(all.includes("THE FILES TREE"), "the host's tree");
-  assert.ok(all.includes("FILES") && all.includes("HISTORY"), "the tabs stay");
+  assert.ok(all.includes("FILES") && all.includes("CHANGES") && !all.includes("HISTORY"), "two top-level tabs");
   assert.ok(!byId(host.render(cx), "commit-editor"), "no commit box on the Files tab");
   click(host.render(cx), "tab-changes");
 });
@@ -1069,6 +1077,117 @@ await test("a picture opens as itself in the diff tab, copied under the app's fo
 });
 
 const { default: OfficeFiles } = await import(pathToFileURL(join(base, "mod/main.js")).href);
+await test("Files nests project Search and pinned History; Changes and AI stay on the focused checkout", async () => {
+  const saved = { spaces: H.spaces, panes: H.panes, focused: H.focused, currentProps: H.currentProps };
+  const storage = { ...localStorage.m }, pin = join(base, "pinned");
+  mkdirSync(pin);
+  const gitPin = (...args) => execFileSync("git", args, { cwd: pin, env });
+  gitPin("init", "-q", "-b", "main");
+  gitPin("commit", "-q", "--allow-empty", "-m", "Only in pinned checkout");
+  writeFileSync(join(pin, "untracked.md"), "pinned change");
+  try {
+    H.spaces = [{ id: "pinned", active: true, folder: pin }];
+    H.panes = [{ pane: "p1", cwd: repo }];
+    H.focused = { pane: "p1", cwd: repo };
+    H.currentProps = {};
+    localStorage.setItem("tab", "history"); // saved by the old four-tab layout
+    const host = new OfficeFiles(); host.init({}, cx);
+    const gitPanel = host.panel;
+    const widths = [280, 320, 370, 400];
+    const draw = (width) => {
+      host.render(cx).handlers.size_change({ width }, cx);
+      const tree = host.render(cx);
+      assert.ok(!byId(tree, "tab-history") && !byId(tree, "tab-search"));
+      assert.equal(byId(tree, "tab-files").props.aria_selected[0], true);
+      assert.ok(!byId(tree, "commit-card") && !byId(tree, "write-main"));
+      return tree;
+    };
+    await settle();
+    let commits = 0;
+    gitPanel.commit = () => commits++;
+    assert.equal(gitPanel.root, pin);
+    const graph = walk(draw(280)).find((n) => n.kind === "list" && n.id.startsWith("gc-history"));
+    for (const width of widths) {
+      const tree = draw(width);
+      assert.ok(texts(tree).includes("Only in pinned checkout"));
+      assert.equal(byId(tree, "history-repo").props.tooltip[0], pin);
+      assert.equal(byId(tree, "tab-changes").props.tooltip[0], "Changes");
+      assert.equal(byId(tree, "files-back").props.accessibility_label[0], "Back to Files");
+      tree.handlers.key_down({ keystroke: "cmd-enter" }, cx);
+      tree.handlers.key_down({ keystroke: "ctrl-enter" }, cx);
+      gitPanel.editor.handlers.submit({ secondary: true }, cx);
+    }
+    assert.equal(commits, 0);
+    click(draw(280), "tab-changes"); await settle();
+    assert.equal(gitPanel.root, repo);
+    const changes = host.render(cx);
+    assert.ok(byId(changes, "commit-card") && byId(changes, "write-main"));
+    changes.handlers.key_down({ keystroke: "ctrl-enter" }, cx);
+    assert.equal(commits, 1);
+    gitPanel.setMessage("focused draft");
+    const target = gitPanel.draftTarget, head = gitPanel.branch.oid, beforeMenus = H.overlays.length;
+    gitPanel.draftTarget = "another branch";
+    click(changes, "commit-menu");
+    gitPanel.draftTarget = target;
+    gitPanel.branch.oid = "new head";
+    click(changes, "write-menu");
+    gitPanel.branch.oid = head;
+    assert.equal(H.overlays.length, beforeMenus);
+    click(changes, "commit-menu");
+    assert.equal(H.overlays.length, beforeMenus + 1);
+    gitPanel.armed = "discard-old";
+    const counts = [H.overlays.length, H.runs.length];
+    graph.handlers.item_click(graph.keys[0], cx);
+    graph.handlers.item_secondary_click(graph.keys[0], {}, cx);
+    assert.deepEqual([H.overlays.length, H.runs.length], counts, "stale graph can't target the other checkout");
+    host.tops.set(JSON.stringify([null, pin]), { root: pin, on: null, git: true });
+    click(changes, "tab-files");
+    assert.deepEqual(gitPanel.menuActions, {});
+    assert.equal(gitPanel.armed, null);
+    host.render(cx); await settle();
+    for (const width of widths) {
+      const tree = draw(width);
+      assert.equal(byId(tree, "history-repo").props.tooltip[0], pin);
+      for (const id of ["of-search", "of-history"]) {
+        const button = byId(byId(tree, "of-tools"), id);
+        assert.ok(button.handlers.click && button.props.tooltip[0] && button.props.accessibility_label[0]);
+        assert.ok(texts(button).includes(id === "of-search" ? "Search" : "History"));
+      }
+    }
+    host.filter.set_value("finder"); host.query = "finder"; host.all = ["finder.md"];
+    click(draw(280), "of-search");
+    for (const width of widths) {
+      const tree = draw(width);
+      assert.ok(byId(tree, "search-go") && byId(tree, "search-replace") && byId(tree, "files-back"));
+    }
+    assert.equal(host.shown(), false);
+    assert.equal(host.ctx.root, pin);
+    click(draw(320), "files-back");
+    assert.equal(host.shown(), true);
+    assert.equal(host.filter.value(), "finder");
+    assert.ok(byId(draw(320), "fd-finder.md"));
+    click(draw(320), "of-history"); await settle();
+    assert.equal(gitPanel.root, pin);
+    assert.equal(host.shown(), false);
+    assert.ok(texts(draw(320)).includes("Only in pinned checkout"));
+    assert.deepEqual([H.overlays.length, H.runs.length], counts);
+    click(draw(280), "files-back"); await settle();
+    assert.equal(gitPanel.root, repo);
+    assert.equal(gitPanel.message, "focused draft");
+    click(draw(320), "of-pin"); // now follow the focused pane
+    click(draw(320), "of-history"); await settle();
+    assert.equal(gitPanel.root, repo);
+    assert.equal(byId(draw(320), "history-repo").props.tooltip[0], repo);
+    assert.ok(!texts(draw(320)).includes("Only in pinned checkout"));
+    H.panes[0].cwd = base; // no repository
+    host.render(cx); await settle();
+    assert.ok(texts(draw(280)).includes("Not a git repository"));
+    click(draw(280), "files-back");
+    assert.equal(host.shown(), true);
+    await settle();
+  } finally { Object.assign(H, saved); localStorage.m = storage; }
+});
+
 let fileTabProps;
 await test("Files opens the window on click, or a reusable Herdr tab from the menu", async () => {
   const terminal = { id: "tb1", name: "Terminal", active: true };
@@ -1157,6 +1276,11 @@ await test("Search keeps the planned replacement visible and does not open old h
     assert.ok(texts(plan).includes("Replace in 1 file"));
     assert.match(texts(plan).join(" "), /all matches in the listed clean files.*Preview counts may be capped/);
     assert.ok(byId(plan, "search-cancel").props.accessibility_label);
+    click(plan, "files-back");
+    click(plan, "search-confirm"); // the old confirmation is hidden
+    assert.ok(host.sConfirm && !host.sBusy);
+    click(host.render(cx), "of-search");
+    assert.ok(byId(host.render(cx), "search-confirm"));
     H.spaces = [{ id: "second", active: true, folder: base }];
     const changed = host.render(cx);
     assert.ok(!byId(changed, "search-confirm"), "old plan hidden");

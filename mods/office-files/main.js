@@ -1,4 +1,4 @@
-// Office files: the office's one panel for a repository, with four tabs.
+// Office files: Changes and Files, with Search and History inside Files.
 // Changes and History are a fork of Git Changes (changes/, MIT, see
 // changes/NOTICE): stage, commit (an agent can write the message), stash, push
 // and pull; a pick opens its diff in a tab of the main area. Files is below.
@@ -78,13 +78,13 @@ export default class OfficeFiles extends View {
     this.reset();
     this.more = new Set(); // change groups shown whole
     this.query = "";
-    this.filter = InputState.new({ placeholder: "Find a file…" });
+    this.filter = InputState.new({ placeholder: "Find by name…" });
     this.filter.on("change", (_e, cx) => {
       this.query = this.filter.value();
       if (this.query.trim() && (!this.all || Date.now() - this.allAt > ALL_EVERY)) this.loadAll(cx);
       cx.notify();
     });
-    // The Search tab: a ripgrep query over the whole repo, and a replace that only
+    // Search in Files: a ripgrep query over the whole repo, and a replace that only
     // touches files git calls clean (see replacePlan in lib.js).
     this.sQuery = "";
     this.sInput = InputState.new({ placeholder: "Search the whole project…" });
@@ -114,6 +114,7 @@ export default class OfficeFiles extends View {
       show: (cx) => this.refresh(cx),
       open: (dir, path, on) => this.open(dir, path, on),
       openInTab: openFileTab,
+      historyLocation: () => { const { folder, on } = place(this.follow); return { cwd: folder, on }; },
       search: { render: (cx) => this.renderSearch(cx), show: (cx) => this.resolve(cx) },
     });
   }
@@ -667,7 +668,7 @@ export default class OfficeFiles extends View {
         .child(h_flex().id("search-confirm").h(26).px(8).items_center().rounded(6).text_size(11.5).font_bold()
           .role("button").accessibility_label(confirm).disabled(!plan.files.length).text_color(plan.files.length ? "#fff0e6" : c.dim)
           .when(plan.files.length > 0, (el) => el.cursor_pointer().bg(c.red)
-            .on_click((_e, cx) => { if (this.sConfirm === plan && !this.resolving) this.doReplace(cx); }))
+            .on_click((_e, cx) => { if (this.panel.tab === "search" && this.sConfirm === plan && !this.resolving) this.doReplace(cx); }))
           .child(confirm))
         .child(h_flex().id("search-cancel").h(26).px(8).items_center().rounded(6).cursor_pointer().text_size(11.5).text_color(c.muted)
           .role("button").accessibility_label("Cancel replacement").hover((s) => s.bg(c.hover))
@@ -728,15 +729,26 @@ export default class OfficeFiles extends View {
         .child(h_flex().h(24).gap(5).items_center()
           .child(glyph("folder", LAMP, 14))
           .child(div().flex_1().min_w(0).truncate().text_size(12).font_semibold().tooltip(ctx?.root ?? "").child(name))
+          .child(h_flex().id("of-search").h(24).px(7).gap(4).flex_none().items_center().rounded(6).bg(c.tag)
+            .role("button").accessibility_label("Search project contents").tooltip("Search project contents").cursor_pointer()
+            .text_size(11.5).font_semibold().hover((s) => s.bg(c.hover))
+            .on_click((_e, cx) => this.panel.setTab("search", cx))
+            .child(glyph("search", LAMP)).child("Search"))
           .when(Boolean(ctx), (el) => el.child(tool("of-add", "New file or folder in the root", c)
             .on_click((_e, cx) => this.folderMenu("", cx)).child(glyph("changes/icons/plus", c.muted, 15))))
           .child(tool("of-pin", pinTip, c).when(pinned, (el) => el.bg(c.pick))
             .on_click((_e, cx) => this.setFollow(pinned ? "pane" : "space", cx))
             .child(glyph(pinned ? "pin" : "pin-off", pinned ? LAMP : c.muted))))
-        .child(field(this.filter, "search", c)
+        .child(field(this.filter, "file", c)
           .when(Boolean(this.query), (el) => el.child(tool("of-clear", "Clear file filter", c)
             .on_click((_e, cx) => { this.query = ""; this.filter.set_value(""); this.filter.focus(); cx.notify(); })
-            .child(glyph("x", c.muted))))))
+            .child(glyph("x", c.muted)))))
+        .child(h_flex().id("of-history").h(24).px(6).gap(6).flex_none().items_center().rounded(6)
+          .role("button").accessibility_label("Git history for this folder").tooltip("Git history for this folder")
+          .cursor_pointer().text_size(11.5).text_color(c.muted).hover((s) => s.bg(c.hover).text_color(c.text))
+          .on_click((_e, cx) => this.panel.setTab("history", cx))
+          .child(glyph("changes/icons/history", c.muted)).child("History")
+          .child(this.panel.historyRepo(c, ctx)).child(glyph("chevron-right", c.dim, 12))))
       .child(v_flex().id("of-body").flex_1().min_h(0).gap(6).overflow_y_scrollbar()
         .children(body)
         .when(Boolean(this.error), (el) => el.child(div().p(10).text_size(11.5).text_color(c.red).child(this.error)))

@@ -1,4 +1,4 @@
-// The panel, laid out like Zed's git panel: Changes and History tabs; a
+// Git panel: Changes and History (under Files when hosted); a
 // toolbar with View Diff, the tree/flat and one/two-column switches, and
 // Stage All; the files grouped Conflicts, Tracked, Untracked, as a folder tree
 // or a flat list, each with a staging checkbox, then the stashes; and at the
@@ -43,7 +43,6 @@ function location() {
   const on = f?.pane === null ? (f.terminal?.includes("/") ? f.terminal.split("/")[0] : null) : space?.machine ?? null;
   return { cwd: pane?.cwd || f?.cwd || space?.folder, on };
 }
-const key = () => JSON.stringify(location());
 const itemKey = (it) => (it ? `${it.area}:${it.hash ?? it.ref ?? it.path ?? ""}` : "");
 const ROW = 26;
 const DRAFT_LIMIT = 24;
@@ -65,14 +64,14 @@ const firstLine = (s) => String(s ?? "").split("\n").find((l) => l.trim()) ?? ""
 
 export class Panel {
   // `files`: the host's Files tab, with render, show, open and openInTab callbacks,
-  // and an optional `search` (render and show) for the Search tab.
+  // and an optional `search` (render and show) for Search within Files.
   init(cx, files = null) {
     this.files = files;
     this.writers = new Map(); // machine ("" here) -> [{ key, name, argv }], or "loading"
     this.writing = null;
     this.uid = `gc-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`;
     this.entries = []; this.stashes = []; this.remotes = []; this.last = null;
-    this.history = new History(); this.panelWidth = 400;
+    this.panelWidth = 400;
     this.branch = null;
     this.listMode = localStorage.getItem("list") === "flat" ? "flat" : "tree";
     this.folded = new Set(JSON.parse(localStorage.getItem("folded") ?? "[]"));
@@ -94,7 +93,7 @@ export class Panel {
       if (value !== this.message) { this.message = value; this.messageRevision = ++this.editSerial; }
       if (had !== Boolean(this.message.trim())) cx.notify();
     });
-    this.editor.on("submit", (e, cx) => { if (e.secondary) this.commit(cx, false); });
+    this.editor.on("submit", (e, cx) => { if (e.secondary && this.showsCommit()) this.commit(cx, false); });
     this.editor.on("focus", (_e, cx) => { this.typing = true; cx.notify(); });
     this.editor.on("blur", (_e, cx) => { this.typing = false; cx.notify(); });
     this.refresh(cx);
@@ -102,6 +101,13 @@ export class Panel {
   }
 
   // --- reading ----------------------------------------------------------------
+
+  // History follows the Files pin. Keep Changes (including AI and commit
+  // actions) and standalone History on the focused terminal as before.
+  location() {
+    return this.tab === "history" && this.files?.historyLocation ? this.files.historyLocation() : location();
+  }
+  contextKey(place = this.location()) { return JSON.stringify(place); }
 
   watch(root, cx) {
     if (this.on || this.watched === root) return;
@@ -118,12 +124,14 @@ export class Panel {
 
   reset() {
     this.menuActions = {}; this.armed = null;
-    this.root = null; this.branch = null; this.entries = []; this.stashes = []; this.last = null; this.history.clear();
+    this.root = null; this.branch = null; this.entries = []; this.stashes = []; this.last = null;
+    // A late log read must not populate the graph of the next repository.
+    this.history = new History();
     this.limited = false; this.fullStatus = null;
   }
 
   refresh(cx) {
-    const { cwd, on } = location(), context = key();
+    const place = this.location(), { cwd, on } = place, context = this.contextKey(place);
     if (context !== this.context) {
       this.context = context; this.contextVersion = (this.contextVersion ?? 0) + 1;
       this.switchDraft(null);
@@ -134,10 +142,12 @@ export class Panel {
     if (this.loading || this.busy) { this.again = true; return; }
     if (!cwd) return;
     this.loading = true; this.again = false;
+    const version = this.contextVersion;
+    const current = () => this.contextVersion === version && this.contextKey() === context;
     cx.spawn(async (cx) => {
       try {
         const top = await exec("git", ["rev-parse", "--show-toplevel"], { cwd, on });
-        if (key() !== context) return;
+        if (!current()) return;
         if (top.code !== 0) { this.switchDraft(null); this.reset(); this.error = "Not a git repository"; return; }
         const root = top.stdout.trim(), git = (args) => exec("git", [...G.READ, ...args], { cwd: root, on });
         const status = await git(G.STATUS);
@@ -147,10 +157,10 @@ export class Panel {
           hasHead ? git(["diff", "HEAD", ...G.NUMSTAT]).then((r) => [r]) : Promise.all([git(["diff", "--cached", ...G.NUMSTAT]), git(["diff", ...G.NUMSTAT])]),
           git(G.STASHES), git(["remote"]),
           hasHead ? git(G.historyArgs({ all: false, limit: 1 })) : null]);
-        if (key() !== context) return;
+        if (!current()) return;
         // The graph is read only while it shows; switching to it reads it.
         if (this.tab === "history") await this.history.read(git, { changes: s.entries.length, head: s.branch.oid, upstream: s.branch.upstream });
-        if (key() !== context) return;
+        if (!current()) return;
         const numstat = G.parseNumstat(...stats.filter((r) => r.code === 0).map((r) => r.stdout));
         this.entries = s.entries.slice(0, G.LIMIT).map((e) => ({ ...e, area: "file", add: 0, del: 0, ...(numstat[e.path] ?? {}) }));
         this.limited = s.entries.length > G.LIMIT;
@@ -172,7 +182,7 @@ export class Panel {
         this.error = null;
         this.watch(root, cx);
         this.writersHere(cx);
-      } catch (e) { if (key() === context) this.error = String(e?.message ?? e); }
+      } catch (e) { if (current()) this.error = String(e?.message ?? e); }
       finally {
         this.loading = false; cx.notify();
         if (this.again) this.refresh(cx);
@@ -197,6 +207,7 @@ export class Panel {
 
   setTab(tab, cx) {
     if (this.tab === tab) return;
+    this.menuActions = {}; this.armed = null;
     this.tab = tab; localStorage.setItem("tab", tab);
     if (tab === "files") this.files?.show(cx);
     if (tab === "search") this.files?.search?.show(cx);
@@ -208,7 +219,7 @@ export class Panel {
   // Runs git commands in order, stopping at the first failure. `what` names the
   // work for the busy label and errors; remote work always toasts.
   act(cx, what, cmds, { done, remote, after, completed, beforeStep } = {}) {
-    if (!this.root || this.busy || this.context !== key()) return;
+    if (!this.root || this.busy || this.context !== this.contextKey()) return;
     const root = this.root, on = this.on, context = this.context, version = this.contextVersion;
     this.busy = what; this.note = null; this.armed = null;
     cx.spawn(async (cx) => {
@@ -218,12 +229,12 @@ export class Panel {
           const r = await exec("git", args, { cwd: root, on });
           if (r.code !== 0) throw new Error(G.gitError(r));
         }
-        if (this.contextVersion === version && key() === context) after?.();
+        if (this.contextVersion === version && this.contextKey() === context) after?.();
         completed?.();
         if (done) notify({ title: done, level: "success", timeout: 3000 });
       } catch (e) {
         const message = String(e?.message ?? e);
-        if (this.contextVersion === version && key() === context) this.note = `${what} failed: ${message}`;
+        if (this.contextVersion === version && this.contextKey() === context) this.note = `${what} failed: ${message}`;
         if (remote) notify({ title: `${what} failed`, body: message, level: "error" });
       } finally {
         this.busy = null;
@@ -269,7 +280,7 @@ export class Panel {
     cx.spawn(async (cx) => {
       try {
         const r = await exec("sh", ["-c", MESSAGE, "office-files", MESSAGE_PROMPT, mode === "staged" ? "--cached" : "HEAD", ...w.argv], { cwd: root, on, timeout: 180000 });
-        if (this.contextVersion !== version || key() !== context || this.draftTarget !== draft.target) return;
+        if (this.contextVersion !== version || this.contextKey() !== context || this.draftTarget !== draft.target) return;
         const text = cleanMessage(r.stdout);
         if (r.code !== 0 || !text) throw new Error(firstLine(r.stderr) || firstLine(r.stdout) || `${w.name} wrote nothing`);
         if (!this.sameDraft(draft, this.captureDraft())) {
@@ -278,7 +289,7 @@ export class Panel {
         }
         this.setMessage(text);
       } catch (e) {
-        if (this.contextVersion === version && key() === context) this.note = `${w.name} couldn't write it: ${String(e?.message ?? e)}`;
+        if (this.contextVersion === version && this.contextKey() === context) this.note = `${w.name} couldn't write it: ${String(e?.message ?? e)}`;
       } finally { this.writing = null; cx.notify(); }
     });
     cx.notify();
@@ -419,7 +430,7 @@ export class Panel {
   }
 
   uncommit(cx, c, branch, version) {
-    const current = () => this.contextVersion === version && this.context === key()
+    const current = () => this.contextVersion === version && this.context === this.contextKey()
       && this.branch?.head === branch && this.branch?.oid === c.hash && this.last?.hash === c.hash;
     const moved = "HEAD changed. Review the latest commit and try again.";
     if (!c || !current()) return this.fail(cx, moved);
@@ -446,7 +457,7 @@ export class Panel {
       const draft = this.captureDraft();
       cx.spawn(async (cx) => {
         const r = await exec("git", [...G.READ, "log", "-1", "--format=%B"], { cwd: root, on });
-        if (this.contextVersion === version && key() === context && r.code === 0 && this.amend && this.sameDraft(draft, this.captureDraft())) this.setMessage(r.stdout.trim());
+        if (this.contextVersion === version && this.contextKey() === context && r.code === 0 && this.amend && this.sameDraft(draft, this.captureDraft())) this.setMessage(r.stdout.trim());
         cx.notify();
       });
     }
@@ -479,10 +490,10 @@ export class Panel {
   // --- menus ------------------------------------------------------------------
 
   menu(items, cx, width = 250, title = "GIT") {
-    if (!this.root || this.context !== key()) return;
+    if (!this.root || this.context !== this.contextKey()) return;
     const root = this.root, on = this.on, context = this.context, branch = this.branch, version = this.contextVersion;
     this.popup(items, cx, width, title, () => {
-      if (this.root !== root || this.on !== on || this.contextVersion !== version || this.context !== context || key() !== context) return false;
+      if (this.root !== root || this.on !== on || this.contextVersion !== version || this.context !== context || this.contextKey() !== context) return false;
       if (!sameBranch(this.branch, branch) || this.branch.oid !== branch.oid) {
         this.fail(cx, "HEAD changed. Reopen the Git menu and try again.");
         return false;
@@ -614,7 +625,7 @@ export class Panel {
     const root = this.root, on = this.on, branch = this.branch, current = branch?.head, context = this.context, version = this.contextVersion;
     cx.spawn(async (cx) => {
       const r = await exec("git", [...G.READ, ...G.BRANCHES], { cwd: root, on });
-      if (this.contextVersion !== version || key() !== context || this.root !== root || this.on !== on
+      if (this.contextVersion !== version || this.contextKey() !== context || this.root !== root || this.on !== on
         || !sameBranch(this.branch, branch) || this.branch.oid !== branch.oid) return;
       const names = r.code === 0 ? r.stdout.split("\n").filter(Boolean) : [];
       this.menu([
@@ -655,18 +666,21 @@ export class Panel {
 
   // A button with a dropdown half, like Zed's "Push ⌄" and "Commit ⌄".
   split(id, text, t, { primary, enabled, onClick, onMenu, tip, menuTip, iconName }) {
+    const version = this.contextVersion, target = this.draftTarget, head = this.branch?.oid;
+    const current = () => this.showsCommit() && this.contextVersion === version && this.context === this.contextKey()
+      && this.draftTarget === target && this.branch?.oid === head;
     const fg = !enabled ? t.dim : primary ? t.solid_foreground : t.foreground, bg = primary && enabled ? t.solid : t.raised;
     return h_flex().id(id).h(28).flex_none().items_center().rounded(6).border_1().border_color(primary && enabled ? t.solid : t.border).bg(bg).text_color(fg).text_size(12)
       .child(h_flex().id(`${id}-main`).h_full().px(7).gap(4).items_center().rounded_l(6)
         .role("button").accessibility_label(text ? `${text}: ${tip}` : tip).tooltip(tip).disabled(!enabled)
         .when(enabled, (e) => e.cursor_pointer().hover((s) => s.bg(primary ? t.solid : t.hover).opacity(0.88)))
-        .on_click((_e, cx) => { if (enabled) onClick(cx); })
+        .on_click((_e, cx) => { if (enabled && current()) onClick(cx); })
         .when(Boolean(iconName), (e) => e.child(svg(icon(iconName)).size(12).flex_none()))
         .when(Boolean(text), (e) => e.child(text)))
       .child(div().w(1).h(14).bg(primary && enabled ? alpha(t.solid_foreground, "44") : t.border))
       .child(h_flex().id(`${id}-menu`).h_full().px(6).items_center().rounded_r(6)
         .role("button").accessibility_label(menuTip).tooltip(menuTip).cursor_pointer().hover((s) => s.bg(primary && enabled ? t.solid : t.hover).opacity(0.88))
-        .on_click((_e, cx) => onMenu(cx))
+        .on_click((_e, cx) => { if (current()) onMenu(cx); })
         .child(svg(icon("chevron-down")).size(12).text_color(primary && enabled ? t.solid_foreground : t.muted)));
   }
 
@@ -771,12 +785,14 @@ export class Panel {
   pickCommit(c, _clicks, cx) { this.pick(c.uncommitted ? { area: "all" } : c, cx); }
 
   historyView(t) {
-    return this.history.view(t, {
+    const graph = this.history;
+    const current = () => this.tab === "history" && this.history === graph && this.context === this.contextKey();
+    return graph.view(t, {
       selected: ((s) => (s?.area === "all" ? G.UNCOMMITTED : s?.area === "commit" ? s.hash : null))(this.shown()),
       panelWidth: Math.max(0, this.panelWidth - 14), loading: this.loading,
-      onPick: (c, clicks, cx) => this.pickCommit(c, clicks, cx),
-      onMenu: (c, cx) => (c.uncommitted ? this.optionsMenu(cx) : this.commitMenu(c, cx)),
-      onMore: (cx) => { this.history.more(); this.refresh(cx); cx.notify(); },
+      onPick: (c, clicks, cx) => current() && this.pickCommit(c, clicks, cx),
+      onMenu: (c, cx) => current() && (c.uncommitted ? this.optionsMenu(cx) : this.commitMenu(c, cx)),
+      onMore: (cx) => { if (!current()) return; graph.more(); this.refresh(cx); cx.notify(); },
     });
   }
 
@@ -798,27 +814,47 @@ export class Panel {
     return { out };
   }
 
-  // Keep every destination and the change count reachable in a narrow sidebar.
+  // Preserve the standalone Git panel. Hosted History is a Files subview,
+  // so a hidden commit editor must not handle either submit shortcut.
+  showsCommit() { return this.tab === "changes" || (this.tab === "history" && !this.files); }
+
+  // Keep the original persisted IDs and refresh gates. Only navigation is nested.
   tabs(t) {
-    const compact = this.panelWidth < (this.files?.search ? 370 : 300);
+    const active = this.files && (this.tab === "search" || this.tab === "history") ? "files" : this.tab;
+    // Don't put the pinned repo's count on the focused repo's Changes tab.
+    const same = !this.files || this.tab !== "history" || this.contextKey(location()) === this.context;
     const tab = (id, title, path) => {
-      const on = this.tab === id, count = id === "changes" && this.entries.length ? `${this.entries.length}${this.limited ? "+" : ""}` : "";
+      const on = active === id, count = id === "changes" && same && this.entries.length ? `${this.entries.length}${this.limited ? "+" : ""}` : "";
       const tip = count ? `${title} (${count})` : title;
       return h_flex().id(`tab-${id}`).h(28).min_w(26).px(5).gap(4).rounded(6).items_center().justify_center()
-        .when(on || !compact, (e) => e.flex_auto()).when(compact && !on, (e) => e.flex_none().min_w(38))
+        .flex_auto()
         .role("tab").aria_selected(on).accessibility_label(tip).tooltip(tip).cursor_pointer()
         .text_size(10).font_bold().text_color(on ? t.accent : t.muted).when(on, (e) => e.bg(t.selected))
         .hover((s) => s.bg(on ? t.selected : t.hover).text_color(on ? t.accent : t.foreground))
         .on_click((_e, cx) => this.setTab(id, cx))
         .child(svg(path).size(14).flex_none())
-        .when(on || !compact, (e) => e.child(div().min_w(0).truncate().child(title.toUpperCase())))
+        .child(div().min_w(0).truncate().child(title.toUpperCase()))
         .when(Boolean(count), (e) => e.child(div().px(4).flex_none().rounded(4).bg(t.tag).child(count)));
     };
     return h_flex().h(38).flex_none().px(6).gap(3).items_center().bg(t.raised).role("tab_list").accessibility_label("Files panel")
       .child(tab("changes", "Changes", icon("diff")))
-      .when(Boolean(this.files), (e) => e.child(tab("files", "Files", icon("folder"))))
-      .when(Boolean(this.files?.search), (e) => e.child(tab("search", "Search", "mods/office-files/search.svg")))
-      .child(tab("history", "History", icon("history")));
+      .child(this.files ? tab("files", "Files", icon("folder")) : tab("history", "History", icon("history")));
+  }
+
+  // Files can be pinned to a different folder. Name the actual Git target.
+  historyRepo(t, repo = this) {
+    const path = repo?.root ?? "";
+    return div().id("history-repo").flex_1().min_w(0).truncate().text_right().text_size(11).text_color(t.muted)
+      .tooltip(repo?.on && path ? `${repo.on}:${path}` : path).child(path.split("/").pop() || path);
+  }
+
+  filesHeader(t) {
+    const history = this.tab === "history";
+    return h_flex().h(28).mt(4).px(6).flex_none().gap(6).items_center()
+      .child(this.iconButton("files-back", "folder", "Back to Files", (cx) => this.setTab("files", cx), t, { label: "Back to Files" }))
+      .child(svg(icon("chevron-right")).size(12).flex_none().text_color(t.dim))
+      .child(div().flex_none().text_size(12).font_semibold().child(history ? "History" : "Search"))
+      .when(history, (el) => el.child(this.historyRepo(t)));
   }
 
   toolbar(t) {
@@ -953,11 +989,11 @@ export class Panel {
       .child(this.hashChip(c, t))
       .child(div().flex_1().min_w(0).truncate().text_color(this.isShown(c) ? t.accent : t.muted).child(c.subject))
       .child(this.iconButton(id, undo.icon, `Uncommit ${c.short} (keep changes staged)`, (cx) => this.arm(id, cx, () => undo.run(cx)), t, { confirm: "Uncommit?", disabled: Boolean(this.busy) }))
-      .child(this.iconButton("history", "history", "History", (cx) => this.setTab("history", cx), t));
+      .child(this.iconButton("history", "history", this.files ? "History in Files (follows the Files pin)" : "History", (cx) => this.setTab("history", cx), t));
   }
 
   render(cx) {
-    if (key() !== this.context) this.refresh(cx);
+    if (this.contextKey() !== this.context) this.refresh(cx);
     const changed = shared("git-graph.changed");
     if (changed !== this.seenChange) { this.seenChange = changed; if (!this.busy) this.refresh(cx); }
     this.takePick(cx);
@@ -974,29 +1010,31 @@ export class Panel {
     if (this.tab === "files" && this.files)
       return panel("ofc-files").child(this.tabs(t)).child(v_flex().flex_1().min_h(0).child(this.files.render(cx)));
     if (this.tab === "search" && this.files?.search)
-      return panel("ofc-search").child(this.tabs(t)).child(v_flex().flex_1().min_h(0).child(this.files.search.render(cx)));
+      return panel("ofc-search").child(this.tabs(t)).child(this.filesHeader(t)).child(v_flex().flex_1().min_h(0).child(this.files.search.render(cx)));
     const history = this.tab === "history" && Boolean(this.root);
+    const loading = this.tab === "history" ? "Loading history…" : "Loading changes…";
     const list = !history && this.root ? this.changesList(t).out : [];
     const graph = history && (this.history.commits.length
       ? this.historyView(t)
       : div().flex_1().p(12).text_color(t.dim).child(this.hasHead ? "Loading history…" : "No commits yet"));
     return panel("ofc").track_focus(this.handle)
       .on_key_down((e, cx) => {
-        if (e.keystroke === "cmd-enter" || e.keystroke === "ctrl-enter") { this.commit(cx, false); cx.stop_propagation(); }
+        if (this.showsCommit() && (e.keystroke === "cmd-enter" || e.keystroke === "ctrl-enter")) { this.commit(cx, false); cx.stop_propagation(); }
         // ⌘C on the panel (not while typing) copies the selected commit's hash.
         else if ((e.keystroke === "cmd-c" || e.keystroke === "ctrl-shift-c") && !this.typing && this.shown()?.area === "commit") { this.copyHash(this.shown(), cx); cx.stop_propagation(); }
         else if (e.key === "escape" && this.typing) { this.typing = false; this.handle.focus(); cx.stop_propagation(); cx.notify(); }
       })
       .child(this.tabs(t))
+      .when(this.tab === "history" && Boolean(this.files), (e) => e.child(this.filesHeader(t)))
       .when(Boolean(this.root), (e) => e.child(this.toolbar(t)))
       .when(history, (e) => e.child(card(v_flex().flex_1().min_h(0).m(6), t).child(graph)))
       .when(!history, (e) => e.child(v_flex().id("ofc-list").flex_1().min_h(0).overflow_y_scrollbar().p(6).gap(6)
         .children(list)
-        .when(!this.root, (el) => el.child(div().p(8).text_color(t.dim).child(this.error || (this.loading ? "Loading changes…" : "No folder"))))))
+        .when(!this.root, (el) => el.child(div().p(8).text_color(t.dim).child(this.error || (this.loading ? loading : "No folder"))))))
       .when(this.limited, (e) => e.child(div().px(12).py(4).text_size(11).text_color(t.dim).child(`Showing the first ${G.LIMIT.toLocaleString()} files`)))
       .when(Boolean(this.note), (e) => e.child(div().id("note").role("button").accessibility_label(`Dismiss: ${this.note}`).px(10).py(6).flex_none().border_t(1).border_color(t.border).text_size(11).text_color(t.ansi1).cursor_pointer().tooltip("Click to dismiss")
         .on_click((_e, cx) => { this.note = null; cx.notify(); }).child(this.note)))
-      .when(Boolean(this.root && this.branch), (e) => e.child(card(v_flex().id("commit-card").mx(6).mb(6).flex_none(), t).bg(t.chrome)
+      .when(this.showsCommit() && Boolean(this.root && this.branch), (e) => e.child(card(v_flex().id("commit-card").mx(6).mb(6).flex_none(), t).bg(t.chrome)
         .child(this.branchRow(t))
         .child(this.footer(t))
         .when(Boolean(this.last), (e) => e.child(this.lastCommit(t)))));
