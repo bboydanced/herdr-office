@@ -49,6 +49,12 @@ const ROW = 26;
 const DRAFT_LIMIT = 24;
 const draftKey = (on, root, branch) => JSON.stringify([on ?? null, root, branch.detached ? null : branch.head,
   branch.detached ? branch.oid : null]);
+const sameBranch = (a, b) => Boolean(a && b && a.head === b.head && a.detached === b.detached);
+async function readTrackedStatus(root, on) {
+  const r = await exec("git", [...G.READ, ...G.STATUS, "--untracked-files=no"], { cwd: root, on });
+  if (r.code !== 0) throw new Error(G.gitError(r));
+  return G.parseStatus(r.stdout);
+}
 const card = (el, t) => el.rounded(8).bg(t.background).border_1().border_color(t.border).overflow_hidden();
 const stageState = (list) => list.every((e) => e.staged === "all") ? "all" : list.some((e) => e.staged !== "none") ? "some" : "none";
 const plain = (it) => JSON.parse(JSON.stringify(it));
@@ -155,6 +161,10 @@ export class Panel {
           allStaged: s.entries.every((e) => e.staged === "all"),
         } : null;
         this.switchDraft(draftKey(on, root, s.branch));
+        if (this.amend && this.branch?.oid !== s.branch.oid) {
+          this.amend = false;
+          this.note = "HEAD changed. Amend was turned off; your draft was kept.";
+        }
         this.root = root; this.on = on; this.branch = s.branch; this.hasHead = hasHead;
         this.stashes = stash.code === 0 ? G.parseStashes(stash.stdout).map((x) => ({ ...x, area: "stash" })) : [];
         this.remotes = remote.code === 0 ? remote.stdout.split("\n").filter(Boolean) : [];
@@ -333,7 +343,8 @@ export class Panel {
   commit(cx, push) {
     if (this.busy || this.loading) return;
     const message = this.message.trim() || (this.amend ? "" : this.suggestion());
-    const c = G.commitArgs({ message, amend: this.amend, signoff: this.signoff, mode: this.mode() });
+    const mode = this.mode(), branch = this.branch;
+    const c = G.commitArgs({ message, amend: this.amend, signoff: this.signoff, mode });
     if (c.error) return this.fail(cx, c.error);
     let cmds = c.cmds;
     if (push) {
@@ -344,7 +355,18 @@ export class Panel {
     }
     const label = this.amend ? "Amend" : "Commit", draft = this.captureDraft();
     this.act(cx, push ? `${label} & push` : label, cmds, {
-      remote: push, done: push ? `Committed and pushed ${this.branch.head}` : null,
+      remote: push, done: push ? `Committed and pushed ${branch.head}` : null,
+      beforeStep: async ({ step, root, on }) => {
+        // Refresh isn't synchronous with terminal activity. Refuse stale
+        // branch or staging scope without changing the draft or Git commands.
+        const live = await readTrackedStatus(root, on), b = live.branch;
+        const moved = !sameBranch(b, branch) || (push && b.upstream !== branch.upstream);
+        if (step > 0) {
+          if (moved) throw new Error("Commit created, but the branch or upstream changed. Nothing was pushed.");
+        } else if (moved || b.oid !== branch.oid || G.commitMode(live.entries) !== mode) {
+          throw new Error("The branch, HEAD or staged changes changed. Review Changes and try again; your draft was kept.");
+        }
+      },
       completed: () => this.finishCommitDraft(draft),
     });
   }
@@ -363,12 +385,13 @@ export class Panel {
   }
 
   stash(cx, staged) {
-    if (staged ? !this.entries.some((e) => e.staged !== "none") : !this.entries.length) return this.fail(cx, staged ? "Nothing staged to stash" : "Nothing to stash");
-    this.act(cx, "Stash", G.stashPushArgs(this.message, { staged }), { after: () => this.clearMessage() });
+    if (staged ? !this.stagedCount() : !this.entries.length) return this.fail(cx, staged ? "Nothing staged to stash" : "Nothing to stash");
+    const draft = this.captureDraft();
+    this.act(cx, "Stash", G.stashPushArgs(draft.text, { staged }), { completed: () => this.finishCommitDraft(draft) });
   }
 
   actOnStash(cx, op, stash) {
-    const ref = G.stashReflogRef(stash?.ref), hash = stash?.hash;
+    const ref = G.stashReflogRef(stash?.ref), hash = stash?.hash, branch = this.branch;
     if (!ref || !hash) return this.fail(cx, "Refresh Changes and pick the stash again.");
     const apply = G.stashArgs("apply", hash), drop = G.stashArgs("drop", ref);
     const cmds = op === "pop" ? [...apply, ...drop] : op === "apply" ? apply : drop;
@@ -376,6 +399,10 @@ export class Panel {
       // A reflog index can move while the menu is open or during the apply
       // phase of Pop. Apply by object ID; recheck right before dropping.
       beforeStep: async ({ step, root, on }) => {
+        if (step === 0 && op !== "drop") {
+          const live = (await readTrackedStatus(root, on)).branch;
+          if (!sameBranch(live, branch) || live.oid !== branch.oid) throw new Error("HEAD changed. Review the branch and pick the stash again.");
+        }
         const r = await exec("git", [...G.READ, "rev-parse", "--verify", "--quiet", ref], { cwd: root, on });
         if (r.code === 0 && r.stdout.trim() === hash) return;
         throw new Error(step > 0
@@ -453,8 +480,15 @@ export class Panel {
 
   menu(items, cx, width = 250, title = "GIT") {
     if (!this.root || this.context !== key()) return;
-    const root = this.root, on = this.on, context = this.context;
-    this.popup(items, cx, width, title, () => this.root === root && this.on === on && this.context === context && key() === context);
+    const root = this.root, on = this.on, context = this.context, branch = this.branch, version = this.contextVersion;
+    this.popup(items, cx, width, title, () => {
+      if (this.root !== root || this.on !== on || this.contextVersion !== version || this.context !== context || key() !== context) return false;
+      if (!sameBranch(this.branch, branch) || this.branch.oid !== branch.oid) {
+        this.fail(cx, "HEAD changed. Reopen the Git menu and try again.");
+        return false;
+      }
+      return true;
+    });
   }
 
   // A card menu over the pointer. `still()` is checked when an item runs: the
@@ -542,7 +576,7 @@ export class Panel {
       { label: "Unstage all", icon: "minus", disabled: !this.stagedCount(), run: (cx) => this.act(cx, "Unstage", G.unstageAllArgs(this.hasHead)) },
       { separator: true },
       { label: "Stash all", icon: "stash", disabled: !any, run: (cx) => this.stash(cx, false) },
-      { label: "Stash staged", icon: "stash", disabled: !this.entries.some((e) => e.staged !== "none"), run: (cx) => this.stash(cx, true) },
+      { label: "Stash staged", icon: "stash", disabled: !this.stagedCount(), run: (cx) => this.stash(cx, true) },
       { label: "Pop latest stash", icon: "fetch", disabled: !latest, run: (cx) => this.actOnStash(cx, "pop", latest) },
       { separator: true },
       { label: "Discard tracked changes", icon: "undo", danger: true, disabled: !tracked, run: (cx) => this.act(cx, "Discard", G.discardTrackedArgs(this.hasHead)) },
@@ -577,9 +611,11 @@ export class Panel {
 
   branchMenu(cx) {
     if (!this.root) return;
-    const root = this.root, on = this.on, current = this.branch?.head;
+    const root = this.root, on = this.on, branch = this.branch, current = branch?.head, context = this.context, version = this.contextVersion;
     cx.spawn(async (cx) => {
       const r = await exec("git", [...G.READ, ...G.BRANCHES], { cwd: root, on });
+      if (this.contextVersion !== version || key() !== context || this.root !== root || this.on !== on
+        || !sameBranch(this.branch, branch) || this.branch.oid !== branch.oid) return;
       const names = r.code === 0 ? r.stdout.split("\n").filter(Boolean) : [];
       this.menu([
         ...names.map((n) => ({ label: n, check: n === current, run: (cx) => n !== current && this.act(cx, "Switch branch", G.checkoutArgs(n), { done: `Switched to ${n}` }) })),

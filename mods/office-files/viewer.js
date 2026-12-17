@@ -236,11 +236,16 @@ export class Viewer {
     this.saving = true;
     cx.notify();
     cx.spawn(async (cx) => {
-      if (await saveDoc(tab, abs(tab), overwrite)) {
-        if (this.file) this.clearDraft(tab);
+      if (this.disposed) return;
+      const saved = await saveDoc(tab, abs(tab), overwrite);
+      this.saving = false;
+      // Closing already stored the draft. A late completion no longer owns
+      // that recovery record, and a reopened tab may have another draft.
+      if (this.disposed || !this.tabs.includes(tab)) return;
+      if (saved) {
+        if (this.file && !tab.dirty) this.clearDraft(tab);
         this.flash(tab.dirty ? "Saved; newer edits are unsaved" : `Saved ${splitPath(tab.path).name}`, "done", cx);
       } else this.flash("Not saved: the file changed meanwhile", "blocked", cx);
-      this.saving = false;
       cx.notify();
     });
   }
@@ -295,10 +300,14 @@ export class Viewer {
   // Native tab closes cannot ask the viewer for confirmation. Save any
   // unsaved text as a local draft, without touching the source file.
   dispose() {
+    if (this.disposed) return;
+    this.disposed = true;
     if (!this.file) return this.closed();
     const tab = this.tabs[0];
     if (!tab?.editor || tab.on) return;
-    if (tab.dirty) {
+    // Undoing back to the old disk text clears dirty, but a pending write
+    // may still put a different snapshot on disk after the tab closes.
+    if (tab.dirty || this.saving) {
       try { localStorage.setItem(DRAFT, JSON.stringify({ base: tab.text, value: tab.editor.value() })); }
       catch (e) { console.warn("Could not keep the office file tab's draft:", e); }
     } else if (!tab.draft) this.clearDraft(tab);

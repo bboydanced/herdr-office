@@ -194,6 +194,59 @@ await test("replacing diff rows resets counts, width and split pairs together", 
   assert.deepEqual([view.added, view.deleted, view.width, view.pairs], [0, 0, 300, null]);
 });
 
+await test("large tracked and untracked files are capped without spreading a huge patch", async () => {
+  const { loadDiff } = await import(pathToFileURL(join(lib, "diff.js")).href);
+  const root = join(base, "large-diff"), gitAt = (...args) => execFileSync("git", args, { cwd: root, env });
+  mkdirSync(root);
+  gitAt("init", "-q", "-b", "main");
+  const manyLines = "x\n".repeat(160000);
+  writeFileSync(join(root, "staged"), manyLines);
+  writeFileSync(join(root, "untracked"), manyLines);
+  gitAt("add", "staged");
+  const source = { root, on: null, hasHead: false };
+  const staged = await loadDiff({ area: "staged" }, source);
+  assert.equal(staged.lines.length, 5000);
+  assert.equal(staged.lines.at(-1), "+x");
+  assert.equal(staged.truncated, true);
+  const untracked = await loadDiff({ area: "file", path: "untracked", untracked: true }, source);
+  assert.equal(untracked.lines.length, 3001, "hunk header plus the per-file preview");
+  assert.equal(untracked.lines[0], "@@ -0,0 +1,160000 @@");
+  assert.equal(untracked.truncated, true);
+  const all = await loadDiff({ area: "all" }, { ...source, untracked: ["untracked"] });
+  assert.equal(all.lines.length, 5000);
+  assert.equal(all.truncated, true);
+});
+
+await test("the cap is exact across both diff commands and retains a non-text fallback", async () => {
+  const { loadDiff } = await import(pathToFileURL(join(lib, "diff.js")).href);
+  const saved = H.exec;
+  const source = { root: repo, on: null, hasHead: false };
+  let first = "a\n".repeat(4999), second = "last\n";
+  H.exec = async (_cmd, args) => ({ code: 0, stdout: args.includes("--cached") ? first : second });
+  try {
+    const item = { area: "all" };
+    const exact = await loadDiff(item, source);
+    assert.equal(exact.lines.length, 5000);
+    assert.equal(exact.lines.at(-1), "last");
+    assert.equal(exact.truncated, false);
+    second = "last\n\n"; // One terminated empty line is real, unlike a tail after the last delimiter.
+    const more = await loadDiff(item, source);
+    assert.equal(more.lines.length, 5000);
+    assert.equal(more.truncated, true);
+    second = "";
+    first = first + "a\n"; // The second command is empty, not an extra line.
+    assert.equal((await loadDiff(item, source)).truncated, false);
+
+    const file = { area: "file", path: "mode-change" };
+    first = "header\n".repeat(5000);
+    assert.deepEqual(await loadDiff(file, source), { lines: ["No text diff available"], truncated: false });
+    second = "@@ -1 +1 @@\n-foo\n+bar\n";
+    const hiddenHunk = await loadDiff(file, source);
+    assert.equal(hiddenHunk.lines.length, 5000, "text hunks exist beyond the cap, so this is not a non-text change");
+    assert.equal(hiddenHunk.truncated, true);
+  } finally { H.exec = saved; }
+});
+
 await test("the panel reads the repository and renders the tree", async () => {
   const tree = panel.render(cx);
   const all = texts(tree);
@@ -793,6 +846,92 @@ await test("committing clears exactly the submitted draft but never text typed w
   } finally { H.currentProps = keep; H.exec = realExec; }
 });
 
+
+await test("a stale commit button cannot commit on another branch or quietly change staging scope", async () => {
+  const folder = join(base, "commit-target"), keep = H.currentProps;
+  execFileSync("git", ["clone", "-q", repo, folder], { env });
+  const there = (...args) => execFileSync("git", args, { cwd: folder, env, encoding: "utf8" }).trim();
+  const branch = there("branch", "--show-current"), head = there("rev-parse", "HEAD");
+  const host = new Panel();
+  try {
+    H.currentProps = { folder };
+    writeFileSync(join(folder, "README.md"), "tracked draft\n");
+    host.init(cx, null); await settle();
+    host.setMessage("commit only in original branch");
+    assert.equal(host.mode(), "tracked");
+    there("switch", "-qc", "unexpected");
+    click(host.render(cx), "commit-main"); await settle();
+    assert.equal(there("rev-parse", "HEAD"), head);
+    assert.match(host.note, /draft was kept/);
+    assert.equal(host.editor.value(), "", "a draft never appears on the new branch");
+    there("switch", "-q", branch);
+    host.refresh(cx); await settle();
+    assert.equal(host.editor.value(), "commit only in original branch");
+
+    there("add", "--", "README.md");
+    click(host.render(cx), "commit-main"); await settle();
+    assert.equal(there("rev-parse", "HEAD"), head);
+    assert.equal(host.editor.value(), "commit only in original branch");
+    assert.equal(host.mode(), "staged");
+    assert.match(host.note, /staged changes changed/);
+  } finally { H.currentProps = keep; }
+});
+
+
+await test("a refreshed HEAD disarms Amend but keeps the user's draft", async () => {
+  const folder = join(base, "amend-target"), keep = H.currentProps;
+  execFileSync("git", ["clone", "-q", repo, folder], { env });
+  const host = new Panel();
+  try {
+    H.currentProps = { folder }; host.init(cx, null); await settle();
+    host.setMessage("draft for original HEAD");
+    host.toggleAmend(cx);
+    assert.equal(host.amend, true);
+    execFileSync("git", ["commit", "--allow-empty", "-qm", "new HEAD"], { cwd: folder, env });
+    host.refresh(cx); await settle();
+    assert.equal(host.amend, false);
+    assert.equal(host.editor.value(), "draft for original HEAD");
+    assert.match(host.note, /Amend was turned off/);
+  } finally { H.currentProps = keep; }
+});
+
+await test("a late branch list cannot open a menu in a different repository", async () => {
+  const keep = H.currentProps, realExec = H.exec, host = new Panel();
+  H.currentProps = { folder: repo }; host.init(cx, null); await settle();
+  let release;
+  H.exec = (cmd, args, opts) => cmd === "git" && args.includes("for-each-ref")
+    ? new Promise(resolve => { release = resolve; }) : realExec(cmd, args, opts);
+  try {
+    const overlays = H.overlays.length;
+    host.branchMenu(cx);
+    await new Promise(resolve => setImmediate(resolve));
+    assert.ok(release);
+    H.currentProps = { folder: join(base, "other") }; host.refresh(cx);
+    release({ code: 0, stdout: "main\nstale-branch\n", stderr: "" });
+    await settle();
+    assert.equal(H.overlays.length, overlays);
+  } finally { H.currentProps = keep; H.exec = realExec; }
+});
+
+await test("stashing doesn't clear a draft typed while Git is busy", async () => {
+  const keep = H.currentProps, realExec = H.exec;
+  const host = new Panel();
+  H.currentProps = { folder: repo }; host.init(cx, null); await settle();
+  let release;
+  H.exec = (cmd, args, opts) => cmd === "git" && args[0] === "stash" && args[1] === "push"
+    ? new Promise(resolve => { release = resolve; }) : realExec(cmd, args, opts);
+  try {
+    host.setMessage("stash name");
+    host.stash(cx, false);
+    await new Promise(resolve => setImmediate(resolve));
+    assert.ok(release);
+    host.setMessage("keep these new edits");
+    release({ code: 0, stdout: "", stderr: "" });
+    await settle();
+    assert.equal(host.editor.value(), "keep these new edits");
+  } finally { H.currentProps = keep; H.exec = realExec; }
+});
+
 // --- the office's additions ---------------------------------------------------
 
 await test("the Files tab shows what the host draws, and asks it to read", async () => {
@@ -1148,6 +1287,40 @@ await test("the file viewer only marks the completed write saved, not newer typi
   assert.ok(!tab.dirty);
 });
 
+await test("a save finishing after file-tab close cannot erase newer or reverted recovery text", async () => {
+  for (const next of ["next draft\n", "before\n"]) {
+    const path = join(repo, "closed-save.txt");
+    writeFileSync(path, "before\n");
+    H.currentProps = { ...fileTabProps, path: "closed-save.txt" };
+    const file = new OfficeFiles(); file.init({}, cx); await settle();
+    const tab = file.viewer.tabs[0];
+    click(file.render(cx), "ofv-edit");
+    tab.editor.set_value("submitted\n"); tab.editor.handlers.change({}, cx);
+    const unblock = delayWrite();
+    try {
+      click(file.render(cx), "ofv-save");
+      await Promise.resolve();
+      tab.editor.set_value(next); tab.editor.handlers.change({}, cx);
+      assert.equal(tab.dirty, next !== "before\n");
+      await file.close();
+      assert.deepEqual(JSON.parse(localStorage.getItem("file-tab.draft")), { base: "before\n", value: next });
+    } finally { unblock(); }
+    await settle();
+    assert.equal(readFileSync(path, "utf8"), "submitted\n", "only the old snapshot was saved");
+    assert.deepEqual(JSON.parse(localStorage.getItem("file-tab.draft")), { base: "before\n", value: next });
+
+    const reopened = new OfficeFiles(); reopened.init({}, cx); await settle();
+    click(reopened.render(cx), "ofv-restore");
+    const restored = reopened.viewer.tabs[0];
+    assert.equal(restored.editor.value(), next);
+    assert.equal(restored.stale, "submitted\n", "keep the observed base; a changed file still needs an explicit choice");
+    assert.equal(readFileSync(path, "utf8"), "submitted\n", "restoring does not write");
+    click(reopened.render(cx), "ofv-theirs");
+    await reopened.close();
+    assert.equal(localStorage.getItem("file-tab.draft"), null);
+  }
+});
+
 const stashFixture = async (name) => {
   const root = join(base, name);
   mkdirSync(root);
@@ -1195,6 +1368,26 @@ await test("a stash popup and diff stay tied to the reviewed stash when reflog p
   assert.ok(diff.includes("+task A"));
   assert.ok(!diff.includes("+task B"));
   await assert.rejects(loadDiff({ area: "stash", ref: picked.ref }, { root: s.root, on: null, hasHead: true }), /Reopen this stash/);
+});
+
+
+await test("a stale Stash menu cannot apply or pop onto another branch", async () => {
+  const s = await stashFixture("stash-branch");
+  const hash = s.make("a", "belongs to main\n"); await s.refresh();
+  s.host.stashMenu(s.host.stashes[0], cx);
+  const before = H.overlays.at(-1);
+  s.git("switch", "-qc", "other");
+  await s.choose(before, "Pop"); // the panel still shows main
+  assert.deepEqual(s.list(), [hash]);
+  assert.equal(s.body("a"), "first\n");
+  assert.match(s.host.note, /HEAD changed/);
+  s.host.stashMenu(s.host.stashes[0], cx);
+  const after = H.overlays.at(-1);
+  s.git("switch", "-q", "main"); await s.refresh();
+  await s.choose(after, "Apply"); // the panel has already seen the switch
+  assert.deepEqual(s.list(), [hash]);
+  assert.equal(s.body("a"), "first\n");
+  assert.match(s.host.note, /Reopen the Git menu/);
 });
 
 await test("an armed inline Drop cannot confirm at a different stash with the same row position", async () => {

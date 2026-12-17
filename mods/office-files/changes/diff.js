@@ -33,35 +33,64 @@ import { fileTabSource } from "../file-tab.js";
 import { alpha, palette } from "./office.js";
 
 const MAX = 5000;
-const clip = (line) => (line.length > 4000 ? line.slice(0, 4000) + "… (line truncated)" : line);
+const MAX_LINE = 4000, MAX_UNTRACKED_LINES = 3000, MAX_UNTRACKED_TEXT = 400000;
 const ROW = 20, HEAD = 24;
 const mono = () => settings().font_family ?? "JetBrains Mono";
 
-async function untrackedLines(root, on, path) {
+// Read only the part of the text we will render. A final newline terminates
+// the last line; it does not consume another slot in the preview.
+function appendLines(lines, text, limit = MAX, prefix = "") {
+  let start = 0;
+  while (start < text.length && lines.length < limit) {
+    const nl = text.indexOf("\n", start), end = nl < 0 ? text.length : nl;
+    const cut = Math.min(end, start + MAX_LINE - prefix.length);
+    lines.push(prefix + text.slice(start, cut) + (cut < end ? "… (line truncated)" : ""));
+    start = nl < 0 ? text.length : nl + 1;
+  }
+  return start < text.length;
+}
+
+async function appendUntracked(lines, root, on, path) {
+  if (lines.length >= MAX) return true;
   const text = await readTextFile(`${root}/${path}`, { on }).catch(() => null);
-  if (text === null) return ["Cannot preview this file (binary, too large, or unreadable)"];
-  if (text.includes("\0")) return ["Binary file · no text diff"];
-  if (!text) return ["Empty new file"];
-  const n = G.countLines(text);
-  return [`@@ -0,0 +1,${n} @@`, ...text.slice(0, 400000).replace(/\n$/, "").split("\n").slice(0, 3000).map((l) => `+${l}`)];
+  if (text === null) lines.push("Cannot preview this file (binary, too large, or unreadable)");
+  else if (text.includes("\0")) lines.push("Binary file · no text diff");
+  else if (!text) lines.push("Empty new file");
+  else {
+    const preview = text.slice(0, MAX_UNTRACKED_TEXT);
+    let n = text.endsWith("\n") ? 0 : 1;
+    for (let i = text.indexOf("\n"); i >= 0; i = text.indexOf("\n", i + 1)) n++;
+    lines.push(`@@ -0,0 +1,${n} @@`);
+    return appendLines(lines, preview, Math.min(MAX, lines.length + MAX_UNTRACKED_LINES), "+") || preview.length < text.length;
+  }
+  return false;
 }
 
 // The diff's lines, ready for G.diffRows. `untracked` lists the untracked paths an "all" diff shows too.
 export async function loadDiff(item, { root, on, hasHead, untracked = [] }) {
-  if (item.untracked) return { lines: await untrackedLines(root, on, item.path), truncated: false };
-  let lines = [];
+  const lines = [];
+  if (item.untracked) return { lines, truncated: await appendUntracked(lines, root, on, item.path) };
+  let truncated = false, hasContent = false;
   for (const args of G.diffArgs(item, hasHead)) {
     const r = await exec("git", [...G.READ, ...args], { cwd: root, on });
     if (r.code !== 0) throw new Error(G.gitError(r));
-    lines.push(...r.stdout.replace(/\n$/, "").split("\n").filter((l, i, a) => l || i < a.length - 1));
+    // Preserve the file fallback independently of the bounded preview.
+    hasContent ||= item.area === "file" && /(?:^|\n)(?:@@|Binary|[-+ ]?Subproject)/.test(r.stdout);
+    truncated = appendLines(lines, r.stdout) || truncated;
   }
   if (item.area === "all") {
-    for (const path of untracked.slice(0, 50)) lines.push(`diff --git a/${path} b/${path}`, ...(await untrackedLines(root, on, path)));
+    truncated ||= untracked.length > 50;
+    for (const path of untracked.slice(0, 50)) {
+      if (lines.length >= MAX) { truncated = true; break; }
+      lines.push(`diff --git a/${path} b/${path}`);
+      truncated = await appendUntracked(lines, root, on, path) || truncated;
+    }
   }
-  if (item.area === "file" && !lines.some((l) => l.startsWith("@@") || l.startsWith("Binary") || /^[-+ ]?Subproject/.test(l)))
-    lines = [item.submodule ? `Submodule: ${item.submodule}` : item.binary ? "Binary file changed" : "No text diff available"];
-  if (!lines.length) lines = [item.area === "staged" ? "No staged changes" : "No changes"];
-  return { lines: lines.slice(0, MAX).map(clip), truncated: lines.length > MAX };
+  if (item.area === "file" && !hasContent) {
+    return { lines: [item.submodule ? `Submodule: ${item.submodule}` : item.binary ? "Binary file changed" : "No text diff available"], truncated: false };
+  }
+  if (!lines.length) lines.push(item.area === "staged" ? "No staged changes" : "No changes");
+  return { lines, truncated };
 }
 
 export const itemTitle = (item) => item.area === "all" ? "All changes" : item.area === "staged" ? "Staged changes" : item.area === "stash" ? item.subject || item.ref
@@ -169,7 +198,8 @@ export class DiffView {
           if (seen !== this.seen) return;
         }
         const rows = G.diffRows(lines, { headers: item.area !== "file" });
-        if (item.area === "staged" && truncated) rows.push({ kind: "", text: "Staged diff preview limited to the first 5,000 lines" });
+        if (truncated) rows.push({ kind: "", text: item.area === "staged"
+          ? "Staged diff preview limited to the first 5,000 lines" : "Diff preview truncated" });
         this.setRows(rows);
         this.error = null;
         if (this.wantEdit) { this.wantEdit = false; this.startEdit(cx, this.firstChange()); }
