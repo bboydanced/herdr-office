@@ -113,7 +113,7 @@ export class Panel {
   reset() {
     this.menuActions = {}; this.armed = null;
     this.root = null; this.branch = null; this.entries = []; this.stashes = []; this.last = null; this.history.clear();
-    this.limited = false;
+    this.limited = false; this.fullStatus = null;
   }
 
   refresh(cx) {
@@ -148,6 +148,12 @@ export class Panel {
         const numstat = G.parseNumstat(...stats.filter((r) => r.code === 0).map((r) => r.stdout));
         this.entries = s.entries.slice(0, G.LIMIT).map((e) => ({ ...e, area: "file", add: 0, del: 0, ...(numstat[e.path] ?? {}) }));
         this.limited = s.entries.length > G.LIMIT;
+        // Commit scope and the stage-all control must agree with the whole index, not the visible slice.
+        this.fullStatus = this.limited ? {
+          mode: G.commitMode(s.entries),
+          staged: s.entries.filter((e) => e.staged !== "none").length,
+          allStaged: s.entries.every((e) => e.staged === "all"),
+        } : null;
         this.switchDraft(draftKey(on, root, s.branch));
         this.root = root; this.on = on; this.branch = s.branch; this.hasHead = hasHead;
         this.stashes = stash.code === 0 ? G.parseStashes(stash.stdout).map((x) => ({ ...x, area: "stash" })) : [];
@@ -318,7 +324,9 @@ export class Panel {
     if (this.sameDraft(draft, this.captureDraft())) this.clearMessage();
     else if (this.draftTarget === draft.target) this.amend = false;
   }
-  mode() { return G.commitMode(this.entries); }
+
+  mode() { return this.fullStatus?.mode ?? G.commitMode(this.entries); }
+  stagedCount() { return this.fullStatus?.staged ?? this.entries.filter((e) => e.staged !== "none").length; }
   suggestion() { return G.suggestMessage(this.entries); }
 
   commit(cx, push) {
@@ -493,7 +501,7 @@ export class Panel {
     const any = this.entries.length > 0, tracked = this.entries.some((e) => !e.untracked), untracked = this.entries.some((e) => e.untracked);
     this.menu([
       { label: "Stage all", icon: "plus", disabled: !any, run: (cx) => this.act(cx, "Stage", G.stageAllArgs()) },
-      { label: "Unstage all", icon: "minus", disabled: !this.entries.some((e) => e.staged !== "none"), run: (cx) => this.act(cx, "Unstage", G.unstageAllArgs(this.hasHead)) },
+      { label: "Unstage all", icon: "minus", disabled: !this.stagedCount(), run: (cx) => this.act(cx, "Unstage", G.unstageAllArgs(this.hasHead)) },
       { separator: true },
       { label: "Stash all", icon: "stash", disabled: !any, run: (cx) => this.stash(cx, false) },
       { label: "Stash staged", icon: "stash", disabled: !this.entries.some((e) => e.staged !== "none"), run: (cx) => this.stash(cx, true) },
@@ -743,7 +751,7 @@ export class Panel {
         .child(div().flex_1().min_w(0).truncate().text_right().text_size(11).text_color(t.dim).child(n ? `${n}${h.hasMore ? "+" : ""}` : ""))
         .child(this.iconButton("refresh-h", "refresh", "Refresh history", (cx) => this.refresh(cx), t, { disabled: busy }));
     }
-    const any = this.entries.length > 0, allStaged = any && this.entries.every((e) => e.staged === "all");
+    const any = this.entries.length > 0, allStaged = any && (this.fullStatus?.allStaged ?? this.entries.every((e) => e.staged === "all"));
     const add = this.entries.reduce((n, e) => n + e.add, 0), del = this.entries.reduce((n, e) => n + e.del, 0);
     const tip = any ? `View diff · +${add} −${del}` : "View diff";
     return bar.accessibility_label("Changes")
@@ -792,7 +800,8 @@ export class Panel {
 
   footer(t) {
     const busy = Boolean(this.busy) || this.loading, mode = this.mode();
-    const hasMessage = Boolean(this.message.trim() || this.suggestion());
+    const hasMessage = Boolean(this.message.trim() || this.suggestion()), staged = this.stagedCount();
+    const stagedItem = { area: "staged" };
     const canCommit = !busy && mode !== "conflict" && (this.amend ? Boolean(this.last) : hasMessage && (mode === "staged" || mode === "tracked"));
     const action = this.amend ? "Amend" : "Commit";
     const label = this.busy && /Commit|Amend/.test(this.busy) ? "Committing…" : mode === "tracked" ? `${action} Tracked` : action;
@@ -801,6 +810,9 @@ export class Panel {
     return v_flex().flex_none().gap(8).pt(2).pb(8)
       .child(this.editorBox(t))
       .child(h_flex().px(8).gap(5).flex_wrap().items_center().justify_end()
+        .when(staged > 0, (e) => e.child(h_flex().mr_auto().flex_none().child(
+          this.iconButton("review-staged", "check", `Review staged changes · ${staged} file${staged === 1 ? "" : "s"}`,
+            (cx) => this.pick(stagedItem, cx), t, { label: this.panelWidth < 340 ? "Staged" : `Staged · ${staged}`, active: this.isShown(stagedItem) }))))
         .when(this.signoff, (e) => e.child(div().px(5).py(1).rounded(4).bg(t.tag).text_size(11).text_color(t.muted).child("signoff")))
         .child(this.writeButton(t, busy))
         .child(this.split("commit", label, t, { primary: true, enabled: canCommit, tip, menuTip: "Commit options", iconName: "commit",

@@ -92,6 +92,33 @@ test("diffRows numbers lines and keeps file headers when asked", () => {
   assert.equal(G.diffRows(lines, { headers: true })[0].kind, "f");
 });
 
+test("the staged diff sees index-only changes even when the working tree matches HEAD", () => {
+  const r = repo("staged-only");
+  commit(r, "base", "file.txt");
+  write(r, "file.txt", "stage this line");
+  run(r, ["add", "file.txt"]);
+  write(r, "file.txt", "base");
+  write(r, "untracked.txt", "do not include");
+  assert.equal(entry(r, "file.txt").staged, "some");
+  assert.equal(run(r, [...G.READ, ...G.diffArgs({ area: "all" }, true)[0]]), "");
+  const patch = run(r, [...G.READ, ...G.diffArgs({ area: "staged" }, true)[0]]);
+  assert.match(patch, /^\+stage this line$/m);
+  assert.doesNotMatch(patch, /untracked/);
+  assert.equal(entry(r, "file.txt").staged, "some", "the review didn't touch the index");
+});
+
+test("the staged diff on an unborn branch skips unstaged edits and intent-to-add", () => {
+  const r = repo("staged-unborn");
+  write(r, "first.txt", "first version");
+  run(r, ["add", "first.txt"]);
+  write(r, "first.txt", "future edit");
+  write(r, "intent.txt", "later");
+  run(r, ["add", "-N", "intent.txt"]);
+  const patch = run(r, [...G.READ, ...G.diffArgs({ area: "staged" }, false)[0]]);
+  assert.match(patch, /^\+first version$/m);
+  assert.doesNotMatch(patch, /future edit|intent/);
+});
+
 test("suggested message for one file", () => {
   assert.equal(G.suggestMessage([{ path: "src/y.ts", status: "M" }]), "Update y.ts");
   assert.equal(G.suggestMessage([{ path: "n.md", status: "A" }]), "Create n.md");

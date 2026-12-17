@@ -169,8 +169,10 @@ export function diffRows(lines, { headers = false } = {}) {
   return files > 1 || headers ? rows : rows.filter((r) => r.kind !== "f");
 }
 
-// What a selection shows: a file against HEAD, a stash, a commit, or everything.
+// What a selection shows: a file against HEAD, a stash, a commit, the index, or everything.
 export function diffArgs(item, hasHead) {
+  // --cached compares against the empty tree too on an unborn branch. Intent-to-add is not committed.
+  if (item.area === "staged") return [["diff", "--cached", "--ita-invisible-in-index", ...DIFF]];
   if (item.area === "stash") return [["stash", "show", "-p", "--include-untracked", ...DIFF, item.ref]];
   if (item.area === "commit") return [["show", "--format=", "-p", "--diff-merges=first-parent", ...DIFF, item.hash]];
   const path = item.area === "all" ? [] : ["--", item.path];

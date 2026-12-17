@@ -48,7 +48,7 @@ async function untrackedLines(root, on, path) {
 
 // The diff's lines, ready for G.diffRows. `untracked` lists the untracked paths an "all" diff shows too.
 export async function loadDiff(item, { root, on, hasHead, untracked = [] }) {
-  if (item.untracked) return untrackedLines(root, on, item.path);
+  if (item.untracked) return { lines: await untrackedLines(root, on, item.path), truncated: false };
   let lines = [];
   for (const args of G.diffArgs(item, hasHead)) {
     const r = await exec("git", [...G.READ, ...args], { cwd: root, on });
@@ -60,13 +60,13 @@ export async function loadDiff(item, { root, on, hasHead, untracked = [] }) {
   }
   if (item.area === "file" && !lines.some((l) => l.startsWith("@@") || l.startsWith("Binary") || /^[-+ ]?Subproject/.test(l)))
     lines = [item.submodule ? `Submodule: ${item.submodule}` : item.binary ? "Binary file changed" : "No text diff available"];
-  if (!lines.length) lines = ["No changes"];
-  return lines.slice(0, MAX).map(clip);
+  if (!lines.length) lines = [item.area === "staged" ? "No staged changes" : "No changes"];
+  return { lines: lines.slice(0, MAX).map(clip), truncated: lines.length > MAX };
 }
 
-export const itemTitle = (item) => item.area === "all" ? "All changes" : item.area === "stash" ? `${item.ref} · ${item.subject}`
+export const itemTitle = (item) => item.area === "all" ? "All changes" : item.area === "staged" ? "Staged changes" : item.area === "stash" ? `${item.ref} · ${item.subject}`
   : item.area === "commit" ? `${item.short} · ${item.subject}` : item.path;
-export const itemName = (item) => item.area === "all" ? "All changes" : item.area === "stash" ? item.ref
+export const itemName = (item) => item.area === "all" ? "All changes" : item.area === "staged" ? "Staged changes" : item.area === "stash" ? item.ref
   : item.area === "commit" ? item.short : item.path.split("/").pop();
 export const getLayout = () => (shared("office-files.layout") === "split" ? "split" : "unified");
 export const setLayout = (layout) => setShared("office-files.layout", layout);
@@ -155,20 +155,22 @@ export class DiffView {
     cx.spawn(async (cx) => {
       try {
         const git = (args) => exec("git", [...G.READ, ...args], { cwd: root, on });
-        const head = await git(["rev-parse", "--verify", "-q", "HEAD"]);
+        const hasHead = item.area !== "staged" && (await git(["rev-parse", "--verify", "-q", "HEAD"])).code === 0;
         let untracked = [];
         if (item.area === "all") {
           const r = await git(["ls-files", "--others", "--exclude-standard", "-z"]);
           untracked = r.code === 0 ? r.stdout.split("\0").filter(Boolean) : [];
         }
-        const lines = await loadDiff(item, { root, on, hasHead: head.code === 0, untracked });
+        const { lines, truncated } = await loadDiff(item, { root, on, hasHead, untracked });
         if (seen !== this.seen) return;
         if (this.pictured(item)) {
           try { this.picture = await cachedImage(`${root}/${item.path}`, on); this.pictureError = null; }
           catch (e) { this.picture = null; this.pictureError = String(e?.message ?? e); }
           if (seen !== this.seen) return;
         }
-        this.setRows(G.diffRows(lines, { headers: item.area !== "file" }));
+        const rows = G.diffRows(lines, { headers: item.area !== "file" });
+        if (item.area === "staged" && truncated) rows.push({ kind: "", text: "Staged diff preview limited to the first 5,000 lines" });
+        this.setRows(rows);
         this.error = null;
         if (this.wantEdit) { this.wantEdit = false; this.startEdit(cx, this.firstChange()); }
       } catch (e) { if (seen === this.seen) { this.error = String(e?.message ?? e); this.wantEdit = false; } }
@@ -330,9 +332,10 @@ export class DiffView {
     const { item, added: add, deleted: del } = this;
     const name = this.doc ? `Editing ${item.path}` : item.area === "commit" ? item.subject : itemTitle(item);
     const what = item.area === "commit" ? `Commit ${item.short} · ${item.author} · ${item.when}`
-      : item.area === "stash" ? `Stash ${item.ref}` : "Working tree and index against HEAD";
+      : item.area === "stash" ? `Stash ${item.ref}`
+        : item.area === "staged" ? "Git index · Excludes unstaged files and edits" : "Working tree and index against HEAD";
     const detail = `${what} · ${this.root}`;
-    const glyph = this.doc ? "square-pen" : item.area === "commit" || item.area === "stash" ? item.area : item.area === "all" ? "diff" : "file";
+    const glyph = this.doc ? "square-pen" : item.area === "commit" || item.area === "stash" ? item.area : (item.area === "all" || item.area === "staged") ? "diff" : "file";
     const title = v_flex().gap(2)
       .child(h_flex().min_w(0).gap(6).items_center()
         .child(svg(icon(glyph)).size(14).flex_none().text_color(t.accent))

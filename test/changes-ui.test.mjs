@@ -293,6 +293,87 @@ await test("a folder's checkbox stages everything inside it", async () => {
   panel.refresh(cx); await settle();
 });
 
+await test("Review staged reuses the diff tab and reads only the Git index", async () => {
+  const view = Object.create(panel);
+  const savedView = H.shared["office-files.view"], savedProps = H.currentProps, realExec = H.exec;
+  const readCommands = [];
+  const tab = { id: "review-tab", name: "All changes" };
+  H.spaces[0].tabs.push(tab);
+  H.shared["office-files.view"] = { sp1: { tab: tab.id, item: { area: "all" }, source: { root: repo, on: null } } };
+  try {
+    view.panelWidth = 280;
+    const tree = view.render(cx);
+    const button = byId(tree, "review-staged");
+    assert.ok(texts(button).includes("Staged"));
+    assert.match(button.props.tooltip[0], /Review staged changes · 1 file$/);
+
+    H.runs = [];
+    click(tree, "review-staged");
+    assert.deepEqual(H.runs.filter(([cmd]) => cmd !== "layout.select"), [
+      ["tab.rename", { id: tab.id, name: "Staged changes" }], ["tab.select", { id: tab.id }],
+    ]);
+    assert.equal(H.shared["office-files.view"].sp1.item.area, "staged");
+
+    H.exec = (cmd, args, opts) => {
+      readCommands.push([cmd, args, opts]);
+      return realExec(cmd, args, opts);
+    };
+    H.currentProps = { role: "diff", space: "sp1" };
+    const stagedView = new DiffView();
+    stagedView.init(cx);
+    await settle();
+    const result = stagedView.render(cx);
+    assert.ok(texts(result).includes("Staged changes"));
+    assert.ok(texts(result).includes("y"), "the indexed line");
+    assert.ok(!texts(result).includes("B"), "no unstaged change");
+    assert.ok(!texts(result).some((x) => x.includes("usage.md")), "no untracked file");
+    assert.ok(!byId(result, "gc-diff-edit"), "index review does not open a working-tree editor");
+    assert.equal(readCommands.length, 1);
+    const [[cmd, args, target]] = readCommands;
+    assert.equal(cmd, "git");
+    assert.ok(args.includes("diff") && args.includes("--cached") && args.includes("--no-optional-locks"));
+    assert.deepEqual(target, { cwd: repo, on: null });
+  } finally {
+    H.currentProps = savedProps;
+    H.shared["office-files.view"] = savedView;
+    H.spaces[0].tabs = H.spaces[0].tabs.filter((t) => t !== tab);
+    H.exec = realExec;
+  }
+});
+
+await test("capping visible changes must not switch commit scope to all tracked files", async () => {
+  const { LIMIT } = await import(pathToFileURL(join(lib, "git.js")).href);
+  const savedProps = H.currentProps, realExec = H.exec;
+  const host = new Panel(), oid = git("rev-parse", "HEAD").trim();
+  const before = `# branch.oid ${oid}\0# branch.head main\0`;
+  const stat = (xy, i) => `1 ${xy} N... 100644 100644 100644 ${oid} ${oid} file-${i}\0`;
+  let fixture = before + Array.from({ length: LIMIT }, (_, i) => stat(".M", i)).join("") + stat("M.", LIMIT);
+  H.exec = (cmd, args, opts) => args.includes("--porcelain=v2")
+    ? Promise.resolve({ code: 0, stdout: fixture, stderr: "" }) : realExec(cmd, args, opts);
+  H.currentProps = { folder: repo, tab: "changes" };
+  try {
+    host.init(cx);
+    await settle();
+    assert.equal(host.entries.length, LIMIT);
+    assert.equal(host.mode(), "staged");
+    assert.equal(host.stagedCount(), 1);
+    host.message = "only staged";
+    const writes = [];
+    host.act = (_cx, what, cmds) => writes.push([what, cmds]);
+    host.commit(cx, false);
+    assert.deepEqual(writes, [["Commit", [["commit", "-m", "only staged"]]]]);
+
+    // If every visible path is staged but there is at least one more path, Stage All must still stage.
+    fixture = before + Array.from({ length: LIMIT }, (_, i) => stat("M.", i)).join("") + stat(".M", LIMIT);
+    host.refresh(cx);
+    await settle();
+    assert.ok(texts(byId(host.render(cx), "stage-all")).includes("Stage All"));
+  } finally {
+    H.currentProps = savedProps;
+    H.exec = realExec;
+  }
+});
+
 let diff;
 await test("clicking a file opens one diff tab in the main area", async () => {
   H.runs = [];
