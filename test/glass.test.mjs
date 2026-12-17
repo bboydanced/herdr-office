@@ -109,3 +109,71 @@ test("non-glass styles pass through original handlers without pointer effects", 
     assert.equal(view.glint, null);
   }
 });
+
+test("sidebar mascot stairs and pipes switch to translucent glass only in glass mode", () => {
+  const mascotSrc = readFileSync(new URL("../mods/office-mascots/main.js", import.meta.url), "utf8")
+    .replace(/^import .*;\n/gm, "").replace("export default class Mascots", "class Mascots") + "\nMascots;";
+  const run = style => {
+    const nodes = [];
+    const makeEl = () => {
+      const rec = { id: null, bg: null, border: null, borderColor: null, children: [] };
+      const proxy = new Proxy(rec, {
+        get(t, k) {
+          if (k === "when") return (c, fn) => (c ? fn(proxy) || proxy : proxy);
+          if (k === "id") return v => { t.id = v; return proxy; };
+          if (k === "bg") return v => { t.bg = v; return proxy; };
+          if (k === "border") return v => { t.border = v; return proxy; };
+          if (k === "border_color") return v => { t.borderColor = v; return proxy; };
+          if (k === "child") return c => { if (c) t.children.push(c); return proxy; };
+          if (k === "children") return list => { if (Array.isArray(list)) t.children.push(...list); return proxy; };
+          return () => proxy;
+        },
+      });
+      nodes.push(rec);
+      return proxy;
+    };
+    const Mascots = vm.runInNewContext(mascotSrc, {
+      View: class {},
+      div: makeEl,
+      svg: makeEl,
+      image: makeEl,
+      officeStyle: () => style,
+      M: {
+        floorHeight: () => 304,
+        PROP: 14,
+        gardenLayout: () => ({ shelves: [{ from: 10, to: 80, h: 20 }, { from: 90, to: 180, h: 44 }], crate: { x: 40, h: 50 }, pickup: 60 }),
+      },
+      P: {
+        PIPE_W: 26, H_PIPE_LEN: 26, PIPE_MIN_W: 120, FIELD_H: 320, SIDEBAR_PORTAL_PORT: 1,
+        stagePorts: () => [{ x: 18, h: 28, base: 0 }, { x: 214, h: 26, base: 0, horizontal: "r", len: 26 }],
+      },
+      SPELLS: {
+        "arcane-missiles": { icon: "a", color: "#fff", core: "#fff", glow: "#fff" },
+        "chain-lightning": { icon: "b", color: "#fff", core: "#fff", glow: "#fff" },
+        "ice-lance-throw": { icon: "c", color: "#fff", core: "#fff", glow: "#fff" },
+      },
+    });
+    const view = new Mascots();
+    view.s = { width: 240, h: 320, list: [], garden: { crateAt: 0, mushroomAt: 0 }, peerSpot: "pane" };
+    view.incomingPorts = new Set();
+    view.garden();
+    view.warpPipes();
+    return nodes;
+  };
+  const glassNodes = run("glass");
+  const auroraNodes = run("aurora");
+  const byId = (list, id) => list.find(n => n.id === id);
+  assert.equal(byId(glassNodes, "garden-floor").bg, "#ffffff30");
+  assert.equal(byId(auroraNodes, "garden-floor").bg, "#58978a");
+  assert.equal(byId(glassNodes, "garden-shelf-0").bg, "#1c192b66");
+  assert.equal(byId(auroraNodes, "garden-shelf-0").bg, "#24423f");
+  assert.equal(byId(glassNodes, "garden-shelf-1").bg, "#221e387a");
+  assert.equal(byId(glassNodes, "garden-crate").bg, "#f7ca8333");
+  assert.equal(byId(auroraNodes, "garden-crate").bg, "#604923");
+  const glassPipe = byId(glassNodes, "mascot-warp-pipe-0");
+  const auroraPipe = byId(auroraNodes, "mascot-warp-pipe-0");
+  assert.equal(glassPipe.children[1].bg, "#14b8662e");
+  assert.equal(auroraPipe.children[1].bg, "#0c6b3a");
+  assert.equal(glassPipe.children[2].border, 1);
+  assert.equal(auroraPipe.children[2].border, 2);
+});

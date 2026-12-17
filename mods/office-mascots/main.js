@@ -18,6 +18,7 @@
 import { View, div, image, svg } from "gpui-kit";
 import { agents, closeOverlay, focused, layout, nextCommand, openOverlay, props, setShared, settings, shared, window as appWindow } from "herdr";
 import { ART } from "./art/assets.js";
+import { officeStyle } from "./glass.js";
 import * as M from "./lib.js";
 import * as P from "./pipes.js";
 import { bossSpellEffect } from "./spell-effects.js";
@@ -140,6 +141,16 @@ const NEON_PIPES = [
   { body: "#9c4606", hi: "#ffe4a8", lip: "#eb7d0e", lipActive: "#ffb038", border: "#ff9e00" }, // Port 4: blazing neon amber
   { body: "#1448ad", hi: "#bfe2ff", lip: "#2474f5", lipActive: "#5ca8ff", border: "#2b9dff" }, // Terminal: electric azure (portal)
 ];
+// Translucent tinted glass palettes for Office Glass mode (same port identities).
+const GLASS_PIPES = [
+  { body: "#14b8662e", hi: "#d8ffec", lip: "#14b8664d", lipActive: "#3dff9e85", border: "#88ffca66", glow: "#3dff9e" },
+  { body: "#0cb8de30", hi: "#dffeff", lip: "#0cb8de52", lipActive: "#4df8ff8c", border: "#8ff7ff70", glow: "#4df8ff" },
+  { body: "#e024822e", hi: "#ffdcf0", lip: "#e024824d", lipActive: "#ff5cb085", border: "#ff99ce66", glow: "#ff5cb0" },
+  { body: "#8b42f533", hi: "#f0e0ff", lip: "#8b42f552", lipActive: "#c07aff8c", border: "#d4a8ff6b", glow: "#c07aff" },
+  { body: "#eb7d0e2e", hi: "#ffefd1", lip: "#eb7d0e4d", lipActive: "#ffb03885", border: "#ffd08866", glow: "#ffb038" },
+  { body: "#2474f533", hi: "#dceeff", lip: "#2474f552", lipActive: "#5ca8ff8c", border: "#8ec8ff6b", glow: "#5ca8ff" },
+];
+const glassOn = () => typeof officeStyle === "function" && officeStyle() === "glass";
 
 export default class Mascots extends View {
   init(_props, cx) {
@@ -1071,45 +1082,79 @@ export default class Mascots extends View {
     const floor = M.floorHeight(this.s), g = this.s.garden;
     const { shelves, crate, pickup } = M.gardenLayout(this.s);
     const ready = !g.crateAt && !g.mushroomAt;
+    const glass = glassOn();
     return [
-      div().id("garden-floor").absolute().left(0).right(0).top(floor).h(1).bg("#58978a").opacity(0.65),
+      glass
+        ? div().id("garden-floor").absolute().left(0).right(0).top(floor).h(1).bg("#ffffff30")
+        : div().id("garden-floor").absolute().left(0).right(0).top(floor).h(1).bg("#58978a").opacity(0.65),
       ...shelves.map((sh, i) => {
         const walkway = shelves.length > 1 && i === shelves.length - 1;
+        if (glass) {
+          return div().id(`garden-shelf-${i}`).absolute().left(sh.from).top(floor - sh.h)
+            .w(sh.to - sh.from).h(walkway ? 8 : 6).rounded(walkway ? 4 : 3).overflow_hidden()
+            .bg(walkway ? "#221e387a" : "#1c192b66")
+            .border(1).border_color(walkway ? "#cbbaff5c" : "#ffffff36")
+            .child(div().absolute().left(1).right(1).top(1).bottom(1).rounded(walkway ? 3 : 2)
+              .bg(walkway ? "#cbbaff18" : "#a8e6ff12"))
+            .child(div().absolute().left(walkway ? 4 : 3).right(walkway ? 4 : 3).top(0).h(1)
+              .bg(walkway ? "#ffffff88" : "#ffffff66"));
+        }
         return div().id(`garden-shelf-${i}`).absolute().left(sh.from).top(floor - sh.h)
           .w(sh.to - sh.from).h(walkway ? 7 : 5).rounded(2).bg(walkway ? "#293b55" : "#24423f")
           .border_t(2).border_color(walkway ? "#83b8df" : "#58978a");
       }),
-      div().id("garden-crate").absolute().left(crate.x - 10).top(floor - crate.h - 20).w(20).h(20)
-        .flex().items_center().justify_center().rounded(3).border(1).border_color(ready ? "#fbd981" : "#53615a")
-        .bg(ready ? "#604923" : "#263432").text_color(ready ? "#fff1b5" : "#a5aaa1").text_size(13).child("?"),
-      div().id("garden-tray").absolute().left(pickup - 10).top(floor - 3).w(20).h(3).rounded(1).bg("#b69152"),
+      glass
+        ? div().id("garden-crate").absolute().left(crate.x - 10).top(floor - crate.h - 20).w(20).h(20)
+            .flex().items_center().justify_center().rounded(5).overflow_hidden().border(1)
+            .border_color(ready ? "#ffe49e88" : "#ffffff26")
+            .bg(ready ? "#f7ca8333" : "#17152366")
+            .text_color(ready ? "#fff4cc" : "#ffffff66").text_size(13)
+            .when(ready, (el) => el.child(div().absolute().left(3).right(3).top(0).h(1).bg("#ffffff70")))
+            .child("?")
+        : div().id("garden-crate").absolute().left(crate.x - 10).top(floor - crate.h - 20).w(20).h(20)
+            .flex().items_center().justify_center().rounded(3).border(1).border_color(ready ? "#fbd981" : "#53615a")
+            .bg(ready ? "#604923" : "#263432").text_color(ready ? "#fff1b5" : "#a5aaa1").text_size(13).child("?"),
+      glass
+        ? div().id("garden-tray").absolute().left(pickup - 10).top(floor - 3).w(20).h(3)
+            .rounded(2).bg("#f7ca834d").border_t(1).border_color("#fff2cb7a")
+        : div().id("garden-tray").absolute().left(pickup - 10).top(floor - 3).w(20).h(3).rounded(1).bg("#b69152"),
       ...(g.mushroomAt === -1 ? [image(`${DIR}/item-mushroom.png`).id("garden-mushroom").absolute()
         .left(pickup - M.PROP / 2).top(floor - M.PROP).w(M.PROP).h(M.PROP)] : []),
     ];
   }
 
-  // Luminous neon pipe renderer: vertical (normal/hanging) or horizontal ("l"/"r" wall portal).
+  // Luminous neon or tinted glass pipe renderer: vertical (normal/hanging) or horizontal ("l"/"r" wall portal).
   /** @param {string} id @param {P.Port} port @param {*} options */
-  drawPipe(id, { x, h: lift, base, hanging, horizontal, len }, { palette, portal = false, active = false, incoming = false, tip = "", onClick }) {
+  drawPipe(id, { x, h: lift, base, hanging, horizontal, len }, { palette, portal = false, active = false, incoming = false, tip = "", onClick, glass = false }) {
     const floor = M.floorHeight(this.s), w = P.PIPE_W;
-    const c = palette ?? NEON_PIPES[0];
+    const c = palette ?? (glass ? GLASS_PIPES[0] : NEON_PIPES[0]);
     const lit = active || incoming;
+    const glow = glass ? (c.glow ?? c.border) : c.border;
     if (horizontal) {
       const pipeLen = len ?? P.H_PIPE_LEN;
       const onRight = horizontal === "r";
-      const halo = div().absolute().top(-2).bottom(-2).left(onRight ? -2 : pipeLen - 10).w(12).rounded(4)
-        .bg(c.border).opacity(lit ? 0.55 : 0.28);
+      const halo = div().absolute().top(-2).bottom(-2).left(onRight ? -2 : pipeLen - 10).w(12).rounded(glass ? 6 : 4)
+        .bg(glow).opacity(glass ? (lit ? 0.36 : 0.12) : (lit ? 0.55 : 0.28));
       const body = div().absolute().top(3).bottom(3).left(onRight ? 8 : 0).right(onRight ? 0 : 8)
+        .when(glass, (el) => el.rounded(2).overflow_hidden())
         .bg(c.body).border(1).border_color(c.border)
-        .child(div().absolute().left(0).right(0).top(3).h(4).bg(c.hi).opacity(0.9))
-        .child(div().absolute().left(0).right(0).top(4).h(2).bg("#ffffff").opacity(0.55));
-      const lip = div().absolute().top(0).bottom(0).left(onRight ? 0 : pipeLen - 9).w(9).rounded(3)
-        .bg(lit ? c.lipActive : c.lip).border(2).border_color(lit ? "#ffffff" : c.border)
-        .child(div().absolute().left(1).right(1).top(4).h(4).bg(c.hi).opacity(0.95))
+        .when(glass, (el) => el
+          .child(div().absolute().left(0).right(0).top(1).h(1).bg("#ffffff66"))
+          .child(div().absolute().left(0).right(0).top(3).h(4).bg(c.hi).opacity(0.45))
+          .child(div().absolute().left(0).right(0).bottom(1).h(1).bg(c.hi).opacity(0.25)))
+        .when(!glass, (el) => el
+          .child(div().absolute().left(0).right(0).top(3).h(4).bg(c.hi).opacity(0.9))
+          .child(div().absolute().left(0).right(0).top(4).h(2).bg("#ffffff").opacity(0.55)));
+      const lip = div().absolute().top(0).bottom(0).left(onRight ? 0 : pipeLen - 9).w(9).rounded(glass ? 4 : 3)
+        .bg(lit ? c.lipActive : c.lip).border(glass ? 1 : 2).border_color(lit ? (glass ? "#ffffffd9" : "#ffffff") : c.border)
+        .when(glass, (el) => el
+          .child(div().absolute().left(1).right(1).top(2).h(3).rounded(1).bg("#ffffff75"))
+          .child(div().absolute().left(1).right(1).top(5).h(3).bg(c.hi).opacity(0.45)))
+        .when(!glass, (el) => el.child(div().absolute().left(1).right(1).top(4).h(4).bg(c.hi).opacity(0.95)))
         .when(portal, (el) => el.child(div().absolute().left(2).top(9).w(3).h(8).rounded(1)
-          .bg(lit ? "#ffffff" : "#ffe066")));
+          .bg(lit ? "#ffffff" : (glass ? "#fff2b2cc" : "#ffe066"))));
       const flare = lit ? div().absolute().top(2).bottom(2).left(onRight ? -4 : pipeLen - 1).w(5).rounded(2)
-        .bg(c.border).opacity(0.85) : null;
+        .bg(glow).opacity(glass ? 0.65 : 0.85) : null;
       return div().id(id).absolute().left(onRight ? x : 0).top(floor - lift).w(pipeLen).h(lift).cursor_pointer()
         .when(Boolean(tip), (el) => el.tooltip(tip))
         .on_mouse_down("left", (_e, cx) => {
@@ -1118,20 +1163,30 @@ export default class Mascots extends View {
         }).child(halo).child(body).child(lip).when(Boolean(flare), (el) => el.child(flare));
     }
     const height = Math.abs(lift - base);
-    const halo = div().absolute().left(-2).right(-2).top(hanging ? height - 11 : -2).h(13).rounded(4)
-      .bg(c.border).opacity(lit ? 0.5 : 0.25);
+    const halo = div().absolute().left(-2).right(-2).top(hanging ? height - 11 : -2).h(13).rounded(glass ? 6 : 4)
+      .bg(glow).opacity(glass ? (lit ? 0.36 : 0.12) : (lit ? 0.5 : 0.25));
     const body = div().absolute().left(3).right(3).top(hanging ? 0 : 8).h(Math.max(4, height - 8))
+      .when(glass, (el) => el.rounded(2).overflow_hidden())
       .bg(c.body).border(1).border_color(c.border)
-      .child(div().absolute().left(3).top(0).bottom(0).w(4).bg(c.hi).opacity(0.9))
-      .child(div().absolute().left(4).top(0).bottom(0).w(2).bg("#ffffff").opacity(0.55));
-    const lip = div().absolute().left(0).right(0).top(hanging ? height - 9 : 0).h(9).rounded(3)
-      .bg(lit ? c.lipActive : c.lip).border(2).border_color(lit ? "#ffffff" : c.border)
-      .child(div().absolute().left(4).top(1).bottom(1).w(4).bg(c.hi).opacity(0.95));
+      .when(glass, (el) => el
+        .child(div().absolute().left(2).top(0).bottom(0).w(2).bg("#ffffff52"))
+        .child(div().absolute().left(4).top(0).bottom(0).w(3).bg(c.hi).opacity(0.32))
+        .child(div().absolute().right(1).top(0).bottom(0).w(1).bg(c.hi).opacity(0.22)))
+      .when(!glass, (el) => el
+        .child(div().absolute().left(3).top(0).bottom(0).w(4).bg(c.hi).opacity(0.9))
+        .child(div().absolute().left(4).top(0).bottom(0).w(2).bg("#ffffff").opacity(0.55)));
+    const lip = div().absolute().left(0).right(0).top(hanging ? height - 9 : 0).h(9).rounded(glass ? 4 : 3)
+      .bg(lit ? c.lipActive : c.lip).border(glass ? 1 : 2).border_color(lit ? (glass ? "#ffffffd9" : "#ffffff") : c.border)
+      .when(glass, (el) => el
+        .child(div().absolute().left(2).right(2).top(1).h(1).bg("#ffffff80"))
+        .child(div().absolute().left(4).top(1).bottom(1).w(3).bg(c.hi).opacity(0.55)))
+      .when(!glass, (el) => el.child(div().absolute().left(4).top(1).bottom(1).w(4).bg(c.hi).opacity(0.95)));
     const flare = lit ? div().absolute().left(1).right(1).top(hanging ? height - 1 : -4).h(4).rounded(2)
-      .bg(c.border).opacity(0.85) : null;
+      .bg(glow).opacity(glass ? 0.65 : 0.85) : null;
     // A hanging pipe is mounted on a thin rail at the ceiling, lit like the floor's.
-    const rail = hanging ? div().absolute().left(-(x - w / 2)).right(-(this.s.width - x - w / 2)).top(0).h(2)
-      .bg("#00f5ff").child(div().absolute().left(0).right(0).top(2).h(4).bg("#00f5ff").opacity(0.22)) : null;
+    const rail = hanging ? div().absolute().left(-(x - w / 2)).right(-(this.s.width - x - w / 2)).top(0).h(glass ? 1 : 2)
+      .bg(glass ? "#ffffff42" : "#00f5ff")
+      .child(div().absolute().left(0).right(0).top(glass ? 1 : 2).h(4).bg(glass ? "#8ff7ff1c" : "#00f5ff").opacity(glass ? 1 : 0.22)) : null;
     return div().id(id).absolute().left(x - w / 2)
       .top(floor - Math.max(lift, base)).w(w).h(height).cursor_pointer()
       .when(Boolean(tip), (el) => el.tooltip(tip))
@@ -1148,6 +1203,8 @@ export default class Mascots extends View {
     const ports = P.stagePorts(this.s);
     const activePort = this.s.list.find((m) => m.warp)?.warp?.port ?? -1;
     const hasPeer = this.s.peerSpot === "pane";
+    const glass = glassOn();
+    const palettes = glass ? GLASS_PIPES : NEON_PIPES;
     return div().id("mascot-warp-pipes").absolute().left(0).top(0).w(width).h(floor)
       .children(ports.map((port, i) => {
         const isPortal = i === P.SIDEBAR_PORTAL_PORT && hasPeer;
@@ -1155,7 +1212,8 @@ export default class Mascots extends View {
           ? (this.s.list.length > 0 ? "Send mascot to terminal →" : "Call mascot from terminal")
           : (this.s.list.length === 0 && hasPeer ? "Call mascot from terminal" : "Warp through pipe");
         return this.drawPipe(`mascot-warp-pipe-${i}`, port, {
-          palette: NEON_PIPES[i % 5],
+          palette: palettes[i % 5],
+          glass,
           portal: isPortal,
           active: activePort === i,
           incoming: this.incomingPorts.has(i),

@@ -14,7 +14,7 @@ function officeOption(key, fallback) {
   return s?.[name]?.[key] ?? s?.office?.[key] ?? fallback;
 }
 
-function officeStyle() {
+export function officeStyle() {
   return officeOption("office_style", "glass");
 }
 

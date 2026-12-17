@@ -351,6 +351,7 @@ function stop(s, m, now) {
   delete m.gardenTarget;
   delete m.stair;
   delete m.descending;
+  delete m.chained;
   if (m.warp) { m.warp = null; m.lift = 0; }
   if (!m.walk) return;
   m.x = xAt(m, now);
@@ -1983,6 +1984,21 @@ function advanceGardenHop(s, m, now, rand) {
         }
         break;
       }
+      if (s.unified && m.gardenTarget === "shelf" && !m.chained) {
+        const { shelves } = gardenLayout(s);
+        const cur = shelves.findIndex((sh) => Math.abs(m.lift - sh.h) < 1);
+        const nextIdx = cur >= 0 ? (cur + 1 < shelves.length - 1 ? cur + 1 : cur > 0 ? cur - 1 : -1) : -1;
+        const nextSh = nextIdx >= 0 ? shelves[nextIdx] : null;
+        if (nextSh && !s.list.some((o) => o !== m && Math.abs(o.lift - nextSh.h) < 1) && rand() < 0.55) {
+          m.chained = true;
+          gardenWalk(s, m, (nextSh.from + nextSh.to) / 2, now, HOP_MS * 2);
+          m.lift = Math.max(m.lift, nextSh.h) + 16;
+          m.hop = "rise";
+          m.hopAt = now + HOP_MS;
+          play(m, "happy", now);
+          break;
+        }
+      }
       m.hop = "fall";
       m.hopAt = now + HOP_MS;
       m.lift = 0;
@@ -2020,12 +2036,13 @@ function advanceGardenHop(s, m, now, rand) {
     }
     case "fall":
       m.hop = m.lift ? "stand" : null;
-      m.hopAt = now + (m.gardenTarget === "stairs" ? 200 : 950);
+      m.hopAt = now + (m.gardenTarget === "stairs" ? 200 : 850);
       if (!m.hop) {
-        if (m.descending) g.climbAt = now + between([700, 2400], rand());
+        if (m.descending) g.climbAt = now + between([600, 1800], rand());
         delete m.gardenTarget;
         delete m.stair;
         delete m.descending;
+        delete m.chained;
       }
       break;
   }
@@ -2069,31 +2086,36 @@ function tickGarden(s, now, rand, visible) {
     if (to && s.list.length > 1 && sendToSpot(s, to, portalPort(to, "agents"), now, rand)) changed = true;
   }
   if (gardenBusy(s) || now < g.next) return (visible && strollGarden(s, now, rand)) || changed;
-  g.next = now + (s.unified ? between([750, 1300], rand()) : 1600);
+  g.next = now + (s.unified ? between([500, 950], rand()) : 1600);
   if (!visible || s.width < PIPE_MIN_W) return changed;
   const trick = activeSignature(s, now);
   const pair = spellPair(s, now);
   // A charged mascot stays on the floor for its cast, even before a partner is ready.
   const free = s.list.filter((/** @type {*} */ m) => !pair.includes(m) && !charmReady(m, now)
-    && !m.held && !m.fall && !m.asleep && !m.walk && alone(s, m) && !performingSignature(m, trick) && !surfing(s, m, now));
+    && !m.hop && !m.warp && !m.held && !m.fall && !m.asleep && !m.walk && alone(s, m) && !performingSignature(m, trick) && !surfing(s, m, now));
   if (!free.length) return changed;
   const eligible = g.mushroomAt === -1 ? free.filter((/** @type {*} */ m) => canCharge(m, now)) : free;
   if (!eligible.length) return changed;
   const { crate, pickup, shelves } = gardenLayout(s);
-  const climb = !s.quiet && !g.mushroomAt && now >= g.climbAt && shelves.length > 1 && floorHeight(s) >= FIELD_H - GROUND_DEPTH - 1;
+  const climbing = s.list.some((/** @type {*} */ m) => m.gardenTarget === "stairs");
+  const takenCrate = s.list.some((/** @type {*} */ m) => m.gardenTarget === "crate");
+  const takenPickup = s.list.some((/** @type {*} */ m) => m.gardenTarget === "pickup");
+  const climb = !climbing && !s.quiet && !g.mushroomAt && now >= g.climbAt && shelves.length > 1 && floorHeight(s) >= FIELD_H - GROUND_DEPTH - 1;
   const pool = climb && eligible.length > 1 ? eligible.filter((/** @type {*} */ m) => m.kind !== g.lastClimber) : eligible;
   const m = pool[s.unified ? Math.floor(rand() * pool.length) : g.turn % pool.length];
   g.turn++;
   let target;
   if (climb) {
     g.lastClimber = m.kind;
-    g.climbAt = now + between([8000, 12_000], rand());
+    g.climbAt = now + between([4500, 7500], rand());
     m.gardenTarget = "stairs";
     m.stair = -1;
     target = s.width * 0.37;
   } else {
-    m.gardenTarget = g.mushroomAt === -1 ? "pickup" : !g.mushroomAt && !g.crateAt ? "crate" : "shelf";
-    const sh = shelves.length === 1 ? shelves[0] : shelves[1 + g.turn % 2];
+    m.gardenTarget = g.mushroomAt === -1 && !takenPickup ? "pickup" : !g.mushroomAt && !g.crateAt && !takenCrate ? "crate" : "shelf";
+    const candidates = shelves.length === 1 ? shelves : shelves.filter((sh) => sh.h <= GARDEN_JUMP);
+    const open = candidates.filter((sh) => !s.list.some((o) => Math.abs(o.lift - sh.h) < 1));
+    const sh = (open.length ? open : candidates)[g.turn % (open.length || candidates.length)];
     target = m.gardenTarget === "pickup" ? pickup : m.gardenTarget === "crate" ? crate.x : (sh.from + sh.to) / 2;
   }
   m.hop = "to";
@@ -2316,7 +2338,9 @@ export function tick(s, now, rand = Math.random, visible = true) {
 }
 
 /** @param {*} s */
-const gardenBusy = (s) => s.list.some((/** @type {*} */ m) => m.hop || m.warp);
+const gardenCap = (s) => (s.unified && s.spot === "agents" && s.list.length > 1 ? 2 : 1);
+/** @param {*} s */
+const gardenBusy = (s) => s.list.filter((/** @type {*} */ m) => m.hop || m.warp).length >= gardenCap(s);
 
 /** @param {*} s @param {number} at @param {boolean} visible */
 function nextGardenAt(s, at, visible) {

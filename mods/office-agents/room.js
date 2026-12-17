@@ -17,6 +17,12 @@ const NIGHT = {
   ink: "#2a2230", red: "#f0645a", paper: "#eef0f7",
   panel: "#1b1f3b", panelIn: "#1e2342", panelEdge: "#13162b", rail: "#262b4d", railHi: "#30365e",
 };
+const GLASS_WALL = {
+  ...NIGHT,
+  wall: "#16142652", wallTop: "#ffffff26", floor: "#26223d66", floorTop: "#ffffff38", skirt: "#ffffff18",
+  frame: "#ffffff28", glass: "#12102466", haze: "#28224a44", far: "#28244a7a", near: "#36306399",
+  sill: "#ffffff44", sillDark: "#12101f66",
+};
 const BOOKS = ["#f0645a", "#f6d36a", "#8fc6ea", "#a6da95", "#c6aee8", "#f29a86"];
 
 // The same picture on every render: a small deterministic random.
@@ -41,19 +47,20 @@ const upTo = (shown) => (x, draw) => (x * 2 < shown ? draw() : []);
 // boss's office is: a plant swaying, between its windows the OA sign, small,
 // a cooler's bottle bubbling, a rack's lights blinking and scanning, a cup
 // steaming on the coffee table and a cactus with its flower blinking.
-export function sidebarWall(id, w = 300, h = 44, shown = w) {
+export function sidebarWall(id, w = 300, h = 44, shown = w, { glass = false } = {}) {
   const g = grid(2);
   const { r } = g;
   const tw = twinkler(id);
   const fits = upTo(shown);
+  const pal = glass ? GLASS_WALL : NIGHT;
   const W = w / 2, B = h / 2, F = B - 5;
   const p = [
-    r(0, 0, W, F, NIGHT.wall), r(0, 0, W, 1, NIGHT.wallTop),
-    r(0, F, W, B - F, NIGHT.floor), r(0, F, W, 0.5, NIGHT.floorTop), r(0, F - 0.5, W, 0.5, NIGHT.skirt),
+    r(0, 0, W, F, pal.wall), r(0, 0, W, 1, pal.wallTop),
+    r(0, F, W, B - F, pal.floor), r(0, F, W, 0.5, pal.floorTop), r(0, F - 0.5, W, 0.5, pal.skirt),
     ...neonPlant(g, `${id}-fern`, 1, B - 1, "mini"),
-    ...fits(13, () => cityWindow(g, tw, "w1", ...SIDE_WINDOWS[0], 7, false)),
+    ...fits(13, () => cityWindow(g, tw, "w1", ...SIDE_WINDOWS[0], 7, false, pal, pal)),
     ...fits(42.5, () => neonBoard(2, `${id}-oa`, 42.5, 3, "OA", { hang: 1, flicker: 1 }).parts),
-    ...fits(56, () => cityWindow(g, tw, "w2", ...SIDE_WINDOWS[1], 19, true)),
+    ...fits(56, () => cityWindow(g, tw, "w2", ...SIDE_WINDOWS[1], 19, true, pal, pal)),
     ...fits(88, () => cooler(g, `${id}-cooler`, 88, B - 1)),
     ...fits(101, () => rack(g, tw, `${id}-rack`, 101, 1, B - 1)),
     ...fits(116, () => coffeeTable(g, `${id}-coffee`, 116, B - 1)),
@@ -112,18 +119,18 @@ export function bossOffice(id, w = 900, h = 136, wallH = 64, shown = w) {
 
 // A night window: a far, hazy skyline and a near one lit window by window
 // (two of them and an antenna's light blinking), a moon or not, its bars and a sill.
-function cityWindow(g, tw, key, x, y, w, h, seed, moon, lights = NIGHT) {
+function cityWindow(g, tw, key, x, y, w, h, seed, moon, lights = NIGHT, pal = NIGHT) {
   const { r } = g;
   const rand = seeded(seed * 7919);
   const ix = x + 1, iy = y + 1, iw = w - 2, ih = h - 2, bottom = iy + ih;
-  const out = [r(x, y, w, h, NIGHT.frame, 1), r(ix, iy, iw, ih, NIGHT.glass), r(ix, bottom - Math.ceil(ih * 0.4), iw, Math.ceil(ih * 0.4), NIGHT.haze)];
+  const out = [r(x, y, w, h, pal.frame, 1), r(ix, iy, iw, ih, pal.glass), r(ix, bottom - Math.ceil(ih * 0.4), iw, Math.ceil(ih * 0.4), pal.haze)];
   for (let i = 0; i < Math.max(2, Math.floor(iw / 8)); i++) out.push(r(ix + 1 + Math.floor(rand() * (iw - 3)), iy + 1 + Math.floor(rand() * 3), 0.5, 0.5, lights.star));
-  if (moon) out.push(r(ix + iw - 5, iy + 1, 3, 3, lights.moon, 1.5), r(ix + iw - 4, iy + 0.5, 2.5, 2.5, NIGHT.glass, 1.25));
+  if (moon) out.push(r(ix + iw - 5, iy + 1, 3, 3, lights.moon, 1.5), r(ix + iw - 4, iy + 0.5, 2.5, 2.5, pal.glass, 1.25));
   // Far: low hazy blocks, a dim light here and there.
   for (let bx = ix; bx < ix + iw;) {
     const bw = Math.min(3 + Math.floor(rand() * 4), ix + iw - bx);
     const bh = Math.ceil(ih * 0.3) + Math.floor(rand() * ih * 0.3);
-    out.push(r(bx, bottom - bh, bw, bh, NIGHT.far));
+    out.push(r(bx, bottom - bh, bw, bh, pal.far));
     if (rand() < 0.5 && bw > 2) out.push(r(bx + 1, bottom - bh + 1 + Math.floor(rand() * (bh - 2)), 0.5, 0.5, lights.farLit));
     bx += bw;
   }
@@ -133,11 +140,11 @@ function cityWindow(g, tw, key, x, y, w, h, seed, moon, lights = NIGHT) {
     const bw = Math.min(3 + Math.floor(rand() * 3) * 2, ix + iw - bx);
     const bh = Math.ceil(ih * 0.35) + Math.floor(rand() * ih * 0.4);
     const top = bottom - bh;
-    out.push(r(bx, top, bw, bh, NIGHT.near));
+    out.push(r(bx, top, bw, bh, pal.near));
     if (!antenna && bh > ih * 0.6 && bw >= 3) {
       antenna = true;
       const ax = bx + Math.floor(bw / 2);
-      out.push(r(ax, top - 2, 0.5, 2, NIGHT.near), tw(r(ax - 0.25, top - 2.5, 1, 1, lights.red, 0.5), `${key}-ant`, 1, 0.1, 1200));
+      out.push(r(ax, top - 2, 0.5, 2, pal.near), tw(r(ax - 0.25, top - 2.5, 1, 1, lights.red, 0.5), `${key}-ant`, 1, 0.1, 1200));
     }
     for (let wy = top + 1; wy + 1 <= bottom - 1; wy += 2) {
       for (let wx = bx + 1; wx + 1 <= bx + bw - 1; wx += 2) {
@@ -150,8 +157,8 @@ function cityWindow(g, tw, key, x, y, w, h, seed, moon, lights = NIGHT) {
   }
   // Bars: a transom, a mullion every 14 cells or so; the sill.
   const panes = Math.max(2, Math.round(iw / 14));
-  for (let i = 1; i < panes; i++) out.push(r(ix + Math.round((iw * i) / panes) - 0.5, iy, 1, ih, NIGHT.frame));
-  out.push(r(ix, iy + Math.round(ih * 0.38), iw, 1, NIGHT.frame));
+  for (let i = 1; i < panes; i++) out.push(r(ix + Math.round((iw * i) / panes) - 0.5, iy, 1, ih, pal.frame));
+  out.push(r(ix, iy + Math.round(ih * 0.38), iw, 1, pal.frame));
   out.push(r(x - 1, y + h, w + 2, 1, lights.sill, 0.5), r(x, y + h + 1, w, 0.5, lights.sillDark));
   return out;
 }

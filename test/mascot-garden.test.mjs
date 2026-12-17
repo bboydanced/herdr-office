@@ -115,7 +115,8 @@ test("live sidebar residents walk while another climbs, without a second climber
     assert.ok(at > now);
     M.tick(s, now = at, rand);
     const climber = s.list.find(m => m.gardenTarget === "stairs");
-    assert.ok(s.list.filter(m => m.hop).length <= 1);
+    assert.ok(s.list.filter(m => m.gardenTarget === "stairs").length <= 1);
+    assert.ok(s.list.filter(m => m.hop).length <= 2);
     if (climber && s.list.some(m => m !== climber && m.walk)) parallel = true;
     if (climber?.hop === "wall") visited = true;
   }

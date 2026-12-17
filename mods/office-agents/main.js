@@ -821,9 +821,11 @@ export default class Office extends View {
       const status = urgent(staff);
       const count = staff.filter((a) => a.status === status).length;
       return v_flex().flex_none().gap(1)
-      .child(h_flex().id(`agent-group-${part.band.id}`).relative().h(22).px(6).gap(6).items_center().rounded(R.card)
-        .bg(withAlpha(this.bk.shade, "99"))
-        .children(neonFrame(`agent-group-neon-${part.band.id}`, GROUP_NEON, R.card, { breathe: false, alpha: "59" }))
+      .child(h_flex().id(`agent-group-${part.band.id}`).relative().h(22).px(6).gap(6).items_center().rounded(this.glass ? 9 : R.card)
+        .when(!!this.glass, (el) => el.overflow_hidden().bg(this.glass.bar).border(1).border_color(this.glass.edge)
+          .child(div().absolute().top(0).left(10).right(10).h(1).bg("#ffffff2b")))
+        .when(!this.glass, (el) => el.bg(withAlpha(this.bk.shade, "99"))
+          .children(neonFrame(`agent-group-neon-${part.band.id}`, GROUP_NEON, R.card, { breathe: false, alpha: "59" })))
         .child(div().size(12).flex_none().flex().items_center().justify_center().cursor_pointer()
           .hover((s) => s.opacity(0.7))
           .tooltip(part.band.folded ? "Show its agents" : "Fold its agents away")
@@ -842,6 +844,7 @@ export default class Office extends View {
     return v_flex().id("office-agent-list").relative().size_full().min_h(0).text_size(11.5)
       .when(this.fxLoad === true, (el) => el.children(this.fx.preload()))
       .child(h_flex().h(28).flex_none().pl(16).pr(12).gap(6).items_center().bg(panelChrome(t)).text_size(11.5).text_color(t.dim)
+        .when(!!this.glass, (el) => el.border_b(1).border_color(this.glass.rule))
         .child(div().flex_none().font_semibold().text_color(t.foreground).child("Office Agent"))
         .child(div().flex_1())
         .when(n.blocked > 0, (el) => el.child(div().flex_none().text_color(t.blocked).child(`${n.blocked} need${n.blocked === 1 ? "s" : ""} you ·`)))
@@ -1128,7 +1131,8 @@ export default class Office extends View {
   // ways to their terminal (the desk window, their desk, a peek over the tab).
   inspector(target, roles, t) {
     const frame = h_flex().id("office-inspector").h(INSPECT_H).flex_none().px(12).gap(10).items_center()
-      .bg(this.bk.panel).border_t(2).border_color(t.accent);
+      .bg(this.glass ? this.glass.bar : this.bk.panel)
+      .border_t(this.glass ? 1 : 2).border_color(this.glass ? this.glass.edge : t.accent);
     const { key, agent: a, pane, space, tab } = target;
     const job = a ? roles.get(a.address) : null;
     const src = portraitPath(job);
@@ -1164,28 +1168,48 @@ export default class Office extends View {
   // The sidebar's back wall, over the list: what the sidebar's width shows of it.
   wall(cx) {
     const shown = this.sideW ?? 300;
-    const wall = div().h(44).flex_none().relative().overflow_hidden().child(sidebarWall("wall", 300, 44, shown));
+    const wall = div().h(44).flex_none().relative().overflow_hidden()
+      .when(!!this.glass, (el) => el.border_b(1).border_color(this.glass.rule))
+      .child(sidebarWall("wall", 300, 44, shown, { glass: Boolean(this.glass) }));
     const visit = shared("office-mascots.wallVisit");
     const now = Date.now();
     if (!(visit?.until > now) || !/^[a-z]+$/.test(visit.kind) || shared(FX_OFF) === true) return wall;
     // One visitor in the actual skyline, not in the bottom overlay. GPUI
-    // draws the journey; JS only changes targets on entry and departure.
+    // draws the journey; JS only changes targets on entry, mid-wall emote, and departure.
     if (this.wallVisit !== visit.until) {
       this.wallVisit = visit.until;
-      this.wallEntered = false;
+      this.wallPhase = "mount";
+      const remain = visit.until - now;
       cx.timer.after(32, (cx) => {
         if (this.wallVisit !== visit.until) return;
-        this.wallEntered = true;
+        this.wallPhase = "in";
         cx.notify();
       });
-      cx.timer.after(Math.max(1, visit.until - now - 300), (cx) => cx.notify());
+      if (remain > 2200) {
+        cx.timer.after(Math.round(remain * 0.36), (cx) => {
+          if (this.wallVisit !== visit.until) return;
+          this.wallPhase = "play";
+          cx.notify();
+        });
+        cx.timer.after(Math.round(remain * 0.62), (cx) => {
+          if (this.wallVisit !== visit.until) return;
+          this.wallPhase = "out";
+          cx.notify();
+        });
+      }
+      cx.timer.after(Math.max(1, remain - 300), (cx) => cx.notify());
     }
     const leaving = visit.until - now <= 310;
     const across = Math.min(300, shown) - 52;
-    return wall.child(image(`mods/office-mascots/art/${visit.kind}-walk-r.webp`)
-      .id(`wall-guest-${visit.until}`).absolute().w(40).h(28)
-      .left(this.wallEntered ? across : 12).transition("left", { duration: 4200, easing: "linear" })
-      .top(this.wallEntered && !leaving ? 12 : 44).transition("top", { duration: 280, easing: leaving ? "ease-in" : "ease-out" }));
+    const midX = Math.max(12, Math.round(across * 0.44));
+    const phase = this.wallPhase ?? "mount";
+    const clip = phase === "play" ? (visit.until % 2 ? "special" : "happy") : "walk";
+    const left = phase === "mount" ? 12 : phase === "out" ? across : midX;
+    const walkMs = phase === "out" ? 1550 : 1500;
+    return wall.child(div().id(`wall-guest-${visit.until}`).absolute().w(40).h(28)
+      .left(left).transition("left", { duration: walkMs, easing: "linear" })
+      .top(phase !== "mount" && !leaving ? 12 : 44).transition("top", { duration: 280, easing: leaving ? "ease-in" : "ease-out" })
+      .child(image(`mods/office-mascots/art/${visit.kind}-${clip}-r.webp`).id(`wall-guest-art-${visit.until}-${phase}`).w(40).h(28)));
   }
 
   header(t) {
@@ -1600,8 +1624,9 @@ export default class Office extends View {
   flowNotes(id, f, t, compact = false) {
     const finished = !f.live && f.stage === "report";
     const steps = [["file", "Plan"], ["members", f.hired ? `Hire ${f.hired}` : "Hire"], ["peek", "Review"], ["board", "Report"]];
-    return h_flex().id(`flow-${id}`).min_w(0).flex_wrap().min_h(26).p(2).gap(3).items_center().rounded(R.card)
-      .bg(this.bk.button)
+    return h_flex().id(`flow-${id}`).min_w(0).flex_wrap().min_h(26).p(2).gap(3).items_center().rounded(this.glass ? 10 : R.card)
+      .bg(this.glass ? this.glass.raised : this.bk.button)
+      .when(!!this.glass, (el) => el.border(1).border_color(this.glass.edge))
       .children(steps.map(([icon, label], i) => {
         const past = i < f.step || (finished && i === f.step);
         const current = i === f.step;
@@ -1943,7 +1968,9 @@ export default class Office extends View {
     const src = portraitPath(job);
     const tab = sp.flatMap((s) => s.tabs ?? []).find((c) => c.id === a.tab);
     const since = ago(tab?.changed_at, this.now);
-    return v_flex().id("needs-you").flex_none().mx(8).mt(8).p(9).gap(6).rounded(10).bg(this.bk.alert).border(1).border_color(withAlpha(t.blocked, "99"))
+    return v_flex().id("needs-you").relative().flex_none().mx(8).mt(8).p(9).gap(6).rounded(this.glass ? 14 : 10)
+      .when(!!this.glass, (el) => el.overflow_hidden().bg("#2a142099").border(1).border_color("#ff746370").child(this.glass.topRim(14)))
+      .when(!this.glass, (el) => el.bg(this.bk.alert).border(1).border_color(withAlpha(t.blocked, "99")))
       .child(h_flex().gap(8).items_center()
         .child(div().size(30).flex_none().rounded(R.card).overflow_hidden().border(1).border_color(t.blocked).bg(t.raised).when(Boolean(src), (el) => el.child(image(src).size(28))))
         .child(v_flex().flex_1().min_w(0)
