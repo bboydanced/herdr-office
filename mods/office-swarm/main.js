@@ -42,7 +42,6 @@ import { BOARD, neonColor, neonSign } from "./neon.js";
 
 // Keep the carpet between sections; give text an opaque surface.
 const CARPET = "#242738";
-const FLOOR = "mods/office-agents/room/floor-tiles.png";
 const R = { tag: 3, control: 5, card: 6, room: 8 };
 const GROUP_NEON = "#7fe3f0";
 const SWARM_NEON = "#f9e2af"; // the Swarm button's sign in the tab bar (office-tabs)
@@ -167,11 +166,11 @@ function agentIcon(meta, size, color) {
 
 // Keep the night palette even when the app uses a light theme.
 // 'bg' is transparent for the gutter, never behind message or task content.
-function buildPalette(t) {
+function buildPalette(t, embedded = false) {
   return {
     dark: true,
     bg: "#00000000",
-    chrome: "#1b1830",
+    chrome: embedded ? "#110e1952" : "#1b1830",
     card: BOARD,
     cardRaised: "#211a3b",
     cardHover: NIGHT_HOVER,
@@ -3984,7 +3983,8 @@ export default class SwarmPanel extends View {
 
   render() {
     const t = theme();
-    const c = buildPalette(t);
+    const embedded = props()?.aurora === true;
+    const c = buildPalette(t, embedded);
     // Herdr reports physical window pixels; breakpoints and card sizes are points.
     this.logicalWidth = this.width / (Number(settings()?.zoom) || 1);
     const members = this.enrichedMembers();
@@ -3992,7 +3992,6 @@ export default class SwarmPanel extends View {
     const hasSwarm = Boolean(this.detail?.swarm);
     const blockedBanner = this.renderBlockedBanner(c, hasSwarm ? members : []);
     const fullDrawer = ["new-swarm", "add-member", "diff", "docs"].includes(this.drawer);
-    const aurora = props()?.aurora === true;
 
     return v_flex()
       .id("swarm-root")
@@ -4008,10 +4007,9 @@ export default class SwarmPanel extends View {
       .min_h(0)
       .relative()
       .overflow_hidden()
-      .bg(aurora ? "#00000000" : CARPET)
+      .bg(embedded ? c.bg : CARPET)
       .text_color(c.body)
       .text_size(13)
-      .child(div().absolute().top(0).left(0).opacity(aurora ? 0.27 : 1).child(image(FLOOR).w(912).h(800)))
       .child(this.renderHeader(c, members))
       .when(hasSwarm, el => el.child(this.renderTabStrip(c, members)))
       .when(Boolean(this.error), el =>

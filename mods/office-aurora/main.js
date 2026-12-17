@@ -1,6 +1,6 @@
 // Paints soft moving color along the edges of the Office panes.
 import { View, div, image } from "gpui-kit";
-import { layout, props, settings, shared, window as appWindow } from "herdr";
+import { layout, layoutOptions, props, settings, shared, window as appWindow } from "herdr";
 
 const ASSET = "mods/office-aurora";
 const BOTTOM_ASPECT = 432 / 144;
@@ -46,20 +46,22 @@ export default class BottomAurora extends View {
   height = 0;
   animated = false;
 
-  /** @param {unknown} _props @param {import("gpui-kit").Context} cx */
-  init(_props, cx) {
-    if (!appWindow()) return;
+  /** @param {import("gpui-kit").Context} cx */
+  render(cx) {
+    // Options re-render this same instance; don't keep a timer for static styles.
+    const style = layoutOptions().office_style ?? "aurora";
+    const win = appWindow();
+    if (!win || style !== "aurora") {
+      this.resizeTimer?.cancel();
+      this.resizeTimer = null;
+      return div();
+    }
     // A height-only resize doesn't change the zero-height header's bounds.
     // GPUI drives image frames; this timer only refreshes geometry on resize.
-    cx.timer.every(250, (cx) => {
-      const win = appWindow();
-      if (win && (animate(win) !== this.animated || (win.visible && stageHeight() !== this.height))) cx.notify();
+    this.resizeTimer ??= cx.timer.every(250, (cx) => {
+      const current = appWindow();
+      if (current && (animate(current) !== this.animated || (current.visible && stageHeight() !== this.height))) cx.notify();
     });
-  }
-
-  render() {
-    const win = appWindow();
-    if (!win) return div();
     this.animated = animate(win);
     const side = area(), zoom = Number(settings().zoom) || 1;
     this.height = stageHeight(side, zoom);

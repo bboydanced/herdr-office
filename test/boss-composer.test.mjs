@@ -107,6 +107,7 @@ function composerUI(bindings = {}) {
   const art = [];
   const Office = vm.runInNewContext(source, {
     View: class {}, STAFF_CAP: 4, appHome: () => "/app",
+    props: () => ({ aurora: true }),
     v_flex: element, h_flex: element, div: element, officeIcon: name => ({ icon: name }),
     bossStage, planNotes, planAge, worktreeOf, portraitPath, spaceColor, shared: () => ({}),
     Popover: { new: element }, image: src => Object.assign(element(), { src }),

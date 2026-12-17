@@ -95,12 +95,23 @@ keep the plain gray art.
   alike. The office's own backings (name plates, the boss band, the desk
   window) come from the theme's `canvas`, `chrome` and `surface`
   (`backings()` in `mods/office-agents/lib.js`).
-- **Cards on a dark frame:** a soft **Aurora** rises from the bottom
-  of the center terminal, with lighter color around its other edges and in
-  both sidebars. `mods/office-aurora/` uses stock Herdr image animation, with
-  no text or pointer tracking. It moves in a visible, active Herdr window,
-  and uses stills while hidden, inactive, or with "Pixel effects: off".
-  Regenerate its art with `python3 tools/build-aurora.py` (`--stills` for just the PNGs).
+- **Office Glass** (default): translucent cards over a pre-softened Violet Silk
+  wallpaper, not a live blur. Click **◐** beside Search or open **Settings → Look**
+  on Herdr 0.1.21 to change **Office appearance**. Glass offers three card tints,
+  independent per-pane glass darkness (55/70/85/95%, default 70%), and Violet Silk, Midnight City, Ocean, Violet,
+  Graphite or Custom. For Custom, first put a JPEG at
+  `~/.config/herdr-app/backgrounds/office.jpg`. Herdr stores layout choices
+  in `settings.json`, so reinstalling Office keeps them. The installer copies
+  the wallpapers with `mods/office-aurora/` and the pointer reflection with
+  `mods/office-tabs/`. Glass uses rounded tabs with a moving highlight instead
+  of neon tab frames and panel signs. Regenerate these images with
+  `python3 tools/build-midnight.py` (Pillow).
+- **Aurora** restores animated edges around the terminal and sidebars. It uses
+  stills while hidden, inactive, or with "Pixel effects: off". **Solid** uses
+  opaque cards without a wallpaper. Both ignore Glass settings without erasing
+  them. Regenerate Aurora art with `python3 tools/build-aurora.py` (`--stills`
+  for just the PNGs). The card treatment is inspired by
+  [Herdr Glass](https://github.com/noah4520/herdr-glass).
 - **Sidebar:** on top the **Office Agent** logo (`mods/office-chrome/logo.js`,
   a chibi in cyan headphones at a laptop in a night office, drawn in blocks), then two parts:
   - **Spaces, the room directory:** a row per space. Its door in the
@@ -215,7 +226,7 @@ desks fall back to pane order: up to three in a row, four as two by two.
 
 Every desk, the boss and the portraits are drawn in rounded blocks by
 `mods/office-agents/figure.js`, every edge on a whole pixel and the big shapes
-outlined as pixel art is, on quiet floor tiles. Each role's look is a line of `LOOKS`; `tools/preview-figure.mjs`
+outlined as pixel art is. Office and Swarm share the panel backdrop without a tiled overlay. Each role's look is a line of `LOOKS`; `tools/preview-figure.mjs`
 draws them all on one sheet without Herdr.
 
 | Status | Screen | Staff |

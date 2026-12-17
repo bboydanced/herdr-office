@@ -6,11 +6,97 @@
   },
   "type": "column",
   "terminal_menu": "office-menu",
+  "colors": {
+    "background": "#1c1b2600",
+    "foreground": "#f2f0fa",
+    "muted": "#d2cfdf",
+    "dim": "#b2adc6",
+    "hover": "#ffffff1c",
+    "selected": "#ffffff26"
+  },
+  "options": {
+    "wallpaper": {
+      "kind": "choice", "label": "Glass wallpaper", "default": "black_violet",
+      "description": "Custom uses backgrounds/office.jpg in your Herdr home. Applies to Glass only.",
+      "choices": [
+        { "value": "black_violet", "label": "Violet Silk" },
+        { "value": "midnight", "label": "Midnight City" },
+        { "value": "ocean", "label": "Ocean" },
+        { "value": "violet", "label": "Violet" },
+        { "value": "graphite", "label": "Graphite" },
+        { "value": "custom", "label": "Custom" }
+      ],
+      "set": {
+        "midnight": { "root": { "background": { "image": "mods/office-aurora/midnight.jpg", "fit": "cover" } } },
+        "ocean": { "root": { "background": { "gradient": ["#146578", "#151934"], "angle": 145 } } },
+        "violet": { "root": { "background": { "gradient": ["#775783", "#232353"], "angle": 155 } } },
+        "graphite": { "root": { "background": { "gradient": ["#565f6b", "#191b24"], "angle": 125 } } },
+        "custom": { "root": { "background": { "image": "backgrounds/office.jpg", "fit": "cover" } } }
+      }
+    },
+    "glass_tint": {
+      "kind": "choice", "label": "Glass tint", "default": "medium",
+      "choices": [
+        { "value": "light", "label": "Light" },
+        { "value": "medium", "label": "Medium" },
+        { "value": "dark", "label": "Dark" }
+      ],
+      "set": {
+        "light": {
+          "sidebar": { "background": "#16142059" }, "panel": { "background": "#16142059" },
+          "tabs": { "background": "#16142059" }, "status": { "background": "#16142059" }
+        },
+        "dark": {
+          "sidebar": { "background": "#0d0a13cc" }, "panel": { "background": "#0d0a13d9" },
+          "tabs": { "background": "#110e19cc" }, "status": { "background": "#110e19cc" }
+        }
+      }
+    },
+    "glass_terminal": {
+      "kind": "choice", "label": "Glass terminal darkness", "default": "70",
+      "description": "Lower values reveal more wallpaper through each terminal pane.",
+      "choices": [
+        { "value": "55", "label": "55%" },
+        { "value": "70", "label": "70%" },
+        { "value": "85", "label": "85%" },
+        { "value": "95", "label": "95%" }
+      ],
+      "set": {
+        "55": { "main": { "content": { "pane": { "background": "#1817248c" } } } },
+        "85": { "main": { "content": { "pane": { "background": "#181724d9" } } } },
+        "95": { "main": { "content": { "pane": { "background": "#181724f2" } } } }
+      }
+    },
+    "office_style": {
+      "kind": "choice", "label": "Office appearance", "default": "glass",
+      "choices": [
+        { "value": "glass", "label": "Glass" },
+        { "value": "aurora", "label": "Aurora" },
+        { "value": "solid", "label": "Solid" }
+      ],
+      "set": {
+        "aurora": {
+          "root": { "background": "canvas", "terminal_opacity": 0.56 },
+          "main": { "content": { "pane": { "background": "#00000000" } } },
+          "sidebar": { "background": "chrome" }, "tabs": { "background": "chrome" },
+          "panel": { "background": "chrome" }, "status": { "background": "chrome" },
+          "terminal-stage": { "background": "canvas" }
+        },
+        "solid": {
+          "root": { "background": "canvas", "terminal_opacity": 1 },
+          "main": { "content": { "pane": { "background": "canvas" } } },
+          "sidebar": { "background": "chrome" }, "tabs": { "background": "chrome" },
+          "panel": { "background": "chrome" }, "status": { "background": "chrome" },
+          "terminal-stage": { "background": "canvas" }
+        }
+      }
+    }
+  },
   "children": [
     {
       "id": "body",
       "type": "row",
-      "gap": 4,
+      "gap": 10,
       "children": [
     {
       "id": "sidebar",
@@ -88,12 +174,13 @@
       },
       "min": 44,
       "max": 480,
-      "background": "chrome",
+      "background": { "gradient": ["#29263773", "#100e1aa6"], "angle": 155 },
       "resizable": false,
-      "radius": 10,
+      "radius": 18,
+      "shadow": "lg",
       "border": {
         "width": 1,
-        "color": "border"
+        "color": "#ffffff36"
       }
     },
     {
@@ -110,11 +197,12 @@
             "px": 48
           },
           "window_drag": true,
-          "background": "chrome",
-          "radius": 10,
+          "background": { "gradient": ["#34314370", "#12101c9c"], "angle": 165 },
+          "radius": 18,
+          "shadow": "md",
           "border": {
             "width": 1,
-            "color": "border"
+            "color": "#ffffff3a"
           }
         },
         {
@@ -124,8 +212,7 @@
             {
               "id": "terminal-stage",
               "type": "stack",
-              "background": "canvas",
-              "radius": 10,
+              "background": "#00000000",
               "header": {
                 "height": 0,
                 "content": {
@@ -139,6 +226,7 @@
                   "content": {
                     "tab": "active",
                     "pane": {
+                      "background": "#181724b3",
                       "header": {
                         "content": {
                           "mod": "pane"
@@ -149,14 +237,14 @@
                       },
                       "border": {
                         "width": 1,
-                        "color": "border"
+                        "color": "#ffffff1f"
                       },
                       "focus": {
                         "width": 1,
-                        "color": "accent"
+                        "color": "#f3eeff42"
                       },
-                      "radius": 10,
-                      "gap": 8,
+                      "radius": 18,
+                      "gap": 10,
                       "lone": true
                     }
                   }
@@ -221,26 +309,31 @@
               "min": 280,
               "max": 900,
               "hidden": true,
-              "background": "chrome",
-              "radius": 10,
+              "background": { "gradient": ["#29263773", "#100e1aa6"], "angle": 155 },
+              "radius": 18,
+              "shadow": "lg",
               "border": {
                 "width": 1,
-                "color": "border"
+                "color": "#ffffff36"
               },
               "padding": 4
             }
           ],
-          "gap": 4
+          "gap": 10
         }
       ],
       "resizable": false,
-      "gap": 4
+      "gap": 10
     }
       ]
     },
     {
       "id": "status",
       "type": "block",
+      "background": { "gradient": ["#34314370", "#12101c9c"], "angle": 165 },
+      "radius": 14,
+      "shadow": "sm",
+      "border": { "width": 1, "color": "#ffffff36" },
       "content": {
         "mod": "office-chrome",
         "props": {
@@ -265,7 +358,7 @@
       "align": "end"
     }
   ],
-  "background": "canvas",
+  "background": { "image": "mods/office-aurora/violet-silk.jpg", "fit": "cover" },
   "terminal_padding": [
     14,
     12
@@ -276,7 +369,7 @@
     16
   ],
   "theme": "office-night",
-  "terminal_opacity": 0.56,
-  "padding": 8,
-  "gap": 4
+  "terminal_opacity": 0,
+  "padding": 10,
+  "gap": 10
 }

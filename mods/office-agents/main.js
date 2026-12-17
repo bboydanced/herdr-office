@@ -84,10 +84,8 @@ const DESK_MASCOTS_H = 224;
 const SIDEBAR_MASCOTS_H = 320;
 // herdr-core keeps every app's shared documents here, Herdr's layout among them.
 const CORE_DOCS = ".local/state/herdr-core/default/docs.json";
-// The panel's floor: quiet carpet tiles, 912x800 points; past its bottom, its
-// base colour (build-art.py PLANK) carries on.
-const FLOOR = "mods/office-agents/room/floor-tiles.png";
-const CARPET = "#242738";
+// Let the enclosing Office card supply the backdrop; keep standalone views opaque.
+const panelChrome = (t) => props()?.aurora === true ? "#110e1952" : t.chrome;
 const TAG = "#c8392f";
 // Corner radii: tags and plates, buttons and chips, cubicles and rows, rugs and cards.
 const R = { tag: 3, control: 5, card: 6, room: 8 };
@@ -812,13 +810,13 @@ export default class Office extends View {
     };
     return v_flex().id("office-agent-list").relative().size_full().min_h(0).text_size(11.5)
       .when(this.fxLoad === true, (el) => el.children(this.fx.preload()))
-      .child(h_flex().h(28).flex_none().pl(16).pr(12).gap(6).items_center().bg(t.chrome).text_size(11.5).text_color(t.dim)
+      .child(h_flex().h(28).flex_none().pl(16).pr(12).gap(6).items_center().bg(panelChrome(t)).text_size(11.5).text_color(t.dim)
         .child(div().flex_none().font_semibold().text_color(t.foreground).child("Office Agent"))
         .child(div().flex_1())
         .when(n.blocked > 0, (el) => el.child(div().flex_none().text_color(t.blocked).child(`${n.blocked} need${n.blocked === 1 ? "s" : ""} you ·`)))
         .child(div().flex_none().text_size(10.5).child(`${n.working}/${all.length} at work · ${this.time}`)))
       .child(this.wall(cx))
-      .child(v_flex().id("office-agent-rows").flex_1().min_h(0).px(8).pt(4).pb(SIDEBAR_MASCOTS_H).gap(1).bg(withAlpha(t.canvas, props()?.aurora === true ? "62" : "d9")).overflow_y_scrollbar()
+      .child(v_flex().id("office-agent-rows").flex_1().min_h(0).px(8).pt(4).pb(SIDEBAR_MASCOTS_H).gap(1).bg(props()?.aurora === true ? "#00000000" : withAlpha(t.canvas, "d9")).overflow_y_scrollbar()
         .children(deck.flatMap((part) => (part.band ? [band(part)] : part.rows.flatMap((r) => r.staff.map((d) => row(r, d))))))
         .when(!deck.length, (el) => el.child(div().p(8).text_size(11.5).text_color(t.dim).child("Nobody in yet. Open a space to start."))));
   }
@@ -1151,7 +1149,7 @@ export default class Office extends View {
   }
 
   header(t) {
-    return h_flex().id("office-header").h(30).flex_none().px(10).gap(5).items_center().bg(t.chrome)
+    return h_flex().id("office-header").h(30).flex_none().px(10).gap(5).items_center().bg(panelChrome(t))
       .child(div().flex_1().min_w(0).truncate().text_size(12).font_semibold().text_color(t.foreground).child("Office"))
       .child(this.small("office-new-group", "New group", "New group of spaces", t,
         () => openGroupDialog("@new"), "plus"))
@@ -1163,7 +1161,7 @@ export default class Office extends View {
     // Keep all four labels visible in a narrow, busy office. The full counts
     // remain in the tooltips; only the actionable count stays on the row.
     const compact = width < 324 && total > 9;
-    return h_flex().id("office-filters").h(30).flex_none().px(8).gap(3).items_center().bg(t.chrome)
+    return h_flex().id("office-filters").h(30).flex_none().px(8).gap(3).items_center().bg(panelChrome(t))
       .border_b(1).border_color(t.border)
       .children(FILTERS.map(([key, label]) => {
         const on = this.filter === key;
@@ -2040,8 +2038,6 @@ export default class Office extends View {
       : this.moveNote ? { text: this.moveNote.text, tone: t[this.moveNote.tone] ?? t.muted } : null;
     const empty = plan.length === 0 ? "Nobody in yet. Open a space to start."
       : { working: "Nobody at work right now.", blocked: "Nobody needs you.", done: "Nothing finished yet." }[filter];
-    const aurora = props()?.aurora === true;
-    const floorOpacity = aurora ? 0.3 : 1;
     const target = this.wide ? this.target() : null;
     return v_flex()
       .id("office")
@@ -2049,7 +2045,7 @@ export default class Office extends View {
       .min_h(0)
       .relative()
       .overflow_hidden()
-      .bg(aurora ? "#00000000" : CARPET)
+      .bg(props()?.aurora === true ? "#00000000" : t.canvas)
       .text_color(t.foreground)
       // Letting go anywhere but a lit Add desk (which stops this) drops a drag.
       .when(this.wide, (el) => el.on_mouse_up("left", (_e, cx) => {
@@ -2057,7 +2053,6 @@ export default class Office extends View {
         this.drag = null;
         if (was) cx.notify();
       }))
-      .child(div().absolute().top(0).left(0).opacity(floorOpacity).child(image(FLOOR).w(912).h(800)))
       .when(this.fxLoad === true, (el) => el.children(this.fx.preload()))
       .when(this.wide, (el) => {
         const ask = this.needsYou(list, roles, sp, t, mono);

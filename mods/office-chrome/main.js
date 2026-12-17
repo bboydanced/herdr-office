@@ -69,7 +69,8 @@ export default class WorkspaceChrome extends View {
       // (pre-formatted there, detail and all — this block only draws it).
       // A rounded card like the panes above it, spanning the whole bottom bar —
       // it replaced Herdr's workspace-status readout in this layout.
-      const frame = h_flex().size_full().border(1).border_color(t.border).rounded(10).bg(t.chrome).overflow_hidden()
+      // The layout paints the frame so the status bar follows the selected tint.
+      const frame = h_flex().size_full().overflow_hidden()
         .pr(8).gap(6).items_center();
       const bar = shared("office.usageBar");
       const badge = this.bossBadge(cx);
@@ -106,6 +107,7 @@ export default class WorkspaceChrome extends View {
         .child(v_flex().min_w(0).gap(1)
           .child(div().truncate().text_size(14.5).font_bold().text_color(t.foreground).child("Office Agent"))
           .child(div().truncate().text_size(11).text_color(t.dim).child("on Herdr")))))
+      .when(!collapsed, el => el.child(this.button("appearance", "◐", () => run("app.settings", { section: "look" })).tooltip("Office appearance")))
       .when(!collapsed, el => el.child(this.button("search", svg("mods/office-chrome/search.svg").size(15), () => run("mod.open", { name: "picker" }))))
       // On the macOS rail the traffic lights fill the row; the agents list's » unfolds it.
       .when(!(collapsed && window()?.platform === "macos"), el => el.child(this.button("sidebar-toggle", svg("mods/office-chrome/sidebar.svg").size(15), toggleSidebar)));
