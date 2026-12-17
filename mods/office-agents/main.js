@@ -353,7 +353,12 @@ export default class Office extends View {
     // Palette commands toggle holiday hats and the optional pixel effects.
     cx.spawn(async (cx) => {
       for (;;) {
-        const c = String(await nextCommand()).replace(/^.*\./, "");
+        const command = String(await nextCommand());
+        const handoff = /^boss-request:([0-9a-f]{32})$/.exec(command);
+        // Commands fan out to visible copies. Only a wide panel can claim
+        // a ticket; the helper unlinks it atomically before returning it.
+        if (handoff && props()?.wide) this.receiveBoss(handoff[1], cx);
+        const c = command.replace(/^.*\./, "");
         if (c === "season-off" || c === "season-on") setShared(SEASON_OFF, c === "season-off");
         else if (c === "fx-off" || c === "fx-on") {
           const off = c === "fx-off";
@@ -1290,14 +1295,59 @@ export default class Office extends View {
     });
   }
 
+  // A skill invocation is for the caller's room, never the active or
+  // pinned one. The helper rechecks live core identities; also check the
+  // window's own view just before Send. Never borrow the person's draft.
+  receiveBoss(token, cx) {
+    cx.spawn(async (cx) => {
+      try {
+        const result = await exec("python3", ["-I", `${appHome()}/mods/office-agents/office-boss.py`, "claim", token], { timeout: 20000 });
+        if (result.code === 3) return;
+        if (result.code !== 0) throw new Error();
+        const ticket = JSON.parse(result.stdout);
+        if (this.bossBusy || !this.shown() || !ticket?.caller || !ticket?.boss || !ticket?.request) throw new Error();
+        this.assign(cx, ticket);
+      } catch {
+        this.flash("Office handoff unavailable or expired. Check the Boss before retrying.", "blocked", cx, "bossNote");
+      }
+      cx.notify();
+    });
+  }
+
+  // Local top-level reporting agents only. A parked, labelled Boss can be
+  // without a pane; the caller must still have one in its original Space.
+  handoffTarget(ticket, boss) {
+    const room = spaces().find((s) => s.id === ticket.space);
+    if (!room || room.machine || ticket.boss[0] !== boss) return null;
+    const ps = panes(), terms = terminals() ?? [];
+    const local = (id) => room.tabs.some((t) => t.id === id);
+    const valid = ([address, created, pid, app], lead) => {
+      const t = terms.find((t) => t.address === address);
+      const seated = ps.filter((p) => p.terminal === address);
+      return t?.state === "live" && t.created_ms === created && t.pid === pid && !t.parent
+        && t.report?.app === app && t.program?.agent === true && !t.program.shell && !isHire(t)
+        && !t.labels?.["office.piece"] && !Object.values(t.records ?? {}).some((r) => r.state === "blocked")
+        && (t.status === "idle" || t.status === "working" || (t.status === "done"
+          && (!lead || (t.keep === false && /^(claude|codex)$/.test(t.argv?.[0]?.split("/").pop())))))
+        && (lead ? t.labels?.["office.role"] === "boss" && t.labels["office.space"] === room.id
+          : !t.labels?.["office.role"] && seated.length === 1)
+        && (seated.length === 0 || (seated.length === 1 && local(seated[0].tab)))
+        && (t.labels?.["herdr.space"] === room.id || (lead && !seated.length && !t.labels?.["herdr.space"]));
+    };
+    const marked = terms.filter((t) => t.state === "live" && t.labels?.["office.role"] === "boss"
+      && t.labels["office.space"] === room.id && !t.address.includes("/"));
+    return marked.length === 1 && ticket.caller[0] !== boss && valid(ticket.caller, false)
+      && valid(ticket.boss, true) ? marked[0] : null;
+  }
+
   // A request for the room's boss: sent to it, or, with no boss yet, a boss hired
   // in a new "Boss" tab with the brief and the request as its first message.
   // Worked out afresh rather than read from what was last shared, so a request never
   // goes to a boss that is gone and never hires a second one.
-  assign(cx) {
+  assign(cx, ticket = null) {
     if (this.bossBusy) return;
     const draft = this.bossInput.value();
-    const request = draft.replace(/\r\n?/g, "\n").replace(/[ \t]+$/gm, "").replace(/\n{3,}/g, "\n\n").trim();
+    const request = ticket ? ticket.request : draft.replace(/\r\n?/g, "\n").replace(/[ \t]+$/gm, "").replace(/\n{3,}/g, "\n\n").trim();
     if (!request) {
       this.bossInput.focus();
       this.flash("Type or paste a request first", "muted", cx, "bossNote");
@@ -1307,33 +1357,53 @@ export default class Office extends View {
     const sp = spaces();
     const ps = panes();
     const list = agents();
-    const room = this.room(sp);
+    const room = ticket ? sp.find((s) => s.id === ticket.space) : this.room(sp);
     if (!room) return this.flash("Open a space first", "blocked", cx, "bossNote");
     // You can start the next request while this one is on its way.
     const sent = () => {
-      if (this.bossInput.value() === draft) this.bossInput.set_value("");
+      if (!ticket && this.bossInput.value() === draft) this.bossInput.set_value("");
       this.rememberRequest(room.id, request);
     };
-    const boss = findBosses({ spaces: sp, panes: ps, terminals: terminals() ?? [], agents: list, prev: this.bosses() })[room.id];
+    const terms = terminals() ?? [];
+    const boss = findBosses({ spaces: sp, panes: ps, terminals: terms, agents: list, prev: this.bosses() })[room.id];
+    if (ticket && (!boss || ticket.boss[0] !== boss)) {
+      return this.flash("Check the agent and Boss in Office. Nothing sent.", "blocked", cx, "bossNote");
+    }
     if (boss) {
       if (list.find((a) => a.address === boss)?.status === "blocked") {
         return this.flash("The boss waits for your answer first", "blocked", cx, "bossNote");
       }
       // The plan it had is marked as the old request's once this request is in, so its
       // notes never read as this request's work; a new plan replaces it (planAge).
-      const term = (terminals() ?? []).find((t) => t?.address === boss);
+      const term = terms.find((t) => t?.address === boss);
       const was = labelOf(term, "office.plan", 400);
+      const previous = ticket && term?.labels?.["office.request"];
+      const stageBefore = ticket && term?.labels?.["office.stage"];
       this.bossBusy = true;
       cx.notify();
       cx.spawn(async (cx) => {
         try {
-          const r = await hc(["send", boss, "--", request]);
+          const target = ticket && this.handoffTarget(ticket, boss);
+          if (ticket && (!this.shown() || !target || target.labels["office.request"] !== previous)) {
+            throw new Error("Boss changed. Nothing sent.");
+          }
+          const condition = ticket ? ["--json", ...(target.status === "done" ? [] : ["--if", target.status])] : [];
+          const r = await hc(["send", boss, ...condition, "--", request]);
+          const live = ticket && this.handoffTarget(ticket, boss);
+          if (ticket) {
+            let started;
+            try { started = JSON.parse(r.stdout).started; } catch {}
+            if (r.code !== 0 || started !== true || !live || live.labels["office.request"] !== previous) {
+              throw new Error("Delivery unconfirmed. Check the Boss before retrying.");
+            }
+          }
           if (r.code === 0) {
             sent();
             this.markPlan(boss, was ? { plan: was, request: requestOf(term) } : null);
-            this.flash("Sent to the boss", "done", cx, "bossNote");
+            this.flash(ticket ? `Sent to the boss in ${room.name}` : "Sent to the boss", "done", cx, "bossNote");
             // A request from here starts the flow over: Plan, until the boss says otherwise.
-            await hc(["label", boss, "office.stage=plan", `office.request=${oneLine(request)}`]).catch(() => null);
+            const stage = !ticket || live.labels["office.stage"] === stageBefore ? ["office.stage=plan"] : [];
+            await hc(["label", boss, ...stage, `office.request=${oneLine(request)}`]).catch(() => null);
           }
           else this.flash(firstLine(r.stderr) || firstLine(r.stdout) || "Couldn't reach the boss", "blocked", cx, "bossNote");
         } catch (e) {
