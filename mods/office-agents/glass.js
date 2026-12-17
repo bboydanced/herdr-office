@@ -128,6 +128,12 @@ export function panelGlass(view) {
         .border_color(danger ? "#ff9b8f80" : active ? this.focus : this.edge)
         .bg(danger ? "#d9453acc" : active ? this.selected : this.raised);
     },
+    control(el, id, { enabled = true, selected = false, radius = 10 } = {}) {
+      const surface = this.pill(el.relative(), { active: selected, radius }).child(this.topRim(radius));
+      if (!enabled) return surface;
+      return this.shine(surface, id, radius)
+        .hover(s => s.border_color(this.focus).bg(selected ? "#ded4ff40" : this.hover));
+    },
     check(el, on) {
       return el.rounded(5).border(1)
         .border_color(on ? "#8ff0b399" : this.rim)

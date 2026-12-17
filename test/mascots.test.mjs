@@ -14,7 +14,7 @@ import * as M from "../mods/office-mascots/lib.js";
 import * as P from "../mods/office-mascots/pipes.js";
 import * as SP from "../mods/office-mascots/spells.js";
 import * as S from "../mods/office-mascots/spots.js";
-import { BOSS_AIM } from "../mods/office-agents/fx/aim/assets.js";
+import { BOSS_AIM } from "../mods/office-mascots/spell-aim.js";
 
 let pass = 0, fail = 0;
 const ok = (c, m) => { if (c) pass++; else { fail++; console.log("FAIL:", m); } };
@@ -48,7 +48,7 @@ for (const kind of M.KINDS) {
 }
 
 // The desk window's strip is as high as the tallest tower.
-const deskH = Number(readFileSync(join(root, "mods/office-agents/main.js"), "utf8").match(/const DESK_MASCOTS_H = (\d+);/)?.[1]);
+const deskH = Number(readFileSync(join(root, "mods/office-agents/desk-window.js"), "utf8").match(/const DESK_MASCOTS_H = (\d+);/)?.[1]);
 ok(deskH === M.STAGE_H, `office-agents' DESK_MASCOTS_H (${deskH}) is office-mascots' STAGE_H (${M.STAGE_H})`);
 const sideH = Number(readFileSync(join(root, "mods/office-agents/main.js"), "utf8").match(/const SIDEBAR_MASCOTS_H = (\d+);/)?.[1]);
 ok(sideH === P.FIELD_H, `office-agents' SIDEBAR_MASCOTS_H (${sideH}) is office-mascots' FIELD_H (${P.FIELD_H})`);
@@ -687,7 +687,7 @@ const onePair = (rand) => M.stage(760, T0, rand, M.STAGE_H, ["crab", "cat"]);
   const z = S.spots(layout(283, 592), { width: 3840, height: 2002 }, 2);
   ok(z.pane.x === 2 * a.pane.x && z.pane.y === 2 * a.pane.y && z.pane.w === 2 * a.pane.w, "spots: at zoom 2, both placement and width scale");
 
-  const stage = fresh(a.pane.w), rand = seq(0.5);
+  const stage = fresh(a.pane.w), rand = seq(0.05);
   stage.patrol = true;
   const whale = get(stage, "whale");
   whale.face = "l";
@@ -709,6 +709,21 @@ const onePair = (rand) => M.stage(760, T0, rand, M.STAGE_H, ["crab", "cat"]);
   }
   ok(turned && inBounds, "pane patrol: turns and crosses back, staying within the strip");
   ok(stage.ground.length === 0 && stage.list.every((m) => m.scale === 1 && !m.warp), "pane patrol: no mushrooms or pipes");
+
+  const smooth = fresh(a.pane.w), crab = get(smooth, "crab");
+  smooth.patrol = true;
+  M.tick(smooth, T0 + 1, seq(0.5));
+  ok(crab.walk && crab.hop === "to", "pane patrol: cruises smoothly on the floor");
+  M.tick(smooth, crab.hopAt, seq(0.5));
+  ok(!crab.hop && crab.lift === 0, "pane patrol: settles without jumping on most strides");
+
+  ok(M.KINDS.every((k) => M.MASCOT_TRAITS[k]?.speed > 0 && M.MASCOT_TRAITS[k].spells.length === 2), "traits: every species defines gait and spell affinity");
+  ok(M.MASCOT_TRAITS.whale.hopChance < M.MASCOT_TRAITS.cat.hopChance && M.MASCOT_TRAITS.whale.speed < M.MASCOT_TRAITS.cat.speed, "traits: whale cruises calmer and jumps less than cat");
+  ok(M.pickMushroomSpell("whale", () => 0.1) === "wave" && M.pickMushroomSpell("kiro", () => 0.1) === "lantern", "traits: weighted mushroom roll favors species affinity");
+  const pairStage = M.stage(260, T0, seq(0.5), M.STRIP_H, ["crab", "openclaw"]);
+  pairStage.list[0].x = 80; pairStage.list[1].x = 120;
+  M.ambientSignature(pairStage, T0);
+  ok(pairStage.list[0].clip === "special" && pairStage.list[1].clip === "special", "pair reaction: crab and openclaw share a special high-five");
 
   const interrupted = fresh(a.pane.w), cat = get(interrupted, "cat");
   interrupted.patrol = true;
@@ -992,7 +1007,7 @@ for (const [kind, label] of Object.entries({ crab: "Claude", cat: "Gemini", drag
 
 // Hidden stages finish in-flight work without waking for ambient starts.
 {
-  const rand = seq(0.5);
+  const rand = seq(0.05);
   const pane = M.stage(760, T0, rand, M.STAGE_H, ["dragon"]);
   pane.spot = "pane";
   pane.patrol = pane.panePipe = pane.combat = true;

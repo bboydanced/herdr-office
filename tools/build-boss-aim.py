@@ -19,8 +19,8 @@ except ImportError as error:
 
 
 FX = Path(__file__).resolve().parents[1] / "mods/office-agents/fx"
-MASCOT_AIM = FX.parents[1] / "office-mascots" / "boss-aim.js"
-DIRECTIONS = 24
+MASCOT_AIM = FX.parents[1] / "office-mascots" / "spell-aim.js"
+DIRECTIONS = 12  # 30° steps; bossAnimation corrects the remaining offset in flight.
 AFFINE = getattr(getattr(Image, "Transform", Image), "AFFINE")
 # Deltas from the existing hand anchor (fx.json's `at`) to pixelfx's target.
 # Hit times are the first rendered impact at the end of the flight (ms),
@@ -84,8 +84,7 @@ def main():
         parser.error(f"could not read source FX metadata: {error}")
     table = {name: bake(name, assets[name], output, 1 if args.probe else DIRECTIONS) for name in SHOTS}
     if not args.probe:
-        write_manifest(output / "assets.js", table)
-        # Herdr isolates JS modules by mod, but images share the app's asset paths.
+        # Only the mascot mod imports the manifest. The WebPs use shared asset paths.
         write_manifest(MASCOT_AIM, table)
     print(f"{sum(len(e['aim']) for e in table.values())} Boss animations → {output}")
 

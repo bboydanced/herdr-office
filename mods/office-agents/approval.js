@@ -109,33 +109,36 @@ export class Approval {
     const card = this.current;
     const fade = { duration: 140, easing: "ease-out" };
     const active = Boolean(card.screen) && !card.sent && !this.sending;
-    const tint = `${c.accent.slice(0, 7)}22`;
     const g = c.glass;
+    const accent = g ? "#d6caff" : c.accent;
+    const tint = `${accent.slice(0, 7)}22`;
+    const statusColor = g && card.error ? "#ffaca4" : accent;
     // Wrap whole groups, never a bare count or just one key from a pair.
-    const group = id => h_flex().id(`ask-${id}`).flex_none().items_center().gap(2)
-      .rounded(g ? 10 : 7).bg(g?.raised ?? c.bg).border(1).border_color(g?.edge ?? c.border);
+    const group = id => h_flex().id(`ask-${id}`).flex_none().items_center().gap(g ? 4 : 2)
+      .when(!g, el => el.rounded(7).bg(c.bg).border(1).border_color(c.border));
     const button = (id, icon, tip, click, label = "", enabled = true) => h_flex().id(`ask-${id}`)
-      .h(26).flex_none().px(7).gap(4).items_center().justify_center().rounded(g ? 8 : 6)
+      .h(26).flex_none().px(7).gap(4).items_center().justify_center()
       .text_size(11).text_color(c.fg).tooltip(tip).role("button").accessibility_label(label || tip).disabled(!enabled)
-      .when(enabled && !!g, el => g.shine(el, `ask-${id}`, 8))
-      .when(enabled, el => el.cursor_pointer().hover(s => s.bg(g?.hover ?? c.hover)).on_click(click))
+      .when(!!g, el => g.control(el, `ask-${id}`, { enabled, selected: id === "send" && enabled }))
+      .when(!g, el => el.rounded(6).when(enabled, box => box.hover(s => s.bg(c.hover))))
+      .when(enabled, el => el.cursor_pointer().on_click(click))
       .child(officeIcon(icon, c.fg, 13)).when(Boolean(label), el => el.child(label));
     const press = (key, icon, tip, label) => button(`key-${key}`, icon, tip,
       (_e, cx) => this.send(card, key, cx), label, active);
     const option = ({ key, label, selected }) => h_flex().id(`ask-key-${key}`).flex_none().min_h(30)
-      .items_center().gap(8).px(8).py(4).rounded(g ? 10 : 7).border(1).border_color(selected ? (g?.focus ?? c.accent) : (g?.edge ?? c.border))
-      .bg(selected ? (g?.selected ?? tint) : (g?.raised ?? c.bg)).tooltip(`Press ${key} · ${label}`)
+      .items_center().gap(8).px(8).py(4).tooltip(`Press ${key} · ${label}`)
       .role("button").accessibility_label(`${key}. ${label}`).disabled(!active)
-      .when(active && !!g, el => g.shine(el, `ask-key-${key}`))
-      .when(active, el => el.cursor_pointer().hover(s => s.border_color(g?.focus ?? c.accent).bg(g?.hover ?? c.hover))
-        .on_click((_e, cx) => this.send(card, key, cx)))
+      .when(!!g, el => g.control(el, `ask-key-${key}`, { enabled: active, selected, radius: 11 }))
+      .when(!g, el => el.rounded(7).border(1).border_color(selected ? accent : c.border).bg(selected ? tint : c.bg)
+        .when(active, box => box.hover(s => s.border_color(accent).bg(c.hover))))
+      .when(active, el => el.cursor_pointer().on_click((_e, cx) => this.send(card, key, cx)))
       .child(h_flex().id(`ask-number-${key}`).size(20).flex_none().items_center().justify_center().rounded(g ? 7 : 5)
         .when(!!g && !selected, el => g.pill(el, { radius: 7 }))
-        .when(!g || selected, el => el.bg(selected ? c.accent : c.hover))
+        .when(!g || selected, el => el.bg(selected ? accent : c.hover))
         .text_size(11).font_semibold().text_color(selected ? c.ink : c.fg).child(key))
       .child(div().id(`ask-label-${key}`).flex_1().min_w(0).text_size(12).text_color(c.fg).child(label))
       .when(selected, el => el.child(div().id(`ask-marker-${key}`).flex_none()
-        .child(officeIcon("right", c.accent, 13))));
+        .child(officeIcon("right", accent, 13))));
     const count = this.addresses.length;
     const step = delta => (_e, cx) => {
       this.reset(this.addresses[(this.index + delta + count) % count]);
@@ -150,7 +153,8 @@ export class Approval {
       .when(Boolean(card.screen), el => el.child(v_flex().id(`ask-lines-${card.address}`).max_h(180)
         .opacity(active ? 1 : 0.65).transition("opacity", fade).gap(4).overflow_y_scrollbar()
         .when(card.question.length > 0, box => box.child(h_flex().flex_none().items_start().gap(6).py(3)
-          .child(officeIcon("prompt", c.accent, 16))
+          .when(!!g, el => el.rounded(11).px(8).py(7).bg(g.bar).border(1).border_color(g.rule))
+          .child(officeIcon("prompt", accent, 16))
           .child(v_flex().flex_1().min_w(0).children(card.question.map((q, i) => {
             const last = i === card.question.length - 1;
             return div().flex_none().text_size(last ? 12.5 : 11.5).text_color(last ? c.fg : c.muted)
@@ -169,16 +173,17 @@ export class Approval {
           .child(press("enter", "enter", "Press Enter", "Enter")).child(press("esc", "close", "Press Escape", "Esc"))))))
       .when(Boolean(status) && (!card.screen || Boolean(card.error)), el => el.child(h_flex().id("ask-status")
         .gap(6).items_start().flex_none()
-        .child(officeIcon(pending ? "spinner" : "prompt", c.accent))
-        .child(div().flex_1().min_w(0).text_color(c.accent).child(status))))
+        .child(officeIcon(pending ? "spinner" : "prompt", statusColor))
+        .child(div().flex_1().min_w(0).text_color(statusColor).child(status))))
       .when(Boolean(card.screen), el => el.child(h_flex().id("ask-reply").h(34).items_center().gap(6).pl(9).pr(3)
         .rounded(c.glass ? 12 : 8).bg(c.glass?.input ?? c.bg).border(1)
         .border_color(this.focused ? c.glass?.focus ?? c.accent : c.glass?.edge ?? c.border)
         .when(!!c.glass && !this.focused, el => el.hover(s => s.border_color(c.glass.rim)))
-        .child(officeIcon("edit", this.focused ? c.accent : c.muted, 13))
+        .child(officeIcon("edit", this.focused ? accent : c.muted, 13))
         .child(Input.new(this.input).flex_1().min_w(0).h(28).text_size(12).text_color(c.fg))
         .child(button("send", this.sending ? "spinner" : card.sent ? "check" : "send", status || "Send text reply",
           (_e, cx) => this.send(card, null, cx), card.sent ? "Sent" : "Send", active)
-          .bg(tint).border(1).border_color(c.accent).opacity(active ? 1 : 0.65).transition("opacity", fade))));
+          .when(!g, el => el.bg(tint).border(1).border_color(accent))
+          .opacity(active ? 1 : 0.65).transition("opacity", fade))));
   }
 }

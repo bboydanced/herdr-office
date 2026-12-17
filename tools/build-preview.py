@@ -917,6 +917,7 @@ def boss_review():
     t = SPACES[0]["tabs"][0]
     rfill(p, [12, cursor, 321, cursor + 102], hexa("chrome"), R_ROOM)
     draw_node(p, d, t, ("across", [0, 1, 2]), 22, cursor + 3, WIDE)
+    os.makedirs(os.path.join(ROOT, "art-preview"), exist_ok=True)
     p.crop((0, 0, width, cursor + 102 + 10)).convert("RGB").save(os.path.join(ROOT, "art-preview/boss-composer.png"), optimize=True)
     print("wrote art-preview/boss-composer.png")
 

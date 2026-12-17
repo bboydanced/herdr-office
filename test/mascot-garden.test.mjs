@@ -6,8 +6,7 @@ import { fileURLToPath } from "node:url";
 import { ART } from "../mods/office-mascots/art/assets.js";
 import * as M from "../mods/office-mascots/lib.js";
 import * as P from "../mods/office-mascots/pipes.js";
-import { AIM_DIRECTIONS, BOSS_AIM } from "../mods/office-agents/fx/aim/assets.js";
-import { BOSS_AIM as MASCOT_AIM } from "../mods/office-mascots/boss-aim.js";
+import { AIM_DIRECTIONS, BOSS_AIM } from "../mods/office-mascots/spell-aim.js";
 import { aimSpell, bossAnimation, SPELL_NAMES, SPELLS } from "../mods/office-mascots/spells.js";
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), "..");
@@ -678,7 +677,7 @@ for (const mode of ["click", "auto", "blocked"]) {
 
 test("Kai'Sa and Cầu Băng reuse the original Boss art and hit cues", () => {
   for (const skill of ["arcane-missiles", "ice-lance-throw"]) {
-    assert.deepEqual(MASCOT_AIM[skill], BOSS_AIM[skill]);
+    assert.equal(BOSS_AIM[skill].aim.length, AIM_DIRECTIONS);
     for (const [index, x] of [[0, 305], [AIM_DIRECTIONS / 2, 15]]) {
       const shot = aimSpell(skill, { x: 160, y: 64 }, { x, y: 64 });
       const animation = bossAnimation(shot);

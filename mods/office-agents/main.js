@@ -37,7 +37,8 @@
 // its numbered choices (or Enter / Esc) pressed with `hc keys` when you click.
 import { View, div, image, svg } from "gpui-kit";
 import { Input, InputState, Popover, Textarea, TextareaState, h_flex, v_flex } from "gpui-base";
-import { glassControls, plainControls, panelGlass, watchFields, dialogFrame, deskPanelStyle } from "./glass.js";
+import { glassControls, plainControls, panelGlass, watchFields, dialogFrame } from "./glass.js";
+import { openDeskWindow } from "./desk-window.js";
 import { agents, appHome, closeOverlay, commands, exec, focused, hc, home, knownAgents, layout, machines, nextCommand, openOverlay, panes, props, readTextFile, run, setAgentOrder, setShared, settings, shared, spaces, terminals, theme, window as appWindow } from "herdr";
 import { WORKTREE_PROBE, STAFF_CAP, acceptMessage, ago, backings, bossBrief, bossStage, bossTabOf, deskColumns, requestOf, labelOf, deskJobs, deskLabel, deskState, deskTip, filterPlan, findBosses, firstLine, fitAcross, isBossTab, isHire, isSwarmMember, localId, mixHex, officePlan, oneLine, parseProbe, planAge, planNotes, portraitPath, screenLines, seatStep, shortPath, spaceColor, speechLine, splitTree, staffOf, standIn, tabDesks, tally, teamFinished, teamLeads, treeWidth, underHc, uniqueFaces, withAlpha, worktreeOf } from "./lib.js";
 import { briefFiles } from "./hiring.js";
@@ -73,13 +74,6 @@ const holidaysNow = () => seasonOn() && holidays(new Date());
 // Pixel effects are on by default. Only an explicit true turns them off in any mod.
 const FX_OFF = "office.fxOff", FX_WARM = 8000;
 const KUDOS = "office.bossKudos", KUDOS_FX = "boss-kudos";
-// The desk window: one, replaced in place when another desk is picked; its
-// header (this mod with props { desk }) over the terminal itself.
-const DESK_WINDOW = "office-desk";
-const DESK_HEAD_H = 76;
-// The mascots' strip under the desk window's terminal, high enough for all
-// ten in a tower (office-mascots' STAGE_H; the window grows by it).
-const DESK_MASCOTS_H = 224;
 // The sidebar garden's height (office-mascots' FIELD_H): its window overlays
 // the bottom of the list, so the rows keep that much room at their foot.
 const SIDEBAR_MASCOTS_H = 320;
@@ -185,7 +179,7 @@ function goTo(space, tab, pane) {
 function reach(a, space, tab, pane, terminal) {
   if (a && !a.standIn) return run("agent.focus", { terminal: a.address });
   if (space && tab && pane) return goTo(space, tab, pane);
-  if (terminal) run("terminal.peek", { terminal });
+  if (terminal) openDeskWindow(terminal);
 }
 
 // Moving a desk's terminal into another tab of its machine, still running.
@@ -514,7 +508,7 @@ export default class Office extends View {
       })
       .on_mouse_down("middle", (_e, cx) => {
         cx.stop_propagation();
-        if (terminal) run("terminal.peek", { terminal });
+        if (terminal) this.openDesk(terminal);
       })
       .children(shown.under)
       .child(deskFigure(`fig-${a ? a.address : d.pane.pane}`, a && LOOKS[job] ? job : null, a?.status, deskW, deskH, t, { hat: this.hat }))
@@ -806,7 +800,7 @@ export default class Office extends View {
         })
         .on_mouse_down("middle", (_e, cx) => {
           cx.stop_propagation();
-          run("terminal.peek", { terminal: a.address });
+          this.openDesk(a.address);
         })
         .child(div().relative().size(22).flex_none().rounded(R.control).overflow_hidden().border(1).border_color(t[state?.status] ?? t.dim).bg(this.glass?.raised ?? t.raised)
           .when(Boolean(src), (el) => el.child(lively(image(src).absolute().top(0).left(0).size(20), `agent-face-${a.address}`, state?.status))))
@@ -994,30 +988,8 @@ export default class Office extends View {
     cx.notify();
   }
 
-  // Their real terminal in a window over everything: the header (this mod with
-  // props { desk }) over a terminal block Herdr draws like any pane, and under
-  // it, by the prompt, the mascots (office-mascots). One window: picking
-  // someone else replaces it in place, where you last dropped it.
   openDesk(terminal) {
-    const glass = deskPanelStyle();
-    const glassOn = Boolean(glass.background);
-    this.deskWindow = openOverlay({
-      kind: "window",
-      key: DESK_WINDOW,
-      ...dialogFrame(),
-      width: 760,
-      height: 540 + DESK_MASCOTS_H,
-      layout: {
-        id: "office-desk",
-        type: "column",
-        ...glass,
-        children: [
-          { id: "office-desk-head", type: "block", content: { mod: "office-agents", props: { desk: terminal, job: this.roles?.get(terminal) ?? null } }, size: { px: DESK_HEAD_H } },
-          { id: "office-desk-terminal", type: "block", content: { terminal }, size: { weight: 1 }, ...(glassOn ? { background: "#00000000" } : {}) },
-          { id: "office-desk-mascots", type: "block", content: { mod: "office-mascots" }, size: { px: DESK_MASCOTS_H } },
-        ],
-      },
-    });
+    this.deskWindow = openDeskWindow(terminal, this.roles?.get(terminal));
   }
 
   closeDesk() {
@@ -1133,7 +1105,7 @@ export default class Office extends View {
   }
 
   // The picked staff member, in one bar: who and where, their status, and the
-  // ways to their terminal (the desk window, their desk, a peek over the tab).
+  // ways to their terminal (the desk window or their existing pane).
   inspector(target, roles, t) {
     const frame = h_flex().id("office-inspector").h(INSPECT_H).flex_none().px(12).gap(10).items_center()
       .bg(this.glass ? this.glass.bar : this.bk.panel)
@@ -1159,9 +1131,8 @@ export default class Office extends View {
           .child(div().min_w(0).truncate().text_size(12.5).font_semibold().text_color(t.foreground).child(title))
           .child(div().flex_none().text_size(11).text_color(tone).child(state ? state.text : "Terminal")))
         .child(div().truncate().text_size(10.5).text_color(t.dim).child(place)))
-      .child(this.small("inspect-open", "Terminal", "Their terminal in a window", t, () => this.openDesk(key), "terminal"))
-      .child(this.small("inspect-go", "", "Go to desk in its space and tab", t, go, "expand"))
-      .child(this.small("inspect-peek", "", "Peek at the tab without leaving it", t, () => run("terminal.peek", { terminal: key }), "peek"));
+      .child(this.small("inspect-open", "Terminal", "Peek at their terminal in the desk window", t, () => this.openDesk(key), "peek"))
+      .child(this.small("inspect-go", "", "Go to desk in its space and tab", t, go, "expand"));
   }
 
   setFilter(filter, cx) {
@@ -1974,16 +1945,15 @@ export default class Office extends View {
     const tab = sp.flatMap((s) => s.tabs ?? []).find((c) => c.id === a.tab);
     const since = ago(tab?.changed_at, this.now);
     return v_flex().id("needs-you").relative().flex_none().mx(8).mt(8).p(9).gap(6).rounded(this.glass ? 14 : 10)
-      .when(!!this.glass, (el) => el.overflow_hidden().bg("#2a142099").border(1).border_color("#ff746370").child(this.glass.topRim(14)))
+      .when(!!this.glass, (el) => el.overflow_hidden().bg(this.glass.card).border(1).border_color(this.glass.edge).child(this.glass.topRim(14)))
       .when(!this.glass, (el) => el.bg(this.bk.alert).border(1).border_color(withAlpha(t.blocked, "99")))
       .child(h_flex().gap(8).items_center()
-        .child(div().size(30).flex_none().rounded(R.card).overflow_hidden().border(1).border_color(t.blocked).bg(t.raised).when(Boolean(src), (el) => el.child(image(src).size(28))))
+        .child(div().size(30).flex_none().rounded(R.card).overflow_hidden().border(1).border_color(t.blocked).bg(this.glass?.raised ?? t.raised).when(Boolean(src), (el) => el.child(image(src).size(28))))
         .child(v_flex().flex_1().min_w(0)
           .child(div().truncate().text_size(12).font_bold().text_color(t.foreground)
             .child(`Needs you · ${deskLabel({ agent: a }) || "Agent"} · ${a.program?.name ?? "Agent"}`))
           .child(div().truncate().text_size(10.5).text_color(t.dim).child(`${a.space_name} › ${a.tab_name}${since ? ` · waiting ${since}` : ""}`)))
-        .child(this.small("ask-inspect", "", "Inspect · Preview terminal", t, () => run("terminal.peek", { terminal: a.address }), "peek"))
-        .child(this.small("ask-details", "", "Terminal in a window", t, (_e, cx) => this.pick(a.address, cx), "terminal"))
+        .child(this.small("ask-inspect", "", "Inspect · Preview terminal", t, (_e, cx) => this.pick(a.address, cx), "peek"))
         .child(this.small("ask-open", "", "Open terminal in its tab", t, () => run("agent.focus", { terminal: a.address }), "expand")))
       .child(this.approval.body({ glass: this.glass, bg: this.glass?.input ?? this.bk.panel, border: this.glass?.edge ?? t.border, fg: t.foreground, accent: t.blocked,
         hover: t.hover, muted: t.muted, ink: BOARD }, mono));

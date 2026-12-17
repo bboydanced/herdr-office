@@ -16,16 +16,29 @@ bundled playbook so the lead can report those states explicitly.
 
 ![Herdr Office](preview.png)
 
+## What the layout includes
+
+- **Glass** is the default. Open **Settings → Look** to select a wallpaper, tint and terminal darkness. Sidebar contrast follows wallpaper and tint presets, not live image sampling. Aurora and Solid are alternatives.
+- **Agent desks and Peek** in Boss and Swarm share one movable terminal window. It includes quick replies, a stop control and mascots. A background terminal can be kept as a tab.
+- **Needs you** shows a waiting agent's prompt in Boss and Swarm. Select an option, send text or inspect the terminal. A prompt is checked again before sending.
+- **Files** includes Git Changes, history, diffs, editing and project search. **Swarm** adds a shared board and isolated worktrees.
+
 ## Install
 
+From the repository root, review the side effects below, then run:
+
 ```sh
-./install.sh             # --dry-run to see what it would do, --uninstall to remove it
+./install.sh --dry-run   # preview changes
+./install.sh             # install or update
 ```
 
+It excludes local IDE stubs, Python caches and `.DS_Store` from installed mods.
 It backs up anything it would replace, keeps your own `jobs.json`,
 `replies.json` and `boss.md` on update, and switches to the Office layout only
-once `herdr-app check` passes for every mod. README.md covers everything the
-office shows and does.
+once `herdr-app check` passes for every mod. Use `--replace` to back up and
+overwrite differing companions. `./install.sh --uninstall` removes Office and
+its managed companions, shortcuts and `~/.config/office-swarm` data, but leaves
+Git worktrees. See the [user guide](docs/office-guide.md) for details.
 
 ## What it runs — read this before installing
 
@@ -36,6 +49,9 @@ office shows and does.
 - The mods run git, ripgrep, `hc` and the shell commands the Boss's checks
   name, where your spaces live. Search's Replace writes only into files git
   calls clean, after showing you the plan.
+- The installer adds the [Office Boss skill](docs/office-boss-skill.md) under
+  `~/.agents/skills/office-boss/` and `~/.claude/commands/office-boss.md`.
+  The skill leads in the current chat by default; `--send` forwards to the Space's Boss.
 - The Swarm panel (`office-swarm`) needs Python 3: it runs `python3` on
   `mods/office-swarm/swarm.py`, which keeps data in `~/.config/office-swarm`,
   creates git worktrees under Herdr's worktrees directory, writes
@@ -50,7 +66,7 @@ office shows and does.
   and Antigravity keep on your machine. For subscription quotas it sends
   Claude Code's OAuth token (from `~/.claude/.credentials.json`) to
   `api.anthropic.com`, and, if you set one up, your QwenCloud console cookie to
-  `qwencloud.com`; `OFFICE_USAGE_QUOTA=0` turns both off. No other mod opens a
+  `home.qwencloud.com` and `cs-data.qwencloud.com`; `OFFICE_USAGE_QUOTA=0` turns both off. No other mod opens a
   network connection of its own.
 
 For new Office Swarms, coordinate with Claude Code or Codex. Use Claude Code
@@ -63,24 +79,15 @@ live. Optional: Node 18+ for the usage meter, ripgrep for the Search tab,
 terminal-browser for in-pane links, Python 3 for the Swarm panel (without it
 the Swarm tab is hidden and install skips merging its `keys.json` shortcuts) —
 each feature steps aside when its tool is missing. Running `./install.sh` from
-the repo needs `bash`.
+the repo needs `bash`. The optional Boss skill needs Python 3.9+.
 
 ## Rebuilding from this recipe
 
-`layouts/office.json` is the window; each mod's `main.js` opens with what it
-draws; the Boss's behaviour is `mods/office-agents/boss.md`. `npm test` pins the
-libraries and checks these docs against the code.
+Start with `layouts/office.json` and `themes/office-night.json`. Each mod's
+`main.js` describes its block. The Boss follows `mods/office-agents/boss.md`.
+Run `bash tools/sync-shared.sh` before loading individual mods; QuickJS imports
+must stay inside each mod. See the [architecture map](docs/office-architecture.md).
 
 ## Contributing
 
-Run `npm test` (Node 22+, git, perl, python3): it runs the Node tests
-(`test/*.test.mjs`), the Swarm mod self-test (`tests/test_mod.mjs`) and the
-Python Swarm tests (`tests/test_*.py`). Mods run in Herdr's QuickJS and cannot
-import outside their own folder. Edit shared helpers in `mods/office-agents/`
-and run `bash tools/sync-shared.sh` before checking a mod directly. Installation
-and `npm test` generate the local copies automatically. `test/docs.test.mjs`
-pins paths, identifiers, tables, disclosure and mod boundaries in the docs.
-Update README for user-visible mod changes (CI checks docs are touched); Boss
-changes touch `mods/office-agents/boss.md`, `hiring.js` (`HIRE_FLAGS`,
-`HIRE_RULES`, `bossBrief`), README and tests. Keep vendored copies and their
-upstream provenance recorded in `NOTICE` and `UPSTREAM.md`.
+See [AGENTS.md](AGENTS.md) for source ownership, generated files, tests and CI requirements.

@@ -1,4 +1,4 @@
-import { AIM_DIRECTIONS, BOSS_AIM } from "./boss-aim.js";
+import { AIM_DIRECTIONS, BOSS_AIM } from "./spell-aim.js";
 
 // Kai'Sa Q and the ice lance use pre-rendered directional animations.
 export const SPELLS = /** @type {const} */ ({

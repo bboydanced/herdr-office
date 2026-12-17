@@ -25,6 +25,12 @@ test("Office menu upgrade backs up retired mods and data; uninstall removes left
     cpSync(join(repo, path), join(clean, path), { recursive: true });
   }
   for (const path of generated) rmSync(join(clean, path), { force: true });
+  const excluded = ["gpui-kit.d.ts", "jsconfig.json", "__pycache__/swarm.pyc", "nested/stale.pyc", "nested/.DS_Store"];
+  for (const name of excluded) {
+    const file = join(clean, "mods/office-swarm", name);
+    mkdirSync(dirname(file), { recursive: true });
+    writeFileSync(file, "local only");
+  }
   const installer = join(clean, "install.sh");
   const home = join(root, "user"), app = join(home, ".config", "herdr-app"), bin = join(root, "bin");
   mkdirSync(bin);
@@ -68,6 +74,11 @@ test("Office menu upgrade backs up retired mods and data; uninstall removes left
   assert.throws(() => install(), e => e.stdout.includes("REFUSED"));
   assert.ok(!existsSync(log), "companion preflight failed before making changes");
   install("--replace");
+  for (const name of excluded) {
+    assert.ok(!existsSync(join(app, "mods/office-swarm", name)), name);
+    assert.ok(existsSync(join(clean, "mods/office-swarm", name)), name);
+  }
+  assert.ok(!existsSync(join(app, "mods/office-swarm/__pycache__")));
   assert.deepEqual(readFileSync(skill), readFileSync(join(repo, "skills/office-boss/SKILL.md")));
   assert.match(readFileSync(policy, "utf8"), /allow_implicit_invocation: false/);
   assert.deepEqual(readFileSync(command), readFileSync(join(repo, "adapters/claude/commands/office-boss.md")));

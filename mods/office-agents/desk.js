@@ -57,7 +57,7 @@ export class Desk {
     const g = this.glass = panelGlass(this);
     const { desk: key, job, overlay } = props() ?? {};
     const a = agents().find((x) => x.address === key) ?? null;
-    const pane = panes().find((p) => (a ? p.pane === a.pane : p.terminal === key)) ?? null;
+    const pane = panes().find(p => a?.pane != null ? p.pane === a.pane : p.terminal === key) ?? null;
     const tabId = a?.tab ?? pane?.tab;
     const space = spaces().find((s) => (s.tabs ?? []).some((c) => c.id === tabId)) ?? null;
     const tab = space?.tabs?.find((c) => c.id === tabId) ?? null;
@@ -72,16 +72,16 @@ export class Desk {
     const place = [space && tab ? `${space.name} › ${tab.name}` : "", shortPath(pane?.cwd), pane?.branch].filter(Boolean).join(" · ");
     const tone = { working: mixHex(t.working, "#ffffff", 0.3), blocked: t.blocked, done: t.done }[state?.status] ?? t.dim;
     const close = () => overlay && closeOverlay(overlay);
-    // Its own space and tab, never this window's copy of the terminal; a
-    // terminal with no pane (a background hire), in a peek.
+    // Focus the original pane or give a background hire a tab of its own.
     const go = () => {
       close();
-      if (a) run("agent.focus", { terminal: a.address });
-      else if (space && tab && pane) {
+      if (!pane) run("terminal.keep", { terminal: key, place: "tab" });
+      else if (a) run("agent.focus", { terminal: a.address });
+      else if (space && tab) {
         if (!space.active) run("space.select", { id: space.id });
         if (!tab.active) run("tab.select", { id: tab.id });
         run("pane.focus", { pane: pane.pane });
-      } else run("terminal.peek", { terminal: key });
+      } else run("pane.focus", { terminal: key });
     };
     const button = (id, label, tip, action, color) => {
       const el = div().id(id).h(22).px(8).flex().flex_none().items_center().max_w(220).rounded(g ? 11 : 5)
@@ -113,7 +113,8 @@ export class Desk {
           .child(div().truncate().text_size(12.5).font_semibold().text_color(t.foreground).child(title))
           .child(div().truncate().text_size(10.5).text_color(t.dim).child(place || " ")))
         .child(div().flex_none().text_size(11).text_color(tone).child(state ? state.text : "Terminal"))
-        .child(button("desk-go", "Go to desk", "Their terminal in its space and tab (closes this window)", go))
+        .child(button("desk-go", pane ? "Go to desk" : "Keep as tab",
+          pane ? "Their terminal in its space and tab (closes this window)" : "Keep this terminal open as a tab", go))
         .child(button("desk-stop", "Stop", "The stop key: Esc for an agent, else Ctrl+C", stop, t.blocked))
         .child(button("desk-close", "✕", "Close this window (Esc goes to the terminal)", close)))
       .child(h_flex().gap(5).items_center().overflow_hidden()

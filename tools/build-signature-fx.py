@@ -93,6 +93,7 @@ def build():
             tile=seq[i]; x=j%4*152; y=j//4*106
             im.alpha_composite(tile,(x+(152-tile.width)//2,y+(76-tile.height)//2)); d.text((x+12,y+80),label,fill='#f4eaff')
         sheet.append(im.convert('RGB'))
+    (ROOT / 'art-preview').mkdir(exist_ok=True)
     sheet[0].save(ROOT/'art-preview/signature-spells.gif',save_all=True,append_images=sheet[1:],duration=90,loop=0)
 
 

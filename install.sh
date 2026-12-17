@@ -144,15 +144,41 @@ move_aside() { # $1: path inside the Herdr home
   if [ $dry = 1 ]; then say "  would back up: $1"; else say "  backed up: $1"; fi
 }
 
+# Copy files in batches per directory. Git ignores do not apply to a local
+# checkout, and a mod may contain nested editor files or Python caches.
+copy_mod() (
+  shopt -s dotglob nullglob
+  local src=$1 dst=$2 entry name
+  local -a files=()
+  if [[ ! -d $src || -L $src || ! -r $src || ! -x $src || -L $dst ]]; then
+    say "Cannot copy mod directory: $src -> $dst" >&2
+    exit 1
+  fi
+  mkdir -p "$dst"
+  for entry in "$src"/*; do
+    name=${entry##*/}
+    case $name in gpui-kit.d.ts|jsconfig.json|__pycache__|*.pyc|.DS_Store) continue ;; esac
+    if [[ -d $entry && ! -L $entry ]]; then
+      copy_mod "$entry" "$dst/$name"
+    else
+      files+=("$entry")
+    fi
+  done
+  if (( ${#files[@]} )); then cp -RP "${files[@]}" "$dst/"; fi
+)
+
 # A directory in mods/ counts as an office mod when it is one of ours by name; anything else that
 # happens to share the name is still backed up, never silently overwritten.
 copy_dir() { # $1: source dir under repo, $2: destination under home
   move_aside "$2"
   run mkdir -p "$home/$(dirname "$2")"
-  run cp -R "$here/$1" "$home/$2"
-  # Only the installed mod copies must be writable for helper sync,
-  # preference restoration, and uninstall, even from read-only sources.
-  if [[ $2 == mods/* && ! -L $home/$2 ]]; then run chmod -R u+w "$home/$2"; fi
+  if [[ $2 == mods/* ]]; then
+    run copy_mod "$here/$1" "$home/$2"
+    # Helpers and preserved preferences must be writable even from read-only sources.
+    run chmod -R u+w "$home/$2"
+  else
+    run cp "$here/$1" "$home/$2"
+  fi
   if [ $dry = 1 ]; then say "  would install: $2"; else say "  installed: $2"; fi
 }
 

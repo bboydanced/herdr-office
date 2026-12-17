@@ -38,6 +38,7 @@ import {
 } from "herdr";
 import { Approval } from "./approval.js";
 import { panelGlass, watchFields } from "./glass.js";
+import { openDeskWindow } from "./desk-window.js";
 import { officeIcon } from "./icons.js";
 import { BOARD, neonColor, neonSign } from "./neon.js";
 
@@ -1375,7 +1376,7 @@ export default class SwarmPanel extends View {
     const swarmId = this.detail?.swarm?.swarm_id;
     if (!swarmId || this.busy) return;
     if (action === "peek" && member.terminal_address) {
-      run("terminal.peek", { terminal: member.terminal_address });
+      openDeskWindow(member.terminal_address);
       return;
     }
     if (action === "keep" && member.terminal_address) {
@@ -1597,7 +1598,7 @@ export default class SwarmPanel extends View {
       const members = this.enrichedMembers();
       const target = members.find(m => m.name === sel?.sender) || members.find(m => m.role === "coordinator");
       if (target?.terminal_address) {
-        run("terminal.peek", { terminal: target.terminal_address });
+        openDeskWindow(target.terminal_address);
         cx.stop_propagation();
       }
     } else if (e.key === "1") {
@@ -1925,15 +1926,16 @@ export default class SwarmPanel extends View {
     const blocked = members.filter(m => m.state === "blocked");
     const first = this.approval.select(blocked, m => m.terminal_address);
     if (!first) return null;
+    const g = c.glass;
     const header = h_flex()
       .px(10)
       .py(7)
       .gap(6)
       .flex_none()
       .items_center()
-      .bg(c.amberSoft)
+      .bg(g?.bar ?? c.amberSoft)
       .border_b(1)
-      .border_color(c.amber + "55")
+      .border_color(g?.rule ?? (c.amber + "55"))
       .child(officeIcon("prompt", c.amber, 17))
       .child(div().flex_none().text_size(12).font_semibold().text_color(c.amber).child(`${blocked.length} waiting`))
       .child(div().flex_1().min_w(0).truncate().text_size(12).text_color(c.fg).tooltip(`@${first.name} · ${first.agent_label}`).child(`@${first.name} (${first.agent_label})`))
@@ -1943,17 +1945,17 @@ export default class SwarmPanel extends View {
             .id(`jump-blocked-${first.name}`)
             .px(7).flex_none()
             .h(26)
-            .rounded(6)
-            .bg(c.amber)
-            .text_color("#0b0c0e")
+            .when(!!g, el => g.control(el, `jump-blocked-${first.name}`))
+            .when(!g, el => el.rounded(6).bg(c.amber))
+            .text_color(g ? c.fg : "#0b0c0e")
             .text_size(11.5)
             .font_semibold()
             .flex()
             .items_center()
             .cursor_pointer()
             .role("button").accessibility_label("Inspect terminal").tooltip("Inspect · Preview terminal").gap(5)
-            .on_click(() => run("terminal.peek", { terminal: first.terminal_address }))
-            .child(officeIcon("peek", "#0b0c0e", 14))
+            .on_click(() => openDeskWindow(first.terminal_address))
+            .child(officeIcon("peek", g ? c.fg : "#0b0c0e", 14))
             .when(this.logicalWidth >= 420, el => el.child("Inspect"))
         )
       )
@@ -1963,24 +1965,22 @@ export default class SwarmPanel extends View {
             .id(`switch-blocked-${first.name}`)
             .px(7).flex_none()
             .h(26)
-            .rounded(6)
-            .bg(c.card)
-            .border(1)
-            .border_color(c.amber + "88")
+            .when(!!g, el => g.control(el, `switch-blocked-${first.name}`))
+            .when(!g, el => el.rounded(6).bg(c.card).border(1).border_color(c.amber + "88").hover(s => s.bg(c.cardHover)))
             .text_color(c.fg)
             .text_size(11.5)
             .flex()
             .items_center()
             .cursor_pointer()
-            .hover(s => s.bg(c.cardHover))
             .role("button").accessibility_label("Switch Engine").tooltip("Switch Engine").gap(5)
             .on_click((_e, cx) => this.memberAction("switch", first, cx))
             .child(officeIcon("settings", c.fg, 14))
             .when(this.logicalWidth >= 520, el => el.child("Switch Engine"))
         )
       );
-    return v_flex().flex_none().mx(10).my(6).rounded(10).overflow_hidden().border(1)
-      .border_color(c.amber + "66").bg(c.card).child(header)
+    return v_flex().relative().flex_none().mx(10).my(6).rounded(g ? 14 : 10).overflow_hidden().border(1)
+      .border_color(g?.edge ?? (c.amber + "66")).bg(c.card).child(header)
+      .when(!!g, el => el.child(g.topRim(14)))
       .child(this.approval.body({ glass: c.glass, bg: c.cardRaised, border: c.border, fg: c.fg, accent: c.amber,
         hover: c.cardHover, muted: c.muted, ink: CARPET }).px(10).py(8));
   }
@@ -2104,7 +2104,7 @@ export default class SwarmPanel extends View {
                 .border_t(1).border_color(c.borderSubtle).cursor_pointer().hover(s => s.bg(c.cardHover))
                 .tooltip(`${peek ? "Preview terminal" : "Show members"} · @${m.name} · ${m.agent_label}\n${subtitle}`)
                 .on_click((_e, cx) => {
-                  if (peek) run("terminal.peek", { terminal: m.terminal_address });
+                  if (peek) openDeskWindow(m.terminal_address);
                   else {
                     this.tab = "members";
                     cx.notify();
@@ -2502,7 +2502,7 @@ export default class SwarmPanel extends View {
       })
       .on_click((_e, cx) => {
         if (m.terminal_address && !isKilled) {
-          run("terminal.peek", { terminal: m.terminal_address });
+          openDeskWindow(m.terminal_address);
         } else {
           this.memberFilter = m.name;
           this.tab = "board";
@@ -3417,7 +3417,7 @@ export default class SwarmPanel extends View {
         )
         .when(Boolean(coord?.terminal_address), el =>
           el.child(this.ghostBtn(c, "hex-coord-peek", officeIcon("peek", c.body), "Preview coordinator terminal",
-            () => run("terminal.peek", { terminal: coord.terminal_address }))))
+            () => openDeskWindow(coord.terminal_address))))
         .child(this.ghostBtn(c, "hex-bar-close", officeIcon("close", c.muted), "Clear selection",
           (_e, cx) => { this.selectedHexId = ""; cx.notify(); }));
     }

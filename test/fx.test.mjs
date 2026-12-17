@@ -31,7 +31,7 @@ const fxModule = `data:text/javascript,${encodeURIComponent(src
   .replace(/^import \{ FX \} from "\.\/fx\/assets\.js";$/m, assets.replace("export const FX", "const FX")))}`;
 const F = await import(fxModule);
 const FX = (await import(`data:text/javascript,${encodeURIComponent(assets)}`)).FX;
-const { AIM_DIRECTIONS, BOSS_AIM } = await import("../mods/office-agents/fx/aim/assets.js");
+const { AIM_DIRECTIONS, BOSS_AIM } = await import("../mods/office-mascots/spell-aim.js");
 
 // ---- the assets ----
 

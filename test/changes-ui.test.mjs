@@ -506,7 +506,8 @@ await test("diff card names its controls and never enables local edits for remot
   assert.equal(checkDetailAction(card, "gc-diff-split", /Split/).aria_selected[0], false);
   view.item.status = "D"; view.on = null;
   const deleted = view.render(cx);
-  for (const id of ["edit", "open", "out", "pic"]) assert.ok(!byId(deleted, `gc-diff-${id}`));
+  for (const id of ["edit", "open", "out"]) assert.ok(!byId(deleted, `gc-diff-${id}`));
+  assert.ok(byId(deleted, "gc-diff-pic"), "a removed picture still previews");
 });
 
 await test("Edit swaps the diff for the file, saves only over what it read, Done goes back", async () => {
@@ -1123,6 +1124,36 @@ await test("a picture opens as itself in the diff tab, copied under the app's fo
   H.shared["office-files.ask"] = null;
   click(tree, "gc-diff-open");
   assert.equal(H.shared["office-files.ask"].path, "logo.png", "Open asks the panel for the file window");
+});
+
+await test("a deleted picture previews its version in HEAD", async () => {
+  const png = Buffer.from("89504e470d0a1a0a0000000d4948445200000001000000010806000000", "hex");
+  const dir = join(base, "deleted-pic");
+  mkdirSync(dir);
+  const g = (...a) => execFileSync("git", a, { cwd: dir, env, encoding: "utf8" });
+  g("init", "-q", "-b", "main");
+  writeFileSync(join(dir, "gone.png"), png);
+  g("add", "."); g("commit", "-qm", "add picture");
+  rmSync(join(dir, "gone.png"));
+  const savedSpaces = H.spaces, savedPanes = H.panes, savedView = H.shared["office-files.view"], savedProps = H.currentProps;
+  try {
+    H.spaces = [{ id: "gone-space", active: true, folder: dir, tabs: [{ id: "gone-tab", name: "gone.png", active: true }] }];
+    H.panes = [{ pane: "gp", tab: "gone-tab", terminal: null, mod: "office-files", cwd: dir }];
+    H.shared["office-files.view"] = { "gone-space": { tab: "gone-tab", item: { area: "file", path: "gone.png", status: "D", binary: true, add: 0, del: 0 }, source: { root: dir, on: null } } };
+    H.currentProps = { role: "diff", space: "gone-space" };
+    const view = new DiffView(); view.init(cx); await settle();
+    let tree = view.render(cx);
+    const pic = walk(tree).find((n) => n.kind === "image");
+    assert.ok(pic, "the removed picture is drawn");
+    assert.match(pic.props.path[0], /^data\/office-files\/previews\/\d+-\d+\.png$/);
+    assert.deepEqual(readFileSync(join(H.home, pic.props.path[0])), png, "the copy is HEAD's picture");
+    assert.ok(!byId(tree, "gc-diff-edit") && !byId(tree, "gc-diff-open") && !byId(tree, "gc-diff-out"));
+    click(tree, "gc-diff-pic");
+    tree = view.render(cx);
+    assert.ok(!walk(tree).some((n) => n.kind === "image"), "Diff mode shows the binary notice");
+  } finally {
+    H.spaces = savedSpaces; H.panes = savedPanes; H.shared["office-files.view"] = savedView; H.currentProps = savedProps;
+  }
 });
 
 const { default: OfficeFiles } = await import(pathToFileURL(join(base, "mod/main.js")).href);

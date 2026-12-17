@@ -25,7 +25,7 @@ import { exec, readTextFile, watchFolder, settings, props, shared, setShared, sp
 import * as G from "./git.js";
 import { icon } from "./menu.js";
 import { ASK, isImage, opensOutside } from "../lib.js";
-import { cachedImage, openOutside } from "../preview.js";
+import { cachedGitImage, cachedImage, openOutside } from "../preview.js";
 import { codeEditor, keepTheirs, saveDoc, takeDisk } from "../editing.js";
 import { ink } from "../card.js";
 import { actions, button, detailCard, notice } from "../detail.js";
@@ -194,7 +194,10 @@ export class DiffView {
         const { lines, truncated } = await loadDiff(item, { root, on, hasHead, untracked });
         if (seen !== this.seen) return;
         if (this.pictured(item)) {
-          try { this.picture = await cachedImage(`${root}/${item.path}`, on); this.pictureError = null; }
+          try {
+            this.picture = item.status === "D" ? await cachedGitImage(root, item.path, on) : await cachedImage(`${root}/${item.path}`, on);
+            this.pictureError = null;
+          }
           catch (e) { this.picture = null; this.pictureError = String(e?.message ?? e); }
           if (seen !== this.seen) return;
         }
@@ -210,8 +213,8 @@ export class DiffView {
     });
   }
 
-  // A picture still there: a file picked, not deleted.
-  pictured(item) { return item?.area === "file" && isImage(item.path) && item.status !== "D"; }
+  // A picture picked in Changes: the file on disk, or HEAD's version when deleted.
+  pictured(item) { return item?.area === "file" && isImage(item.path); }
 
   outside(cx) {
     const abs = `${this.root}/${this.item.path}`;
