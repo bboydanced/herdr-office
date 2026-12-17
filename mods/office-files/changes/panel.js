@@ -46,6 +46,9 @@ function location() {
 const key = () => JSON.stringify(location());
 const itemKey = (it) => (it ? `${it.area}:${it.ref ?? it.hash ?? it.path ?? ""}` : "");
 const ROW = 26;
+const DRAFT_LIMIT = 24;
+const draftKey = (on, root, branch) => JSON.stringify([on ?? null, root, branch.detached ? null : branch.head,
+  branch.detached ? branch.oid : null]);
 const card = (el, t) => el.rounded(8).bg(t.background).border_1().border_color(t.border).overflow_hidden();
 const stageState = (list) => list.every((e) => e.staged === "all") ? "all" : list.some((e) => e.staged !== "none") ? "some" : "none";
 const plain = (it) => JSON.parse(JSON.stringify(it));
@@ -73,13 +76,16 @@ export class Panel {
     this.collapsed = JSON.parse(localStorage.getItem("collapsed") ?? "{}");
     this.signoff = localStorage.getItem("signoff") === "1";
     this.message = ""; this.menuActions = {}; this.menuSerial = 0;
+    this.commitDrafts = new Map(); this.draftTarget = null;
+    this.editSerial = 0; this.messageRevision = 0;
     this.pickSeen = shared("office-files.pick")?.at; this.seenChange = shared("git-graph.changed");
     this.handle = cx.focus_handle();
     this.editor = TextareaState.new({ placeholder: "" });
     this.editor.set_auto_grow(3, 10);
     this.editor.on("change", (_e, cx) => {
       const had = Boolean(this.message.trim());
-      this.message = this.editor.value();
+      const value = this.editor.value();
+      if (value !== this.message) { this.message = value; this.messageRevision = ++this.editSerial; }
       if (had !== Boolean(this.message.trim())) cx.notify();
     });
     this.editor.on("submit", (e, cx) => { if (e.secondary) this.commit(cx, false); });
@@ -113,8 +119,10 @@ export class Panel {
   refresh(cx) {
     const { cwd, on } = location(), context = key();
     if (context !== this.context) {
-      this.context = context; this.contextVersion = (this.contextVersion ?? 0) + 1; this.reset();
-      this.message = ""; this.editor.set_value(""); this.amend = false;
+      this.context = context; this.contextVersion = (this.contextVersion ?? 0) + 1;
+      this.switchDraft(null);
+      if (this.message) this.setMessage("");
+      this.reset();
       this.error = null; this.note = null; this.watched = null;
     }
     if (this.loading || this.busy) { this.again = true; return; }
@@ -124,7 +132,7 @@ export class Panel {
       try {
         const top = await exec("git", ["rev-parse", "--show-toplevel"], { cwd, on });
         if (key() !== context) return;
-        if (top.code !== 0) { this.reset(); this.error = "Not a git repository"; return; }
+        if (top.code !== 0) { this.switchDraft(null); this.reset(); this.error = "Not a git repository"; return; }
         const root = top.stdout.trim(), git = (args) => exec("git", [...G.READ, ...args], { cwd: root, on });
         const status = await git(G.STATUS);
         if (status.code !== 0) throw new Error(G.gitError(status));
@@ -140,6 +148,7 @@ export class Panel {
         const numstat = G.parseNumstat(...stats.filter((r) => r.code === 0).map((r) => r.stdout));
         this.entries = s.entries.slice(0, G.LIMIT).map((e) => ({ ...e, area: "file", add: 0, del: 0, ...(numstat[e.path] ?? {}) }));
         this.limited = s.entries.length > G.LIMIT;
+        this.switchDraft(draftKey(on, root, s.branch));
         this.root = root; this.on = on; this.branch = s.branch; this.hasHead = hasHead;
         this.stashes = stash.code === 0 ? G.parseStashes(stash.stdout).map((x) => ({ ...x, area: "stash" })) : [];
         this.remotes = remote.code === 0 ? remote.stdout.split("\n").filter(Boolean) : [];
@@ -182,7 +191,7 @@ export class Panel {
 
   // Runs git commands in order, stopping at the first failure. `what` names the
   // work for the busy label and errors; remote work always toasts.
-  act(cx, what, cmds, { done, remote, after } = {}) {
+  act(cx, what, cmds, { done, remote, after, completed } = {}) {
     if (!this.root || this.busy || this.context !== key()) return;
     const root = this.root, on = this.on, context = this.context, version = this.contextVersion;
     this.busy = what; this.note = null; this.armed = null;
@@ -193,6 +202,7 @@ export class Panel {
           if (r.code !== 0) throw new Error(G.gitError(r));
         }
         if (this.contextVersion === version && key() === context) after?.();
+        completed?.();
         if (done) notify({ title: done, level: "success", timeout: 3000 });
       } catch (e) {
         const message = String(e?.message ?? e);
@@ -237,14 +247,19 @@ export class Panel {
     if (!w) return this.fail(cx, "No agent here can write it: install Claude Code (claude) or Gemini CLI (gemini)");
     if (mode !== "staged" && mode !== "tracked") return this.fail(cx, mode === "conflict" ? "Resolve the conflicts first" : "Nothing to describe yet");
     const root = this.root, on = this.on, context = this.context, version = this.contextVersion;
+    const draft = this.captureDraft();
     this.writing = w.name; this.note = null;
     cx.spawn(async (cx) => {
       try {
         const r = await exec("sh", ["-c", MESSAGE, "office-files", MESSAGE_PROMPT, mode === "staged" ? "--cached" : "HEAD", ...w.argv], { cwd: root, on, timeout: 180000 });
-        if (this.contextVersion !== version || key() !== context) return;
+        if (this.contextVersion !== version || key() !== context || this.draftTarget !== draft.target) return;
         const text = cleanMessage(r.stdout);
         if (r.code !== 0 || !text) throw new Error(firstLine(r.stderr) || firstLine(r.stdout) || `${w.name} wrote nothing`);
-        this.message = text; this.editor.set_value(text);
+        if (!this.sameDraft(draft, this.captureDraft())) {
+          this.note = "The draft changed while the agent was writing. Your edits were kept.";
+          return;
+        }
+        this.setMessage(text);
       } catch (e) {
         if (this.contextVersion === version && key() === context) this.note = `${w.name} couldn't write it: ${String(e?.message ?? e)}`;
       } finally { this.writing = null; cx.notify(); }
@@ -269,7 +284,40 @@ export class Panel {
       cx.notify();
     });
   }
-  clearMessage() { this.message = ""; this.editor.set_value(""); this.amend = false; }
+  setMessage(text, revision = ++this.editSerial) {
+    this.message = text; this.messageRevision = revision;
+    this.editor.set_value(text);
+  }
+
+  captureDraft() { return { target: this.draftTarget, text: this.message, revision: this.messageRevision }; }
+  sameDraft(a, b) { return Boolean(b) && a.target === b.target && a.text === b.text && a.revision === b.revision; }
+
+  // Keep only a small working set, per machine, Git worktree and branch.
+  // The draft is never persisted to disk or copied to another checkout.
+  switchDraft(target) {
+    if (target === this.draftTarget) return;
+    const leaving = this.captureDraft();
+    if (leaving.target) {
+      this.commitDrafts.delete(leaving.target);
+      if (leaving.text) this.commitDrafts.set(leaving.target, leaving);
+      if (this.commitDrafts.size > DRAFT_LIMIT) this.commitDrafts.delete(this.commitDrafts.keys().next().value);
+    }
+    this.draftTarget = target;
+    this.amend = false;
+    // Don't replace edits entered after this location was selected but before
+    // Git resolved its worktree. A location change clears an unbound editor.
+    if (target && !leaving.target && leaving.text) return;
+    const stored = this.commitDrafts.get(target);
+    this.setMessage(stored?.text ?? "", stored?.revision);
+  }
+
+  clearMessage() { this.setMessage(""); this.amend = false; }
+
+  finishCommitDraft(draft) {
+    if (this.sameDraft(draft, this.commitDrafts.get(draft.target))) this.commitDrafts.delete(draft.target);
+    if (this.sameDraft(draft, this.captureDraft())) this.clearMessage();
+    else if (this.draftTarget === draft.target) this.amend = false;
+  }
   mode() { return G.commitMode(this.entries); }
   suggestion() { return G.suggestMessage(this.entries); }
 
@@ -285,8 +333,11 @@ export class Panel {
       if (p.error) return this.fail(cx, p.error);
       cmds = [...cmds, ...p.cmds];
     }
-    const label = this.amend ? "Amend" : "Commit";
-    this.act(cx, push ? `${label} & push` : label, cmds, { remote: push, done: push ? `Committed and pushed ${this.branch.head}` : null, after: () => this.clearMessage() });
+    const label = this.amend ? "Amend" : "Commit", draft = this.captureDraft();
+    this.act(cx, push ? `${label} & push` : label, cmds, {
+      remote: push, done: push ? `Committed and pushed ${this.branch.head}` : null,
+      completed: () => this.finishCommitDraft(draft),
+    });
   }
 
   remote(cx, type, opts = {}) {
@@ -320,9 +371,10 @@ export class Panel {
     if (this.amend && !this.message.trim() && this.last) {
       // The whole last message, body too.
       const root = this.root, on = this.on, context = this.context, version = this.contextVersion;
+      const draft = this.captureDraft();
       cx.spawn(async (cx) => {
         const r = await exec("git", [...G.READ, "log", "-1", "--format=%B"], { cwd: root, on });
-        if (this.contextVersion === version && key() === context && r.code === 0 && this.amend && !this.message.trim()) { this.message = r.stdout.trim(); this.editor.set_value(this.message); }
+        if (this.contextVersion === version && key() === context && r.code === 0 && this.amend && this.sameDraft(draft, this.captureDraft())) this.setMessage(r.stdout.trim());
         cx.notify();
       });
     }

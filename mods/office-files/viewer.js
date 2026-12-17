@@ -28,6 +28,7 @@ const DRAFT = "file-tab.draft"; // Herdr scopes storage to these pane props.
 const firstLine = (s) => String(s ?? "").split("\n").find((l) => l.trim()) ?? "";
 const abs = (tab) => `${tab.root.replace(/\/+$/, "")}/${tab.path}`;
 const stop = (_e, cx) => cx.stop_propagation();
+const sourceLine = (line) => Number.isSafeInteger(line) && line > 0 ? line : null;
 
 export class Viewer {
   constructor(cx, file = null) {
@@ -56,8 +57,18 @@ export class Viewer {
     const i = this.tabs.findIndex((x) => x.root === req.root && x.path === req.path && x.on === (req.on ?? null));
     if (i >= 0) {
       this.at = i;
-      // take() also runs in render: an editor is made outside it.
-      if (req.edit && !this.tabs[i].editing) { const tab = this.tabs[i]; cx.timer.after(0, (cx) => this.edit(tab, true, cx)); }
+      const tab = this.tabs[i];
+      tab.wantLine = sourceLine(req.line);
+      if (tab.loading) {
+        if (req.edit) tab.wantEdit = true;
+      } else if (tab.wantLine || (req.edit && !tab.editing)) {
+        // take() also runs in render. Change the editor once layout can run.
+        cx.timer.after(0, (cx) => {
+          if (this.seen !== req.seq || this.tabs[this.at] !== tab) return;
+          if (req.edit && !tab.editing) this.edit(tab, true, cx);
+          if (this.jumpToLine(tab)) cx.notify();
+        });
+      }
       return;
     }
     // Past MOST_TABS, the oldest tab with nothing unsaved goes.
@@ -72,7 +83,7 @@ export class Viewer {
     const picture = isImage(req.path);
     const tab = { id: this.file ? "single" : `${req.seq}`, root: req.root, path: req.path, on: req.on ?? null, text: null, editor: null,
       editing: false, source: !isMarkdown(req.path) && !picture, dirty: false, stale: null, gone: false, error: null, loading: true, closing: false,
-      image: picture, picture: null, pictureError: null, wantEdit: Boolean(req.edit) };
+      image: picture, picture: null, pictureError: null, wantEdit: Boolean(req.edit), wantLine: sourceLine(req.line) };
     this.tabs.push(tab);
     this.at = this.tabs.length - 1;
     this.load(tab, cx);
@@ -98,8 +109,28 @@ export class Viewer {
       tab.loading = false;
       // Asked to open for editing (the tree's Edit, a new file).
       if (tab.wantEdit && tab.editor && !tab.on) { tab.wantEdit = false; this.edit(tab, true, cx); }
+      this.jumpToLine(tab);
       cx.notify();
     });
+  }
+
+  jumpToLine(tab) {
+    const line = tab.wantLine;
+    tab.wantLine = null;
+    if (!line || !tab.editor) return false;
+    // Use the live editor without recreating it. String indices and editor
+    // ranges are both UTF-16. If the file changed, stop at its last line.
+    const text = tab.editor.value();
+    let start = 0;
+    for (let i = 1; i < line; i++) {
+      const end = text.indexOf("\n", start);
+      if (end < 0) break;
+      start = end + 1;
+    }
+    tab.source = true; // Markdown or SVG must show source at a numbered line.
+    tab.editor.set_selected_range({ start, end: start });
+    if (this.tabs[this.at] === tab) tab.editor.focus();
+    return true;
   }
 
   readDraft(tab) {
@@ -207,7 +238,7 @@ export class Viewer {
     cx.spawn(async (cx) => {
       if (await saveDoc(tab, abs(tab), overwrite)) {
         if (this.file) this.clearDraft(tab);
-        this.flash(`Saved ${splitPath(tab.path).name}`, "done", cx);
+        this.flash(tab.dirty ? "Saved; newer edits are unsaved" : `Saved ${splitPath(tab.path).name}`, "done", cx);
       } else this.flash("Not saved: the file changed meanwhile", "blocked", cx);
       this.saving = false;
       cx.notify();

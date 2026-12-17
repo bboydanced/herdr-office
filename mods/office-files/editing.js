@@ -31,12 +31,16 @@ export async function saveDoc(doc, abs, overwrite = false) {
   const mine = doc.editor.value();
   try {
     await writeTextFile(abs, mine, overwrite ? await readTextFile(abs) : doc.gone ? null : doc.text);
-    Object.assign(doc, { text: mine, dirty: false, stale: null, gone: false });
-    return true;
   } catch {
     doc.stale = (await readTextFile(abs).catch(() => null)) ?? "";
     return false;
   }
+  // Only the snapshot on disk is saved; later typing still needs another
+  // Save. A viewer closed mid-write can have already released the editor.
+  let dirty = doc.dirty;
+  try { dirty = doc.editor.value() !== mine; } catch { /* no live editor */ }
+  Object.assign(doc, { text: mine, dirty, stale: null, gone: false });
+  return true;
 }
 
 // Theirs: what is on disk now, the edits dropped.

@@ -279,8 +279,8 @@ export default class OfficeFiles extends View {
 
   // The file window: one, over everything. While it is open it takes the next
   // file as a new tab (through OPEN), so what you are editing there stays.
-  open(dir, path, on = this.ctx?.on ?? null, edit = false) {
-    setShared(OPEN, { root: dir, path, on, seq: Date.now(), edit });
+  open(dir, path, on = this.ctx?.on ?? null, edit = false, line = null) {
+    setShared(OPEN, { root: dir, path, on, seq: Date.now(), edit, ...(line === null ? {} : { line }) });
     if (this.win && shared(CLOSED) !== this.win) return;
     this.win = openOverlay({ kind: "window", key: "office-file", frame: "none", mod: "office-files", props: { viewer: true }, width: 0.62, height: 0.8 });
   }
@@ -693,8 +693,9 @@ export default class OfficeFiles extends View {
           .child(div().flex_1().min_w(0).truncate().text_size(11.5).font_semibold().child(g.path))
           .child(countTag(g.hits.length, c)));
         for (const h of g.hits) body.push(h_flex().id(`hit-${g.path}-${h.line}`).h(22).flex_none().px(8).gap(6).items_center().cursor_pointer()
-          .hover((s) => s.bg(c.hover)).tooltip(`${g.path}:${h.line} — open`)
-          .on_click(() => { if (this.ctx === ctx && !this.resolving) this.open(ctx.root, g.path, ctx.on); })
+          .hover((s) => s.bg(c.hover)).tooltip(`Open ${g.path} at line ${h.line}`)
+          .role("button").accessibility_label(`Open ${g.path} at line ${h.line}`)
+          .on_click(() => { if (this.ctx === ctx && !this.resolving) this.open(ctx.root, g.path, ctx.on, false, h.line); })
           .child(div().w(34).flex_none().text_size(10.5).text_color(c.dim).child(String(h.line)))
           .child(div().flex_1().min_w(0).truncate().text_size(11.5).child(h.text.trim())));
       }

@@ -86,7 +86,7 @@ export const watchFolder = () => new Promise(() => {});
 export const nextCommand = () => new Promise(() => {});
 export const knownAgents = async () => H.known;
 export const appHome = () => H.home;
-export const writeTextFile = async (p, text, expected) => { H.write(p, text, expected); return null; };
+export const writeTextFile = async (p, text, expected) => { await H.write(p, text, expected); return null; };
 `);
 
 globalThis.localStorage = { m: {}, getItem(k) { return this.m[k] ?? null; }, setItem(k, v) { this.m[k] = String(v); }, removeItem(k) { delete this.m[k]; } };
@@ -111,6 +111,15 @@ const cx = {
   timer: { every: (_ms, fn) => { timers.push(fn); }, after: () => {} },
   notify() {}, stop_propagation() {}, write_to_clipboard(t) { H.clipboard = t; }, focus_handle: () => ({ focus() {} }),
 };
+// Pause writes without blocking the renderer, like an in-flight native save.
+const delayWrite = () => {
+  const write = H.write;
+  let release;
+  const gate = new Promise((resolve) => { release = resolve; });
+  H.write = async (...args) => { await gate; return write(...args); };
+  return () => { H.write = write; release(); };
+};
+
 // Waits until git has answered: every task that can finish has. Folder watches never do, so each
 // task gets at most a short while, and settling stops once no new tasks appear.
 const settle = async () => {
@@ -353,8 +362,20 @@ await test("Edit swaps the diff for the file, saves only over what it read, Done
   assert.equal(checkDetailAction(dirtyTools, "gc-diff-done", /Done/).disabled[0], true);
   click(dirtyTools, "gc-diff-done");
   assert.ok(diff.doc, "Done waits for Save or Discard");
+  const unblock = delayWrite();
+  try {
+    click(diff.render(cx), "gc-diff-save");
+    await Promise.resolve();
+    doc.editor.v = "newer draft\n"; doc.editor.handlers.change({}, cx);
+  } finally { unblock(); }
+  await settle();
+  assert.equal(readFileSync(file, "utf8"), "a\nB2\nd\ne\n", "only the clicked snapshot was saved");
+  assert.equal(doc.editor.value(), "newer draft\n");
+  assert.ok(doc.dirty, "typing during Save must keep Done blocked");
+  click(diff.render(cx), "gc-diff-done");
+  assert.equal(diff.doc, doc);
   click(diff.render(cx), "gc-diff-save"); await settle();
-  assert.equal(readFileSync(file, "utf8"), "a\nB2\nd\ne\n", "saved");
+  assert.equal(readFileSync(file, "utf8"), "newer draft\n");
   assert.ok(!doc.dirty);
   // An agent writes meanwhile: Save refuses, the banner offers theirs or mine.
   doc.editor.v = "mine\n"; doc.editor.handlers.change({}, cx);
@@ -579,6 +600,66 @@ await test("a running commit keeps its target but cannot clear a later context's
   } finally { H.exec = realExec; }
 });
 
+
+await test("commit drafts follow the Git worktree, machine, and branch without reaching disk", async () => {
+  const keep = H.currentProps;
+  const host = new Panel();
+  const on = (folder, machine = null) => { H.currentProps = { folder, on: machine }; host.refresh(cx); return settle(); };
+  const clone = join(base, "draft-worktree");
+  execFileSync("git", ["clone", "-q", repo, clone], { env });
+  const there = (...args) => execFileSync("git", args, { cwd: clone, env, encoding: "utf8" }).trim();
+  const original = there("branch", "--show-current");
+  try {
+    H.currentProps = { folder: repo, on: "first" }; host.init(cx, null); await settle();
+    host.setMessage("first machine draft");
+    await on(join(repo, "src"), "first");
+    assert.equal(host.editor.value(), "first machine draft", "another folder in the same repo keeps the draft");
+    await on(repo, "second");
+    assert.equal(host.editor.value(), "", "same path on a different machine starts empty");
+    host.setMessage("second machine draft");
+    await on(repo, "first");
+    assert.equal(host.editor.value(), "first machine draft");
+    await on(repo, "second");
+    assert.equal(host.editor.value(), "second machine draft");
+    await on(clone);
+    assert.equal(host.editor.value(), "");
+    host.setMessage("first branch draft");
+    there("switch", "-qc", "draft-other");
+    await on(clone);
+    assert.equal(host.editor.value(), "", "branch changed without a cwd event");
+    host.setMessage("second branch draft");
+    there("switch", "-q", original);
+    await on(clone);
+    assert.equal(host.editor.value(), "first branch draft");
+  } finally { H.currentProps = keep; }
+});
+
+await test("committing clears exactly the submitted draft but never text typed while busy", async () => {
+  const keep = H.currentProps, realExec = H.exec;
+  const host = new Panel();
+  H.currentProps = { folder: repo }; host.init(cx, null); await settle();
+  const waitForCommit = () => {
+    let release;
+    H.exec = (cmd, args, opts) => args[0] === "commit"
+      ? new Promise(resolve => { release = resolve; }) : realExec(cmd, args, opts);
+    return () => { assert.ok(release); release({ code: 0, stdout: "", stderr: "" }); };
+  };
+  try {
+    host.setMessage("submitted");
+    let finish = waitForCommit(); host.commit(cx, false);
+    await new Promise(resolve => setImmediate(resolve));
+    host.setMessage("typed during commit"); finish(); await settle();
+    assert.equal(host.editor.value(), "typed during commit");
+
+    finish = waitForCommit(); host.commit(cx, false);
+    await new Promise(resolve => setImmediate(resolve));
+    H.currentProps = { folder: join(base, "other") }; host.refresh(cx);
+    finish(); await settle();
+    H.currentProps = { folder: repo }; host.refresh(cx); await settle();
+    assert.equal(host.editor.value(), "", "a successful commit consumed its saved draft while the user was away");
+  } finally { H.currentProps = keep; H.exec = realExec; }
+});
+
 // --- the office's additions ---------------------------------------------------
 
 await test("the Files tab shows what the host draws, and asks it to read", async () => {
@@ -634,6 +715,28 @@ await test("✦ Write fills the message from the agent's answer, fences dropped"
       assert.ok(all.includes("WRITE THE MESSAGE WITH") && all.includes("Claude Code"), "the card's tab and its line");
     } finally { H.currentProps = saved; }
   } finally { H.exec = realExec; git("reset", "-q", "src/app.ts"); }
+});
+
+
+await test("the one-shot commit writer does not replace newer input", async () => {
+  const keep = H.currentProps, known = H.known, realExec = H.exec;
+  H.currentProps = { folder: repo };
+  H.known = [{ key: "claude", name: "Claude Code", installed: true, run: ["claude"] }];
+  const host = new Panel(); host.init(cx, null); await settle();
+  let release;
+  H.exec = (cmd, args, opts) => cmd === "sh" && args.includes("claude")
+    ? new Promise(resolve => { release = resolve; }) : realExec(cmd, args, opts);
+  try {
+    host.setMessage("existing draft");
+    host.writeMessage(cx);
+    await new Promise(resolve => setImmediate(resolve));
+    assert.ok(release);
+    host.setMessage("manual edit during generation");
+    release({ code: 0, stdout: "generated message", stderr: "" });
+    await settle();
+    assert.equal(host.editor.value(), "manual edit during generation");
+    assert.match(host.note, /Your edits were kept/);
+  } finally { H.currentProps = keep; H.known = known; H.exec = realExec; }
 });
 
 await test("✦ Write says so when no agent can write", async () => {
@@ -772,6 +875,72 @@ await test("Search keeps the planned replacement visible and does not open old h
   } finally { H.spaces = prev; H.currentProps = saved; }
 });
 
+await test("Search opens the latest hit at its UTF-16 source line without replacing a dirty tab", async () => {
+  const prev = H.spaces, saved = H.currentProps, oldOpen = H.shared["office-files.open"], read = H.read;
+  const path = "reading-lines.md", text = "🐝 heading\r\nneedle two\r\nneedle three\r\n";
+  writeFileSync(join(repo, path), text);
+  let deliver, seq = 0;
+  const waiting = new Promise((resolve) => { deliver = resolve; });
+  const deferred = [];
+  const viewerCx = { ...cx, timer: { ...cx.timer, after: (ms, fn) => { if (ms === 0) deferred.push(fn); } } };
+  try {
+    H.spaces = [{ id: "read-space", active: true, folder: repo }];
+    H.currentProps = { tab: "search" };
+    const host = new OfficeFiles(); host.init({}, cx);
+    host.tops.set(JSON.stringify([null, repo]), { root: repo, on: null, git: true });
+    host.render(cx); await settle();
+    const hits = [{ line: 2, text: "needle two" }, { line: 3, text: "needle three" }];
+    host.sResults = { groups: [{ path, hits }], total: 2, query: "needle", opts: host.sOpts, key: host.ctx.key };
+    const pick = (line) => {
+      const tree = host.render(cx), id = `hit-${path}-${line}`;
+      checkDetailAction(tree, id, new RegExp(`line ${line}`));
+      click(tree, id);
+      const req = H.shared["office-files.open"];
+      assert.equal(req.line, line);
+      assert.equal(req.edit, false);
+      // Mock interactions can run within one Date.now() tick.
+      H.shared["office-files.open"] = { ...req, seq: ++seq };
+    };
+    H.read = (p, opts) => p === join(repo, path) ? waiting : read(p, opts);
+    pick(2);
+    H.currentProps = { viewer: true, overlay: "reading-window" };
+    const file = new OfficeFiles(); file.init({}, viewerCx);
+    const viewer = file.viewer, tab = viewer.tabs[0];
+    pick(3); file.render(viewerCx);
+    assert.ok(tab.loading);
+    deliver(text); await settle();
+    const line3 = text.indexOf("needle three");
+    assert.deepEqual(tab.editor.selected_range(), { start: line3, end: line3 }, "uses the newer hit that arrived during load");
+    assert.ok(tab.source && !tab.editing, "read-only Markdown source at the result");
+    assert.ok(!byId(file.render(viewerCx), "ofv-md-view"));
+
+    viewer.edit(tab, true, cx);
+    const editor = tab.editor;
+    editor.set_value(text + "unsaved");
+    editor.handlers.change({}, cx);
+    pick(2); file.render(viewerCx);
+    pick(3); file.render(viewerCx);
+    assert.equal(deferred.length, 2);
+    deferred.shift()(viewerCx);
+    assert.equal(editor.selected_range(), null, "an old scheduled jump cannot run after the next pick");
+    deferred.shift()(viewerCx);
+    assert.deepEqual(editor.selected_range(), { start: line3, end: line3 });
+    pick(2); file.render(viewerCx);
+    deferred.shift()(viewerCx);
+    const line2 = text.indexOf("needle two");
+    assert.deepEqual(editor.selected_range(), { start: line2, end: line2 }, "jumps in an already open editor");
+    assert.equal(viewer.tabs.length, 1);
+    assert.equal(tab.editor, editor);
+    assert.ok(tab.dirty);
+    assert.equal(editor.value(), text + "unsaved");
+    assert.equal(readFileSync(join(repo, path), "utf8"), text, "never writes the file");
+  } finally {
+    deliver(text);
+    H.spaces = prev; H.currentProps = saved; H.shared["office-files.open"] = oldOpen; H.read = read;
+    rmSync(join(repo, path), { force: true });
+  }
+});
+
 await test("file tools keep Send to, copy a selected line, and respect the remote boundary", async () => {
   H.currentProps = fileTabProps;
   const file = new OfficeFiles(); file.init({}, cx); await settle();
@@ -819,6 +988,31 @@ await test("a tab's draft can be restored without silently overwriting a newer f
   click(again.render(cx), "ofv-mine"); await settle();
   assert.equal(readFileSync(path, "utf8"), "my draft\n");
   assert.equal(localStorage.getItem("file-tab.draft"), null);
+});
+
+await test("the file viewer only marks the completed write saved, not newer typing", async () => {
+  const path = join(repo, "save-reading.txt");
+  writeFileSync(path, "before\n");
+  H.currentProps = { ...fileTabProps, path: "save-reading.txt" };
+  const file = new OfficeFiles(); file.init({}, cx); await settle();
+  const tab = file.viewer.tabs[0];
+  click(file.render(cx), "ofv-edit");
+  tab.editor.set_value("submitted\n"); tab.editor.handlers.change({}, cx);
+  const unblock = delayWrite();
+  try {
+    click(file.render(cx), "ofv-save");
+    await Promise.resolve();
+    tab.editor.set_value("next draft\n"); tab.editor.handlers.change({}, cx);
+  } finally { unblock(); }
+  await settle();
+  assert.equal(readFileSync(path, "utf8"), "submitted\n");
+  assert.equal(tab.editor.value(), "next draft\n");
+  assert.ok(tab.dirty && tab.editing);
+  assert.equal(checkDetailAction(file.render(cx), "ofv-done", /Done/).disabled[0], true);
+  assert.ok(texts(file.render(cx)).includes("Saved; newer edits are unsaved"));
+  click(file.render(cx), "ofv-save"); await settle();
+  assert.equal(readFileSync(path, "utf8"), "next draft\n");
+  assert.ok(!tab.dirty);
 });
 
 rmSync(base, { recursive: true, force: true });
