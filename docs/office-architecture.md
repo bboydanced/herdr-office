@@ -94,8 +94,10 @@ flowchart TB
   members can appear as its hires; a standalone coordinator is not promoted
   to Office Boss merely by running a Swarm.
 
-The [Office Review proposal](office-review.md) describes how to assess a
-finished task across these workflows, with a comparison to herdr-reviewr.
+[Review](office-review.md) is independent of Boss and Swarm. **Generate prompt**
+asks a one-shot writer to draft instructions from the Git changes. **Send to
+new agent** passes the edited prompt to a separately selected reviewer in a
+new Herdr tab at the local Git root. The reviewer answers in that terminal.
 
 ## Mods by responsibility
 
@@ -105,7 +107,7 @@ finished task across these workflows, with a comparison to herdr-reviewr.
 | Staff | office-agents | Staff list, Office floor, terminal preview, Boss and whiteboard |
 | Window | office-chrome, office-tabs, office-aurora | Header/status, terminal tabs and panel switcher, animated frame |
 | Actions | office-menu | Right-click, tab launcher and Add Desk / Tab popups |
-| Files | office-files | Changes, file views and search |
+| Files | office-files | Changes, Review, file views and search |
 | Extras | office-usage, office-mascots | Usage panel and animated mascots |
 | Coordination | office-swarm | Swarm UI and Python engine; companion skill, command and extension are installed separately from the mod files |
 

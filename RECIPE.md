@@ -48,19 +48,18 @@ Git worktrees. See the [user guide](docs/office-guide.md) for details.
   trust, in projects you trust. The Boss merges nothing without your approval.
 - The mods run git, ripgrep, `hc` and the shell commands the Boss's checks
   name, where your spaces live. Search's Replace writes only into files git
-  calls clean, after showing you the plan. Files' Review reads Git revisions,
-  repo docs and manifests, exact-repository Claude Code project memory and
-  visible user/assistant summaries from a relevant session under
-  `~/.claude/projects` when you press Suggest review or preview agent analysis;
-  secret-like paths and unrelated transcripts are skipped and excerpts are
-  bounded. It runs only the required-check command you enter when you press
-  Run check in the pinned worktree, keeping reports, logs and the open-finding
-  ledger in memory; it starts no background reviewer agent. Optional agent
-  analysis runs an installed Claude Code or Pi CLI with tools disabled in an
-  isolated empty temporary folder, only after you preview the context and
-  consent; that CLI sends the previewed text to its provider using its
-  configured account and quota. Codex read-only mode is not offered because it
-  keeps tools.
+  calls clean, after showing you the plan. **Files → Review** lists installed
+  agents. **Generate prompt** uses Git status and diff to send your optional
+  focus, filtered paths and bounded diff excerpts to a one-shot Antigravity,
+  Claude Code, Pi or Codex CLI. Antigravity uses `stream-json` with session-only
+  deny rules for commands, files, URLs and MCP. Review uses `mktemp -d` under
+  `/tmp`, passes a temporary file on stdin and removes it with `rm` and
+  `rmdir`. Filtering may miss secrets.
+  Only **Send to new agent** opens a new terminal at the local Git root with
+  the displayed prompt as its first message (`agy -i` for Antigravity, so the
+  prompt can be visible in process arguments). Both steps use the selected
+  CLI’s account and quota. The interactive reviewer can run commands, edit
+  files and send code to its provider. A review request is not a sandbox.
 - The installer adds the [Office Boss skill](docs/office-boss-skill.md) under
   `~/.agents/skills/office-boss/` and `~/.claude/commands/office-boss.md`.
   The skill leads in the current chat by default; `--send` forwards to the Space's Boss.

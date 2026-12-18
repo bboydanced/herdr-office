@@ -709,164 +709,25 @@ it. The pin in its header switches to following the focused pane instead.
   the Changes file menu; it reuses the file's tab in the same space if open.
   Closing a Herdr file tab with unsaved edits keeps a local draft to restore
   or discard the next time you open it. It doesn't write to the source file.
+
 #### Review task
 
-Open the **Review** tab next to **Changes** for a local, manual review of a
-finished change. In Changes, **More actions → Review task…** opens the same
-tab. There’s no separate Review toolbar button; **Staged** next to **Commit**
-only previews the index.
+Open **Review** next to Changes, or choose **Changes → More actions → Agent
+analysis…**. The tab follows the focused local Git repository, even if the
+Files tree is pinned elsewhere. Check the repository and branch, then:
 
-The report pins one repository, machine,
-worktree and committed range when the run starts; changing focus, Files pin or
-panel selection later doesn't move it. Manual review works for changes made by
-any agent (Claude Code, Codex and others).
+1. Pick a **Writer**, optionally enter a focus such as “check rounding in
+   checkout”, and click **Generate prompt**. The writer drafts instructions
+   from the current Git changes. This does not start the review.
+2. Inspect and edit **Full prompt**. You can also write it yourself, for
+   example to [review a committed branch](office-review.md#ask-for-a-review).
+3. Pick a **Reviewer** independently of the writer. Click **Send to new agent**
+   to open a new terminal tab in the active Space at the repository root.
+   Read the response and continue there.
 
-**Quick start**
-
-1. **Scope** — choose **Entire task** (recorded start to finish; confirm the
-   changes belong to the task), **Branch** (merge base of the target branch and
-   tip to the tip; local refs only; the remote may be newer and is never
-   fetched, and if the target advanced the untested integration is shown) or
-   **Selected range** (explicit before and after revisions). The target branch
-   is prefilled from local branch topology when you leave it untouched.
-   **Start review** resolves refs once to full commit IDs and lists changed
-   paths and coverage inline; an empty range is explained, not passed.
-2. **Goal, criteria & checks** — fill in the original goal, acceptance
-   criteria (one per line) and required checks (one per line as
-   `Name | command`; prefix `optional:` for an optional check), or press
-   **Suggest review** to fill them in for you (see below).
-3. **Start review** — one primary action. If anything blocks the start (scope
-   error, empty range, unconfirmed task ownership or a dirty worktree), the
-   resolved range/coverage card and a clear error stay visible so you can fix
-   it and press **Start review** again without re-entering fields. Nothing is
-   staged, stashed, reset, committed or merged.
-4. **Review report** — read verdict, main risk and next action first, then
-   Requirements, Findings, Changes, Checks and Feedback. **Review again**
-   reruns in one click with the current task and scope against the original
-   baseline and current tip. If blocked, fix the issue shown in the prefilled
-   setup and press **Start rerun**. To change the task or scope instead,
-   choose **Edit task & scope**, edit the prefilled fields and press **Start new run**.
-
-**Switching tabs.** Choose **Review** again to resume the same view, including
-the current run, draft and selected finding. **← Back** returns to the
-previous view (Changes, Files or History). Outside a text
-field, `Escape` first cancels edits to an existing review or closes the new
-finding dialog. Otherwise it returns to the previous view.
-
-**Review badge.** Hover for details. Before a run there’s no badge.
-
-- `…` means Review is checking the scope or starting a run.
-- `•` means the report is outdated and replaces the open-finding count.
-- A number counts all open findings, before any impact filter.
-- `✓` means **Ready for approval** with no open findings.
-- `!` means changes requested, an incomplete review, or an empty or unavailable report.
-
-**Scope and local changes.** If the worktree has staged, unstaged, untracked
-or conflicted changes, choose **Committed range only** to label exclusions and
-keep whole-task acceptance unavailable, or cancel.
-
-**Suggest review.** One click prefills editable scope, goal, criteria and
-checks with provenance. It reads the committed diff, root docs (`README.md`,
-`AGENTS.md`, `CLAUDE.md`, `LESSONS.md`, `docs/`), manifests (`package.json`,
-`Makefile`, `Cargo.toml`, `go.mod`, pytest configuration), exact-repository
-project memory under `~/.claude/projects/<repo-folder>/memory/` and the most
-recent task-relevant visible session summary for that exact repository.
-Session metadata must name the exact repository path; ambiguous,
-self-generated, sidechain and unrelated transcripts are skipped, task
-relevance is checked before recency (no global latest transcript is used), and
-only visible user/assistant text is read, never thinking or tool output.
-Secret-like paths such as `.env` files, keys and credential files are omitted
-and secret-like lines in excerpts are redacted; binary, large or unreadable
-patches and other omissions are listed. Every excerpt is bounded. Each
-suggested scope, goal, criterion and check stays editable and shows its
-provenance (session, commit subjects, changed paths, doc, manifest or memory);
-scope comes only from unambiguous local branch topology, and missing inputs
-fall back to observed commit subjects, changed paths or a clear warning
-instead of invented text. Suggestions are never evidence: no provider is
-called, no test is run and no command is executed, and nothing is staged,
-stashed, committed or merged.
-
-**Agent analysis (optional).** Collapsed by default behind the **Optional:
-agent analysis** toggle. It appears only when an installed restricted
-tool-free CLI is detected (Claude Code or Pi; Codex read-only mode, Gemini and
-OpenCode keep tools and are not offered). **Preview agent context** first
-shows the provider, character count, every included source and excerpt size,
-every omission and the prompt preview. Nothing is sent until you inspect that
-preview, give explicit consent and press the run button; a changed machine,
-scope, worktree, revision or edit discards the preview or late result. The CLI
-runs in an isolated empty temporary folder with tools, MCP/project settings,
-extensions and session persistence disabled, uses its configured account and
-quota, and receives only the previewed bounded text. Model output is validated
-as editable goal, criteria, check and scope suggestions only: findings,
-evidence links, record IDs, verdicts and test claims are ignored, suggested
-commands are never auto-executed, and malformed output or provider failure
-leaves fields unchanged with an explanation. The checklist and verdict remain
-human-owned.
-
-**Verdict.** The report is **Changes requested** for an established unmet
-criterion, a blocking finding with verified evidence, or a failed required
-check; **Incomplete** for missing goal or criteria, unassessed criteria,
-missing/unknown/outdated/failed-to-run required checks, binary, huge,
-unreadable, submodule or omitted paths, an empty comparison, excluded local
-changes or untested integration; **Ready for approval** only when every
-criterion is Met with valid evidence, every required check passed with a Files
-execution record matching this machine, worktree and revision, and no coverage
-gap or blocker remains; and **Outdated** overrides the verdict if the goal,
-criteria, checks, comparison refs or pinned worktree content changed (focus
-changes alone do not). The previous verdict is kept as the historical result.
-
-- **Requirements** are marked Unknown, Met or Unmet with a rationale and
-  evidence links: `F1` for a finding, `file:path` for a changed path,
-  `check:K1` for a required check with a trusted record, or `record:E1` for an
-  execution record. Unknown IDs, paths outside the change, unverified line
-  ranges and claims without evidence are rejected or keep the criterion
-  unassessed.
-- **Findings** have impact, trigger, expected and observed behavior, an
-  optional suggested check, evidence links and optional line locations on the
-  old or new side. Paths and line ranges are checked against the exact
-  reviewed revision; a missing-behavior finding needs no line anchor. Resolve a
-  finding only with valid supporting evidence; dismiss with a reason kept
-  separately. Carried findings and dismissal reasons stay in an in-memory
-  ledger across **Review again** runs, even when a later report omits them.
-  Rechecked anchors that moved or changed are flagged for review instead of
-  silently attaching feedback to new code. Findings can be filtered by impact
-  without hiding coverage gaps.
-- **Changes** groups changed paths by folder or area, with a flat list of
-  every path counted once. Deletions, renames, mode changes, binary files,
-  submodules, unreadable patches, large files and omissions appear with their
-  reasons. A location or file opens the exact reviewed endpoints and line
-  range in the existing unified or split diff tab, read-only; if the reviewed
-  revision cannot be loaded it says so before offering the current file. The
-  live diff and editing behavior stay as before.
-- **Checks** shows required and optional checks separately with status,
-  result, revision, source and log. **Run check** first verifies HEAD equals
-  the reviewed tip and the pinned worktree is clean, runs your command with
-  `sh -c` on that machine and worktree, then verifies HEAD and the worktree
-  again before recording the result and bounded log (64 KB) as an immutable
-  Files execution record. The check runs on the pinned machine and only when
-  you click it. A dirty worktree, another revision, another machine or
-  worktree, HEAD moving during the run, or worktree changes during the run
-  cannot satisfy a required check; outdated, failed, skipped, unavailable and
-  unknown records are shown individually. Reviewer or human claims, pasted
-  logs and unrecorded edits are not results.
-- **Feedback** selects findings and previews the exact draft grouped by
-  worktree and recipient, sorted by file and line, including the goal,
-  expected/observed behavior, locations, related criteria and check to rerun,
-  with warnings for anchors needing recheck. **Copy draft** copies it to the
-  clipboard only: this version sends nothing to a terminal, agent, PR or
-  review service and never presses Enter. Returning from a diff restores the
-  selected finding, file, section and scroll; the report supports pointer and
-  keyboard navigation (sections 1–5, arrow keys in lists, Enter opens a
-  selected location, Escape returns) with visible labels in Glass, Aurora and
-  Solid, in narrow and wide panels.
-- **Accept review** records your agreement with one current **Ready for
-  approval** report after rechecking freshness; it never commits, merges,
-  pushes, deploys or changes Boss or Swarm state. **Review again** keeps the
-  current run and its predecessor in memory, shows the delta since the
-  previous run, and explains why the shortcut is unavailable when history was
-  rewritten. The current run, its predecessor, drafts and the open-finding
-  ledger are session memory only: closing Herdr discards them. No history is
-  written to the repository.
+Office remembers each agent selection separately. Drafts stay in memory per
+worktree and branch. **Staged** beside Commit still opens the index diff
+without starting an agent.
 
 ### The boss
 
@@ -1141,29 +1002,18 @@ menu is not recognized, check **Inspect** before answering.
   `--no-optional-locks`, and stage, commit, stash, discard, fetch, pull and
   push only when you press them — and `✦ Write` runs `claude -p` or
   `gemini -p` with the diff in its prompt, which sends that diff to the
-  agent's provider. Its **Review** report is local and read-only: it runs
-  `git rev-parse`, `git merge-base`, `git status`, `git rev-list`, `git show`,
-  `git ls-tree`, `git log`, `git diff --name-status`, `git diff --numstat`,
-  `git diff --raw` and `git diff` with `--no-optional-locks` to pin revisions,
-  coverage and exact diffs, and stores the report, logs and open-finding ledger
-  in memory. **Suggest review** and **Preview agent context** also run read-only
-  `sh` helpers (`ls`, `stat`, `wc`, `head`, `tail`, `cat`) only under the exact
-  repository's folder in `~/.claude/projects` to read its memory and visible
-  session summaries; unrelated folders and transcripts are not read. Optional
-  agent analysis runs either `claude --model haiku --tools "" --strict-mcp-config
-  --no-session-persistence --setting-sources "" -p` or `pi --no-session
-  --no-tools --no-extensions --no-prompt-templates --thinking off
-  --no-context-files --no-skills --no-mcp -p` with the
-  previewed prompt in an empty temporary folder (created with `mktemp -d`, the
-  prompt file removed with `rm -f` and the folder with `rmdir`) and read on
-  stdin, with no tools enabled; that CLI then
-  sends the previewed text to its configured provider and uses its account and
-  quota. Only after you preview and explicitly consent does anything leave the
-  machine. Only when you press **Run check** does it run the required-check
-  command you entered with `sh -c` in the pinned worktree, then keep its output
-  (up to 64 KB) as a Files execution record; that user-entered command can do
-  whatever the shell command does. Review starts no background agent and never
-  stages, stashes, resets, commits or merges.
+  agent's provider. **Review → Generate prompt** sends the optional focus,
+  changed paths and filtered Git excerpts to the selected writer. It runs
+  Claude Code or Pi with tools disabled, or Codex in a read-only sandbox with
+  shell disabled, in a temporary directory. Antigravity (`agy`) uses the
+  same temporary directory approach with `stream-json` over stdin and
+  session-only deny rules for commands, files, URLs and MCP. Filtering can
+  miss secrets. **Send to new agent** separately opens a regular reviewer
+  tab with exactly the displayed prompt. For Antigravity it uses `agy -i`;
+  the text may be visible in process arguments. Office appends no patch,
+  chat history or hire flags.
+  Both CLIs use their configured accounts and quota. The reviewer can run
+  commands, edit files and send repository content to its provider.
 - `office-swarm` runs `python3` on `mods/office-swarm/swarm.py`. It keeps
   its data in `~/.config/office-swarm` (`HERDR_SWARM_HOME` overrides), creates
   git worktrees under Herdr's worktrees directory (`~/.herdr/worktrees`, or
@@ -1177,7 +1027,8 @@ menu is not recognized, check **Inspect** before answering.
   sent to `api.anthropic.com` for your quota, and your QwenCloud cookie, sent to
   `home.qwencloud.com` and `cs-data.qwencloud.com` (see The usage meter;
   `OFFICE_USAGE_QUOTA=0` stops both). No other mod does: git fetch / pull / push
-  and `✦ Write`'s agent reach the network only when you press them.
+  and the agents started by `✦ Write`, **Generate prompt** or **Send to new
+  agent** can use the network when you request them.
 - **Do not open a terminal inside a repo you do not trust.** `git status` can run
   filters from that repo's own `.git/config`. The status call keeps
   `safe.bareRepository=explicit`, which blocks bare repos hidden inside a clone,

@@ -49,12 +49,12 @@ export function parseStatus(text) {
     if (kind === "u") { entries.push({ path: parts.slice(10).join(" "), status: "U", staged: "none", conflict: true }); continue; }
     if (kind !== "1" && kind !== "2") continue;
     const path = parts.slice(kind === "1" ? 8 : 9).join(" ");
-    if (kind === "2") i++; // a rename's original path (only without --no-renames)
+    const oldPath = kind === "2" ? tokens[++i] : null; // Review checks both sides of a rename.
     const [x, y] = parts[1];
     // A submodule's state is "S<commit><modified><untracked>", e.g. "S..U".
     const sub = parts[2][0] === "S" ? [parts[2][1] === "C" && "new commits", parts[2][2] === "M" && "modified content", parts[2][3] === "U" && "untracked content"].filter(Boolean) : null;
     entries.push({
-      path, status: letter(x === "A" || y === "." ? x : y),
+      path, ...(oldPath ? { oldPath } : {}), status: letter(x === "A" || y === "." ? x : y),
       staged: x === "." ? "none" : y === "." ? "all" : "some",
       ...(sub ? { submodule: sub.join(", ") || "changed" } : {}),
     });

@@ -1,4 +1,4 @@
-// Git panel: Changes and History (under Files when hosted); a
+// Git panel: Changes, Review and History (under Files when hosted); a
 // toolbar with View Diff, the tree/flat and one/two-column switches, and
 // Stage All; the files grouped Conflicts, Tracked, Untracked, as a folder tree
 // or a flat list, each with a staging checkbox, then the stashes; and at the
@@ -30,7 +30,6 @@ import { canEdit, showInTab, shownIn, shownSource, getLayout, setLayout } from "
 import { fileTabSource } from "../file-tab.js";
 import { History } from "./history.js";
 import { ReviewView } from "./review-ui.js";
-import { evaluateReport, VERDICTS } from "./review.js";
 
 // The focused terminal's folder, or `props.folder` when opened as a pane on one repository.
 function location() {
@@ -100,35 +99,8 @@ export class Panel {
     this.editor.on("focus", (_e, cx) => { this.typing = true; cx.notify(); });
     this.editor.on("blur", (_e, cx) => { this.typing = false; cx.notify(); });
     this.review = new ReviewView();
-    this.review.init(cx, { panel: this });
-    this.reviewOpen = false;
     this.refresh(cx);
-    cx.timer.every(10000, (cx) => {
-      this.refresh(cx);
-      if (this.reviewOpen && this.review) this.review.verifyFreshness(cx);
-    });
-  }
-
-  openReview(cx) {
-    if (!this.review) { this.review = new ReviewView(); this.review.init(cx, { panel: this }); }
-    this.reviewOpen = true;
-    if (!this.review.root && !this.review.loadingRepo) {
-      // Always pin the focused place's (machine, folder) pair together; never mix
-      // a cached local root with another machine's on id.
-      const place = this.location();
-      this.review.cwd = place.cwd || "";
-      this.review.on = place.on ?? null;
-      this.review.repoError = null;
-      this.review.ready = false;
-    }
-    this.review.open(cx);
-    cx.notify();
-  }
-
-  closeReview(cx) {
-    if (!this.reviewOpen) return;
-    this.reviewOpen = false;
-    cx.notify();
+    cx.timer.every(10000, (cx) => this.refresh(cx));
   }
 
   // --- reading ----------------------------------------------------------------
@@ -207,6 +179,7 @@ export class Panel {
           this.note = "HEAD changed. Amend was turned off; your draft was kept.";
         }
         this.root = root; this.on = on; this.branch = s.branch; this.hasHead = hasHead;
+        if (this.tab === "review" && !on) this.review.bind(this.draftTarget, cx);
         this.stashes = stash.code === 0 ? G.parseStashes(stash.stdout).map((x) => ({ ...x, area: "stash" })) : [];
         this.remotes = remote.code === 0 ? remote.stdout.split("\n").filter(Boolean) : [];
         this.last = last?.code === 0 ? G.parseLog(last.stdout).map((c) => ({ ...c, area: "commit" }))[0] ?? null : null;
@@ -236,16 +209,10 @@ export class Panel {
   }
 
   setTab(tab, cx) {
-    if (tab === "review") {
-      this.menuActions = {}; this.armed = null;
-      this.openReview(cx);
-      return;
-    }
-    const wasReview = this.reviewOpen;
-    if (wasReview) this.reviewOpen = false;
-    if (this.tab === tab) { if (wasReview) cx.notify(); return; }
+    if (this.tab === tab) return;
     this.menuActions = {}; this.armed = null;
-    this.tab = tab; localStorage.setItem("tab", tab);
+    this.tab = tab;
+    if (tab !== "review") localStorage.setItem("tab", tab);
     if (tab === "files") this.files?.show(cx);
     if (tab === "search") this.files?.search?.show(cx);
     this.refresh(cx); cx.notify();
@@ -632,7 +599,7 @@ export class Panel {
     const any = this.entries.length > 0, tracked = this.entries.some((e) => !e.untracked), untracked = this.entries.some((e) => e.untracked);
     const latest = this.stashes[0];
     this.menu([
-      { label: "Review task…", icon: "check", run: (cx) => { this.openReview(cx); } },
+      { label: "Agent analysis…", icon: "check", run: (cx) => this.setTab("review", cx) },
       { separator: true },
       { label: "Stage all", icon: "plus", disabled: !any, run: (cx) => this.act(cx, "Stage", G.stageAllArgs()) },
       { label: "Unstage all", icon: "minus", disabled: !this.stagedCount(), run: (cx) => this.act(cx, "Unstage", G.unstageAllArgs(this.hasHead)) },
@@ -873,39 +840,16 @@ export class Panel {
 
   // Preserve the standalone Git panel. Hosted History is a Files subview,
   // so a hidden commit editor must not handle either submit shortcut.
-  showsCommit() { return !this.reviewOpen && (this.tab === "changes" || (this.tab === "history" && !this.files)); }
-
-  // Review tab badge (plan 3.1): none without a run, a running indicator while
-  // starting, • when outdated, open-findings count (unfiltered), ✓ only for a
-  // current Ready for approval report with no open findings, ! otherwise.
-  reviewBadge() {
-    const view = this.review;
-    if (!view) return null;
-    if (view.starting || view.resolving) return { text: "…", tip: "Starting review…" };
-    const run = view.current;
-    if (!run) return null;
-    if (run.outdated) return { text: "•", tip: "Report outdated — review again" };
-    let report;
-    try { report = evaluateReport(run, view.records ?? []); }
-    catch { return { text: "!", tip: "Review report unavailable" }; }
-    const openFindings = (report.findings ?? []).filter((f) => f.effectiveStatus === "open").length;
-    if (openFindings > 0) return { text: String(openFindings), tip: `${openFindings} open finding${openFindings === 1 ? "" : "s"}` };
-    if (!(run.files ?? []).length) return { text: "!", tip: "Review has no changed paths" };
-    if (report.verdict === VERDICTS.READY) return { text: "✓", tip: "Ready for approval · no open findings" };
-    if (report.verdict === VERDICTS.CHANGES) return { text: "!", tip: "Changes requested" };
-    if (report.verdict === VERDICTS.INCOMPLETE) return { text: "!", tip: "Incomplete review" };
-    return null;
-  }
+  showsCommit() { return this.tab === "changes" || (this.tab === "history" && !this.files); }
 
   // Keep the original persisted IDs and refresh gates. Only navigation is nested.
   tabs(t) {
-    const active = this.reviewOpen ? "review" : this.files && (this.tab === "search" || this.tab === "history") ? "files" : this.tab;
+    const active = this.files && (this.tab === "search" || this.tab === "history") ? "files" : this.tab;
     // Don't put the pinned repo's count on the focused repo's Changes tab.
     const same = !this.files || this.tab !== "history" || this.contextKey(location()) === this.context;
-    const reviewBadge = this.reviewBadge();
-    const tab = (id, title, path, { badge = null } = {}) => {
+    const tab = (id, title, path) => {
       const on = active === id, count = id === "changes" && same && this.entries.length ? `${this.entries.length}${this.limited ? "+" : ""}` : "";
-      const tip = count ? `${title} (${count})` : badge?.tip ? `${title} · ${badge.tip}` : title;
+      const tip = count ? `${title} (${count})` : title;
       return h_flex().id(`tab-${id}`).h(28).min_w(26).px(5).gap(4).rounded(6).items_center().justify_center()
         .when(!!this.glass, el => this.glass.shine(el, `tab-${id}`, 14))
         .flex_auto()
@@ -915,13 +859,11 @@ export class Panel {
         .on_click((_e, cx) => this.setTab(id, cx))
         .child(svg(path).size(14).flex_none())
         .child(div().min_w(0).truncate().child(title.toUpperCase()))
-        .when(Boolean(count), (e) => e.child(div().px(4).flex_none().rounded(4).bg(t.tag).child(count)))
-        .when(Boolean(badge?.text), (e) => e.child(div().id("review-badge").px(4).min_w(14).flex_none().flex().items_center().justify_center().rounded(4).bg(t.tag)
-          .tooltip(badge.tip).accessibility_label(badge.tip).child(badge.text)));
+        .when(Boolean(count), (e) => e.child(div().px(4).flex_none().rounded(4).bg(t.tag).child(count)));
     };
     return h_flex().h(38).flex_none().px(6).gap(3).items_center().bg(t.raised).role("tab_list").accessibility_label("Files panel")
       .child(tab("changes", "Changes", icon("diff")))
-      .child(tab("review", "Review", icon("check"), { badge: reviewBadge }))
+      .child(tab("review", "Review", icon("check")))
       .child(this.files ? tab("files", "Files", icon("folder")) : tab("history", "History", icon("history")));
   }
 
@@ -1095,8 +1037,7 @@ export class Panel {
         const width = Math.round(size.width / (settings().zoom ?? 1));
         if (width !== this.panelWidth) { this.panelWidth = width; cx.notify(); }
       });
-    if (this.reviewOpen && this.review)
-      return panel("ofc-review").child(this.tabs(t)).child(v_flex().flex_1().min_h(0).child(this.review.render(cx)));
+    if (this.tab === "review") return panel("ofc-review").child(this.tabs(t)).child(this.review.render(this, t));
     if (this.tab === "files" && this.files)
       return panel("ofc-files").child(this.tabs(t)).child(v_flex().flex_1().min_h(0).child(this.files.render(cx)));
     if (this.tab === "search" && this.files?.search)
