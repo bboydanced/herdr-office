@@ -11,12 +11,31 @@
 
 import { View, div, image, svg } from "gpui-kit";
 import { v_flex, h_flex } from "gpui-base";
-import { closeOverlay, exec, keys, knownAgents, openOverlay, panes, props, run, setShared, shared, spaces, terminals, window } from "herdr";
+import { agents, appHome, closeOverlay, exec, hc, keys, knownAgents, openOverlay, panes, props, readTextFile, run, setShared, shared, spaces, terminals, window } from "herdr";
 import { LAMP, caption, card, ink, keyTag, line, rule } from "./card.js";
 import { lobbyTabs } from "./lobby.js";
 import { panelGlass } from "./glass.js";
 
 const WIDTH = 230;
+const DEFAULT_REPLIES = ["continue", "run the tests", "commit it", "explain what you changed"];
+
+function parseReplies(text) {
+  try {
+    const list = JSON.parse(text);
+    const clean = Array.isArray(list) ? list.filter((s) => typeof s === "string" && s.trim()).map((s) => s.trim()) : [];
+    return clean.length ? clean : DEFAULT_REPLIES;
+  } catch {
+    return DEFAULT_REPLIES;
+  }
+}
+
+function quickReplyAgent(terminal, allTerms) {
+  if (!terminal) return false;
+  const agent = (agents() ?? []).find((a) => a.address === terminal);
+  if (agent) return agent.status !== "blocked";
+  const term = allTerms.find((t) => t.address === terminal);
+  return Boolean(term?.program?.agent && term.status !== "blocked");
+}
 
 // Where a space is now: its first terminal's live folder, else where it was made.
 function place(s) {
@@ -32,7 +51,7 @@ async function checkout(folder, on) {
   return common.stdout.trim() === `${top.stdout.trim()}/.git` ? "main" : "linked";
 }
 
-function items(p, git) {
+function items(p, git, replies = DEFAULT_REPLIES) {
   p = p ?? {};
   const tg = p.target ?? {};
   switch (p.tab) {
@@ -46,6 +65,9 @@ function items(p, git) {
       // A terminal shown outside a tab (a layout terminal block, a window) has
       // no pane to split, zoom or close: its pane is the block's id.
       const inTab = panes().some((pane) => pane.pane === tg.pane);
+      const quickReplies = quickReplyAgent(tg.terminal, all)
+        ? (replies ?? DEFAULT_REPLIES).map((text) => [text, "quick.reply", { terminal: tg.terminal, text }])
+        : [];
       return [
         ...(inTab
           ? [
@@ -62,6 +84,7 @@ function items(p, git) {
             ]
           : []),
         ...(parent ? [[`Send back to ${parent.name || parent.address}`, "terminal.park", { terminal: term.address }, parent.address]] : []),
+        ...quickReplies,
         ...(inTab ? [["Close pane", "pane.close", { pane: tg.pane }]] : []),
       ];
     }
@@ -123,6 +146,7 @@ function title(p) {
 
 function menuIcon(command) {
   if (command === "cancel") return "mods/workspace-chrome/x.svg";
+  if (command === "quick.reply") return "mods/office-swarm/send.svg";
   const name = command.endsWith(".close") ? "x" : command.endsWith(".rename") ? "square-pen" : command.endsWith(".new") ? "plus" : command === "worktree" ? "git-branch" : command === "app.help" ? "terminal" : command === "app.theme" ? "settings" : command === "pane.split" ? "panel-right" : command === "pane.zoom" ? "square" : "terminal";
   return `mods/workspace-chrome/${name}.svg`;
 }
@@ -195,9 +219,17 @@ export default class OfficeMenu extends View {
     this.selected = null;
     this.repo = null;
     this.reframed = false;
+    this.replies = DEFAULT_REPLIES;
     this.handle = cx.focus_handle();
     this.handle.focus();
     const p = props();
+    if (p?.tab === "pane" && p.target?.terminal) {
+      cx.spawn(async (cx) => {
+        const text = await readTextFile(`${appHome()}/mods/office-agents/replies.json`).catch(() => null);
+        this.replies = parseReplies(text);
+        cx.notify();
+      });
+    }
     const space = p?.tab === "space" && spaces().find((s) => s.id === p.target?.id);
     const folder = space && place(space);
     if (folder) {
@@ -215,7 +247,7 @@ export default class OfficeMenu extends View {
     // A Space can keep its ID while its live folder or machine changes.
     const space = repo?.kind && p?.tab === "space" && repo.id === p.target?.id &&
       spaces().find((s) => s.id === repo.id);
-    const list = items(p, space && space.machine === repo.machine && place(space) === repo.folder ? repo.kind : null);
+    const list = items(p, space && space.machine === repo.machine && place(space) === repo.folder ? repo.kind : null, this.replies);
     if (!this.confirming) return list;
     // Never widen a confirmed set after a tab opens, moves or becomes a lobby.
     const batch = list.find(it => actionKey(it) === this.confirming);
@@ -232,6 +264,11 @@ export default class OfficeMenu extends View {
       this.confirming = key;
       this.selected = null;
       cx.notify();
+      return;
+    }
+    if (it[1] === "quick.reply") {
+      hc(["send", it[2].terminal, "--", it[2].text]).catch(() => null);
+      closeOverlay(props()?.overlay);
       return;
     }
     closeOverlay(props()?.overlay);
@@ -251,7 +288,8 @@ export default class OfficeMenu extends View {
     if (p?.tab === "pane" && !p.frameless) {
       if (!this.reframed) {
         this.reframed = true;
-        openOverlay({ mod: "office-menu", kind: "popup", frame: "none", at: "pointer", width: WIDTH, height: 260, props: { tab: p.tab, target: p.target, frameless: true } });
+        const height = quickReplyAgent(p.target?.terminal, terminals()) ? 380 : 260;
+        openOverlay({ mod: "office-menu", kind: "popup", frame: "none", at: "pointer", width: WIDTH, height, props: { tab: p.tab, target: p.target, frameless: true } });
         closeOverlay(p.overlay);
       }
       return div();
@@ -263,7 +301,8 @@ export default class OfficeMenu extends View {
     const c = ink();
     const bindings = keys().filter((b) => b.section === "global");
     const rows = list.flatMap((it, i) => [
-      ...(i > 0 && ((closes(it) && !closes(list[i - 1])) || it[1] === "app.help" || (it[1] === "app.theme" && list[i - 1][1] !== "app.theme")) ? [rule(this.glass)] : []),
+      ...(i > 0 && ((closes(it) && !closes(list[i - 1])) || it[1] === "app.help" || (it[1] === "app.theme" && list[i - 1][1] !== "app.theme") || (it[1] === "quick.reply" && list[i - 1][1] !== "quick.reply")) ? [rule(this.glass)] : []),
+      ...(it[1] === "quick.reply" && (i === 0 || list[i - 1][1] !== "quick.reply") ? [caption("QUICK REPLY")] : []),
       menuRow(this.glass, `mi-${ids[i]}`, svg(menuIcon(it[1])).size(13).flex_none().text_color(closes(it) ? c.red : c.dim),
         it[0], cx => this.choose(ids[i], cx), it[1] === "tabs.close" ? String(it[2].ids.length) : shortcut(it[1], it[2], bindings), { on: ids[i] === this.selected, danger: closes(it) }),
     ]);

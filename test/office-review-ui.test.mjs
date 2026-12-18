@@ -151,7 +151,8 @@ test("Review shows the two agent pickers and editors without starting either act
     assert.equal(find(panel.render(cx), "review-prompt").border_color, "#f0c06e");
     editor.handlers.blur({}, cx);
     assert.deepEqual(walk(tree).filter(n => n?.role === "button").map(n => n.id),
-      ["review-writer", "review-generate", "review-reviewer", "review-send"]);
+      ["review-preset-security", "review-preset-performance", "review-preset-edge-cases", "review-preset-tests", "review-preset-readability",
+        "review-writer", "review-generate", "review-reviewer", "review-send"]);
   }
   assert.deepEqual(H.launches, []);
   assert.ok(H.calls.every(([cmd, args]) => cmd === "git" && (!args.includes("diff") || args.includes("--numstat"))));
@@ -381,4 +382,45 @@ test("An already open revision diff still uses literal paths and ignores live ed
     const diff = await loadDiff({ area: "review", base: before, tip, path }, { root: folder, hasHead: true });
     assert.deepEqual(diff.lines.filter(line => /^\+[^+]/.test(line)), [`+changed ${path}`]);
   }
+});
+
+test("Review focus presets toggle focus text and persist per repo in localStorage", async () => {
+  const panel = await open();
+  click(panel.render(cx), "review-preset-security");
+  assert.equal(panel.review.focus.value(), "security & injection risks");
+  assert.equal(find(panel.render(cx), "review-preset-security").aria_selected, true);
+  click(panel.render(cx), "review-preset-tests");
+  assert.equal(panel.review.focus.value(), "security & injection risks, missing tests & regressions");
+  click(panel.render(cx), "review-preset-security");
+  assert.equal(panel.review.focus.value(), "missing tests & regressions");
+  const restored = await open({ keepPrefs: true });
+  assert.equal(restored.review.focus.value(), "missing tests & regressions");
+  const isolated = await open({ folder: other, keepPrefs: true });
+  assert.equal(isolated.review.focus.value(), "");
+});
+
+test("Panel publishes office.dirtyCount and consumes office.filesTab handoffs", async () => {
+  const panel = await open();
+  assert.deepEqual(H.shared["office.dirtyCount"], { spaceId: "space-1", count: 1 });
+  click(panel.render(cx), "tab-changes");
+  await settle();
+  assert.equal(panel.tab, "changes");
+  H.shared["office.filesTab"] = { tab: "review", at: 100 };
+  panel.render(cx);
+  await settle();
+  assert.equal(panel.tab, "review");
+  click(panel.render(cx), "tab-changes");
+  await settle();
+  // Same or older timestamp must not re-switch.
+  H.shared["office.filesTab"] = { tab: "review", at: 100 };
+  panel.render(cx);
+  assert.equal(panel.tab, "changes");
+  // Newer timestamp switches again; invalid tab is ignored.
+  H.shared["office.filesTab"] = { tab: "nonexistent", at: 150 };
+  panel.render(cx);
+  assert.equal(panel.tab, "changes");
+  H.shared["office.filesTab"] = { tab: "review", at: 200 };
+  panel.render(cx);
+  await settle();
+  assert.equal(panel.tab, "review");
 });

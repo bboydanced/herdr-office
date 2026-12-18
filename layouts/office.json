@@ -68,6 +68,19 @@
         "95": { "main": { "content": { "pane": { "background": "#181724f2" } } } }
       }
     },
+    "mascot_floor": {
+      "kind": "choice", "label": "Right panel mascot floor", "default": "show",
+      "description": "Hide the bottom spacer in the right panel for extra vertical space in Files and Swarm.",
+      "choices": [
+        { "value": "show", "label": "Show" },
+        { "value": "hide", "label": "Hide" }
+      ],
+      "set": {
+        "hide": {
+          "panel-mascot-floor": { "hidden": true }
+        }
+      }
+    },
     "office_style": {
       "kind": "choice", "label": "Office appearance", "default": "glass",
       "choices": [

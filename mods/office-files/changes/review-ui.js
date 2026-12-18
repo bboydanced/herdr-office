@@ -12,6 +12,46 @@ const preference = role => `office.review.${role}`;
 const preferred = (role, list) => list.find(a => a.key === localStorage.getItem(preference(role))) ??
   list.find(a => a.key === "claude") ?? list[0];
 
+const FOCUS_STORAGE = "office.review.focus";
+const FOCUS_LIMIT = 24;
+export const FOCUS_PRESETS = [
+  { id: "security", label: "Security", text: "security & injection risks" },
+  { id: "performance", label: "Performance", text: "performance & unnecessary work" },
+  { id: "edge-cases", label: "Edge cases", text: "edge cases & error handling" },
+  { id: "tests", label: "Tests", text: "missing tests & regressions" },
+  { id: "readability", label: "Readability", text: "readability & maintainability" },
+];
+
+const splitFocus = value => String(value ?? "").split(",").map(part => part.trim()).filter(Boolean);
+const hasFocusPreset = (value, text) => splitFocus(value).some(part => part.toLowerCase() === text.toLowerCase());
+function toggleFocusPreset(value, text) {
+  const parts = splitFocus(value), needle = text.toLowerCase();
+  const next = parts.some(part => part.toLowerCase() === needle)
+    ? parts.filter(part => part.toLowerCase() !== needle)
+    : [...parts, text];
+  return next.join(", ");
+}
+
+function readStoredFocus() {
+  try {
+    const parsed = JSON.parse(localStorage.getItem(FOCUS_STORAGE) ?? "{}");
+    return parsed && typeof parsed === "object" && !Array.isArray(parsed) ? parsed : {};
+  } catch {
+    return {};
+  }
+}
+
+function saveStoredFocus(target, value) {
+  if (!target) return;
+  const map = readStoredFocus();
+  delete map[target];
+  const text = String(value ?? "");
+  if (text.trim()) map[target] = text;
+  const keys = Object.keys(map);
+  while (keys.length > FOCUS_LIMIT) delete map[keys.shift()];
+  localStorage.setItem(FOCUS_STORAGE, JSON.stringify(map));
+}
+
 export class ReviewView {
   constructor() {
     this.drafts = new Map();
@@ -21,7 +61,11 @@ export class ReviewView {
     this.prompt = TextareaState.new({ placeholder: "Generate from Git or write your own review prompt…" });
     this.prompt.set_auto_grow(8, 24);
     for (const state of [this.focus, this.prompt]) {
-      state.on("change", (_e, cx) => { this.revision++; this.error = null; cx.notify(); });
+      state.on("change", (_e, cx) => {
+        this.revision++; this.error = null;
+        if (state === this.focus) saveStoredFocus(this.target, this.focus.value());
+        cx.notify();
+      });
       state.on("focus", (_e, cx) => { this.typing = state; cx.notify(); });
       state.on("blur", (_e, cx) => { if (this.typing === state) this.typing = null; cx.notify(); });
     }
@@ -36,7 +80,7 @@ export class ReviewView {
     this.revision++;
     const draft = this.drafts.get(target);
     this.prompt.set_value(draft?.task ?? "");
-    this.focus.set_value(draft?.focus ?? "");
+    this.focus.set_value(draft ? draft.focus : (readStoredFocus()[target] ?? ""));
     this.drafts.delete(target);
     if (this.drafts.size > 24) this.drafts.delete(this.drafts.keys().next().value);
     this.error = null;
@@ -58,6 +102,35 @@ export class ReviewView {
       } catch { this.error = "Could not check installed agents."; }
       finally { this.loading = false; cx.notify(); }
     });
+  }
+
+  togglePreset(preset, cx) {
+    if (this.busy) return;
+    const next = toggleFocusPreset(this.focus.value(), preset.text);
+    this.focus.set_value(next);
+    this.revision++;
+    this.error = null;
+    saveStoredFocus(this.target, next);
+    cx.notify();
+  }
+
+  focusPresets(t, focus, idle) {
+    return actions().id("review-focus-presets").children(FOCUS_PRESETS.map(preset => {
+      const active = hasFocusPreset(focus, preset.text);
+      const id = `review-preset-${preset.id}`;
+      const tip = `${active ? "Remove" : "Add"} focus: ${preset.text}`;
+      return h_flex().id(id).h(22).px(7).flex_none().items_center().justify_center()
+        .rounded(t.glass ? 11 : 5).border(1)
+        .border_color(active ? t.accent : t.border)
+        .bg(active ? t.selected : (t.glass?.raised ?? t.raised))
+        .text_size(11).font_semibold().text_color(!idle ? t.dim : active ? t.accent : t.muted)
+        .role("button").accessibility_label(tip).tooltip(tip).aria_selected(active).disabled(!idle)
+        .when(idle && !!t.glass, el => t.glass.shine(el, id, 11))
+        .when(idle, el => el.cursor_pointer().hover(s => s.bg(active ? t.selected : t.hover).text_color(active ? t.accent : t.foreground)))
+        .on_mouse_down("left", (_e, cx) => cx.stop_propagation())
+        .on_click((_e, cx) => { cx.stop_propagation(); if (idle) this.togglePreset(preset, cx); })
+        .child(preset.label);
+    }));
   }
 
   // Use the Files popup's keyboard navigation, icons and checked selection.
@@ -152,6 +225,7 @@ export class ReviewView {
     body.child(text(`${root.split("/").pop() || root} · ${ref}`).truncate().tooltip(`${root} · ${ref}`));
     if (this.loading) body.child(text("Finding installed agents…"));
     else if (writer) body
+      .child(this.focusPresets(t, focus, idle))
       .child(field("review-focus", this.focus, Input.new(this.focus).accessibility_label("Optional review focus")))
       .child(text("Generate sends your focus, file names and filtered Git diff excerpts to the writer using its quota. Check the prompt before sending."))
       .child(actions().child(this.picker(panel, t, "writer", "Writer"))

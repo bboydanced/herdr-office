@@ -3,7 +3,7 @@
 // Herdr's workspace-chrome.
 import { View, div, image, svg } from "gpui-kit";
 import { h_flex, v_flex } from "gpui-base";
-import { theme, run, openOverlay, props, window, shared, setShared, updates, layout, layoutOptions } from "herdr";
+import { agents, theme, run, openOverlay, props, window, shared, setShared, updates, layout, layoutOptions } from "herdr";
 import { logo } from "./logo.js";
 import { glassControls } from "./glass.js";
 import { SEGMENT_W, TASK_BOSS, taskBossStatus } from "./task-boss.js";
@@ -36,6 +36,38 @@ export default class WorkspaceChrome extends View {
     return div().id(id).size(26).flex_none().flex().items_center().justify_center().rounded(6).text_color(t.muted).hover(s => s.bg(t.hover).text_color(t.foreground))
       .map(this.reflect(id)).cursor_pointer()
       .on_mouse_down("left", (_e, cx) => cx.stop_propagation()).on_click(action).child(label);
+  }
+
+  needsYouPill(t, glass) {
+    const blocked = (agents() ?? []).filter((a) => a.status === "blocked");
+    if (!blocked.length) return null;
+    const color = t.blocked ?? "#ff6b5a";
+    const count = blocked.length;
+    const tip = count === 1
+      ? `Jump to ${blocked[0].title || blocked[0].name || blocked[0].program?.name || "waiting agent"}`
+      : `Cycle ${count} agents needing your input`;
+    return h_flex().id("status-needs-you").flex_none().h(glass ? 20 : 19).px(7).gap(5).items_center()
+      .rounded(glass ? 10 : 5)
+      .bg(glass ? `${color}2e` : `${color}1f`)
+      .border(1).border_color(glass ? `${color}88` : `${color}70`)
+      .text_color(glass ? "#fff0e6" : color)
+      .cursor_pointer()
+      .map(glassControls(this)("status-needs-you"))
+      .hover((s) => s.bg(glass ? `${color}45` : `${color}33`).border_color(color))
+      .role("button").accessibility_label(tip).tooltip(tip)
+      .on_mouse_down("left", (_e, cx) => cx.stop_propagation())
+      .on_click(() => {
+        const list = (agents() ?? []).filter((a) => a.status === "blocked");
+        if (!list.length) return;
+        const focusedIdx = list.findIndex((a) => a.focused);
+        const cur = focusedIdx >= 0 ? focusedIdx : list.findIndex((a) => a.address === this.blockedAddr);
+        const target = list[(cur + 1) % list.length];
+        this.blockedAddr = target.address;
+        run("agent.focus", { terminal: target.address });
+      })
+      .child(div().size(6).rounded_full().bg(color))
+      .child(div().text_size(10).font_semibold().child("Needs you"))
+      .child(div().text_size(10).font_bold().child(String(count)));
   }
 
   bossBadge(cx) {
@@ -76,6 +108,7 @@ export default class WorkspaceChrome extends View {
       const frame = h_flex().size_full().rounded(13).overflow_hidden()
         .px(2).gap(4).items_center();
       const bar = shared("office.usageBar");
+      const needs = this.needsYouPill(t, glass);
       const badge = this.bossBadge(cx);
       // Round the painted hover surface itself, not just the layout frame.
       const usage = h_flex().id("office-usage-bar").flex_1().min_w(0).h(22).rounded(11)
@@ -97,7 +130,10 @@ export default class WorkspaceChrome extends View {
             .child(div().text_size(11).font_semibold().text_color(it.quota.tone === "crit" ? t.blocked : it.quota.tone === "low" ? t.accent : t.done).child(`${it.quota.label ?? it.quota.pct}%`))
             .when(Boolean(it.quota.tag), (el2) => el2.child(div().text_size(9).text_color(t.dim).child(it.quota.tag))))
           .when(!it.quota, (el) => el.child(div().text_size(10.5).text_color(t.dim).child(it.text)))));
-      return frame.child(usage).when(Boolean(badge), (el) => el.pr(8).child(badge));
+      return frame.child(usage)
+        .when(Boolean(needs || badge), (el) => el.pr(8))
+        .when(Boolean(needs), (el) => el.child(needs))
+        .when(Boolean(badge), (el) => el.child(badge));
     }
     this.reflect = glassControls(this);
     const collapsed = narrow(find(layout(), "sidebar")?.size?.px);

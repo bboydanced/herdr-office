@@ -339,3 +339,111 @@ test("Merge confirmation expires on another room, Boss, branch, or dirty diff an
   assert.deepEqual(sent[0].slice(0, 3), ["send", "boss-b", "--"]);
   assert.match(sent[0][3], /office\/other/);
 });
+
+test("composer template chips and 5-item history picker prefill and focus bossInput", () => {
+  const c = composerUI();
+  c.view.requests = {};
+  for (const req of ["req 1", "req 2", "req 3", "req 4", "req 5", "req 2", "req 6"]) {
+    c.view.rememberRequest("chosen", req);
+  }
+  assert.deepEqual(structuredClone(c.view.requests.chosen), ["req 6", "req 2", "req 5", "req 4", "req 3"]);
+  assert.deepEqual(JSON.parse(c.saved.get("office.requests")).chosen, ["req 6", "req 2", "req 5", "req 4", "req 3"]);
+
+  const tree = [...c.nodes(c.view.bossComposer(c.t, 480, null, agent, "", c.view.requests.chosen))];
+  for (const id of ["boss-tpl-bugfix", "boss-tpl-feature", "boss-tpl-refactor", "boss-tpl-tests"]) {
+    assert.ok(tree.some(n => n?.id === id), `missing ${id}`);
+  }
+  tree.find(n => n?.id === "boss-tpl-bugfix").on_click(null, c.cx);
+  assert.match(c.draft, /bug/i);
+  assert.equal(c.focused, true);
+
+  assert.ok(tree.some(n => n?.id === "pick-history"));
+  const historyPick = tree.find(n => n?.id === "pick-history-2");
+  assert.ok(historyPick);
+  historyPick.on_click(null, c.cx);
+  assert.equal(c.draft, "req 5");
+});
+
+test("Boss band shows 1-click Review changes when done and hands off to Files Review", () => {
+  const sharedWrites = [], runs = [];
+  const c = composerUI({
+    setShared: (k, v) => sharedWrites.push([k, v]),
+    run: (op, args) => runs.push([op, args]),
+  });
+  const team = { bosses: new Map([["boss", { staff: [] }]]), say: new Map(), names: new Map(),
+    tasks: new Map(), plans: new Map(), stages: new Map([["boss", "done"]]) };
+  const list = [{ address: "boss", status: "done" }];
+  Object.assign(c.view, { known: { build: [agent] }, requests: {}, boards: {}, trackKudos: () => false,
+    teamNow: team, listNow: list, bosses: () => ({ chosen: "boss" }) });
+
+  const doneNodes = [...c.nodes(c.view.bossBand(c.t, [hostRoom], list, team, 480, c.cx))];
+  const btn = doneNodes.find(n => n?.id === "boss-review-changes");
+  assert.ok(btn);
+  btn.on_click(null, c.cx);
+  assert.equal(sharedWrites.length, 1);
+  assert.equal(sharedWrites[0][0], "office.filesTab");
+  assert.equal(sharedWrites[0][1].tab, "review");
+  assert.equal(typeof sharedWrites[0][1].at, "number");
+  assert.deepEqual(structuredClone(runs), [
+    ["layout.select", { stack: "panel-body", child: "files" }],
+    ["layout.show", { id: "panel" }],
+  ]);
+
+  team.stages.set("boss", "hire");
+  list[0].status = "working";
+  const workingNodes = [...c.nodes(c.view.bossBand(c.t, [hostRoom], list, team, 480, c.cx))];
+  assert.equal(workingNodes.find(n => n?.id === "boss-review-changes"), undefined);
+});
+
+test("sidebar Needs you cycles blocked agents and filter bar filters rows with persistence", () => {
+  const runs = [];
+  const c = composerUI({
+    run: (op, args) => runs.push([op, args]),
+    tally: list => ({
+      working: list.filter(a => a.status === "working").length,
+      blocked: list.filter(a => a.status === "blocked").length,
+      done: list.filter(a => a.status === "done").length,
+    }),
+    deskState: a => ({ status: a.status, text: a.status }),
+  });
+  c.view.wall = () => ({ _kids: [] });
+  c.view.fx = { at: () => [], preload: () => [] };
+  c.view.reflect = () => el => el;
+  c.view.sidebarFilter = "all";
+  c.view.time = "12:00";
+
+  const s1 = { id: "s1", name: "App", active: true };
+  const s2 = { id: "s2", name: "Docs", active: false };
+  const a1 = { address: "t1", status: "blocked", title: "Alpha" };
+  const a2 = { address: "t2", status: "working", title: "Beta" };
+  const a3 = { address: "t3", status: "blocked", title: "Gamma" };
+  const deck = [
+    { rows: [{ space: s1, staff: [{ agent: a1, tab: { id: "tb1", name: "Main" }, pane: { pane: "p1" } }] }] },
+    { rows: [{ space: s2, staff: [
+      { agent: a2, tab: { id: "tb2", name: "Work" }, pane: { pane: "p2" } },
+      { agent: a3, tab: { id: "tb3", name: "Fix" }, pane: { pane: "p3" } },
+    ] }] },
+  ];
+  const all = [a1, a2, a3];
+  const renderList = () => [...c.nodes(c.view.list(deck, new Map(), all, c.t, c.cx))];
+
+  const initial = renderList();
+  const needs = initial.find(n => n?.id === "sidebar-needs-you");
+  assert.ok(needs);
+  needs.on_click(null, c.cx);
+  needs.on_click(null, c.cx);
+  assert.deepEqual(structuredClone(runs), [
+    ["agent.focus", { terminal: "t1" }],
+    ["agent.focus", { terminal: "t3" }],
+  ]);
+
+  initial.find(n => n?.id === "sidebar-filter-working").on_click(null, c.cx);
+  assert.equal(c.saved.get("office.sidebarFilter"), "working");
+  const workingRows = renderList().filter(n => typeof n?.id === "string" && n.id.startsWith("agent-")).map(n => n.id);
+  assert.deepEqual(workingRows, ["agent-t2"]);
+
+  renderList().find(n => n?.id === "sidebar-filter-space").on_click(null, c.cx);
+  assert.equal(c.saved.get("office.sidebarFilter"), "space");
+  const spaceRows = renderList().filter(n => typeof n?.id === "string" && n.id.startsWith("agent-")).map(n => n.id);
+  assert.deepEqual(spaceRows, ["agent-t1"]);
+});

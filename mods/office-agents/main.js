@@ -106,6 +106,13 @@ const lively = (el, id, status) => (status === "blocked" ? el.id(id).loop("left"
 // In the sidebar, wider than this many desks a split tree falls back to rows.
 const MOST_ACROSS = 3;
 const FILTERS = [["all", "All"], ["working", "Working"], ["blocked", "Needs You"], ["done", "Done"]];
+const SIDEBAR_FILTERS = [["all", "All"], ["blocked", "Needs you"], ["working", "Working"], ["space", "Space"]];
+const BOSS_TEMPLATES = [
+  ["bugfix", "Bugfix", "Fix the bug in <area>: reproduce it, identify the root cause, implement a minimal fix, and add a regression test."],
+  ["feature", "Feature", "Implement <feature>: follow existing patterns, handle edge cases, and add unit tests."],
+  ["refactor", "Refactor", "Refactor <module> to improve clarity and maintainability without changing external behavior."],
+  ["tests", "Tests", "Add focused unit tests for <module> covering happy paths and edge cases."],
+];
 // The Boss band's inner margin; the controls and composer fill the rest.
 const BOSS_INSET = 10;
 // How a boss works, in order (bossStage): what each step means.
@@ -269,6 +276,19 @@ function listDeck(plan, groups) {
     .filter((row) => row.staff.length > 0);
   return planGroups(rows, groups);
 }
+function filterDeck(deck, filter) {
+  if (!filter || filter === "all") return deck;
+  return deck.map((part) => {
+    const rows = part.rows
+      .filter((r) => filter !== "space" || r.space?.active)
+      .map((r) => ({
+        ...r,
+        staff: filter === "space" ? r.staff : r.staff.filter((d) => d.agent?.status === filter),
+      }))
+      .filter((r) => r.staff.length > 0);
+    return rows.length ? { ...part, rows } : null;
+  }).filter(Boolean);
+}
 // The most urgent status among some agents: waiting beats working.
 const urgent = (list) => (list.some((a) => a.status === "blocked") ? "blocked" : list.some((a) => a.status === "working") ? "working" : null);
 
@@ -283,6 +303,8 @@ export default class Office extends View {
     this.trees = null; // tab id -> split tree, worked out once per change
     this.shape = null; // every tab's panes, to notice splits and closes
     this.filter = localStorage.getItem("office.filter") ?? "all"; // wide only
+    const savedSidebarFilter = localStorage.getItem("office.sidebarFilter") ?? "all";
+    this.sidebarFilter = SIDEBAR_FILTERS.some(([k]) => k === savedSidebarFilter) ? savedSidebarFilter : "all"; // sidebar only
     this.tried = new Map(); // a hire -> when it was last given a pane (sidebar)
     this.marked = new Set(); // bosses this copy has labelled office.role=boss
     this.requests = readJson(REQUESTS, {}); // space id -> the requests given there, newest first
@@ -774,6 +796,33 @@ export default class Office extends View {
     saveGroups(this.groups().filter((g) => g.id !== id), setShared);
   }
 
+  setSidebarFilter(filter, cx) {
+    this.sidebarFilter = filter;
+    localStorage.setItem("office.sidebarFilter", filter);
+    cx.notify();
+  }
+
+  focusNextBlocked(deck, all) {
+    const entries = deck.flatMap((part) => part.rows.flatMap((r) => r.staff
+      .filter((d) => d.agent?.status === "blocked")
+      .map((d) => ({ space: r.space, ...d }))));
+    if (entries.length) {
+      const focusedIdx = entries.findIndex((e) => e.agent.focused);
+      const cur = focusedIdx >= 0 ? focusedIdx : entries.findIndex((e) => e.agent.address === this.sidebarBlockedAddr);
+      const next = entries[(cur + 1) % entries.length];
+      this.sidebarBlockedAddr = next.agent.address;
+      reach(next.agent, next.space, next.tab, next.pane, next.agent.address);
+      return;
+    }
+    const blocked = (all ?? []).filter((a) => a.status === "blocked");
+    if (!blocked.length) return;
+    const focusedIdx = blocked.findIndex((a) => a.focused);
+    const cur = focusedIdx >= 0 ? focusedIdx : blocked.findIndex((a) => a.address === this.sidebarBlockedAddr);
+    const next = blocked[(cur + 1) % blocked.length];
+    this.sidebarBlockedAddr = next.address;
+    run("agent.focus", { terminal: next.address });
+  }
+
   // The sidebar's list: one row per agent — its face, name and role, its status
   // and for how long, then the space and tab it sits in. Spaces in a group are
   // banded under its name (folded, its rows go too); the rest follow as they come.
@@ -781,6 +830,14 @@ export default class Office extends View {
     const now = (this.now = Date.now());
     const n = tally(all);
     const sidebar = this.glass?.sidebar;
+    const sf = SIDEBAR_FILTERS.some(([k]) => k === this.sidebarFilter) ? this.sidebarFilter : "all";
+    const filtered = filterDeck(deck, sf);
+    const activeCount = deck.flatMap((part) => part.rows.filter((r) => r.space?.active).flatMap((r) => r.staff)).length;
+    const sfCounts = { all: all.length, blocked: n.blocked, working: n.working, space: activeCount };
+    const reflect = this.reflect ?? (() => (el) => el);
+    const emptyHint = !deck.length ? "Nobody in yet. Open a space to start."
+      : { blocked: "Nobody needs you right now.", working: "Nobody at work right now.", space: "No agents in the active space." }[sf]
+      ?? "No matching agents.";
     const row = ({ space }, { agent: a, tab, pane }) => {
       const job = roles.get(a.address);
       const src = portraitPath(job);
@@ -845,12 +902,36 @@ export default class Office extends View {
         .when(!!this.glass, (el) => el.border_b(1).border_color(this.glass.rule))
         .child(div().flex_none().font_semibold().text_color(t.foreground).child("Office Agent"))
         .child(div().flex_1())
-        .when(n.blocked > 0, (el) => el.child(div().flex_none().text_color(t.blocked).child(`${n.blocked} need${n.blocked === 1 ? "s" : ""} you ·`)))
+        .when(n.blocked > 0, (el) => el.child(div().id("sidebar-needs-you").flex_none().px(5).py(1).rounded(this.glass ? 8 : R.tag)
+          .text_color(t.blocked).font_semibold().cursor_pointer()
+          .hover((s) => s.bg(this.glass ? this.glass.hover : withAlpha(t.blocked, "22")))
+          .role("button").accessibility_label("Jump to next agent needing you")
+          .tooltip(n.blocked === 1 ? "Jump to the agent needing you" : `Cycle ${n.blocked} agents needing you`)
+          .on_click(() => this.focusNextBlocked(deck, all))
+          .child(`${n.blocked} need${n.blocked === 1 ? "s" : ""} you ·`)))
         .child(div().flex_none().text_size(10.5).child(`${n.working}/${all.length} at work · ${this.time}`)))
       .child(this.wall(cx))
+      .child(h_flex().id("sidebar-filters").h(26).flex_none().px(8).gap(3).items_center()
+        .bg(this.glass?.bar ?? panelChrome(t))
+        .border_b(1).border_color(this.glass?.rule ?? t.border)
+        .children(SIDEBAR_FILTERS.map(([key, label]) => {
+          const on = sf === key;
+          const count = sfCounts[key] ?? 0;
+          return h_flex().id(`sidebar-filter-${key}`).h(20).px(5).gap(3).flex_none().items_center().rounded(this.glass ? 8 : R.control)
+            .text_size(10)
+            .border(1).border_color(on ? (this.glass ? this.glass.focus : t.accent) : "#00000000")
+            .text_color(on ? t.foreground : t.muted)
+            .when(on, (el) => el.font_semibold().bg(this.glass?.selected ?? withAlpha(t.accent, "26")))
+            .cursor_pointer().hover((s) => s.bg(this.glass?.hover ?? t.hover).text_color(t.foreground))
+            .map(reflect(`sidebar-filter-${key}`, { radius: this.glass ? 8 : R.control }))
+            .role("button").accessibility_label(`${label}: ${count}`).tooltip(`${label}: ${count}`)
+            .on_click((_e, cx) => this.setSidebarFilter(key, cx))
+            .child(label)
+            .when(key === "blocked" && count > 0, (el) => el.child(div().text_size(9.5).font_bold().text_color(t.blocked).child(String(count))));
+        })))
       .child(v_flex().id("office-agent-rows").flex_1().min_h(0).px(8).pt(4).pb(SIDEBAR_MASCOTS_H).gap(sidebar?.rowGap ?? 1).bg(props()?.aurora === true ? "#00000000" : withAlpha(t.canvas, "d9")).overflow_y_scrollbar()
-        .children(deck.flatMap((part) => (part.band ? [band(part)] : part.rows.flatMap((r) => r.staff.map((d) => row(r, d))))))
-        .when(!deck.length, (el) => el.child(div().p(8).text_size(11.5).text_color(t.dim).child("Nobody in yet. Open a space to start."))));
+        .children(filtered.flatMap((part) => (part.band ? [band(part)] : part.rows.flatMap((r) => r.staff.map((d) => row(r, d))))))
+        .when(!filtered.length, (el) => el.child(div().p(8).text_size(11.5).text_color(t.dim).child(emptyHint))));
   }
 
   // A rail too narrow for the list: one face per agent, framed in its status colour.
@@ -913,7 +994,7 @@ export default class Office extends View {
 
   // Herdr's menu for a pane, a tab or a space, on an office card (office-menu).
   menu(tab, target) {
-    openOverlay({ mod: "office-menu", kind: "popup", frame: "none", width: 230, height: 260, props: { tab, target, frameless: true } });
+    openOverlay({ mod: "office-menu", kind: "popup", frame: "none", width: 230, height: tab === "pane" && target?.terminal ? 380 : 260, props: { tab, target, frameless: true } });
   }
 
   // The Office add popup: a new tab or desk, with a shell or an agent.
@@ -1525,12 +1606,13 @@ export default class Office extends View {
     localStorage.setItem("office.bossBand", folded ? "folded" : "open");
   }
 
-  // The requests given in a space, newest first: the last one stands in the box
-  // until the next, so it is still there after the text was cleared.
+  // The requests given in a space, newest first: up to REQUESTS_KEPT deduplicated
+  // entries so a recent spec can be reused quickly.
   rememberRequest(spaceId, request) {
     const text = String(request ?? "").trim();
     if (!spaceId || !text) return;
-    this.requests = { ...this.requests, [spaceId]: [text, ...(this.requests[spaceId] ?? []).filter((g) => g !== text)].slice(0, REQUESTS_KEPT) };
+    const prev = Array.isArray(this.requests?.[spaceId]) ? this.requests[spaceId] : [];
+    this.requests = { ...this.requests, [spaceId]: [text, ...prev.filter((g) => g !== text)].slice(0, REQUESTS_KEPT) };
     localStorage.setItem(REQUESTS, JSON.stringify(this.requests));
   }
 
@@ -1744,7 +1826,45 @@ export default class Office extends View {
     const shortcut = "Enter: new line · Ctrl+Enter: send";
     const action = bossAddr ? "Send" : "Hire Boss";
     const tip = bossAddr ? "Send to the current boss" : `Hire ${pick?.name ?? "an agent"} as the boss with this request`;
+    const history = Array.isArray(remembered) ? remembered.filter(Boolean).slice(0, REQUESTS_KEPT) : remembered ? [remembered] : [];
+    const last = history[0] ?? "";
+    const historyPicker = history.length ? this.picker(
+      "history",
+      t,
+      [officeIcon("undo", t.muted, 11), div().text_size(10.5).child(`Recent (${history.length})`)],
+      "Reuse a recent request for this space",
+      history.map((item, i) => ({
+        key: String(i),
+        on: this.bossInput.value() === item,
+        label: [div().flex_1().min_w(0).truncate().text_size(11).child(oneLine(item))],
+      })),
+      (key) => {
+        const chosen = history[Number(key)];
+        if (!chosen) return;
+        this.bossInput.set_value(chosen);
+        this.bossInput.focus();
+      },
+      { title: "RECENT REQUESTS", color: GROUP_NEON, maxW: 130 },
+    ) : null;
+    const templates = h_flex().id("boss-templates").flex_wrap().gap(4).items_center()
+      .children(BOSS_TEMPLATES.map(([key, label, prompt]) => h_flex()
+        .id(`boss-tpl-${key}`).h(20).px(6).flex_none().items_center().rounded(this.glass ? 8 : R.control)
+        .text_size(10).font_semibold().text_color(t.muted)
+        .bg(this.glass?.raised ?? this.bk.button)
+        .border(1).border_color(this.glass?.edge ?? withAlpha(t.muted, "44"))
+        .when(Boolean(this.glass?.shine), (el) => this.glass.shine(el, `boss-tpl-${key}`, 10))
+        .cursor_pointer().hover((s) => s.bg(this.glass?.hover ?? t.hover).text_color(t.foreground))
+        .role("button").accessibility_label(`Use ${label} template`).tooltip(prompt)
+        .on_click((_e, cx) => {
+          this.bossInput.set_value(prompt);
+          this.bossInput.focus();
+          cx.stop_propagation();
+          cx.notify();
+        })
+        .child(label)))
+      .when(Boolean(historyPicker), (el) => el.child(historyPicker));
     return v_flex().min_w(0).gap(6)
+      .child(templates)
       .child(v_flex().id("boss-request").min_h(48).rounded(this.glass ? 12 : R.card).bg(this.glass?.input ?? BOARD)
         .border(1).border_color(withAlpha(GROUP_NEON, empty ? "4d" : "99"))
         .when(!!this.glass, el => this.glass.field(el, this.bossInput))
@@ -1769,15 +1889,15 @@ export default class Office extends View {
           .child(officeIcon("file", GROUP_NEON, 12))
           .child(div().flex_1().min_w(0).truncate().text_size(10).text_color(NIGHT_TEXT)
             .tooltip(`The request the boss works on: ${request}`).child(`On: ${request}`))))
-      .when(empty && !request && Boolean(remembered), (el) => el
+      .when(empty && !request && Boolean(last), (el) => el
         .child(h_flex().px(2).gap(4).items_center()
-          .child(div().flex_1().min_w(0).truncate().text_size(10).text_color(t.muted).child(`Last: ${oneLine(remembered)}`))
+          .child(div().flex_1().min_w(0).truncate().text_size(10).text_color(t.muted).child(`Last: ${oneLine(last)}`))
           .child(div().id("boss-request-again").flex_none().text_size(11).font_semibold().text_color(t.accent).cursor_pointer()
-            .when(!!this.glass, el => this.glass.shine(el.px(6).bg(this.glass.raised), "boss-request-again"))
+            .when(Boolean(this.glass?.shine), el => this.glass.shine(el.px(6).bg(this.glass.raised), "boss-request-again"))
             .tooltip("Put your last request back in the box")
             .on_click((_e, cx) => {
               // A click from the previous render must not overwrite new typing.
-              if (!this.bossInput.value()) this.bossInput.set_value(remembered);
+              if (!this.bossInput.value()) this.bossInput.set_value(last);
               this.bossInput.focus();
               cx.stop_propagation();
               cx.notify();
@@ -1808,13 +1928,27 @@ export default class Office extends View {
     const said = (bossAddr && team.say.get(bossAddr)) || (bossAddr && this.bossSay?.key === bossAddr ? this.bossSay.line : "");
     const line = this.bossNote?.text ?? (said || (bossAddr ? (boss ? deskLabel({ agent: boss }) : "Getting ready…") : "No boss here yet · a request below hires one"));
     const lineColor = this.bossNote ? t[this.bossNote.tone] ?? t.foreground : bossAddr ? t.foreground : t.dim;
-    // The request it was given: the box keeps your last one for this space until you
-    // send another, and the label says what it is working on now.
+    // The request it was given: the box keeps your recent ones for this space
+    // and the label says what it is working on now.
     const request = bossAddr ? team.requests?.get(bossAddr) ?? "" : "";
-    const remembered = this.requests[room?.id ?? ""]?.[0] ?? "";
+    const remembered = Array.isArray(this.requests?.[room?.id ?? ""]) ? this.requests[room.id] : [];
     // What Stop may stop: a boss at work (not one waiting for your answer or
     // blocked), and its hires at work or with no status (stand-ins).
     const stage = bossAddr ? team.stages?.get(bossAddr) : null;
+    const bossDone = Boolean(bossAddr) && (stage === "done" || boss?.status === "done");
+    const reviewButton = bossDone ? h_flex().id("boss-review-changes").h(26).px(7).flex_none().items_center().gap(4).rounded(R.card)
+      .text_size(11).font_semibold().text_color(DONE_NEON).bg(this.glass?.raised ?? withAlpha(DONE_NEON, "1c"))
+      .border(1).border_color(withAlpha(DONE_NEON, "66"))
+      .when(Boolean(this.glass?.shine), (el) => this.glass.shine(el, "boss-review-changes", 13))
+      .cursor_pointer().hover((s) => s.bg(this.glass?.hover ?? withAlpha(DONE_NEON, "30")))
+      .role("button").accessibility_label("Review changes").tooltip("Open Changes → Review in the panel")
+      .on_click(() => {
+        setShared("office.filesTab", { tab: "review", at: Date.now() });
+        run("layout.select", { stack: "panel-body", child: "files" });
+        run("layout.show", { id: "panel" });
+      })
+      .child(officeIcon("diff", DONE_NEON, 12))
+      .child("Review changes") : null;
     const activeStage = ["plan", "hire", "review", "report"].includes(stage);
     const bossStoppable = Boolean(bossAddr) && stage !== "waiting" && boss?.status !== "blocked"
       && (boss?.status === "working" || (boss?.status == null && activeStage));
@@ -1854,6 +1988,7 @@ export default class Office extends View {
           .child(image(portraitPath("manager")).size(22)))
         .child(div().flex_1().min_w(0).truncate().text_size(11.5).text_color(lineColor).child(line))
         .when(Boolean(crewText) && width >= 480, el => el.child(div().max_w(150).truncate().text_size(10.5).text_color(over ? t.blocked : t.dim).tooltip(crewText).child(crewText)))
+        .when(Boolean(reviewButton), (el) => el.child(reviewButton))
         .when(Boolean(stopButton), (el) => el.child(stopButton))
         .child(fold);
     }
@@ -1928,6 +2063,7 @@ export default class Office extends View {
         .when(Boolean(bossAddr || this.bossNote), el => el.child(h_flex().id("boss-update").min_h(18).gap(6).items_center()
           .child(officeIcon("board", lineTone, 14))
           .child(div().flex_1().min_w(0).truncate().text_size(11.5).text_color(lineColor).tooltip(line).child(line))
+          .when(Boolean(reviewButton), row => row.child(reviewButton))
           .when(Boolean(stopButton) && !inlineStop, row => row.child(stopButton))))
         .child(this.bossComposer(t, width, bossAddr, pick, request, remembered)));
   }

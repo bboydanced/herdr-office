@@ -207,21 +207,28 @@ export default class OfficeTabs extends View {
     const enabled = [...(herdrPanels.includes("files") || herdrPanels.includes("changes") ? ["files"] : []), "office", ...(this.hasPython !== false ? ["office-swarm"] : [])];
     this.syncPanel(space, panel, body, enabled);
     this.fitPanel(panel, body);
-    const panelButton = (id, label, icon) => {
+    const dirty = shared("office.dirtyCount");
+    const dirtyCount = space?.id && dirty && dirty.spaceId === space.id && typeof dirty.count === "number" && dirty.count > 0 ? dirty.count : 0;
+    const panelButton = (id, label, icon, badge = 0) => {
       const on = Boolean(panel && !panel.hidden && body?.active === id);
+      const countText = badge > 99 ? "99+" : badge > 0 ? String(badge) : "";
+      const tip = `${on ? `Close ${label}` : `Open ${label}`}${badge > 0 ? ` (${badge} changed)` : ""}`;
       return h_flex().id(`panel-${id}`).h(glass ? 30 : 26).px(glass ? 8 : 4).gap(4).flex_none().items_center().rounded(glass ? 15 : 5).cursor_pointer()
         .when(glass, el => el.border(1).border_color(on ? "#ffffff35" : "#00000000"))
         .map(reflect(`panel-${id}`))
         .when((glass || this.compact) && on, el => el.bg(t.selected))
         .hover(s => s.bg(t.hover)).on_mouse_down("left", stop)
-        .tooltip(on ? `Close ${label}` : `Open ${label}`)
+        .tooltip(tip)
         .on_click(() => {
           if (on) run("layout.hide", { id: "panel" });
           else { run("layout.select", { stack: "panel-body", child: id }); run("layout.show", { id: "panel" }); }
         })
         .child((icon.endsWith(".svg") ? svg(icon).size(18).text_color(on ? t.foreground : t.muted) : image(icon).size(18)).flex_none().opacity(on ? 1 : 0.75))
         .when(!this.compact && glass, el => el.child(div().text_size(12).text_color(on ? t.foreground : t.muted).child(label)))
-        .when(!this.compact && !glass, el => el.child(neonSign(`panel-sign-${id}`, label, SIGN[id] ?? NEON, 2, { lit: on })));
+        .when(!this.compact && !glass, el => el.child(neonSign(`panel-sign-${id}`, label, SIGN[id] ?? NEON, 2, { lit: on })))
+        .when(Boolean(countText), el => el.child(div().id(`panel-${id}-badge`).flex_none().px(glass ? 5 : 4).py(1).rounded(99)
+          .bg(glass ? "#7fe3f026" : t.raised).border(1).border_color(glass ? "#7fe3f055" : `${SIGN[id] ?? t.accent}66`)
+          .text_size(10).font_semibold().text_color(glass ? "#bdf2fa" : SIGN[id] ?? t.accent).child(countText)));
     };
     return h_flex().id("office-tabs").size_full().min_w(0).px(10).pl(lightsPadding).gap(3).items_center()
       .on_size_change((size, cx) => {
@@ -239,7 +246,7 @@ export default class OfficeTabs extends View {
       .child(h_flex().id("tab-scroll").flex_1().min_w(0).h_full().items_center().gap(3).overflow_x_scrollbar()
         .track_scroll(this.scroll).on_size_change(reveal).children(shown.map(item)))
       .child(button("tab-new", "+", () => openOverlay({ mod: "office-menu", kind: "popup", frame: "none", width: 250, height: 512, props: { surface: "new" } })).tooltip("New tab"))
-      .when(enabled.includes("files"), el => el.child(panelButton("files", "Files", "mods/office-tabs/art/files.png")))
+      .when(enabled.includes("files"), el => el.child(panelButton("files", "Files", "mods/office-tabs/art/files.png", dirtyCount)))
       .child(panelButton("office", "Office", "mods/office-tabs/art/office.png"))
       .when(this.hasPython !== false, el => el.child(panelButton("office-swarm", "Swarm", "mods/office-swarm/swarm.svg")))
       .when(w?.buttons, el => el.child(button("minimize", w.platform === "windows" ? svg("mods/office-tabs/win-min.svg").size(16) : "−", () => run("window.minimize")))

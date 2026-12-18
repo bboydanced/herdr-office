@@ -20,7 +20,7 @@ import { plainControls, panelGlass, dialogFrame } from "./glass.js";
 import { v_flex, h_flex } from "gpui-base";
 import { spaces, machines, panes, agents, run, openOverlay, exec, hc, home, theme, shared, setShared, watchFolder, window, layout } from "herdr";
 import { groupFolds, groupOf, loadGroups, regroup, saveGroups } from "./groups.js";
-import { roomDirectory } from "./directory.js";
+import { closableDoneTabs, orderPinnedClusters, roomDirectory } from "./directory.js";
 import { neonSign, signSize } from "./neon.js";
 import { LOBBY_MOD, lobbyPlan, lobbyTabs } from "./lobby.js";
 import { branchesBySpace, roomCount } from "./worktrees.js";
@@ -148,6 +148,16 @@ const FALLBACK = 60000;
 // Closed rooms remembered, newest first; shared as "office.rooms" for the dialog.
 const ROOMS = 12;
 const roomKey = (r) => JSON.stringify([r.machine ?? null, r.folder]);
+const PINNED_KEY = "office.pinnedSpaces";
+
+function loadPinned() {
+  try {
+    const raw = JSON.parse(localStorage.getItem(PINNED_KEY) ?? "[]");
+    return new Set(Array.isArray(raw) ? raw.filter((k) => typeof k === "string") : []);
+  } catch {
+    return new Set();
+  }
+}
 
 // The new-space dialog, on that machine (null: this computer).
 function newSpace(machine) {
@@ -198,6 +208,7 @@ export default class Spaces extends View {
     this.known = JSON.parse(localStorage.getItem("rooms.known") ?? "{}");
     this.closed = JSON.parse(localStorage.getItem("rooms.closed") ?? "[]");
     this.closedOpen = localStorage.getItem("rooms.folded") === "0";
+    this.pinned = loadPinned();
     // Groups you made (shared with the Office panel), started from what was kept.
     if (!Array.isArray(shared("office.groups"))) {
       setShared("office.groups", loadGroups(null));
@@ -499,6 +510,30 @@ export default class Spaces extends View {
     openOverlay({ mod: "office-menu", kind: "popup", frame: "none", width: 230, height: 260, props: { tab: "space", target: { id: w.id }, frameless: true } });
   }
 
+  pinKey(w, folder) {
+    return roomKey({ machine: w.machine ?? null, folder: folder ?? w.folder });
+  }
+
+  isPinned(w, folder) {
+    return this.pinned.has(this.pinKey(w, folder));
+  }
+
+  togglePin(w, folder, cx) {
+    const key = this.pinKey(w, folder);
+    if (this.pinned.has(key)) this.pinned.delete(key);
+    else this.pinned.add(key);
+    localStorage.setItem(PINNED_KEY, JSON.stringify([...this.pinned]));
+    cx?.notify();
+  }
+
+  closeDoneTabs(w, cx) {
+    const ps = panes();
+    const current = spaces().find((s) => s.id === w.id) ?? w;
+    const closable = closableDoneTabs(current, ps, agents(), lobbyTabs(ps));
+    for (const tab of closable) run("tab.close", { id: tab.id });
+    if (closable.length) cx?.notify();
+  }
+
   // A move is written to every machine that holds a space: its echo has to land
   // before the next write of the same list, or they fight.
   orderingDue(now) {
@@ -506,9 +541,8 @@ export default class Spaces extends View {
       && this.ordering.machines.every(name => machines().some(m => m.name === name && m.layout === "ready"));
   }
 
-  // Spaces in order, each worktree space moved under its main checkout's.
-  ordered(sp) {
-    const ps = panes();
+  // Spaces in order, pinned spaces first, each worktree space moved under its main checkout's.
+  ordered(sp, ps = panes()) {
     const branches = branchesBySpace(sp, ps);
     // Keep pane order: the first live cwd is the folder for the tooltip and menu.
     const byTab = new Map(), folders = new Map();
@@ -528,7 +562,7 @@ export default class Spaces extends View {
         if (!(key in this.git) && now - (this.born[w.id] ??= now) <= 1500) continue;
         this.shown.add(w.id);
       }
-      list.push({ w, i, folder, g: this.git[key] ?? null, sum: this.sum(w, dirs), branches: branches.get(w.id) });
+      list.push({ w, i, folder, pinned: this.isPinned(w, folder), g: this.git[key] ?? null, sum: this.sum(w, dirs), branches: branches.get(w.id) });
     }
     // Keep the first main space as parent, even when its worktrees appear earlier.
     const mains = new Map();
@@ -543,14 +577,17 @@ export default class Spaces extends View {
       if (!children.has(parent)) children.set(parent, []);
       children.get(parent).push(r);
     }
-    const out = [];
-    const trees = {}; // a worktree's space -> the space it is listed under
+    const clusters = [];
     for (const r of list) {
       if (r.g?.linked && mains.has(r.g.repo)) continue;
-      out.push({ ...r, tree: null });
-      const kids = children.get(r);
-      kids?.forEach((k, n) => {
-        trees[k.w.id] = r.w.id;
+      clusters.push({ root: r, kids: children.get(r) ?? [] });
+    }
+    const out = [];
+    const trees = {}; // a worktree's space -> the space it is listed under
+    for (const { root, kids } of orderPinnedClusters(clusters)) {
+      out.push({ ...root, tree: null });
+      kids.forEach((k, n) => {
+        trees[k.w.id] = root.w.id;
         out.push({ ...k, tree: n === kids.length - 1 ? "└─" : "├─" });
       });
     }
@@ -595,13 +632,17 @@ export default class Spaces extends View {
 
   // The rows, under a header per machine once one isn't this computer.
   grouped(t, collapsed, sp) {
-    const rows = this.ordered(sp);
+    const ps = panes();
+    const staff = agents();
+    const lobbies = lobbyTabs(ps);
+    const rows = this.ordered(sp, ps);
+    for (const row of rows) row.doneCount = closableDoneTabs(row.w, ps, staff, lobbies).length;
     const groups = this.groupFolds.apply(this.groups());
     const draw = (r) => (collapsed ? this.compact(r, t) : this.row(r, t));
     const remote = [...new Set([...rows.map(r => r.w.machine).filter(Boolean), ...this.machines.map(m => m.name), ...Object.keys(this.reconnecting)])].sort();
     const machineNames = [null, ...remote];
     const { directory, numbers, order } = roomDirectory(rows, groups, machineNames);
-    seatStaff(directory, agents());
+    seatStaff(directory, staff);
     this.numbers = numbers;
     const snapshot = JSON.stringify(numbers);
     if (snapshot !== this.numbersShared) {
@@ -837,7 +878,7 @@ export default class Spaces extends View {
     return el.hover(s => s.bg(t.hover)).when(hot, box => box.bg(t.hover));
   }
 
-  row({ w, i, g, sum, tree, branches, folder, staff: mine }, t) {
+  row({ w, i, g, sum, tree, branches, folder, staff: mine, pinned, doneCount }, t) {
     const on = w.active;
     const status = tree ? null : urgent(mine);
     const shown = activity(`space-${w.id}`, status, t);
@@ -902,29 +943,43 @@ export default class Spaces extends View {
           .when(!tree, el => el.pl(2).child(door(`door-${w.id}`, this.numbers[w.id], color, status, mine.length > 0, t)))
           .child(v_flex().flex_1().min_w(0).gap(3)
             .child(h_flex().gap(9).items_center()
-              .child(div().id(`name-${w.id}`).flex_shrink(1).min_w(0).truncate().text_color(t.foreground)
-                .when(on, el => el.font_semibold())
-                .tooltip(this.short(folder, w.machine) || "~").child(w.name))
+              .child(h_flex().flex_shrink(1).min_w(0).gap(4).items_center()
+                .when(pinned, el => el.child(div().id(`pin-${w.id}`).flex_none().text_size(10).text_color(t.accent).tooltip("Pinned space").child("\u2605")))
+                .child(div().id(`name-${w.id}`).flex_shrink(1).min_w(0).truncate().text_color(t.foreground)
+                  .when(on, el => el.font_semibold())
+                  .tooltip(this.short(folder, w.machine) || "~").child(w.name)))
               .when(status === "blocked", el => el.child(div().flex_none().px(4).rounded(3).bg("#c8392f").text_size(10).font_bold().text_color("#ffffff").child("!")))
               .child(g && this.hovering !== w.id ? this.gitTail(g, tree, w.name, t, branches, w.id) : div().flex_1())
-              .when(this.hovering === w.id && this.pressed === null, (el) => el.child(this.actions(w, t, folder))))
+              .when(this.hovering === w.id && this.pressed === null, (el) => el.child(this.actions(w, t, folder, pinned, doneCount))))
             .when(!tree && (sum.dirty || sum.ahead || sum.local || mine.length), el => el.child(this.summary(w, sum, mine, t)))),
       )
       .children(shown.over);
   }
 
-  // On a hovered room: a new tab (the Office add popup), rename, close.
-  actions(w, t, folder) {
-    const act = (id, label, tip, fn) => div().id(`${id}-${w.id}`).size(20).flex_none().flex().items_center().justify_center()
-      .text_size(12).text_color(t.muted).rounded(5).bg(t.raised).border(1).border_color(t.border)
+  // On a hovered room: close done tabs (when any), pin/unpin, new tab, rename, close.
+  actions(w, t, folder, pinned = false, doneCount = 0) {
+    const act = (id, label, tip, fn, active = false) => div().id(`${id}-${w.id}`).size(20).flex_none().flex().items_center().justify_center()
+      .text_size(12).text_color(active ? t.accent : t.muted).rounded(5).bg(t.raised).border(1).border_color(active ? alpha(t.accent, "66") : t.border)
       .hover((s) => s.text_color(t.foreground).border_color(t.accent)).tooltip(tip)
       .on_mouse_down("left", (_e, cx) => cx.stop_propagation())
-      .on_mouse_up("left", (_e, cx) => { cx.stop_propagation(); fn(); });
+      .on_mouse_up("left", (_e, cx) => { cx.stop_propagation(); fn(cx); })
+      .child(label);
+    const doneColor = t.done ?? t.ansi2;
+    const closeDoneTip = doneCount === 1 ? "Close 1 done tab" : `Close ${doneCount} done tabs`;
     return h_flex().flex_none().gap(3)
+      .when(doneCount > 0, (el) => el.child(
+        div().id(`space-close-done-${w.id}`).h(20).px(5).flex_none().flex().items_center().justify_center()
+          .text_size(10.5).font_semibold().text_color(doneColor).rounded(5).bg(t.raised).border(1).border_color(alpha(doneColor, "66"))
+          .hover((s) => s.text_color(t.foreground).border_color(t.accent)).tooltip(closeDoneTip)
+          .on_mouse_down("left", (_e, cx) => cx.stop_propagation())
+          .on_mouse_up("left", (_e, cx) => { cx.stop_propagation(); this.closeDoneTabs(w, cx); })
+          .child(`\u2713${doneCount}`),
+      ))
+      .child(act("space-pin", pinned ? "\u2605" : "\u2606", pinned ? "Unpin space" : "Pin space", (cx) => this.togglePin(w, folder, cx), pinned))
       .child(act("space-tab", "+", "New tab here", () => openOverlay({ mod: "office-menu", kind: "popup", frame: "none", width: 250, height: 380,
-        props: { surface: "add", mode: "tab", space: w.id, machine: w.machine ?? null, where: `${w.name} · ${this.short(folder, w.machine) || "~"}` } })).child("+"))
-      .child(act("space-rename", "✎", "Rename", () => run("space.rename", { id: w.id })).child("✎"))
-      .child(act("space-close", "×", "Close space (it stays under Closed rooms)", () => run("space.close", { id: w.id })).child("×"));
+        props: { surface: "add", mode: "tab", space: w.id, machine: w.machine ?? null, where: `${w.name} · ${this.short(folder, w.machine) || "~"}` } })))
+      .child(act("space-rename", "✎", "Rename", () => run("space.rename", { id: w.id })))
+      .child(act("space-close", "×", "Close space (it stays under Closed rooms)", () => run("space.close", { id: w.id })));
   }
 
   // A path with this computer's home as "~".
@@ -975,7 +1030,7 @@ export default class Spaces extends View {
 
   // The rail: each room by its door, as in the full list (a worktree by its
   // branch); the one you are in lit; a dot when something there needs you.
-  compact({ w, tree, staff: mine }, t) {
+  compact({ w, tree, staff: mine, pinned }, t) {
     const color = t[this.colors[w.id]] ?? t.muted;
     const hot = this.hot === w.id && !w.active;
     return railCell(h_flex()
@@ -985,13 +1040,14 @@ export default class Spaces extends View {
       .h(tree ? 24 : 40)
       .justify_center()
       .items_center()
-      .tooltip(w.name)
+      .tooltip(pinned ? `${w.name} · pinned` : w.name)
       .map(el => this.spaceSurface(el, t, w.active, hot, true))
       .map(this.reflect(`space-${w.id}`, { radius: this.glass?.sidebar.radius, hover: hov => hoverSpace(w.id, hov) }))
       .on_click(() => run("space.select", { id: w.id }))
       .child(tree
         ? svg("mods/office-chrome/branch.svg").size(12).text_color(w.active ? t.foreground : t.dim)
         : door(`rail-door-${w.id}`, this.numbers[w.id], color, urgent(mine), mine.length > 0, t))
+      .when(pinned, (el) => el.child(div().id(`rail-pin-${w.id}`).absolute().top(2).left(2).size(5).rounded(3).bg(t.accent)))
       .when(glyph(w.status) === "●", (el) => el.child(div().absolute().top(2).right(2).size(6).rounded(3).bg(tone(t, w.status)))));
   }
 

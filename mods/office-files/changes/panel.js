@@ -86,6 +86,7 @@ export class Panel {
     this.commitDrafts = new Map(); this.draftTarget = null;
     this.editSerial = 0; this.messageRevision = 0;
     this.pickSeen = shared("office-files.pick")?.at; this.seenChange = shared("git-graph.changed");
+    this.filesTabSeen = 0;
     this.handle = cx.focus_handle();
     this.editor = TextareaState.new({ placeholder: "" });
     this.editor.set_auto_grow(3, 10);
@@ -133,8 +134,20 @@ export class Panel {
     this.limited = false; this.fullStatus = null;
   }
 
+  publishDirtyCount(spaceId, count) {
+    if (!spaceId) return;
+    if (this.files && this.tab === "history" && this.contextKey(location()) !== this.context) return;
+    const activeId = spaces().find((s) => s.active)?.id ?? null;
+    if (activeId !== spaceId) return;
+    const next = Math.max(0, Number(count) || 0);
+    const prev = shared("office.dirtyCount");
+    if (prev && prev.spaceId === spaceId && prev.count === next) return;
+    setShared("office.dirtyCount", { spaceId, count: next });
+  }
+
   refresh(cx) {
     const place = this.location(), { cwd, on } = place, context = this.contextKey(place);
+    const spaceId = spaces().find((s) => s.active)?.id ?? null;
     if (context !== this.context) {
       this.context = context; this.contextVersion = (this.contextVersion ?? 0) + 1;
       this.switchDraft(null);
@@ -143,7 +156,7 @@ export class Panel {
       this.error = null; this.note = null; this.watched = null;
     }
     if (this.loading || this.busy) { this.again = true; return; }
-    if (!cwd) return;
+    if (!cwd) { this.publishDirtyCount(spaceId, 0); return; }
     this.loading = true; this.again = false;
     const version = this.contextVersion;
     const current = () => this.contextVersion === version && this.contextKey() === context;
@@ -151,7 +164,7 @@ export class Panel {
       try {
         const top = await exec("git", ["rev-parse", "--show-toplevel"], { cwd, on });
         if (!current()) return;
-        if (top.code !== 0) { this.switchDraft(null); this.reset(); this.error = "Not a git repository"; return; }
+        if (top.code !== 0) { this.switchDraft(null); this.reset(); this.error = "Not a git repository"; this.publishDirtyCount(spaceId, 0); return; }
         const root = top.stdout.trim(), git = (args) => exec("git", [...G.READ, ...args], { cwd: root, on });
         const status = await git(G.STATUS);
         if (status.code !== 0) throw new Error(G.gitError(status));
@@ -184,6 +197,7 @@ export class Panel {
         this.remotes = remote.code === 0 ? remote.stdout.split("\n").filter(Boolean) : [];
         this.last = last?.code === 0 ? G.parseLog(last.stdout).map((c) => ({ ...c, area: "commit" }))[0] ?? null : null;
         this.error = null;
+        this.publishDirtyCount(spaceId, s.entries.length);
         this.watch(root, cx);
       } catch (e) { if (current()) this.error = String(e?.message ?? e); }
       finally {
@@ -545,6 +559,16 @@ export class Panel {
     this.pickSeen = pick.at;
     const fn = this.menuActions[pick.id];
     if (fn) cx.spawn(async (cx) => { fn(cx); cx.notify(); });
+  }
+
+  takeFilesTab(cx) {
+    const req = shared("office.filesTab");
+    if (!req || typeof req !== "object" || typeof req.at !== "number" || req.at <= this.filesTabSeen) return;
+    this.filesTabSeen = req.at;
+    const valid = req.tab === "changes" || req.tab === "review" || req.tab === "history"
+      || (req.tab === "files" && Boolean(this.files))
+      || (req.tab === "search" && Boolean(this.files?.search));
+    if (valid) this.setTab(req.tab, cx);
   }
 
   fileMenu(e, cx) {
@@ -1025,6 +1049,7 @@ export class Panel {
     const changed = shared("git-graph.changed");
     if (changed !== this.seenChange) { this.seenChange = changed; if (!this.busy) this.refresh(cx); }
     this.takePick(cx);
+    this.takeFilesTab(cx);
     const g = this.glass = props()?.aurora === true ? panelGlass(this) : null;
     const t = g ? { ...palette(), glass: g, background: g.card, chrome: g.card, raised: g.bar,
       tag: g.input, border: g.edge, rule: g.rule, selected: g.selected, hover: g.hover } : palette();
