@@ -285,7 +285,7 @@
                       "type": "block",
                       "content": {
                         "mod": "office-files",
-                        "props": { "aurora": true }
+                        "props": { "aurora": true, "officeSidebar": true }
                       }
                     },
                     {

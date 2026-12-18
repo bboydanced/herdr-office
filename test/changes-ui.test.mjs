@@ -71,7 +71,7 @@ export const Editor = { new: (s) => { const e = el("editor"); e.props.state = [s
 export const Input = { new: () => el("input") }, Textarea = { new: () => el("textarea") };
 export const Popover = { new: () => el("popover") }, TextView = { markdown: () => el("markdown") };
 export const agents = () => [], terminals = () => [], hc = async () => ({ code: 0 });
-export const spaces = () => H.spaces, panes = () => H.panes, focused = () => H.focused, layout = () => ({});
+export const spaces = () => H.spaces, panes = () => H.panes, focused = () => H.focused, layout = () => H.layout ?? {}, window = () => H.window;
 export const theme = () => new Proxy({}, { get: (_t, k) => "#" + String(k).padEnd(6, "0").slice(0, 6) });
 export const settings = () => ({ zoom: 1, font_family: "Mono" });
 export const layoutOptions = () => ({ office_style: "glass" });
@@ -84,7 +84,7 @@ export const openOverlay = (spec) => { H.overlays.push(spec); return "o1"; };
 export const closeOverlay = () => null;
 export const exec = (cmd, args, opts) => H.exec(cmd, args, opts);
 export const readTextFile = (p, opts) => H.read(p, opts);
-export const watchFolder = () => new Promise(() => {});
+export const watchFolder = (path) => H.watch?.(path) ?? new Promise(() => {});
 export const nextCommand = () => new Promise(() => {});
 export const knownAgents = async () => { H.probes = (H.probes ?? 0) + 1; return H.known; };
 export const appHome = () => H.home;
@@ -1163,6 +1163,110 @@ await test("a deleted picture previews its version in HEAD", async () => {
 });
 
 const { default: OfficeFiles } = await import(pathToFileURL(join(base, "mod/main.js")).href);
+
+await test("Files refresh budget, independent focused badge, and linked worktree catch-up", async () => {
+  const saved = { spaces: H.spaces, panes: H.panes, focused: H.focused, currentProps: H.currentProps, layout: H.layout, window: H.window, exec: H.exec, watch: H.watch };
+  const prefs = { ...localStorage.m }, dirty = H.shared["office.dirtyCount"];
+  const clock = Date.now, gitIn = (cwd, ...args) => execFileSync("git", args, { cwd, env, encoding: "utf8" });
+  const pin = join(base, "budget-pin"), focus = join(base, "budget-focus");
+  let now = Date.now();
+  try {
+    for (const dir of [pin, focus]) {
+      mkdirSync(dir); gitIn(dir, "init", "-q", "-b", "main"); gitIn(dir, "commit", "-q", "--allow-empty", "-m", "initial");
+    }
+    writeFileSync(join(pin, ".git/info/exclude"), ".worktrees/\n");
+    const calls = [], watchers = new Map();
+    let failedStatus = null;
+    H.watch = path => new Promise(resolve => watchers.set(path, resolve));
+    H.exec = (cmd, args, opts = {}) => {
+      calls.push({ cmd, args, cwd: opts.cwd });
+      if (failedStatus && cmd === "git" && args.includes("status"))
+        return Promise.resolve({ code: 128, stderr: failedStatus, stdout: "" });
+      return saved.exec(cmd, args, opts);
+    };
+    H.spaces = [{ id: "budget", active: true, folder: pin }];
+    H.panes = [{ pane: "focused", cwd: focus }];
+    H.focused = { pane: "focused", cwd: focus };
+    H.currentProps = { tab: "files", officeSidebar: true };
+    H.window = { active: true, visible: true };
+    H.layout = { id: "panel", children: [{ id: "panel-body", active: "files" }] };
+    Date.now = () => now;
+    const start = timers.length;
+    const host = new OfficeFiles(); host.init({}, cx);
+    host.tops.set(JSON.stringify([null, pin]), { root: pin, on: null, git: true });
+    const draw = async () => { host.render(cx); await settle(); };
+    const tick = async () => {
+      calls.length = 0; now += 10000;
+      for (const cb of timers.slice(start)) cb(cx);
+      await settle();
+      return calls.filter(c => c.cmd === "git");
+    };
+    const has = (c, arg) => c.args.includes(arg);
+    await draw();
+    for (const n of [0, 8]) {
+      for (let i = 0; i < n; i++) gitIn(pin, "worktree", "add", "-q", "-b", "worker" + i, join(pin, ".worktrees", "w" + i));
+      host.refresh(cx); await settle();
+      const budget = [];
+      for (let i = 0; i < 3; i++) {
+        const g = await tick();
+        budget.push(g.length);
+        assert.equal(g.filter(c => c.cwd === focus && has(c, "--porcelain=v2")).length, 1);
+        assert.equal(g.filter(c => c.cwd === pin && has(c, "--porcelain=v1")).length, 1);
+        assert.ok(!g.some(c => ["--numstat", "stash", "remote", "log"].some(a => has(c, a))));
+        assert.equal(g.filter(c => has(c, "worktree")).length, i === 2 ? 1 : 0);
+      }
+      assert.deepEqual(budget, [3, 3, 4 + 2 * n]);
+    }
+    writeFileSync(join(pin, "pin.txt"), "one");
+    writeFileSync(join(focus, "focus.txt"), "one");
+    writeFileSync(join(focus, "two.txt"), "two");
+    writeFileSync(join(pin, ".worktrees/w0/pending.txt"), "worker");
+    host.panel.setTab("review", cx); await draw();
+    const review = await tick();
+    assert.equal(review.length, 2);
+    assert.ok(review.every(c => c.cwd === focus && (has(c, "rev-parse") || has(c, "--porcelain=v2"))));
+    assert.deepEqual(H.shared["office.dirtyCount"], { spaceId: "budget", count: 2 });
+    host.panel.setTab("history", cx); await draw();
+    const history = await tick();
+    assert.ok(history.some(c => c.cwd === pin && has(c, "log")));
+    assert.ok(!history.some(c => c.cwd === focus && !has(c, "--porcelain=v2")));
+    assert.deepEqual(H.shared["office.dirtyCount"], { spaceId: "budget", count: 2 });
+    host.panel.setTab("files", cx); await draw();
+    assert.ok(host.groups.some(g => g.dir === join(pin, ".worktrees/w0") && g.files.some(f => f.path === "pending.txt")));
+    H.layout.hidden = true;
+    const hidden = await tick();
+    assert.equal(hidden.length, 1); assert.equal(hidden[0].cwd, focus);
+    failedStatus = "fatal: connection to host lost";
+    await tick();
+    assert.equal(H.shared["office.dirtyCount"].count, 2, "a failed status is not an empty checkout");
+    H.panes[0].cwd = base;
+    await draw(); assert.equal(H.shared["office.dirtyCount"], null, "a different, unavailable checkout must not inherit the old count");
+    H.panes[0].cwd = focus;
+    failedStatus = "fatal: not a git repository (or any of the parent directories)";
+    await tick(); assert.equal(H.shared["office.dirtyCount"].count, 0);
+    failedStatus = null;
+    calls.length = 0;
+    host.render(cx); host.render(cx); await settle();
+    assert.equal(calls.length, 0, "caught-up renders do not poll");
+    calls.length = 0;
+    watchers.get(focus)(); watchers.get(pin)(); await settle();
+    assert.equal(calls.length, 0, "hidden folder events must not start another poll");
+    H.window.active = false;
+    assert.equal((await tick()).length, 0); assert.equal(calls.length, 0);
+    writeFileSync(join(pin, ".worktrees/w1/during-sleep"), "external");
+    H.layout.hidden = false; H.window.active = true; calls.length = 0;
+    await draw();
+    assert.ok(calls.some(c => c.cmd === "git" && has(c, "worktree")), "refocus scans immediately, before the next tick");
+    assert.ok(host.groups.some(g => g.files.some(f => f.path === "during-sleep")));
+    host.panel.setTab("changes", cx); await draw();
+    assert.equal(host.panel.root, focus);
+    assert.ok(host.panel.entries.some(e => e.path === "two.txt"));
+    assert.ok(host.panel.last, "Changes restores its complete commit metadata");
+  } finally {
+    Date.now = clock; Object.assign(H, saved); localStorage.m = prefs;
+    H.shared["office.dirtyCount"] = dirty;
+  }
+});
 
 await test("Agent worktrees skips the current checkout, but retains committed and live agent files", async () => {
   const root = join(base, "agent-worktree-test"), worker = join(root, ".worktrees/worker");

@@ -53,6 +53,7 @@ const MOST_STAMPED = 150;
 const MOST_SHOWN = 8;
 const MOST_WORKTREES = 8;
 const ALL_EVERY = 30000;
+const WORKTREES_EVERY = 30000;
 const firstLine = (s) => String(s ?? "").split("\n").find((l) => l.trim()) ?? "";
 
 // The space shown and the folder the panel starts from.
@@ -112,11 +113,11 @@ export default class OfficeFiles extends View {
     this.nameInput.on("submit", (_e, cx) => this.finishNaming(cx));
     this.nameInput.on("blur", (_e, cx) => { if (this.naming && !this.nameBusy) { this.naming = null; this.nameNote = null; cx.notify(); } });
     this.now = Date.now();
-    cx.timer.every(10000, (cx) => { this.now = Date.now(); if (this.shown()) this.refresh(cx); });
+    cx.timer.every(10000, (cx) => { this.now = Date.now(); this.syncFiles(cx, true); });
     this.panel = new Panel();
     this.panel.init(cx, {
       render: (cx) => this.renderFiles(cx),
-      show: (cx) => this.refresh(cx),
+      show: (cx) => { this.filesVisible = false; this.syncFiles(cx); },
       open: (dir, path, on) => this.open(dir, path, on),
       openInTab: openFileTab,
       historyLocation: () => { const { folder, on } = place(this.follow); return { cwd: folder, on }; },
@@ -124,7 +125,16 @@ export default class OfficeFiles extends View {
     });
   }
 
-  shown() { return this.panel?.tab === "files"; }
+  shown() { return this.panel?.screen() === "files"; }
+
+  syncFiles(cx, tick = false) {
+    const was = this.filesVisible;
+    this.filesVisible = this.shown();
+    if (!this.filesVisible || (was && !tick)) return;
+    const before = this.ctx;
+    this.resolve(cx); // resolve the new pin before scheduling work on return
+    if (!this.resolving && before === this.ctx) this.refresh(cx, !was);
+  }
 
   // The file window going (its ✕, a layout switch): the panel opens a new one next time.
   async close() {
@@ -172,29 +182,30 @@ export default class OfficeFiles extends View {
     this.sResults = this.sConfirm = this.sNote = null;
     this.naming = this.nameNote = this.opNote = null;
     this.folders = new Set(this.saved.get(key) ?? []);
-    if (this.ctx) this.refresh(cx);
+    if (this.ctx && this.shown()) this.refresh(cx);
   }
 
-  refresh(cx) {
+  refresh(cx, forceWorktrees = true) {
     const ctx = this.ctx;
-    if (!ctx) return;
+    if (!ctx || !this.shown()) return;
+    if (forceWorktrees) ctx.worktreesAt = null;
     if (ctx.loading) { ctx.again = true; return; }
     ctx.loading = true;
     ctx.again = false;
     cx.spawn(async (cx) => {
       try {
         for (const path of ["", ...this.folders]) {
-          if (this.ctx !== ctx) return;
+          if (this.ctx !== ctx || !this.shown()) return;
           await this.loadFolder(path, ctx);
         }
-        if (ctx.git) await this.loadChanges(ctx);
+        if (ctx.git && this.ctx === ctx && this.shown()) await this.loadChanges(ctx);
         if (this.ctx === ctx) { this.error = null; this.watch(ctx, cx); }
       } catch (e) {
         if (this.ctx === ctx) this.error = firstLine(e?.message ?? e) || "Cannot list this folder";
       } finally {
         ctx.loading = false;
         // Changes made while it read: once more, a moment later.
-        if (ctx.again && this.ctx === ctx) cx.timer.after(1000, (cx) => this.refresh(cx));
+        if (ctx.again && this.ctx === ctx) cx.timer.after(1000, (cx) => { if (this.ctx === ctx) this.refresh(cx, false); });
         cx.notify();
       }
     });
@@ -225,22 +236,29 @@ export default class OfficeFiles extends View {
       const r = await exec("sh", ["-c", STAMPS, "office-files", dir, ...some.map((s) => s.path)], { on }).catch(() => null);
       return changedList(some, parseStamps(r?.stdout));
     };
+    const current = () => this.ctx === ctx && this.shown();
     const mine = await status(ctx.root);
+    if (!current()) return;
+    this.marks = Object.fromEntries(mine.map((s) => [s.path, s.mark]));
+    this.dirs = changedDirs(mine.map((s) => s.path));
+    // Poll the local tree every tick; other worktrees (up to 16 git reads)
+    // have their own bounded sweep, forced on explicit refresh/refocus.
+    const now = Date.now();
+    if (ctx.worktreesAt != null && now - ctx.worktreesAt < WORKTREES_EVERY) return;
+    ctx.worktreesAt = now;
     const wl = await exec("git", ["worktree", "list", "--porcelain"], { cwd: ctx.root, on }).catch(() => null);
     const worktrees = parseWorktrees(wl?.stdout, ctx.root).slice(0, MOST_WORKTREES);
     const groups = [];
     const who = new Map((worktrees.length ? terminals() ?? [] : []).filter((x) => typeof x?.cwd === "string").map((x) => [x.cwd.replace(/\/+$/, ""), x.name]));
     for (const w of worktrees) {
+      if (!current()) return;
       const committed = w.branch
         ? await exec("git", ["diff", "--name-status", "-z", "--no-renames", `HEAD...${w.branch}`], { cwd: ctx.root, on }).catch(() => null)
         : null;
       const list = mergeChanges(committed?.code === 0 ? parseNameStatus(committed.stdout) : [], await status(w.path));
       if (list.length) groups.push({ id: w.path, label: w.branch || splitPath(w.path).name, who: who.get(w.path) ?? "", dir: w.path, files: await stamped(w.path, list), total: list.length });
     }
-    if (this.ctx !== ctx) return;
-    this.marks = Object.fromEntries(mine.map((s) => [s.path, s.mark]));
-    this.dirs = changedDirs(mine.map((s) => s.path));
-    this.groups = groups;
+    if (current()) this.groups = groups;
   }
 
   // A folder on this machine: read again when something in it changes.
@@ -251,7 +269,7 @@ export default class OfficeFiles extends View {
       try {
         while (this.ctx === ctx) {
           await watchFolder(ctx.root);
-          if (this.ctx === ctx && this.shown()) this.refresh(cx);
+          if (this.ctx === ctx && this.shown()) this.refresh(cx, false);
         }
       } catch { if (this.ctx === ctx) this.watched = null; }
     });
@@ -525,6 +543,7 @@ export default class OfficeFiles extends View {
   render(cx) {
     if (this.viewer) return this.viewer.render(cx);
     if (this.part) return this.part.render(cx);
+    this.syncFiles(cx);
     const ask = shared(ASK);
     if (ask && ask.seq !== this.asked && typeof ask.root === "string" && typeof ask.path === "string") {
       this.asked = ask.seq;
@@ -686,7 +705,7 @@ export default class OfficeFiles extends View {
   }
 
   renderSearch(cx) {
-    this.resolve(cx);
+    if (this.panel.screen() === "search") this.resolve(cx);
     const c = fileInk(this.panel?.glass);
     const ctx = this.resolving ? null : this.ctx;
     const res = this.sResults;
@@ -721,7 +740,7 @@ export default class OfficeFiles extends View {
   }
 
   renderFiles(cx) {
-    this.resolve(cx);
+    if (this.shown()) this.resolve(cx);
     const c = fileInk(this.panel?.glass);
     const ctx = this.resolving ? null : this.ctx;
     const pinned = this.follow === "space";

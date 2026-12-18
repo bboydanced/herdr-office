@@ -59,6 +59,20 @@ function excerpt(raw) {
   return raw.split("\n").map(line => secret.test(line) ? "[redacted]" : line).join("\n").slice(0, 2400);
 }
 
+function checkBranch(branch, expected) {
+  if ((!branch.head && !branch.oid) || branch.head !== expected.head || branch.oid !== expected.oid || branch.detached !== expected.detached)
+    throw new Error("The branch or HEAD changed. Refresh Changes and try again; your draft was kept.");
+}
+
+// One read, including detached and unborn HEAD. Exclude all paths: launching
+// a reviewer needs a fresh identity, not a diff, untracked scan or ahead count.
+export async function checkReviewTarget(root, expected) {
+  const result = await exec("git", [...G.READ, "status", "--porcelain=v2", "--branch", "-z", "--no-ahead-behind",
+    "--untracked-files=no", "--", ":(top,exclude,glob)**"], { cwd: root, on: null });
+  if (result.code !== 0) throw new Error("Could not verify the review target. Nothing was opened; your draft was kept.");
+  checkBranch(G.parseStatus(result.stdout).branch, expected);
+}
+
 // Read only on Generate. Untracked files contribute names, never contents.
 export async function writerInput(root, focus, expectedBranch) {
   const git = async args => {
@@ -67,8 +81,7 @@ export async function writerInput(root, focus, expectedBranch) {
     return r.stdout;
   };
   const { branch, entries } = G.parseStatus(await git([...G.STATUS, "--renames"]));
-  if (branch.head !== expectedBranch.head || branch.oid !== expectedBranch.oid)
-    throw new Error("The branch or HEAD changed. Refresh Changes and try again.");
+  checkBranch(branch, expectedBranch);
   const files = entries.filter(f => !f.conflict && !f.submodule && safePath(f.path) && (!f.oldPath || safePath(f.oldPath))).slice(0, 60);
   if (!files.length) throw new Error("No eligible working changes. You can write a review prompt below instead.");
   // A heavily rewritten rename may look like a deletion and an addition.
