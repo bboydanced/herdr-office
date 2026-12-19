@@ -217,6 +217,13 @@ def resolve_agent_profile(agent_name: str) -> dict[str, Any]:
     }
 
 
+def require_installed_engine(profile: dict[str, Any]) -> None:
+    """Recheck the exact binary before creating any state for a remembered launch."""
+    argv = profile["argv"]
+    if not argv or not shutil.which(argv[0], path=augmented_path()):
+        raise SwarmError(f'{profile["label"]} is not installed. Pick an installed engine.', "engine_not_installed")
+
+
 def installed_agents() -> list[dict[str, Any]]:
     search_path = augmented_path()
     out: list[dict[str, Any]] = []
@@ -2081,6 +2088,8 @@ def cmd_init(args: argparse.Namespace) -> dict[str, Any]:
         else:
             coord_agent = "human"
     coord_prof = resolve_agent_profile(coord_agent)
+    if getattr(args, "require_installed", False):
+        require_installed_engine(coord_prof)
 
     with connect_db() as conn:
         conn.execute(
@@ -2407,6 +2416,8 @@ def cmd_add(args: argparse.Namespace) -> dict[str, Any]:
     if role not in MEMBER_ROLES:
         raise SwarmError(f"Invalid role: {role}", "invalid_role")
     profile = resolve_agent_profile(args.agent)
+    if getattr(args, "require_installed", False):
+        require_installed_engine(profile)
     brief_base = (args.brief or "").strip() or f"Join the swarm as @{args.name} ({role}). Read the shared board and report back when ready."
 
     slices = list(args.task_slice or [])
@@ -3568,6 +3579,7 @@ def build_parser() -> argparse.ArgumentParser:
     p_init.add_argument("--bind-self", action="store_true", help="Bind $HC_TERMINAL_ID as @coordinator")
     p_init.add_argument("--open-coordinator-tab", action="store_true")
     p_init.add_argument("--no-spawn", action="store_true")
+    p_init.add_argument("--require-installed", action="store_true", help="Reject missing engines before creating local state")
 
     p_add = sub.add_parser("add", help="Spawn a heterogeneous worker, verifier, or monitor")
     p_add.add_argument("--swarm", default="")
@@ -3584,6 +3596,7 @@ def build_parser() -> argparse.ArgumentParser:
     p_add.add_argument("--sender", default="")
     p_add.add_argument("--open-tab", action="store_true")
     p_add.add_argument("--no-spawn", action="store_true")
+    p_add.add_argument("--require-installed", action="store_true", help="Reject missing engines before creating local state")
 
     p_post = sub.add_parser("post", help="Post a message to the shared board")
     p_post.add_argument("--swarm", default="")

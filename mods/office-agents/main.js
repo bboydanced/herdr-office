@@ -43,6 +43,7 @@ import { agents, appHome, closeOverlay, commands, exec, focused, hc, home, known
 import { WORKTREE_PROBE, STAFF_CAP, acceptMessage, ago, backings, bossBrief, bossStage, bossTabOf, deskColumns, requestOf, labelOf, deskJobs, deskLabel, deskState, deskTip, filterPlan, findBosses, firstLine, fitAcross, isBossTab, isHire, isSwarmMember, localId, mixHex, officePlan, oneLine, parseProbe, planAge, planNotes, portraitPath, screenLines, seatStep, shortPath, spaceColor, speechLine, splitTree, staffOf, standIn, tabDesks, tally, teamFinished, teamLeads, treeWidth, underHc, uniqueFaces, withAlpha, worktreeOf } from "./lib.js";
 import { briefFiles } from "./hiring.js";
 import { Desk } from "./desk.js";
+import { resolveDesk } from "./last-desk.js";
 import { LOOKS, deskFigure } from "./figure.js";
 import { sidebarWall } from "./room.js";
 import { holidays } from "./season.js";
@@ -823,10 +824,44 @@ export default class Office extends View {
     run("agent.focus", { terminal: next.address });
   }
 
+  // Snapshot reads subscribe this view to Herdr's existing focus updates. Only an
+  // observed, model-backed desk changes the pair; a click never rotates it.
+  observeDesk(f, model) {
+    const desk = resolveDesk(f, model);
+    if (desk && desk.key !== this.deskNow?.key) {
+      this.deskBefore = this.deskNow;
+      this.deskNow = desk;
+    }
+    const previous = this.deskBefore;
+    if (!previous) return null;
+    const target = resolveDesk(previous, model);
+    return { from: desk?.key, to: previous, label: target?.key === previous.key ? target.label : previous.label,
+      enabled: !!desk && target?.key === previous.key };
+  }
+
+  backToDesk(action) {
+    if (!action?.enabled || this.deskBefore?.key !== action.to.key || this.deskNow?.key !== action.from
+      || away() || find(layout(), "sidebar")?.hidden) return;
+    const model = { sp: spaces(), ps: panes(), live: agents(), terms: terminals() ?? [], hosts: machines };
+    if (resolveDesk(focused(), model)?.key !== action.from || resolveDesk(action.to, model)?.key !== action.to.key) return;
+    run("pane.focus", { pane: action.to.pane });
+  }
+
+  backControl(action, t, compact) {
+    const tip = `Back to last desk: ${action.label}` + (action.enabled ? "" : " (unavailable)");
+    return h_flex().id("sidebar-back-desk").h(24).flex_none().px(5).gap(5).items_center().rounded(R.control)
+      .role("button").accessibility_label(tip).tooltip(tip).disabled(!action.enabled)
+      .text_color(action.enabled ? t.foreground : t.dim)
+      .when(action.enabled, el => el.cursor_pointer().hover(s => s.bg(t.hover)).on_click(() => this.backToDesk(action)))
+      .child(officeIcon("left", action.enabled ? t.accent : t.dim, 14))
+      .when(!compact, el => el.child(div().flex_none().text_size(10.5).child("Back to last desk"))
+        .child(div().flex_1().min_w(0).truncate().text_size(10).text_color(t.dim).child(action.label)));
+  }
+
   // The sidebar's list: one row per agent — its face, name and role, its status
   // and for how long, then the space and tab it sits in. Spaces in a group are
   // banded under its name (folded, its rows go too); the rest follow as they come.
-  list(deck, roles, all, t, cx) {
+  list(deck, roles, all, t, cx, back) {
     const now = (this.now = Date.now());
     const n = tally(all);
     const sidebar = this.glass?.sidebar;
@@ -929,15 +964,17 @@ export default class Office extends View {
             .child(label)
             .when(key === "blocked" && count > 0, (el) => el.child(div().text_size(9.5).font_bold().text_color(t.blocked).child(String(count))));
         })))
+      .when(!!back, el => el.child(this.backControl(back, t, false)))
       .child(v_flex().id("office-agent-rows").flex_1().min_h(0).px(8).pt(4).pb(SIDEBAR_MASCOTS_H).gap(sidebar?.rowGap ?? 1).bg(props()?.aurora === true ? "#00000000" : withAlpha(t.canvas, "d9")).overflow_y_scrollbar()
         .children(filtered.flatMap((part) => (part.band ? [band(part)] : part.rows.flatMap((r) => r.staff.map((d) => row(r, d))))))
         .when(!filtered.length, (el) => el.child(div().p(8).text_size(11.5).text_color(t.dim).child(emptyHint))));
   }
 
   // A rail too narrow for the list: one face per agent, framed in its status colour.
-  rail(plan, roles, t) {
+  rail(plan, roles, t, back) {
     const seated = plan.flatMap((row) => row.tabs.flatMap((c) => c.desks.filter((d) => d.agent).map((d) => d.agent)));
     return v_flex().id("office-rail").size_full().min_h(0).items_center().gap(4).py(6).overflow_y_scrollbar()
+      .when(!!back, el => el.child(this.backControl(back, t, true)))
       .children(seated.map((a) => {
         const src = portraitPath(roles.get(a.address));
         return div().id(`face-${a.address}`).size(30).flex_none().rounded(R.card).overflow_hidden().border(2).border_color(t[a.status] ?? t.dim)
@@ -2179,14 +2216,16 @@ export default class Office extends View {
       this.shareFaces(roles);
       // agent.next / agent.prev walk the agents in the order they are drawn.
       const order = (seated) => setAgentOrder(seated.filter((a) => !a.standIn).map((a) => a.address));
-      this.sideW = find(layout(), "sidebar")?.size?.px ?? Infinity;
+      const sidebar = find(layout(), "sidebar");
+      const back = away() || sidebar?.hidden ? null : this.observeDesk(focused(), { sp, ps, live, terms, hosts: machines });
+      this.sideW = sidebar?.size?.px ?? Infinity;
       if (this.sideW < 160) {
         order(plan.flatMap((row) => row.tabs.flatMap((c) => c.desks.filter((d) => d.agent).map((d) => d.agent))));
-        return this.rail(plan, roles, t);
+        return this.rail(plan, roles, t, back);
       }
       const deck = listDeck(plan, this.groupFolds.apply(this.groups()));
       order(deck.flatMap((part) => part.rows.flatMap((r) => r.staff.map((d) => d.agent))));
-      return this.list(deck, roles, list, t, cx);
+      return this.list(deck, roles, list, t, cx, back);
     }
     const width = this.wide ? find(layout(), "panel")?.size?.px ?? 640 : 300;
     this.z = this.wide ? WIDE : SMALL;
@@ -2219,7 +2258,7 @@ export default class Office extends View {
     // The terminals' code font, for the inspector's screen.
     let mono = "monospace";
     try { mono = cx.theme()?.typography?.mono || mono; } catch {}
-    const away = this.wide && filter === "all" ? this.storage(sp, ps, t) : null;
+    const storage = this.wide && filter === "all" ? this.storage(sp, ps, t) : null;
     if (this.wide) {
       const room = this.room(sp);
       const key = room?.machine ?? "";
@@ -2256,7 +2295,7 @@ export default class Office extends View {
         .when(Boolean(moveLine), (el) => el.child(div().flex_none().text_size(11).text_color(moveLine.tone).child(moveLine.text)))
         .children(deck.map((part) => (part.band ? this.groupBand(part, roles, colors, trees, t) : this.rug(part.rows[0], roles, colors, trees, t))))
         .when(deck.length === 0, (el) => el.child(div().p(8).text_size(12).text_color(t.dim).child(empty ?? "Nobody here.")))
-        .when(Boolean(away), (el) => el.child(away))
+        .when(Boolean(storage), (el) => el.child(storage))
         .when(this.wide, (el) => el.child(h_flex().flex_none().child(this.button("office-new-space", "+ New space", "A new space where you are now, or in a folder you pick", t, () => openOverlay({ mod: "office-space-new", kind: "dialog", ...dialogFrame(), width: 480, height: 480, props: { machine: spaces().find((s) => s.active)?.machine ?? null } }))))))
       .when(Boolean(target), (el) => el.child(this.inspector(target, roles, t)));
   }

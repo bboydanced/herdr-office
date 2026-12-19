@@ -240,6 +240,51 @@ test("Changes while checking the root cancel dispatch; launch errors keep the dr
   assert.equal(panel.review.prompt.value(), "edited");
 });
 
+test("Review Send revalidates the branch and tip even before the panel refreshes", async () => {
+  const cases = [
+    ["branch", [["commit", "--allow-empty", "-qm", "one"]], ["switch", "-qc", "other"]],
+    ["tip", [["commit", "--allow-empty", "-qm", "one"]], ["commit", "--allow-empty", "-qm", "two"]],
+    ["detach", [["commit", "--allow-empty", "-qm", "one"]], ["switch", "-q", "--detach"]],
+    ["attach", [["commit", "--allow-empty", "-qm", "one"], ["switch", "-q", "--detach"]], ["switch", "-q", "main"]],
+    ["first-commit", [], ["commit", "--allow-empty", "-qm", "first"]],
+    ["unborn-branch", [], ["symbolic-ref", "HEAD", "refs/heads/other"]],
+  ];
+  for (const [label, setup, move] of cases) {
+    const folder = repo("preflight-" + label);
+    const git = args => execFileSync("git", args, { cwd: folder, env });
+    setup.forEach(git);
+    const panel = await open({ folder });
+    type(panel.review.prompt, "Review my draft: " + label);
+    const button = panel.render(cx);
+    git(move);
+    click(button, "review-send"); await settle();
+    assert.deepEqual(H.launches, [], label);
+    assert.equal(panel.review.prompt.value(), "Review my draft: " + label);
+    assert.match(panel.review.error, /branch or HEAD changed/i);
+    assert.equal(panel.review.busy, null);
+  }
+});
+
+test("Review checks the UI again after its last Git read; unchanged detached HEAD can launch", async () => {
+  const folder = repo("detached-review");
+  for (const args of [["commit", "--allow-empty", "-qm", "base"], ["switch", "-q", "--detach"]])
+    execFileSync("git", args, { cwd: folder, env });
+  const panel = await open({ folder });
+  type(panel.review.prompt, "Review the original");
+  const git = H.exec.bind(H);
+  H.exec = (...args) => {
+    if (args[1].includes("status")) type(panel.review.prompt, "A newer draft");
+    return git(...args);
+  };
+  click(panel.render(cx), "review-send"); await settle();
+  assert.deepEqual(H.launches, []);
+  assert.equal(panel.review.prompt.value(), "A newer draft");
+  H.exec = git;
+  click(panel.render(cx), "review-send"); await settle();
+  assert.equal(H.launches.length, 1);
+  assert.equal(H.launches[0][1].task, "A newer draft");
+});
+
 test("Pi generates from Git and focus; only Send starts the independent Codex reviewer", async () => {
   const folder = repo("with changes");
   const git = (...args) => execFileSync("git", args, { cwd: folder, env });

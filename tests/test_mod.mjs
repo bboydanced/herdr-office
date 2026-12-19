@@ -103,7 +103,13 @@ const fakeWindow = {
   },
 };
 
+const storage = new Map();
 const sandbox = {
+  localStorage: {
+    getItem: k => storage.get(k) ?? null,
+    setItem: (k, v) => storage.set(k, String(v)),
+    removeItem: k => storage.delete(k),
+  },
   View: class {},
   div: () => element("div"),
   svg: path => {
@@ -529,6 +535,7 @@ preset.submitCreateSwarm(presetCx);
 assertNoCommand("must not launch Pi or Antigravity as coordinator, nor silently fall back to manual");
 click("coord-mode-existing");
 inspect();
+assert(!find("remember-role-engines"), "binding an existing coordinator is not a preference change");
 assert.deepEqual(choices("pick-existing-"), ["pick-existing-t10", "pick-existing-t-codex", "pick-existing-t-codex-key", "pick-existing-t-legacy"]);
 for (const invalid of ["t-pi", "t-pi-label", "t-unknown", "t-away", "t-antigravity", "t-conflict", "retired-terminal"]) {
   preset.coordAddress = invalid;
@@ -562,7 +569,9 @@ inspect();
 click("coord-mode-human");
 inspect();
 click("btn-create-swarm");
-assert.equal(option(await submit(), "--coordinator-agent"), "human");
+const humanArgs = await submit();
+assert.equal(option(humanArgs, "--coordinator-agent"), "human");
+assert(!humanArgs.includes("--require-installed"));
 
 preset.knownAgents = [installed.codex, installed.pi, installed.antigravity];
 for (const role of ["worker", "verifier", "monitor"]) {
@@ -623,6 +632,89 @@ assertNoCommand("cannot switch a coordinator to Pi");
 click("sw-ag-codex");
 click("btn-confirm-switch");
 assert.equal(option(await submit(), "--agent"), "codex");
+
+// Opt-in is local and stores only explicit picks in fresh launch drawers.
+const memKey = "office.swarm.rememberEngines";
+assert.equal(storage.size, 0, "default-off legacy launch, switch and revive never write preferences");
+preset.openNewSwarmDrawer(presetCx); inspect();
+const staleLocalToggle = find("remember-role-engines").click;
+const firstSpace = activeSpace;
+activeSpace = { ...activeSpace, machine: "remote-test" };
+staleLocalToggle(null, presetCx);
+assert.equal(storage.size, 0, "a stale toggle cannot write after the machine changes");
+inspect(); click("remember-role-engines");
+assert.equal(storage.size, 0, "remote form cannot enable local preference memory");
+activeSpace = firstSpace;
+inspect(); click("remember-role-engines"); inspect();
+assert(!find("btn-create-swarm").click, "opt-in without a prior pick requires a choice");
+click("coord-ag-codex"); inspect();
+assert.equal(storage.get(memKey + ".coordinator"), "codex");
+preset.openAddMemberDrawer("worker", presetCx); inspect();
+assert(!find("btn-spawn-member").click);
+click("mem-ag-pi");
+const oldWorkerClick = find("mem-ag-pi").click;
+click("role-verifier"); inspect();
+oldWorkerClick(null, presetCx);
+assert(!find("btn-spawn-member").click, "changing roles never adopts a previous role's choice or callback");
+click("mem-ag-claude");
+click("role-worker"); inspect();
+assert.equal(preset.newMemberAgent, "pi");
+click("role-monitor"); inspect();
+assert(!find("remember-role-engines"), "monitor uses ordinary unmanaged memory behavior");
+click("mem-ag-pi");
+assert(!storage.has(memKey + ".monitor"));
+click("role-verifier"); inspect();
+assert.equal(preset.newMemberAgent, "claude");
+assert.deepEqual(Object.fromEntries(storage), {
+  [memKey]: "1", [memKey + ".coordinator"]: "codex", [memKey + ".worker"]: "pi", [memKey + ".verifier"]: "claude",
+});
+assertNoCommand("toggling, changing role or choosing an engine never launches");
+const fresh = new SwarmPanel();
+fresh.init({}, checkCx); fresh.knownAgents = [installed.claude];
+fresh.openNewSwarmDrawer(presetCx);
+assert.equal(fresh.coordAgent, "codex", "a new panel remembers a coordinator without falling back to installed Claude");
+fresh.swarmTitleInput.set_value("Blocked");
+fresh.submitCreateSwarm(presetCx);
+assert.match(fresh.error, /not installed/);
+assertNoCommand("an uninstalled saved coordinator cannot launch");
+preset.drawer = null;
+storage.set(memKey + ".worker", "codex"); // invalid for this role even though it exists
+preset.openAddMemberDrawer("worker", presetCx); inspect();
+preset.memberNameInput.set_value("guard");
+preset.memberBriefInput.set_value("never persist private form text");
+assert(!find("btn-spawn-member").click);
+preset.submitAddMember(presetCx);
+assert.match(preset.error, /supports/);
+assertNoCommand("a disallowed saved worker cannot launch");
+click("mem-ag-pi"); inspect();
+assert.equal(storage.get(memKey + ".worker"), "pi", "explicit valid pick repairs a stale preference");
+const staleSpawn = find("btn-spawn-member").click;
+assert(staleSpawn);
+const originalSpace = activeSpace;
+activeSpace = { ...activeSpace, machine: "other-machine" };
+staleSpawn(null, presetCx);
+assertNoCommand("a remote target cannot inherit local engine installation data");
+activeSpace = originalSpace;
+click("role-verifier"); inspect();
+staleSpawn(null, presetCx);
+assertNoCommand("a stale worker click cannot launch a verifier");
+click("role-worker"); inspect();
+click("btn-spawn-member");
+const newWorkerArgs = await submit();
+assert.equal(option(newWorkerArgs, "--agent"), "pi");
+assert(newWorkerArgs.includes("--require-installed"), "backend rechecks the exact CLI before launch");
+preset.detail = fixture;
+const beforeSwitch = [...storage];
+preset.memberAction("switch", activeWorker, presetCx); inspect();
+assert(!find("remember-role-engines"), "saved defaults do not apply to existing members");
+click("sw-ag-claude");
+assert.deepEqual([...storage], beforeSwitch, "switching an existing member never alters the saved defaults");
+preset.openNewSwarmDrawer(presetCx); inspect();
+click("remember-role-engines"); inspect();
+assert.equal(storage.size, 0, "turning memory off forgets role picks rather than retaining them");
+assertNoCommand("turning memory off issues no agent or Git command");
+fresh.openAddMemberDrawer("worker", presetCx);
+assert.equal(fresh.formEngine("worker", fresh.newMemberAgent), "claude", "reopening re-reads opt-in state in another panel");
 
 // Explicit navigation while an old response is pending only opens the requested run.
 // A board draft and a destructive confirmation must remain scoped to one run.

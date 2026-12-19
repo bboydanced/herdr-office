@@ -6,7 +6,7 @@ import { exec, knownAgents, run, spaces } from "herdr";
 import { ink } from "../card.js";
 import { actions, button } from "../detail.js";
 import { icon, writerIcon } from "./menu.js";
-import { canGenerate, generatePrompt, reviewerLaunch, writerInput } from "./review-context.js";
+import { canGenerate, checkReviewTarget, generatePrompt, reviewerLaunch, writerInput } from "./review-context.js";
 
 const preference = role => `office.review.${role}`;
 const preferred = (role, list) => list.find(a => a.key === localStorage.getItem(preference(role))) ??
@@ -188,6 +188,8 @@ export class ReviewView {
           this.prompt.set_value(text);
           this.prompt.set_selected_range({ start: 0, end: 0 });
         } else {
+          await checkReviewTarget(root, branch);
+          if (!current()) throw new Error("Review target or draft changed. Nothing was opened; your draft was kept.");
           // No shell, hire flags, hidden instructions or terminal keystrokes.
           run("tab.new", { space, folder: root, name: `Review · ${agent.name}`, ...reviewerLaunch(agent, task) });
           launched = true;

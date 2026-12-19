@@ -19,6 +19,7 @@
 // commit message written by a one-shot agent from the diff.
 import { div, svg } from "gpui-kit";
 import { v_flex, h_flex, TextareaState, Textarea } from "gpui-base";
+import * as host from "herdr";
 import { spaces, panes, focused, exec, watchFolder, theme, settings, notify, shared, setShared, openOverlay, run, props, knownAgents } from "herdr";
 import { MESSAGE, MESSAGE_PROMPT, cleanMessage, opensOutside, writersOf, writerArgs } from "../lib.js";
 import { openOutside } from "../preview.js";
@@ -45,6 +46,14 @@ function location() {
   const on = f?.pane === null ? (f.terminal?.includes("/") ? f.terminal.split("/")[0] : null) : space?.machine ?? null;
   return { cwd: pane?.cwd || f?.cwd || space?.folder, on };
 }
+function findNode(node, id) {
+  if (node?.id === id) return node;
+  for (const child of node?.children ?? []) {
+    const found = findNode(child, id);
+    if (found) return found;
+  }
+  return null;
+}
 const itemKey = (it) => (it ? `${it.area}:${it.hash ?? it.ref ?? it.path ?? ""}` : "");
 const ROW = 26;
 const DRAFT_LIMIT = 24;
@@ -62,6 +71,7 @@ const plain = (it) => JSON.parse(JSON.stringify(it));
 const mono = () => settings().font_family ?? "JetBrains Mono";
 // The lamp-amber edge on the left of the picked row, as on the office's menus.
 const pickedEdge = () => div().absolute().left(0).top(0).bottom(0).w(2).bg(LAMP);
+const notGit = r => /not a git repository/i.test(r?.stderr ?? "");
 const firstLine = (s) => String(s ?? "").split("\n").find((l) => l.trim()) ?? "";
 
 export class Panel {
@@ -113,6 +123,17 @@ export class Panel {
   }
   contextKey(place = this.location()) { return JSON.stringify(place); }
 
+  // Standalone/custom instances cannot infer their visibility from the Office sidebar.
+  screen() {
+    const w = host.window?.();
+    if (w?.active === false || w?.visible === false) return "inactive";
+    if (props()?.officeSidebar) {
+      const panel = findNode(host.layout?.(), "panel"), body = findNode(panel, "panel-body");
+      if (body && (panel.hidden || (body.active && body.active !== "files"))) return "badge";
+    }
+    return this.tab;
+  }
+
   watch(root, cx) {
     if (this.on || this.watched === root) return;
     this.watched = root;
@@ -120,9 +141,12 @@ export class Panel {
       try {
         while (this.watched === root) {
           await watchFolder(root);
-          if (this.watched === root) this.refresh(cx);
+          // Hidden tabs already get a focused badge on the timer. A burst
+          // of agent writes in the watched checkout must not start more polls.
+          const screen = this.screen();
+          if (this.watched === root && screen !== "badge" && screen !== "inactive") this.refresh(cx);
         }
-      } catch { this.watched = null; }
+      } catch { if (this.watched === root) this.watched = null; }
     });
   }
 
@@ -136,7 +160,6 @@ export class Panel {
 
   publishDirtyCount(spaceId, count) {
     if (!spaceId) return;
-    if (this.files && this.tab === "history" && this.contextKey(location()) !== this.context) return;
     const activeId = spaces().find((s) => s.active)?.id ?? null;
     if (activeId !== spaceId) return;
     const next = Math.max(0, Number(count) || 0);
@@ -145,9 +168,39 @@ export class Panel {
     setShared("office.dirtyCount", { spaceId, count: next });
   }
 
+  // Pinned History and a collapsed sidebar still report the *focused* checkout.
+  // Porcelain reports paths for the whole worktree even from a subdirectory.
+  refreshBadge(place, spaceId, key, cx) {
+    if (this.badgeRequest?.key === key) return;
+    const request = this.badgeRequest = { key };
+    cx.spawn(async () => {
+      try {
+        const r = place.cwd && await exec("git", [...G.READ, ...G.STATUS], { cwd: place.cwd, on: place.on });
+        if (this.badgeRequest !== request || this.contextKey(location()) !== this.contextKey(place)) return;
+        if (r?.code === 0) this.publishDirtyCount(spaceId, G.parseStatus(r.stdout).entries.length);
+        else if (!place.cwd || notGit(r)) this.publishDirtyCount(spaceId, 0);
+        // Failed remote/helper calls are not evidence that the checkout is clean.
+      } catch { /* a transient host error isn't a clean status */ }
+      finally { if (this.badgeRequest === request) this.badgeRequest = null; }
+    });
+  }
+
   refresh(cx) {
+    const screen = this.lastScreen = this.screen();
+    if (screen === "inactive") { this.badgeRequest = null; return; }
     const place = this.location(), { cwd, on } = place, context = this.contextKey(place);
     const spaceId = spaces().find((s) => s.active)?.id ?? null;
+    const focus = location(), scope = JSON.stringify([spaceId, focus]);
+    if (scope !== this.focusScope) {
+      // The outer badge is keyed by Space, not checkout. Never leave the
+      // old checkout's count on a newly focused pane while its Git is offline.
+      if (this.focusScope && shared("office.dirtyCount")?.spaceId === spaceId) setShared("office.dirtyCount", null);
+      this.focusScope = scope;
+    }
+    const ownBadge = screen !== "badge" && context === this.contextKey(focus);
+    if (!ownBadge) this.refreshBadge(focus, spaceId, scope, cx);
+    else this.badgeRequest = null;
+    if (screen === "badge") return;
     if (context !== this.context) {
       this.context = context; this.contextVersion = (this.contextVersion ?? 0) + 1;
       this.switchDraft(null);
@@ -156,26 +209,35 @@ export class Panel {
       this.error = null; this.note = null; this.watched = null;
     }
     if (this.loading || this.busy) { this.again = true; return; }
-    if (!cwd) { this.publishDirtyCount(spaceId, 0); return; }
+    if (!cwd) { if (ownBadge) this.publishDirtyCount(spaceId, 0); return; }
     this.loading = true; this.again = false;
     const version = this.contextVersion;
-    const current = () => this.contextVersion === version && this.contextKey() === context;
+    const current = () => this.contextVersion === version && this.contextKey() === context && this.screen() === screen;
+    const publish = count => { if (ownBadge && this.contextKey(location()) === context) this.publishDirtyCount(spaceId, count); };
     cx.spawn(async (cx) => {
       try {
         const top = await exec("git", ["rev-parse", "--show-toplevel"], { cwd, on });
         if (!current()) return;
-        if (top.code !== 0) { this.switchDraft(null); this.reset(); this.error = "Not a git repository"; this.publishDirtyCount(spaceId, 0); return; }
+        if (top.code !== 0) {
+          this.switchDraft(null); this.reset(); this.error = notGit(top) ? "Not a git repository" : G.gitError(top);
+          if (notGit(top)) publish(0);
+          return;
+        }
         const root = top.stdout.trim(), git = (args) => exec("git", [...G.READ, ...args], { cwd: root, on });
         const status = await git(G.STATUS);
         if (status.code !== 0) throw new Error(G.gitError(status));
         const s = G.parseStatus(status.stdout), hasHead = Boolean(s.branch.oid);
+        if (!current()) return;
+        const commit = this.showsCommit(), history = screen === "history";
+        // Review/Files/Search need identity and count, not the Changes cards.
+        // History also has a stash menu on its uncommitted row.
         const [stats, stash, remote, last] = await Promise.all([
-          hasHead ? git(["diff", "HEAD", ...G.NUMSTAT]).then((r) => [r]) : Promise.all([git(["diff", "--cached", ...G.NUMSTAT]), git(["diff", ...G.NUMSTAT])]),
-          git(G.STASHES), git(["remote"]),
-          hasHead ? git(G.historyArgs({ all: false, limit: 1 })) : null]);
+          !commit || !s.entries.length ? [] : hasHead ? git(["diff", "HEAD", ...G.NUMSTAT]).then((r) => [r]) : Promise.all([git(["diff", "--cached", ...G.NUMSTAT]), git(["diff", ...G.NUMSTAT])]),
+          commit || (history && s.entries.length) ? git(G.STASHES) : null, commit ? git(["remote"]) : null,
+          commit && hasHead ? git(G.historyArgs({ all: false, limit: 1 })) : null]);
         if (!current()) return;
         // The graph is read only while it shows; switching to it reads it.
-        if (this.tab === "history") await this.history.read(git, { changes: s.entries.length, head: s.branch.oid, upstream: s.branch.upstream });
+        if (history) await this.history.read(git, { changes: s.entries.length, head: s.branch.oid, upstream: s.branch.upstream });
         if (!current()) return;
         const numstat = G.parseNumstat(...stats.filter((r) => r.code === 0).map((r) => r.stdout));
         this.entries = s.entries.slice(0, G.LIMIT).map((e) => ({ ...e, area: "file", add: 0, del: 0, ...(numstat[e.path] ?? {}) }));
@@ -193,11 +255,11 @@ export class Panel {
         }
         this.root = root; this.on = on; this.branch = s.branch; this.hasHead = hasHead;
         if (this.tab === "review" && !on) this.review.bind(this.draftTarget, cx);
-        this.stashes = stash.code === 0 ? G.parseStashes(stash.stdout).map((x) => ({ ...x, area: "stash" })) : [];
-        this.remotes = remote.code === 0 ? remote.stdout.split("\n").filter(Boolean) : [];
-        this.last = last?.code === 0 ? G.parseLog(last.stdout).map((c) => ({ ...c, area: "commit" }))[0] ?? null : null;
+        this.stashes = stash?.code === 0 ? G.parseStashes(stash.stdout).map((x) => ({ ...x, area: "stash" })) : [];
+        this.remotes = remote?.code === 0 ? remote.stdout.split("\n").filter(Boolean) : [];
+        this.last = last?.code === 0 ? G.parseLog(last.stdout).map((c) => ({ ...c, area: "commit" }))[0] ?? null : history ? this.history.find(s.branch.oid) ?? null : null;
         this.error = null;
-        this.publishDirtyCount(spaceId, s.entries.length);
+        publish(s.entries.length);
         this.watch(root, cx);
       } catch (e) { if (current()) this.error = String(e?.message ?? e); }
       finally {
@@ -1045,7 +1107,11 @@ export class Panel {
   }
 
   render(cx) {
-    if (this.contextKey() !== this.context) this.refresh(cx);
+    const screen = this.screen();
+    const focus = location(), spaceId = spaces().find(s => s.active)?.id ?? null;
+    if (screen !== this.lastScreen || (screen !== "inactive" && (
+      (screen !== "badge" && this.contextKey() !== this.context) ||
+      this.focusScope !== JSON.stringify([spaceId, focus])))) this.refresh(cx);
     const changed = shared("git-graph.changed");
     if (changed !== this.seenChange) { this.seenChange = changed; if (!this.busy) this.refresh(cx); }
     this.takePick(cx);

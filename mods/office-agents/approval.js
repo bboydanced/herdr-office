@@ -5,9 +5,15 @@ import { hc, terminals } from "herdr";
 import { parsePrompt, screenLines } from "./prompts.js";
 import { officeIcon } from "./icons.js";
 
-function waiting(address) {
-  return terminals().some(t => t.address === address && t.state === "live" && t.status === "blocked");
+function terminal(address) {
+  if (!address) return null;
+  const live = terminals().filter(t => t.address === address && t.state === "live");
+  return live.length === 1 ? live[0] : null;
 }
+const sessionOf = t => t ? JSON.stringify([t.address, t.created_ms ?? null, t.pid ?? null]) : null;
+const waiting = (card, t) => t?.status === "blocked" && sessionOf(t) === card.session;
+const newDraft = () => ({ text: "", revision: 0, prompt: null });
+const reviewDraft = card => Boolean(card.draft.text && card.draft.prompt !== card.screen);
 
 async function read(address) {
   // History can contain a previous approval. Only read the current screen.
@@ -21,9 +27,11 @@ async function read(address) {
 export class Approval {
   constructor(onFocus = () => {}) {
     this.focused = false;
+    this.drafts = new Map();
     this.input = InputState.new({ placeholder: "Text reply…" });
     this.input.on("focus", (_e, cx) => { this.focused = true; onFocus(true); cx.notify(); });
     this.input.on("blur", (_e, cx) => { this.focused = false; onFocus(false); cx.notify(); });
+    this.input.on("change", (_e, cx) => { this.capture(); cx.notify(); });
     this.input.on("submit", (_e, cx) => this.send(this.current, null, cx));
   }
 
@@ -31,27 +39,65 @@ export class Approval {
   select(items, addressOf) {
     const index = Math.max(0, items.findIndex(item => addressOf(item) === this.current?.address));
     const address = items.length ? addressOf(items[index]) : null;
-    if (address !== this.current?.address) this.reset(address);
+    const t = terminal(address);
+    if (address !== this.current?.address || sessionOf(t) !== this.current?.session) this.reset(address, t);
     this.addresses = items.map(addressOf);
     this.index = index;
     return items[index];
   }
 
-  reset(address, screen = "") {
-    this.current = { address, screen, ...parsePrompt(screen.split("\n")) };
-    this.input.set_value("");
+  // Drafts are memory-only. Without a stable terminal identity an address is
+  // good for this selection only: never restore it after navigating away.
+  capture() {
+    const card = this.current, text = this.input.value();
+    if (!card || text === card.draft.text) return;
+    const d = card.draft;
+    if (!text || !d.text) d.prompt = text ? card.screen : null;
+    d.text = text;
+    d.revision++;
+  }
+
+  reset(address, t = terminal(address)) {
+    this.capture();
+    const old = this.current, session = sessionOf(t);
+    if (old?.cacheable && old.draft.text) {
+      const previous = old.address === address ? t : terminal(old.address);
+      if (sessionOf(previous) === old.session) {
+        if (previous.status !== "blocked") old.draft.prompt = null;
+        this.drafts.set(old.session, old.draft);
+        if (this.drafts.size > 24) this.drafts.delete(this.drafts.keys().next().value);
+      }
+    }
+    const draft = this.drafts.get(session) ?? newDraft();
+    this.drafts.delete(session);
+    this.current = { address, session, cacheable: !!t?.created_ms, screen: "",
+      question: [], options: [], draft };
+    this.input.set_value(draft.text);
     if (this.focused) this.input.blur();
+  }
+
+  show(card, screen) {
+    this.capture();
+    if (!screen && this.focused) this.input.blur();
+    // Bind drafts to the entire visible screen, not the short parsed tail.
+    // On a repaint the user keeps the text; stale callbacks cannot dispatch.
+    return this.current = { address: card.address, session: card.session, cacheable: card.cacheable,
+      draft: card.draft, screen, ...parsePrompt(screen.split("\n")) };
   }
 
   poll(cx) {
     const card = this.current;
     if (!card?.address || this.busy || this.sending) return;
-    if (!waiting(card.address)) {
-      if (!card.unavailable) {
-        this.reset(card.address);
-        this.current.unavailable = true;
-        cx.notify();
-      }
+    const unavailable = t => {
+      card.draft.prompt = null;
+      if (sessionOf(t) !== card.session || !card.cacheable) this.reset(card.address, t);
+      else this.show(card, "");
+      this.current.unavailable = true;
+      cx.notify();
+    };
+    const t = terminal(card.address);
+    if (!waiting(card, t)) {
+      if (!card.unavailable || sessionOf(t) !== card.session) unavailable(t);
       return;
     }
     this.busy = true;
@@ -60,17 +106,21 @@ export class Approval {
       try { screen = await read(card.address); } catch {}
       this.busy = false;
       if (card !== this.current || this.sending) return;
+      const live = terminal(card.address);
+      if (!waiting(card, live)) { unavailable(live); return; }
       if (screen !== card.screen || card.unavailable || (!screen && !card.error)) {
-        this.reset(card.address, screen);
-        if (!screen) this.current.error = "Could not read the prompt. Retrying…";
+        const next = this.show(card, screen);
+        if (!screen) next.error = "Could not read the prompt. Retrying…";
         cx.notify();
       }
     });
   }
 
   send(card, key, cx) {
-    const text = this.input.value();
-    if (!card?.screen || card !== this.current || card.sent || this.sending || (!key && !text.trim())) return;
+    if (!card?.screen || card !== this.current || card.sent || this.sending) return;
+    this.capture();
+    const d = card.draft, { text, revision } = d;
+    if (!key && (!text.trim() || reviewDraft(card))) return;
     this.sending = true;
     card.error = null;
     cx.notify();
@@ -78,17 +128,24 @@ export class Approval {
       try {
         const screen = await read(card.address);
         if (card !== this.current) return;
-        if (!waiting(card.address) || screen !== card.screen) {
-          this.reset(card.address);
+        const live = terminal(card.address);
+        if (!waiting(card, live) || screen !== card.screen) {
+          if (!waiting(card, live)) d.prompt = null;
+          if (sessionOf(live) !== card.session || (!card.cacheable && !waiting(card, live))) this.reset(card.address, live);
+          else this.show(card, "");
           this.current.error = "Prompt changed. Nothing sent.";
           return;
         }
         const r = await hc(key ? ["keys", card.address, key] : ["send", card.address, "--force", "--", text]);
         if (r.code !== 0) throw new Error("Send failed");
         card.sent = true;
-        if (card === this.current) {
-          if (this.focused) this.input.blur();
-          if (!key) this.input.set_value("");
+        this.capture();
+        if (!key && d.revision === revision && d.text === text) {
+          d.text = ""; d.prompt = null; d.revision++;
+          if (this.current.draft === d) {
+            this.input.set_value("");
+            if (this.focused) this.input.blur();
+          }
         }
       } catch {
         card.error = "Could not confirm delivery. Inspect before retrying.";
@@ -145,7 +202,8 @@ export class Approval {
       this.poll(cx);
       cx.notify();
     };
-    const status = card.error || (card.unavailable || !card.address ? "No live prompt. Inspect the terminal."
+    const needsReview = reviewDraft(card);
+    const status = card.error || (needsReview && card.screen ? "Question changed. Check it before reusing your draft." : "") || (card.unavailable || !card.address ? "No live prompt. Inspect the terminal."
       : !card.screen ? "Reading prompt…" : this.sending ? "Sending…" : card.sent ? "Sent · waiting for the next prompt…" : "");
     const yn = /\[y\/n\]|\(y\/n\)/i.test(card.question.at(-1) ?? "");
     const pending = !card.error && !card.unavailable && card.address && !card.screen;
@@ -171,7 +229,7 @@ export class Approval {
         .when(Boolean(card.screen), row => row.child(group("keys").opacity(active ? 1 : 0.6)
           .child(press("up", "up", "Move selection up")).child(press("down", "down", "Move selection down"))
           .child(press("enter", "enter", "Press Enter", "Enter")).child(press("esc", "close", "Press Escape", "Esc"))))))
-      .when(Boolean(status) && (!card.screen || Boolean(card.error)), el => el.child(h_flex().id("ask-status")
+      .when(Boolean(status) && (!card.screen || Boolean(card.error) || needsReview), el => el.child(h_flex().id("ask-status")
         .gap(6).items_start().flex_none()
         .child(officeIcon(pending ? "spinner" : "prompt", statusColor))
         .child(div().flex_1().min_w(0).text_color(statusColor).child(status))))
@@ -182,7 +240,13 @@ export class Approval {
         .child(officeIcon("edit", this.focused ? accent : c.muted, 13))
         .child(Input.new(this.input).flex_1().min_w(0).h(28).text_size(12).text_color(c.fg))
         .child(button("send", this.sending ? "spinner" : card.sent ? "check" : "send", status || "Send text reply",
-          (_e, cx) => this.send(card, null, cx), card.sent ? "Sent" : "Send", active)
+          (_e, cx) => {
+            if (!needsReview) return this.send(card, null, cx);
+            if (card !== this.current || !active || this.sending) return;
+            // Explicitly rebind this draft; a separate Send is still required.
+            card.draft.prompt = card.screen;
+            cx.notify();
+          }, card.sent ? "Sent" : needsReview ? "Use draft" : "Send", active)
           .when(!g, el => el.bg(tint).border(1).border_color(accent))
           .opacity(active ? 1 : 0.65).transition("opacity", fade))));
   }
