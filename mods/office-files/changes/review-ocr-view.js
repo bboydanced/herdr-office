@@ -1,9 +1,21 @@
-// OCR is an explicit, read-only report source. Nothing here runs OCR, reads
-// its session logs, opens the live worktree, or sends content to an agent.
+// OCR is an explicit, read-only report source. Only session inspection
+// subcommands are permitted; there is no review execution or polling.
 import { div } from "gpui-kit";
+import { exec } from "herdr";
 import { TextareaState, h_flex, v_flex } from "gpui-base";
 import { actions } from "../detail.js";
 import { parseOcrReport } from "./review-ocr-report.js";
+import { ocrSessionReport, parseOcrSessions } from "./review-ocr-session-data.js";
+
+const SESSION_LIMIT = 12;
+async function readSession(root, command, tail) {
+  const result = await exec("ocr", ["session", command, "--repo", root, "--json", ...tail],
+    { cwd: root, on: null, timeout: 8000 });
+  if (result?.code !== 0 || typeof result.stdout !== "string")
+    throw new Error("Could not read OCR sessions. Check that a compatible ocr is available or use Import JSON.");
+  return result.stdout;
+}
+
 
 const PAGE = 8;
 const ranks = ["critical", "high", "medium", "low"];
@@ -26,14 +38,101 @@ export class OcrView {
 
   closeImport() { this.editor = this.preview = null; }
 
+  closeSaved() { this.saved = null; }
+
+  browse(cx, ui) {
+    const picker = this.saved = { head: ui.head, loading: true };
+    this.fetchSaved(cx, ui, picker, async current => {
+      const raw = await readSession(ui.root, "list", ["--limit", String(SESSION_LIMIT)]);
+      if (current()) picker.rows = parseOcrSessions(raw, ui.root).slice(0, SESSION_LIMIT);
+    });
+  }
+
+  fetchSaved(cx, ui, picker, read) {
+    const current = () => this.saved === picker && ui.ocrScope();
+    cx.spawn(async cx => {
+      if (!current()) return;
+      try { await read(current); }
+      catch {
+        if (current()) picker.error = "Could not read this OCR session. Check the CLI version or use Import JSON.";
+      } finally {
+        if (this.saved === picker) {
+          picker.loading = false;
+          this.changed();
+          cx.notify();
+        }
+      }
+    });
+  }
+
+  chooseSaved(cx, ui, picker, row) {
+    if (this.saved !== picker || picker.loading || !/^[A-Za-z0-9][A-Za-z0-9_-]{0,99}$/.test(row.id)) return;
+    picker.loading = true;
+    picker.error = picker.report = null;
+    this.fetchSaved(cx, ui, picker, async current => {
+      const show = await readSession(ui.root, "show", ["--", row.id]);
+      if (!current()) return;
+      const comments = await readSession(ui.root, "comments", ["--", row.id]);
+      if (!current()) return;
+      picker.report = parseOcrReport(ocrSessionReport(row, show, comments, ui.root));
+      this.page = this.finding = 0;
+      this.fix = this.showCoverage = false;
+    });
+  }
+
+  confirm(body, ui, key, preview, valid) {
+    const { btn, text, t, state, view } = ui;
+    const reports = state.ocr ?? [];
+    const existing = reports.find(r => r.id === preview.id);
+    const equal = existing && JSON.stringify(existing) === JSON.stringify(preview);
+    body.child(text("Preview · compare this report with the intended repository before importing.", t.accent))
+      .child(actions().child(btn("review-ocr-confirm", "Confirm import", () => {
+        if (!valid() || (existing && !equal)) return;
+        if (!existing) view.store.save(key, { ...state, ocr: [preview, ...reports] });
+        this.session = preview.id;
+        this.page = this.finding = 0;
+        this.fix = this.showCoverage = false;
+        this.closeImport();
+        this.closeSaved();
+      }, !existing || equal, true)));
+    if (existing) body.child(text(equal ? "Already imported. Confirm to open the saved session." :
+      "This session ID conflicts with an imported report.", t.ansi1));
+    return this.report(body, ui, preview, true);
+  }
+
+  renderSaved(body, ui, key, picker) {
+    const { btn, text, t, head } = ui;
+    const stale = picker.head !== head;
+    body.child(text("Saved OCR sessions · current repository", t.foreground).font_semibold())
+      .child(actions().child(btn("review-ocr-saved-close", "Close sessions", () => this.closeSaved())));
+    if (stale) return body.child(text("HEAD moved. Close sessions and load again.", t.ansi1));
+    if (picker.loading) return body.child(text("Reading local OCR session data…"));
+    if (picker.error) body.child(text(picker.error, t.ansi1));
+    const rows = picker.rows ?? [];
+    if (!rows.length && !picker.error) body.child(text("No supported saved OCR review sessions found."));
+    for (const [i, row] of rows.entries()) {
+      const caption = [row.date?.slice(0, 16).replace("T", " "), row.branch, row.status].filter(Boolean).join(" · ");
+      body.child(actions()
+        .child(btn(`review-ocr-saved-${i}`, row.id.slice(0, 12), cx => this.chooseSaved(cx, ui, picker, row),
+          true, picker.report?.id === row.id, row.id))
+        .child(text(caption).truncate().tooltip(caption)));
+    }
+    if (!picker.report) return body;
+    const preview = picker.report;
+    body.child(text("Source · local OCR session", t.accent));
+    return this.confirm(body, ui, key, preview, () => this.saved === picker && picker.report === preview && picker.head === head);
+  }
+
   render(body, ui, key) {
-    const { btn, field, text, t, panel, entry, state, head, view } = ui;
+    const { btn, field, text, t, panel, entry, state, head } = ui;
     const reports = state.ocr ?? [];
     body.child(text("Alibaba Open Code Review", t.foreground).font_semibold())
       .child(actions()
-        .child(btn("review-ocr-import", "Import JSON", () => this.begin(head), !this.editor, true))
+        .child(btn("review-ocr-browse", "Browse OCR sessions", cx => this.browse(cx, ui), !this.editor && !this.saved, true))
+        .child(btn("review-ocr-import", "Import JSON", () => this.begin(head), !this.editor && !this.saved))
         .child(text(entry.remember ? "Saved locally" : "Session only · use Findings to keep history")));
     if (entry.warning) body.child(text(entry.warning, t.ansi1));
+    if (this.saved) return this.renderSaved(body, ui, key, this.saved);
 
     if (this.editor) {
       const raw = this.editor.value(), stale = head !== this.importHead;
@@ -48,22 +147,12 @@ export class OcrView {
           .child(btn("review-ocr-cancel", "Cancel import", () => this.closeImport())));
       if (stale) body.child(text("HEAD moved. Cancel and reopen Import JSON to review the target again.", t.ansi1));
       if (!preview) return body;
-      const existing = reports.find(r => r.id === preview.id);
-      body.child(text("Preview · compare this report with the intended repository before importing.", t.accent))
-        .child(actions().child(btn("review-ocr-confirm", "Confirm import", () => {
-          if (this.editor?.value() !== raw || this.preview?.report !== preview || head !== this.importHead) return;
-          if (existing && JSON.stringify(existing) !== JSON.stringify(preview))
-            throw new Error("A different report already uses this OCR session ID. No history was changed.");
-          if (!existing) view.store.save(key, { ...state, ocr: [preview, ...reports] });
-          this.session = preview.id; this.page = this.finding = 0; this.fix = this.showCoverage = false; this.closeImport();
-        }, !existing || JSON.stringify(existing) === JSON.stringify(preview), true)));
-      if (existing) body.child(text(JSON.stringify(existing) === JSON.stringify(preview) ?
-        "Already imported. Confirm to open the saved session." : "This session ID conflicts with an imported report.", t.ansi1));
-      return this.report(body, ui, preview, true);
+      return this.confirm(body, ui, key, preview, () => this.editor?.value() === raw &&
+        this.preview?.report === preview && head === this.importHead);
     }
 
     if (!reports.length)
-      return body.child(text("No OCR reports in this worktree. Paste a native OCR JSON export to get started."));
+      return body.child(text("No OCR reports in this worktree. Browse local sessions or paste a native OCR JSON export."));
     const active = reports.find(r => r.id === this.session) ?? reports[0];
     const wide = panel.panelWidth >= 840;
     const list = v_flex().min_w(0).gap(5).when(wide, el => el.w(180).flex_none())
@@ -96,7 +185,7 @@ export class OcrView {
       .child(small("OCR build", report.build))
       .child(small("Reviewed revision", report.head ? `${short(report.base)} → ${short(report.head)}` : "Not reported"))
       .child(text(`Current HEAD · ${head === "(initial)" ? head : short(head)}`))
-      .child(text(state, t.accent)).child(text("Source · native OCR JSON"));
+      .child(text(state, t.accent)).child(text("Source · Alibaba OCR"));
     meta.child(text(coverage ? `${coverage.reviewed} / ${coverage.total} reviewed · ${coverage.excluded} excluded` :
       "Coverage unknown", coverage && coverage.reviewed === coverage.total ? t.muted : t.accent));
     if (coverage?.unreviewed?.length) {

@@ -1016,3 +1016,69 @@ test("OCR historical partial reports show failed coverage and remain read-only",
   assert.equal(H.calls.length, before);
   assert.deepEqual(H.launches, []);
 });
+
+function useSavedOcr(panel, beforeReply) {
+  const git = H.exec.bind(H);
+  const cwd = panel.root;
+  const row = { session_id: "saved-ocr-session", repo_dir: cwd, review_mode: "range", git_branch: "main",
+    start_time: "2026-12-19T23:40:00Z", end_time: "2026-12-19T23:41:00Z", model: "fixture-model",
+    running: false, aborted: false, legacy: false,
+    run_manifest: { schema_version: "ocr.run-manifest/v1", run_id: "saved-ocr-session",
+      operation: "review", terminal_state: "complete",
+      input: { mode: "range", resolved_base: "c".repeat(40), resolved_head: "d".repeat(40) },
+      execution: { model: "fixture-model", provider: "fixture-provider", ocr_version: "fixture-build" },
+      coverage: { selected: [], completed: [], reused: [], failed: [], waived: [], excluded: [] } } };
+  const comments = ocrReport().comments;
+  const commands = [];
+  H.exec = async (cmd, args, opts) => {
+    if (cmd !== "ocr") return git(cmd, args, opts);
+    commands.push(args);
+    assert.equal(opts.cwd, cwd);
+    assert.equal(opts.on, null);
+    assert.equal(opts.timeout, 8000);
+    assert.deepEqual(args.slice(2, 5), ["--repo", cwd, "--json"]);
+    await beforeReply?.(args[1]);
+    const data = args[1] === "list" ? [row] : args[1] === "show" ? { summary: row, items: [] } : comments;
+    return { code: 0, stdout: JSON.stringify(data) };
+  };
+  return commands;
+}
+
+test("OCR browser reads explicitly selected saved sessions and only persists after confirmation", async () => {
+  const panel = await open();
+  const commands = useSavedOcr(panel);
+  await press(panel, "ocr");
+  assert.equal(commands.length, 0);
+  await press(panel, "ocr-browse");
+  assert.deepEqual(commands.map(args => args[1]), ["list"]);
+  assert.deepEqual(commands[0].slice(5), ["--limit", "12"]);
+  await press(panel, "ocr-saved-0");
+  assert.deepEqual(commands.map(args => args[1]), ["list", "show", "comments"]);
+  assert.ok(commands.slice(1).every(args => args.slice(5).join(" ") === "-- saved-ocr-session"));
+  assert.ok(walk(panel.render(cx)).includes("Source · local OCR session"));
+  assert.equal(stateOf(panel).ocr, undefined);
+  await press(panel, "ocr-confirm");
+  assert.equal(stateOf(panel).ocr[0].model, "fixture-model");
+  assert.equal(stateOf(panel).ocr[0].findings[0].content, "Export ignores the active filter.");
+  assert.equal(H.launches.length, 0);
+});
+
+test("Leaving an OCR session picker while a request is pending skips comments and does not preview or import", async () => {
+  const panel = await open();
+  let release, reached;
+  const waiting = new Promise(resolve => { reached = resolve; });
+  const commands = useSavedOcr(panel, cmd => {
+    if (cmd === "show") return new Promise(resolve => { release = resolve; reached(); });
+  });
+  await press(panel, "ocr");
+  await press(panel, "ocr-browse");
+  click(panel.render(cx), "review-ocr-saved-0");
+  await waiting;
+  click(panel.render(cx), "review-analysis");
+  release();
+  await settle();
+  await press(panel, "ocr");
+  assert.deepEqual(commands.map(args => args[1]), ["list", "show"]);
+  assert.equal(find(panel.render(cx), "review-ocr-confirm"), undefined);
+  assert.equal(stateOf(panel).ocr, undefined);
+});

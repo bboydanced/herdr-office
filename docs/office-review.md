@@ -174,8 +174,14 @@ raw logs, or a bare session-comments array. The official
 [delegation skill](https://github.com/alibaba/open-code-review/blob/0ec4f613d66e1d291b7d424f154235bebafc58bb/skills/open-code-review-delegate/SKILL.md)
 reviews through the host agent; its response is not native OCR JSON.
 
-In **Files → Review → Alibaba OCR**, choose **Import JSON**, paste the report,
-then choose **Preview report → Confirm import**. The selected worktree is
+In **Files → Review → Alibaba OCR**:
+- To read an existing session, choose **Browse OCR sessions**, select a row,
+  verify the preview, then choose **Confirm import**. Herdr lists recent
+  sessions for the current local repository with `ocr session list`, then
+  reads that session with `ocr session show` and `ocr session comments`.
+  All three use JSON; selecting a session never starts or resumes a review.
+- To import without OCR installed, choose **Import JSON**, paste a native
+  report, then choose **Preview report → Confirm import**. The selected worktree is
 where Herdr keeps the report, not proof that the report came from that
 worktree. The session, provider/model, revision and coverage are shown when
 reported. Coverage counts completed and reused files among OCR’s selected
@@ -185,8 +191,7 @@ unknown run is not a clean review.
 Matching HEAD does not prove a workspace review covers today’s staged,
 unstaged or untracked edits. Findings and proposed changes stay read-only;
 **Preview fix brief** gives a next step without opening an agent or
-applying code. Herdr does not install or run OCR, read its raw logs, or
-call its provider. See the
+applying code. Herdr does not install OCR, start reviews, read raw logs directly, or call its provider. See the
 [pinned CLI JSON reference](https://github.com/alibaba/open-code-review/blob/0ec4f613d66e1d291b7d424f154235bebafc58bb/pages/src/content/docs/en/cli-reference.md).
 
 OCR reports share the Review history setting below. Keep at most 12 per
