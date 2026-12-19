@@ -19,7 +19,7 @@ You need Herdr (app and `hc`), Bash, and an agent CLI where your projects live. 
 
 The installer skips editor stubs and Python caches in mod folders. It backs up replaced files, preserves `jobs.json`, `replies.json` and `boss.md` on update, and switches layouts only after the mod checks pass. Use `--replace` only to back up and overwrite customized agent companions.
 
-Optional tools: Python 3 for Swarm and shortcut installation, Python 3.9+ for the Boss skill, Node 18+ for usage, ripgrep for Search, and terminal-browser for in-pane links.
+Optional tools include Python 3 for Swarm and shortcut installation, Python 3.9+ for the Boss skill and review delegation, GitHub CLI (`gh`) for PR comments, Node 18+ for usage, ripgrep for Search, and terminal-browser for in-pane links.
 
 ## Start here
 
@@ -28,7 +28,7 @@ Optional tools: Python 3 for Swarm and shortcut installation, Python 3.9+ for th
 - **Boss:** Choose a Space and give its Boss a request. **Task progress** shows Working, Waiting, Paused and Done for the active Space's Boss request, not ordinary agent turns. [Boss workflow](docs/office-guide.md#the-boss)
 - **Swarm:** Use a shared board and separate worktrees. Claude Code or Codex coordinates; Claude Code or Pi can work or verify. [Roles](docs/office-guide.md#office-swarm-roles)
 - **Files:** Open diffs and history, edit files or search the project. [Files and Git](docs/office-guide.md#files-and-git)
-- **Review Center** — In **Files → Review → Agent analysis**, write or generate a prompt. For a tracked review, choose **Add report format** before **Send to new agent**. Paste the reply into **Findings** to track issues, request fixes and verify them. [Review walkthrough](docs/office-review.md)
+- **Review Center** — Open **Files → Review** to ask one agent or run a **Parallel review**. In **Findings**, preview reports, sync PR comments or delegate selected fixes to the Space’s Boss. [Review walkthrough](docs/office-review.md)
 - **Mascots:** Hover to see a mascot’s personality and best friend. Rest the pointer near its head for a nuzzle or hold to pet it, even while moving or stacked. With pixel effects on, neighbours can hug, nap together or open tiny laptops in the Garden while agents work. [Mascot controls](docs/office-guide.md#mascots)
 - **Appearance:** Click **◐** beside Search or open **Settings → Look**. Glass is the default. Pick a wallpaper, tint and terminal darkness, or switch to Aurora or Solid. [Appearance and customization](docs/office-guide.md#appearance)
 
@@ -51,7 +51,7 @@ These are the commands Office uses for hires, not flags it adds to your existing
 
 ## Data access
 
-- Office runs local tools including Git and `hc`. Swarm creates worktrees and writes `.office-swarm/` handoffs. **Generate prompt** sends your optional focus, changed paths and filtered diff excerpts to the writer’s provider. Review, fix and recheck agents receive only the displayed prompt when you send it. They use their normal CLI permissions, accounts and quota, and can run commands, edit files and send code to their providers even if you request a read-only review. Findings stay in memory unless you opt into local storage. [What runs on your machine](docs/office-guide.md#what-it-does-on-your-machine)
+- Office runs local tools including Git and `hc`. Swarm creates worktrees and writes `.office-swarm/` handoffs. **Generate prompt** sends your optional focus, changed paths and filtered diff excerpts to the writer’s provider. Each selected reviewer can read code and send it to its provider using your CLI account and quota. Interactive agents can run commands and edit files. **Sync PR comments** reads GitHub via your signed-in `gh` account. Findings stay in memory unless you opt into local storage. The Boss keeps its own request history. [What runs on your machine](docs/office-guide.md#what-it-does-on-your-machine)
 - The usage collector reads local session logs. For quotas it sends the Claude OAuth token from `~/.claude/.credentials.json` to `api.anthropic.com` and an optional QwenCloud cookie to `home.qwencloud.com` and `cs-data.qwencloud.com`. Set `OFFICE_USAGE_QUOTA=0` to disable quota requests. [Usage meter](docs/office-guide.md#the-usage-meter)
 - Installation adds the [Boss skill and command](docs/office-boss-skill.md), plus Swarm's four companion files: `~/.agents/skills/office-swarm/SKILL.md`, `~/.gemini/config/skills/office-swarm/SKILL.md`, `~/.pi/agent/extensions/office-swarm.ts` and `~/.claude/commands/office-swarm.md`.
 

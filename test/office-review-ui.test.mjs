@@ -162,7 +162,7 @@ test("Review shows the two agent pickers and editors without starting either act
     editor.handlers.blur({}, cx);
     assert.deepEqual(walk(tree).filter(n => n?.role === "button").map(n => n.id),
       ["review-analysis", "review-findings", "review-preset-security", "review-preset-performance", "review-preset-edge-cases", "review-preset-tests", "review-preset-readability",
-        "review-writer", "review-generate", "review-format", "review-reviewer", "review-send"]);
+        "review-writer", "review-generate", "review-format", "review-parallel", "review-reviewer", "review-send"]);
   }
   assert.deepEqual(H.launches, []);
   assert.ok(H.calls.every(([cmd, args]) => cmd === "git" && (!args.includes("diff") || args.includes("--numstat"))));
@@ -749,4 +749,80 @@ test("Failed tracked sends are retryable and a changing draft cannot assign a fi
   assert.equal(H.launches.length, 1);
   assert.equal(stateOf(panel).findings[0].status, "open");
   assert.equal(editorOf(panel, "task").value(), "Do something else");
+});
+
+test("Parallel review captures one result per reviewer, tolerates partial failure and requires confirmation", async () => {
+  const panel = await open();
+  const original = H.exec.bind(H), calls = [];
+  let done, dirs = 0;
+  const gate = new Promise(resolve => { done = resolve; });
+  H.exec = async (cmd, args, options) => {
+    if (cmd === "mktemp") return { code: 0, stdout: temp + (++dirs) };
+    if (args[2] !== "office-review-batch") return original(cmd, args, options);
+    const task = H.writes.find(([path]) => path === args[3])[1];
+    calls.push(task);
+    if (calls.length === 2) done();
+    await gate;
+    if (args[4].endsWith("pi")) return { code: 1 };
+    const run = JSON.parse(task.split("\n").at(-1)).run;
+    return { code: 0, stdout: JSON.stringify({version: 1, run, findings: [example]}) };
+  };
+  type(panel.review.prompt, "Review src/new.js");
+  await press(panel, "parallel");
+  for (const key of ["codex", "pi"]) await press(panel, "choose-" + key);
+  const tree = panel.render(cx);
+  await press(panel, "run-batch");
+  assert.equal(calls.length, 2);
+  assert.ok(calls.every(task => walk(tree).includes(task)));
+  assert.equal(stateOf(panel).runs.length, 0);
+  const {ready, failures} = panel.review.center.collection;
+  assert.equal(failures.length, 1);
+  await press(panel, "result-" + ready[0].run.id);
+  assert.ok(!find(panel.render(cx), "review-report"));
+  await press(panel, "confirm-import");
+  assert.equal(stateOf(panel).findings[0].title, example.title);
+  assert.equal(panel.review.center.collection.ready.length, 0);
+  assert.equal(H.launches.length, 0);
+});
+
+test("PR sync confirms only once, never marks a GitHub-only review clean or launches agents", async () => {
+  const folder = repo("PR sync");
+  execFileSync("git", ["commit", "--allow-empty", "-qm", "pr"], {cwd:folder,env});
+  const panel = await open({folder});
+  const original = H.exec.bind(H);
+  const pr = { id:"PR1", number:42, state:"OPEN", headRefName:"main", headRefOid:panel.branch.oid };
+  const comments = { pageInfo:{hasNextPage:false}, nodes:[
+    {id:"test1",body:"Fix filter",state:"SUBMITTED",outdated:false,isMinimized:false}] };
+  H.exec = async (cmd,args,opts) => {
+    if (cmd !== "gh") return original(cmd,args,opts);
+    const reviewThreads = { pageInfo:comments.pageInfo, nodes:[{path:"src/test.js", isResolved:false, isOutdated:false, comments}] };
+    return {code:0,stdout:JSON.stringify(args[0] === "pr" ? pr : {data:{node:{...pr,reviewThreads}}})};
+  };
+  await press(panel,"findings");
+  await press(panel,"sync-pr");
+  const capture = panel.review.center.collection.ready[0];
+  await press(panel, "result-" + capture.run.id);
+  await press(panel,"confirm-import");
+  await press(panel,"sync-pr");
+  assert.equal(panel.review.center.collection.ready.length,0);
+  assert.equal(stateOf(panel).findings.length,1);
+  assert.equal(stateOf(panel).runs[0].agent,"GitHub PR #42");
+  assert.ok(find(panel.render(cx), "review-copy").disabled);
+  await press(panel, "clear-errors");
+  await press(panel, "details-f-1");
+  await press(panel, "dismiss-f-1");
+  enter(panel, "reason", "Covered by tests");
+  await press(panel, "confirm-dismiss");
+  await press(panel, "copy");
+  assert.match(H.clipboard, /Review Center · Pending/);
+  await press(panel, "reopen-f-1");
+  await press(panel,"select-f-1");
+  await press(panel,"boss");
+  const task = editorOf(panel,"boss-task").value();
+  assert.ok(task.includes("Fix filter") && task.includes(pr.headRefOid));
+  await press(panel,"boss-send");
+  assert.ok(panel.review.error);
+  assert.equal(editorOf(panel,"boss-task").value(),task);
+  assert.equal(stateOf(panel).findings[0].status,"open");
+  assert.equal(H.launches.length,0);
 });

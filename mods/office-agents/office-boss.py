@@ -131,6 +131,49 @@ def check_request(text):
         raise Refused("Provide a non-empty request up to 16 KiB, without control characters.")
 
 
+def review_checkout(ticket, root, revision):
+    # Pin both actual terminal worktrees, including any parked Boss. The UI
+    # alone cannot detect a cwd change in the gap before the panel claims it.
+    if not isinstance(root, str) or not os.path.isabs(root):
+        raise Refused("Invalid review root.")
+    for key in ("caller", "boss"):
+        cwd = call("hc", "get", ticket[key][0], "--json").get("cwd")
+        if not isinstance(cwd, str) or not os.path.isabs(cwd):
+            raise Refused("Cannot confirm terminal folder.")
+        try:
+            result = subprocess.run(["git", "rev-parse", "--show-toplevel"], cwd=cwd,
+                                    capture_output=True, timeout=3, check=True)
+        except (OSError, subprocess.SubprocessError):
+            raise Refused("Cannot confirm review worktree.")
+        if result.stdout.decode().removesuffix("\n") != root:
+            raise Refused("Both agents must use the selected review worktree.")
+
+    try:
+        result = subprocess.run(["git", "--no-optional-locks", "-c", "core.fsmonitor=false",
+                                 "status", "--porcelain=v2", "--branch", "--no-ahead-behind",
+                                 "--untracked-files=no", "--", ":(top,exclude,glob)**"],
+                                cwd=root, capture_output=True, timeout=3, check=True)
+    except (OSError, subprocess.SubprocessError):
+        raise Refused("Cannot confirm review revision.")
+    fields = result.stdout.decode().splitlines()
+    if len(revision) != 2 or any("# branch." + key + " " + value not in fields
+                                 for key, value in zip(("head", "oid"), revision)):
+        raise Refused("Review branch or HEAD changed.")
+
+
+def send_review():
+    payload = json.loads(sys.stdin.buffer.read(MAX * 3 + 1))
+    request, expected, root = payload["task"], payload["target"], payload["root"]
+    check_request(request)
+    ticket = snapshot(expected["caller"][0], require_label=True)
+    if ticket != expected:
+        raise Refused("Review target changed.")
+    review_checkout(ticket, root, payload["revision"])
+    ticket["review_revision"] = payload["revision"]
+    ticket["review_root"] = root
+    forward(ticket, request, time.time_ns() // 1_000_000)
+
+
 def send():
     raw = sys.stdin.buffer.read(MAX + 2)
     if len(raw) > MAX and not (len(raw) == MAX + 1 and raw.endswith(b"\n")):
@@ -139,6 +182,10 @@ def send():
     check_request(request)
     issued_ms = time.time_ns() // 1_000_000
     ticket = snapshot(os.environ.get("HC_TERMINAL_ID"), capture_tabs=True)
+    forward(ticket, request, issued_ms)
+
+
+def forward(ticket, request, issued_ms):
     path = inbox()
     # Clean abandoned tickets on demand. No watcher or background sweep.
     for old in path.iterdir():
@@ -190,6 +237,8 @@ def claim(token):
             or any(ticket[k] != current[k] for k in ("caller", "space"))
             or (ticket["boss"] and ticket["boss"] != current["boss"])):
         raise Refused("Space or Boss changed, or handoff expired. Nothing sent.")
+    if "review_root" in ticket:
+        review_checkout(current, ticket["review_root"], ticket["review_revision"])
     print(json.dumps(dict(ticket, boss=current["boss"])))
     return 0
 
@@ -201,6 +250,8 @@ if __name__ == "__main__":
         elif sys.argv[1:] == ["check"]:
             target = snapshot(os.environ.get("HC_TERMINAL_ID"), require_label=True)
             print(f"Found Boss {target['boss'][0]} in Space {target['space']}. Routing only; nothing sent.")
+        elif sys.argv[1:] == ["send-review"]:
+            send_review()
         elif sys.argv[1:] == ["send"]:
             send()
         elif len(sys.argv) == 3 and sys.argv[1] == "claim":

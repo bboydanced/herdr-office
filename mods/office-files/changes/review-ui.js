@@ -7,6 +7,7 @@ import { ink } from "../card.js";
 import { actions, button } from "../detail.js";
 import { icon, writerIcon } from "./menu.js";
 import { canGenerate, checkReviewTarget, generatePrompt, reviewerLaunch, writerInput } from "./review-context.js";
+import { sendBoss } from "./review-boss.js";
 import { ReviewCenter } from "./review-center.js";
 import { apply } from "./review-model.js";
 import { ReviewStore } from "./review-store.js";
@@ -181,7 +182,7 @@ export class ReviewView {
     const agent = launch?.agent ?? snapshot[role];
     const prompt = launch?.task ?? task;
     const valid = () => current() && (!role || this[role] === agent) &&
-      (!launch || (this.assignee === agent && launch.editor.value() === prompt));
+      (!launch || ((launch.boss || this.assignee === agent) && launch.editor.value() === prompt));
     if (this.busy || !valid() || (role && !agent) || (agent && !generating && !prompt.trim())) return;
     const { cwd } = panel.location();
     this.busy = role || (launch ? "assignee" : "saving");
@@ -210,11 +211,15 @@ export class ReviewView {
           if (center.base !== head) throw new Error("HEAD changed. Start a new report for this revision.");
           action = { type: "start", kind: "review", id, agent: agent.name };
         }
-        const next = action && apply(state, { ...action, time: new Date().toISOString(), head });
+        const time = new Date().toISOString();
+        const next = action && [action].flat().reduce((prev, step) =>
+          apply(prev, { ...step, time, head: step.originalHead ?? head }), state);
         if (next) this.store.check(center.key, next);
         await checkReviewTarget(root, branch);
         if (!valid()) throw new Error("Review target or draft changed. Nothing was sent or saved.");
-        if (agent) {
+        if (launch?.boss) {
+          await sendBoss(root, space, prompt, valid, branch);
+        } else if (agent) {
           // Never append instructions or use hire flags. Only send visible text.
           run("tab.new", { space, folder: root, name: `Review · ${agent.name}`, ...reviewerLaunch(agent, prompt) });
           launched = true;
@@ -274,6 +279,7 @@ export class ReviewView {
       .border_color(this.typing === state ? t.accent : t.border).bg(t.tag).cursor_text()
       .child((multi ? Textarea : Input).new(state).accessibility_label(label).w_full().text_size(12).text_color(t.foreground));
     const ui = { view: this, panel, c, t, state, entry, head, ref, task, idle, text, field, btn,
+      local: () => spaces().some(s => s.active && !s.machine && s.id === spaceId),
       submit: (cx, action, after, launch) => this.start(cx, panel, snapshot, { action, after, launch }),
       act: (action, cx) => this.start(cx, panel, snapshot, { action, after: () => {
         if (action.type === "dismiss") center.inbox.dismissing = null;
@@ -281,10 +287,11 @@ export class ReviewView {
     };
     body.child(actions()
       .child(btn("review-analysis", "Agent analysis", () => { center.findings = false; }, true, !center.findings))
-      .child(btn("review-findings", "Findings", () => { center.findings = true; }, true, !!center.findings)))
+      .child(btn("review-findings", "Findings", () => { center.collection.batch = null; center.findings = true; }, true, !!center.findings)))
       .child(text(`${root.split("/").pop() || root} · ${ref}`).truncate().tooltip(`${root} · ${ref}`));
     if (this.error) body.child(text(this.error, t.ansi1));
     if (center.findings) return center.render(body, ui);
+    if (center.collection.batch) return center.collection.choose(body, ui);
     if (this.loading) body.child(text("Finding installed agents…"));
     else if (writer) body
       .child(this.focusPresets(t, focus, idle))
@@ -299,6 +306,7 @@ export class ReviewView {
     body.child(text("Full prompt", t.foreground).font_semibold())
       .child(field("review-prompt", this.prompt, "Full review prompt", true));
     center.format(body, ui);
+    center.collection.analysis(body, ui, center);
     return body
       .child(text("The reviewer uses normal CLI permissions and quota. It can run commands, edit files and send code to its provider."))
       .child(actions().when(!!reviewer, el => el.child(this.picker(panel, t, "reviewer", "Reviewer")))

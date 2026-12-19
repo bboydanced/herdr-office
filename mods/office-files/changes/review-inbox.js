@@ -65,11 +65,14 @@ export class Inbox {
     const ids = chosen.map(f => f.id);
     this.selected = new Set(ids);
     if (ids.length) {
+      const allOpen = chosen.every(f => f.status === "open");
       body.child(text(`Selected · ${ids.join(", ")}`, t.accent))
         .child(actions()
           .child(btn("review-prepare-fix", "Prepare fix", cx => prepare("fix", ids, cx),
-            chosen.every(f => f.status === "open"), true, "Only open findings can be assigned a fix"))
+            allOpen, true, "Only open findings can be assigned a fix"))
           .child(btn("review-request-recheck", "Request recheck", cx => prepare("recheck", ids, cx)))
+          .child(btn("review-boss", "Delegate to Boss", cx => prepare("boss", ids, cx),
+            allOpen, false, "Preview a request for this Space's Boss to fix and verify open findings"))
           .child(btn("review-clear-selection", "Clear", () => this.selected.clear())));
     }
     if (!rows.length) return body.child(text("No findings match these filters."));

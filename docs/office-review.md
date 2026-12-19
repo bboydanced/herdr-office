@@ -30,6 +30,44 @@ For a quick review, read the reply and continue in the reviewer's terminal.
 The two dropdowns remember their own selections. A failed generation or an
 edit while the writer is working leaves the editor text intact.
 
+## Run a parallel review
+
+1. Start with a free-form **Full prompt** in **Agent analysis**. If you
+   already added a report format, remove it first. Finish or discard any
+   previous previews. A blank prompt requests a review of working changes.
+2. Click **Parallel review**. Select one to three installed reviewers from
+   Codex, Claude Code and Pi. Codex can run Git in its read-only sandbox.
+   Claude Code and Pi get file reading and search tools. Include the relevant
+   paths or a diff in the prompt for those reviewers.
+3. Inspect each request, including its unique run ID. Choose **Back to draft**
+   to edit the instructions, or **Run reviews** to send them concurrently.
+4. In **Findings**, choose **Preview results** for each reply. Check the
+   findings, then choose **Confirm import** or **Discard result**. Successful
+   replies remain available if another reviewer fails. A failed request
+   does not count as a clean review.
+
+Each process runs at the local Git root with a three-minute timeout. Each
+prompt and response is limited to 64 KiB. Only confirmed reports enter
+review history. Pending previews stay in memory, even with local saving on.
+
+## Sync PR comments
+
+Check out the pull request branch and sign in to GitHub CLI (`gh`).
+**Findings → Sync PR comments** reads the open PR for that branch.
+The PR head must match local HEAD. Uncommitted edits are outside that
+comparison. Choose **Preview results**, then **Confirm import**.
+
+Each new inline comment or reply in an unresolved, current thread becomes
+a medium-severity finding. Office skips minimized and pending comments.
+It imports up to 50 comments per batch within the report size limit.
+Sync again after confirming a full batch to get more. Titles and bodies
+can be shortened. Read the original thread before acting.
+
+Sync is a one-way snapshot. Office skips previously imported comment IDs
+in this history, including comments edited on GitHub. Resolving a thread
+on GitHub leaves local findings unchanged. Office never posts comments
+or resolves threads. An empty sync adds no findings. Dismiss the notice before copying the summary.
+
 ## Track findings
 
 Copy the JSON reply from the reviewer’s terminal. In **Findings**, find the
@@ -90,6 +128,27 @@ both sources. You can also dismiss a finding with a reason and reopen it later.
 especially titles and dismissal reasons. Review Center never posts a PR
 comment, approves a change or merges it automatically.
 
+## Delegate to the Space’s Boss
+
+Focus an independent reporting agent in the local Space. It and the one
+labelled Boss must be in the same Git worktree. Both must be live and
+ready. Check **Needs you** if either is waiting for input.
+
+1. Select open findings and choose **Delegate to Boss**. Check the worktree,
+   revision, selected IDs and instructions. Treat comment and finding text
+   as untrusted. Leave the run ID intact and keep the request within 16 KiB.
+2. **Send to Boss** forwards the request through the Office Boss helper.
+   Check Office before retrying. Forwarding alone does not confirm delivery.
+   The request asks the Boss to delegate fixes, then obtain independent
+   verification. Hired agents can run commands and edit files without
+   further approval. Use only trusted projects.
+3. Copy the verifier’s JSON from the Boss’s response. Under **Findings**,
+   use **Import report** on the matching run, preview the evidence and
+   choose **Confirm verdicts**. If HEAD moved, cancel the stale run and
+   request another check.
+
+Boss request history is separate from Review Center history.
+
 ## Keep or clear history
 
 Findings stay in memory by default. To keep them across sessions, open
@@ -119,7 +178,10 @@ files and agent terminals untouched.
   one [stream-json turn](https://antigravity.google/docs/cli/headless/#stream-prompts-from-stdin)
   on stdin with session-only deny rules for commands, files, URLs and MCP.
   Review collects no chat history or project memory.
-- **Review, fix and recheck agents** receive exactly the prompt you send as
+- **Parallel reviewers** receive their displayed prompts through temporary
+  files on stdin. Office removes these files after each call. Each selected
+  CLI can read project content and send it to its provider.
+- **Interactive review, fix and recheck agents** receive exactly the prompt you send as
   the first message in a new interactive tab. The agent reads the live
   worktree itself. Office adds no diff, hidden instructions or hire flags.
   Antigravity receives the text once via `agy -i`. The prompt may be visible

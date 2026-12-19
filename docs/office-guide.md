@@ -746,10 +746,19 @@ Files tree is pinned elsewhere. Check the repository and branch, then:
    **Findings**, choose **Import report** for the matching run, paste the
    reply, preview it and confirm. For a prose reply, use **New finding**.
 
+To collect responses automatically, start with a free-form prompt, choose
+**Parallel review**, select reviewers and inspect each prompt before
+**Run reviews**. Under **Findings**, **Sync PR comments** reads unresolved
+inline comments on the current open PR using GitHub CLI. For either source,
+choose **Preview results** and **Confirm import** to keep a report.
+
 Select open findings and choose **Prepare fix** to draft a task for an agent.
 After inspecting the change, choose **Request recheck**. Each task waits for
 you to edit and send it. Paste the recheck report and confirm the evidence to
-update the findings. [Review Center walkthrough](office-review.md#track-findings)
+update the findings. Alternatively, **Delegate to Boss** prepares a combined
+fix and verification request for the existing Boss. Review the draft and
+choose **Send to Boss**, then import the verdicts from its response.
+[Review Center walkthrough](office-review.md#track-findings)
 
 Office remembers the Writer and Reviewer selections separately. Review drafts
 stay in memory per Space, worktree and branch. **Staged** beside Commit still opens the index diff
@@ -1045,6 +1054,13 @@ menu is not recognized, check **Inspect** before answering.
   findings locally** saves review history in the mod’s local storage for the
   current Space, worktree and branch or detached commit. It defaults to off.
   Use **Clear history** to remove that target’s records.
+  **Run reviews** passes each prompt on stdin via a temporary file to the
+  selected CLIs at the repository root. Codex uses its read-only sandbox.
+  Claude Code and Pi have file reading and search tools. Each reviewer
+  can send code to its provider. **Sync PR comments** uses the signed-in
+  GitHub CLI (`gh`) to read the PR and review threads on demand.
+  **Send to Boss** passes the displayed request through the Python Boss
+  helper. The Boss may hire agents and keeps its own request history.
 - `office-swarm` runs `python3` on `mods/office-swarm/swarm.py`. It keeps
   its data in `~/.config/office-swarm` (`HERDR_SWARM_HOME` overrides), creates
   git worktrees under Herdr's worktrees directory (`~/.herdr/worktrees`, or
@@ -1058,7 +1074,8 @@ menu is not recognized, check **Inspect** before answering.
   sent to `api.anthropic.com` for your quota, and your QwenCloud cookie, sent to
   `home.qwencloud.com` and `cs-data.qwencloud.com` (see The usage meter;
   `OFFICE_USAGE_QUOTA=0` stops both). No other mod does: git fetch / pull / push
-  and the agents started by `✦ Write`, **Generate prompt** or **Send to new
+  and external tools invoked by **Sync PR comments**, `✦ Write`,
+  **Generate prompt**, **Run reviews**, **Send to Boss** or **Send to new
   agent** can use the network when you request them.
 - **Do not open a terminal inside a repo you do not trust.** `git status` can run
   filters from that repo's own `.git/config`. The status call keeps

@@ -55,15 +55,20 @@ Git worktrees. See the [user guide](docs/office-guide.md) for details.
   deny rules for commands, files, URLs and MCP. Review uses `mktemp -d` under
   `/tmp`, passes a temporary file on stdin and removes it with `rm` and
   `rmdir`. Filtering may miss secrets.
-  Sending a review, fix or recheck request opens a new terminal at the local
+  **Send to new agent** opens an interactive terminal at the local
   Git root with the displayed prompt as its first message (`agy -i` for
   Antigravity, so the prompt can be visible in process arguments). Each
   agent uses its CLI’s account and quota. Interactive agents can run commands,
   edit files and send code to their providers.
-- [Review Center](docs/office-review.md) accepts reports you paste. Importing
-  a report starts no agent. Findings stay in memory unless you enable local
-  storage for the current Space, worktree and branch. **Copy summary** puts
-  Markdown on your clipboard. No additional tools or services are required.
+- In [Review Center](docs/office-review.md), **Run reviews** starts each
+  selected CLI once at the Git root. It can read files and send code to its
+  provider. **Sync PR comments** uses the signed-in GitHub CLI (`gh`) to read
+  inline comments on the current pull request. Both actions run on demand.
+  Review the results before importing them. **Delegate to Boss** drafts a
+  request for the current Space’s Boss. Sending it can lead to hires with
+  the permissions above. The Boss keeps its own request history.
+  Findings stay in memory unless you opt into local storage. **Copy summary**
+  puts Markdown on your clipboard.
 - The installer adds the [Office Boss skill](docs/office-boss-skill.md) under
   `~/.agents/skills/office-boss/` and `~/.claude/commands/office-boss.md`.
   The skill leads in the current chat by default; `--send` forwards to the Space's Boss.
@@ -94,7 +99,8 @@ live. Optional: Node 18+ for the usage meter, ripgrep for the Search tab,
 terminal-browser for in-pane links, Python 3 for the Swarm panel (without it
 the Swarm tab is hidden and install skips merging its `keys.json` shortcuts) —
 each feature steps aside when its tool is missing. Running `./install.sh` from
-the repo needs `bash`. The optional Boss skill needs Python 3.9+.
+the repo needs `bash`. The optional Boss skill and review delegation need
+Python 3.9+. Only PR comment sync requires an authenticated GitHub CLI.
 
 ## Rebuilding from this recipe
 

@@ -95,7 +95,7 @@ export function overview(state, head) {
   if (state.findings.some(f => f.status === "open" && ["high", "critical"].includes(f.severity))) return "Needs attention";
   if (state.findings.some(f => !resolvedAt(f, head)) ||
       state.runs.some(r => r.status === "awaiting") ||
-      !state.runs.some(r => r.status === "imported" && r.agent !== "Manual" && r.head === head)) return "Pending";
+      !state.runs.some(r => r.status === "imported" && r.agent !== "Manual" && !r.id.startsWith("gh-") && r.head === head)) return "Pending";
   return "Reviewed";
 }
 

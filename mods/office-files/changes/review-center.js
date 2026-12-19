@@ -2,6 +2,8 @@
 // No terminal reads or background jobs. The user previews every import and send.
 import { InputState, TextareaState } from "gpui-base";
 import { actions } from "../detail.js";
+import { Collection } from "./review-collect.js";
+import { prepareBoss, renderBoss } from "./review-boss-ui.js";
 import { Inbox } from "./review-inbox.js";
 import { overview, parseReport } from "./review-model.js";
 import { reportBlock, summary, taskPrompt } from "./review-prompts.js";
@@ -18,6 +20,7 @@ export class ReviewCenter {
   constructor(store, key) {
     this.store = store;
     this.key = key;
+    this.collection = new Collection();
     this.inbox = new Inbox(() => this.revision++);
     this.revision = 0;
     this.page = 0;
@@ -136,16 +139,16 @@ export class ReviewCenter {
   }
 
   importReport(body, { btn, text, t, field, head, submit, state }) {
-    const { run, editor } = this.form;
-    const raw = editor.value(), stale = run.head !== head, recheck = run.kind === "recheck";
+    const { run, editor, capture } = this.form;
+    const raw = capture?.raw ?? editor.value(), stale = run.head !== head, recheck = run.kind === "recheck";
     const preview = this.preview;
-    body.child(text(`${run.agent} · ${run.id} · ${short(run.head)}`))
-      .child(field("review-report", editor, "Paste JSON report", true));
+    body.child(text(`${run.agent} · ${run.id} · ${short(run.head)}`));
+    if (!capture) body.child(field("review-report", editor, "Paste JSON report", true));
     if (stale) body.child(text(recheck ? "HEAD changed. Cancel this run and recheck the current revision." :
       "HEAD changed. Import only as a historical report.", t.accent));
-    body.child(actions().child(btn("review-preview", "Preview report", () => {
+    body.child(actions().when(!capture || preview?.head !== head, el => el.child(btn("review-preview", "Preview report", () => {
       this.preview = { report: parseReport(raw, run), head, raw };
-    }, !!raw.trim() && !(recheck && stale)))
+    }, !!raw.trim() && !(recheck && stale))))
       .child(btn("review-import-close", "Close", () => { this.form = this.preview = null; })));
     if (!preview || preview.raw !== raw || preview.head !== head || (recheck && stale)) return body;
     const { findings, verdicts } = preview.report;
@@ -166,7 +169,12 @@ export class ReviewCenter {
     }
     return body.child(actions().child(btn("review-confirm-import",
       recheck ? "Confirm verdicts" : stale ? "Import as historical" : "Confirm import", cx => {
-        submit(cx, { type: "import", id: run.id, text: raw }, () => { this.form = this.preview = null; });
+        const save = { type: "import", id: run.id, text: raw };
+        const start = { type: "start", kind: "review", id: run.id, agent: run.agent, originalHead: run.head };
+        submit(cx, capture ? [start, save] : save, () => {
+          if (capture) this.collection.remove(capture);
+          this.form = this.preview = null;
+        });
       }, true, true)));
   }
 
@@ -209,6 +217,7 @@ export class ReviewCenter {
       .child(actions().child(btn("review-clear-confirm", "Erase history", cx => submit(cx, null, () => {
         this.store.clear(this.key);
         if (!entry.warning) {
+          this.collection = new Collection();
           this.inbox = new Inbox(() => this.revision++);
           this.clearing = this.history = false;
           this.page = 0;
@@ -218,12 +227,15 @@ export class ReviewCenter {
 
   render(body, ui) {
     const { state, head, btn, text, t, ref, panel, entry } = ui;
-    body.child(text(`${overview(state, head)} · ${short(head)} · live worktree`, t.foreground).font_semibold());
+    const status = overview(state, head);
+    const label = this.collection.pending && status === "Reviewed" ? "Pending" : status;
+    body.child(text(`${label} · ${short(head)} · live worktree`, t.foreground).font_semibold());
     if (entry.warning) body.child(text(entry.warning, t.ansi1));
     if (this.form && entry.remember) body.child(actions()
       .child(btn("review-stop-remembering", "Stop remembering", cx =>
         ui.submit(cx, null, () => this.store.remember(this.key, false)), true, false,
         "Remove the saved copy and keep these findings and your draft in memory")));
+    if (this.form?.kind === "boss") return renderBoss(body, this, ui);
     if (this.form?.kind === "manual") return this.manual(body, ui);
     if (this.form?.kind === "import") return this.importReport(body, ui);
     if (this.form) return this.delegation(body, ui);
@@ -232,16 +244,17 @@ export class ReviewCenter {
       .child(btn("review-copy", "Copy summary", cx => ui.submit(cx, null, active => {
         active.write_to_clipboard(summary(state, ref, head, panel.root));
         this.notice = "Markdown copied. Check for sensitive details before sharing.";
-      }), !!state.runs.length))
+      }), !!state.runs.length && !this.collection.pending, false, "Resolve pending results before copying"))
       .child(btn("review-storage", entry.remember ? "Saved locally" : "Session only", () => {
         this.storage = !this.storage;
         this.clearing = false;
       }, true, this.storage, "Manage local history for this target")));
     if (this.notice) body.child(text(this.notice));
     if (this.storage) this.settings(body, ui);
+    this.collection.show(body, ui, this);
     this.runs(body, ui);
     return this.inbox.render(body, { ...ui,
-      prepare: (kind, ids) => this.prepare(kind, ids, ui),
+      prepare: (kind, ids) => kind === "boss" ? prepareBoss(this, ids, ui) : this.prepare(kind, ids, ui),
       openDiff: (finding, cx) => ui.submit(cx, null, active => {
         const file = panel.entries.find(e => e.area === "file" && !e.untracked && e.path === finding.path);
         if (!file) throw new Error("The file is no longer in Changes.");

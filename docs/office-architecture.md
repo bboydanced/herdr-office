@@ -94,18 +94,23 @@ flowchart TB
   members can appear as its hires; a standalone coordinator is not promoted
   to Office Boss merely by running a Swarm.
 
-[Review Center](office-review.md) runs inside Office Files independently of
-Boss and Swarm. **Generate prompt** asks a one-shot writer to draft
-instructions from the Git changes. **Send to new agent** passes the edited
-prompt to a separately selected reviewer in a new Herdr tab at the local Git
-root. The reviewer answers in that terminal.
+### Review Center
 
-For a tracked review, **Add report format** inserts a run ID and response
-instructions into the visible draft. **Findings** accepts the matching JSON
-when the user pastes and confirms it. Office does not scrape the terminal or
-watch for report files. Fixes and rechecks use separate editable prompts and
-the same launch checks. History belongs to the active local Space, Changes
+[Review Center](office-review.md) lives in Office Files. **Generate prompt**
+asks a one-shot writer to draft instructions from the Git changes. Each
+source has an explicit entry point into **Findings**.
+
+| Source | How results reach Findings |
+| --- | --- |
+| Interactive reviewer | **Add report format** inserts a run ID into the draft. The user sends the prompt, then pastes the reply from the new terminal. |
+| Parallel reviewers | **Run reviews** starts one CLI process per selection at the Changes root. Office collects each reply under a separate run ID. |
+| GitHub PR | **Sync PR comments** reads the current PR through `gh` and checks the PR head against local HEAD. |
+| Space Boss | **Delegate to Boss** prepares an editable handoff. After sending, the user imports the verifier’s JSON from the Boss’s reply. |
+
+Each import requires preview and confirmation. There is no terminal scraping
+or background PR polling. Review history belongs to the local Space, Changes
 worktree and branch (or detached commit). Persistence is opt-in per target.
+The Boss tracks its own requests independently.
 
 ## Mods by responsibility
 
