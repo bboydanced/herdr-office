@@ -1,5 +1,7 @@
 #!/usr/bin/env python3
 """Validate an in-session lead or forward a one-shot request to Office."""
+from contextlib import contextmanager
+import fcntl
 import json
 import os
 from pathlib import Path
@@ -102,7 +104,7 @@ def snapshot(caller, *, require_label=False, capture_tabs=False):
     return {"space": space, "caller": source, "boss": target}
 
 
-def inbox():
+def inbox(leaf="handoffs"):
     config = Path(os.environ.get("XDG_CONFIG_HOME") or Path.home() / ".config")
     home = Path(os.environ.get("HERDR_APP_HOME") or config / "herdr-app")
     if not home.is_absolute() or home.resolve() != home or not home.is_dir():
@@ -113,12 +115,12 @@ def inbox():
     parent = home.parent.lstat()
     private = parent.st_uid == uid and not parent.st_mode & 0o077
     path = home
-    for part in (None, "data", "office-agents", "handoffs"):
+    for part in (None, "data", "office-agents", leaf):
         if part:
             path /= part
             path.mkdir(mode=0o700, exist_ok=True)
         meta = path.lstat()
-        forbidden = 0o077 if part == "handoffs" else (0o002 if private else 0o022)
+        forbidden = 0o077 if part == leaf else (0o002 if private else 0o022)
         if not stat.S_ISDIR(meta.st_mode) or meta.st_uid != uid or meta.st_mode & forbidden:
             raise Refused(f"Unsafe Office handoff directory: {path}. Check owner and permissions.")
         private = private or not meta.st_mode & 0o077
@@ -131,12 +133,12 @@ def check_request(text):
         raise Refused("Provide a non-empty request up to 16 KiB, without control characters.")
 
 
-def review_checkout(ticket, root, revision):
+def review_checkout(ticket, root, revision, *, boss_only=False):
     # Pin both actual terminal worktrees, including any parked Boss. The UI
     # alone cannot detect a cwd change in the gap before the panel claims it.
     if not isinstance(root, str) or not os.path.isabs(root):
         raise Refused("Invalid review root.")
-    for key in ("caller", "boss"):
+    for key in (("boss",) if boss_only else ("caller", "boss")):
         cwd = call("hc", "get", ticket[key][0], "--json").get("cwd")
         if not isinstance(cwd, str) or not os.path.isabs(cwd):
             raise Refused("Cannot confirm terminal folder.")
@@ -161,6 +163,106 @@ def review_checkout(ticket, root, revision):
         raise Refused("Review branch or HEAD changed.")
 
 
+RUN = re.compile(r"b-[A-Za-z0-9_-]{1,96}")
+REPORT_MAX = 64 * 1024
+REVIEW_TTL = 24 * 60 * 60
+
+
+@contextmanager
+def review_record(run):
+    """Serialize short record updates. Never hold the lock while calling hc or Git."""
+    if not isinstance(run, str) or not RUN.fullmatch(run):
+        raise Refused("Invalid review ID.")
+    folder = inbox("review-results")
+    file = folder / run
+    fd = os.open(folder, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
+    try:
+        fcntl.flock(fd, fcntl.LOCK_EX)
+        now = time.time()
+        for old in folder.iterdir():
+            owned_name = RUN.fullmatch(old.name) or re.fullmatch(r"\.tmp-[a-f0-9]{32}", old.name)
+            if owned_name and now - old.lstat().st_mtime >= REVIEW_TTL:
+                old.unlink(missing_ok=True)
+        try:
+            stream = os.open(file, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
+        except FileNotFoundError:
+            record = None
+        else:
+            with os.fdopen(stream, "rb") as f:
+                meta = os.fstat(stream)
+                if (not stat.S_ISREG(meta.st_mode) or meta.st_uid != os.getuid()
+                        or meta.st_mode & 0o077 or meta.st_nlink != 1 or meta.st_size > REPORT_MAX * 3):
+                    raise Refused("Unsafe review record.")
+                record = json.load(f)
+            if not 0 <= now - record["issued"] < REVIEW_TTL:
+                file.unlink()
+                record = None
+        yield file, record
+    finally:
+        os.close(fd)
+
+
+def save_review(file, record):
+    temp = file.with_name(".tmp-" + secrets.token_hex(16))
+    with os.fdopen(os.open(temp, os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o600), "wb") as f:
+        try:
+            f.write(json.dumps(record, ensure_ascii=False).encode())
+            f.flush()
+            os.utime(temp, (record["issued"], record["issued"]))
+            os.replace(temp, file)
+        finally:
+            temp.unlink(missing_ok=True)
+
+
+def review_verdict(run):
+    raw = sys.stdin.buffer.read(REPORT_MAX + 2).removesuffix(b"\n")
+    if len(raw) > REPORT_MAX:
+        raise Refused("Review report exceeds 64 KiB.")
+    data = json.loads(raw.decode())
+    rows = data.get("verdicts")
+    if (type(data.get("version")) is not int or data["version"] != 1 or data.get("run") != run
+            or not isinstance(rows, list) or not rows or "findings" in data):
+        raise Refused("Expected a version 1 verdict report for this run.")
+    ids, verdicts = set(), []
+    for row in rows:
+        key, verdict, evidence = row["id"], row["verdict"], row["evidence"]
+        if (not re.fullmatch(r"f-[1-9][0-9]*", key) or key in ids or verdict not in ("fixed", "still open")
+                or not isinstance(evidence, str) or not evidence.strip() or len(evidence) > 2000 or "\x00" in evidence):
+            raise Refused("Expected unique finding IDs and a verdict with evidence for each.")
+        ids.add(key)
+        verdicts.append(dict(id=key, verdict=verdict, evidence=evidence))
+    report = json.dumps(dict(version=1, run=run, verdicts=verdicts), ensure_ascii=False, separators=(",", ":"))
+    if len(report.encode()) > REPORT_MAX:
+        raise Refused("Review report exceeds 64 KiB.")
+    with review_record(run) as (_, record):
+        if not record or not record.get("active") or record.get("report"):
+            raise Refused("No active review awaiting this report.")
+        if record.get("ids") is not None and ids != set(record["ids"]):
+            raise Refused("Verdicts do not match the selected findings.")
+    boss, labels = agent(os.environ.get("HC_TERMINAL_ID"), "boss")
+    if (boss != record["boss"] or labels.get("office.space") != record["space"]
+            or labels.get("herdr.space", record["space"]) != record["space"]):
+        raise Refused("Only the original Boss can report this review.")
+    review_checkout(record, record["root"], record["revision"], boss_only=True)
+    with review_record(run) as (file, latest):
+        if latest != record:
+            raise Refused("Review changed while validating the report.")
+        save_review(file, dict(record, report=report))
+    print("Submitted for user confirmation in Findings.")
+
+
+def get_review(command, run, space, root, head):
+    with review_record(run) as (file, record):
+        if not record:
+            return
+        if (space, root, head) != (record["space"], record["root"], record["revision"][1]):
+            raise Refused("Review target mismatch.")
+        if command == "drop-review":
+            file.unlink()
+        else:
+            sys.stdout.buffer.write(record.get("report", "").encode())
+
+
 def send_review():
     payload = json.loads(sys.stdin.buffer.read(MAX * 3 + 1))
     request, expected, root = payload["task"], payload["target"], payload["root"]
@@ -171,7 +273,23 @@ def send_review():
     review_checkout(ticket, root, payload["revision"])
     ticket["review_revision"] = payload["revision"]
     ticket["review_root"] = root
-    forward(ticket, request, time.time_ns() // 1_000_000)
+    if "run" in payload:
+        run = payload["run"]
+        with review_record(run) as (file, record):
+            if record:
+                raise Refused("This review ID was already sent.")
+            ticket["review_run"] = run
+            ticket["review_nonce"] = secrets.token_hex(16)
+            save_review(file, dict(issued=time.time(), nonce=ticket["review_nonce"], boss=ticket["boss"],
+                                   root=root, space=ticket["space"], revision=payload["revision"], ids=payload.get("ids")))
+    try:
+        forward(ticket, request, time.time_ns() // 1_000_000)
+    except (OSError, Refused):
+        if "review_run" in ticket:
+            with review_record(ticket["review_run"]) as (file, record):
+                if record and record["nonce"] == ticket["review_nonce"] and not record.get("active"):
+                    file.unlink()
+        raise
 
 
 def send():
@@ -239,6 +357,11 @@ def claim(token):
         raise Refused("Space or Boss changed, or handoff expired. Nothing sent.")
     if "review_root" in ticket:
         review_checkout(current, ticket["review_root"], ticket["review_revision"])
+    if "review_run" in ticket:
+        with review_record(ticket["review_run"]) as (file, record):
+            if not record or record["nonce"] != ticket["review_nonce"]:
+                raise Refused("This review was cancelled or expired.")
+            save_review(file, dict(record, active=True))
     print(json.dumps(dict(ticket, boss=current["boss"])))
     return 0
 
@@ -250,6 +373,10 @@ if __name__ == "__main__":
         elif sys.argv[1:] == ["check"]:
             target = snapshot(os.environ.get("HC_TERMINAL_ID"), require_label=True)
             print(f"Found Boss {target['boss'][0]} in Space {target['space']}. Routing only; nothing sent.")
+        elif len(sys.argv) == 3 and sys.argv[1] == "report-review":
+            review_verdict(sys.argv[2])
+        elif len(sys.argv) == 6 and sys.argv[1] in ("read-review", "drop-review"):
+            get_review(*sys.argv[1:])
         elif sys.argv[1:] == ["send-review"]:
             send_review()
         elif sys.argv[1:] == ["send"]:
@@ -260,5 +387,5 @@ if __name__ == "__main__":
             raise Refused("Run office-boss.py lead or check, or pipe a request to office-boss.py send.")
     except Refused as e:
         sys.exit(str(e))
-    except (OSError, ValueError, KeyError, TypeError, IndexError, AttributeError):
+    except (OSError, ValueError, KeyError, TypeError, IndexError, AttributeError, RecursionError):
         sys.exit("Invalid Office handoff or Herdr response. Check Office before retrying.")

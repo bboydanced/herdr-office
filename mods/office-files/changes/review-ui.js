@@ -218,13 +218,17 @@ export class ReviewView {
         await checkReviewTarget(root, branch);
         if (!valid()) throw new Error("Review target or draft changed. Nothing was sent or saved.");
         if (launch?.boss) {
-          await sendBoss(root, space, prompt, valid, branch);
+          await sendBoss(root, space, prompt, valid, branch, action.id, action.ids);
         } else if (agent) {
           // Never append instructions or use hire flags. Only send visible text.
           run("tab.new", { space, folder: root, name: `Review · ${agent.name}`, ...reviewerLaunch(agent, prompt) });
           launched = true;
         }
-        if (next) this.store.save(center.key, next);
+        if (next) {
+          const saved = this.store.save(center.key, next);
+          if (!saved.warning && ["import", "cancel"].includes(action.type))
+            center.replies.forget(cx, state.runs.filter(r => r.id === action.id), space, root);
+        }
         if (id) {
           center.finishReview(this, task);
           center.findings = true;

@@ -105,12 +105,18 @@ source has an explicit entry point into **Findings**.
 | Interactive reviewer | **Add report format** inserts a run ID into the draft. The user sends the prompt, then pastes the reply from the new terminal. |
 | Parallel reviewers | **Run reviews** starts one CLI process per selection at the Changes root. Office collects each reply under a separate run ID. |
 | GitHub PR | **Sync PR comments** reads the current PR through `gh` and checks the PR head against local HEAD. |
-| Space Boss | **Delegate to Boss** prepares an editable handoff. After sending, the user imports the verifier’s JSON from the Boss’s reply. |
+| Space Boss | **Delegate to Boss** prepares an editable handoff. The Boss submits the verifier’s JSON through the Python helper. Manual import remains available. |
 
 Each import requires preview and confirmation. There is no terminal scraping
 or background PR polling. Review history belongs to the local Space, Changes
 worktree and branch (or detached commit). Persistence is opt-in per target.
 The Boss tracks its own requests independently.
+
+The Boss helper uses a private local cache with a 24-hour expiry for routing
+data and verdicts, independently of the review history setting. The active
+Review panel checks pending Boss runs for the current HEAD during refresh,
+with throttling and no background watcher. Returned evidence stays pending
+until the user confirms the verdicts.
 
 ## Mods by responsibility
 

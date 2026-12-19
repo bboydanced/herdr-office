@@ -142,12 +142,26 @@ ready. Check **Needs you** if either is waiting for input.
    The request asks the Boss to delegate fixes, then obtain independent
    verification. Hired agents can run commands and edit files without
    further approval. Use only trusted projects.
-3. Copy the verifier’s JSON from the Boss’s response. Under **Findings**,
-   use **Import report** on the matching run, preview the evidence and
-   choose **Confirm verdicts**. If HEAD moved, cancel the stale run and
-   request another check.
+3. Return to **Files → Review → Findings**. The active panel checks pending
+   Boss runs for the current revision during refresh. Choose **Check reply**
+   to check a run yourself. When the report arrives, choose **Preview verdicts**.
+4. Inspect the evidence and the live diff, including uncommitted changes.
+   Only **Confirm verdicts** marks fixes as verified or reopens issues.
+   If HEAD moved, cancel the stale run and request another check.
 
-Boss request history is separate from Review Center history.
+The draft instructs the Boss to pass the verifier’s JSON on standard input
+to the helper’s `report-review` command with the run ID. Keep those
+instructions intact. The helper checks the Boss terminal’s `HC_TERMINAL_ID`.
+If no reply arrives, ask the Boss for the JSON and choose **Import report**
+on the matching run. Paste it, preview the evidence and confirm as above.
+
+Delegation uses a private local cache for routing data and returned evidence
+even when **Remember findings locally** is off. The default directory is
+`~/.config/herdr-app/data/office-agents/review-results/`. A record expires
+24 hours after the request, regardless of when the Boss submits its reply.
+The helper cleans up expired records on use. Office also tries to remove
+records when you confirm verdicts, cancel a run or clear its history.
+Keep secrets out of evidence. The Boss keeps its own request history.
 
 ## Keep or clear history
 

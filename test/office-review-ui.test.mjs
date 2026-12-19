@@ -44,13 +44,14 @@ export const TextareaState = { new() {
 export const Textarea = { new: state => element().state(state) };
 export const InputState = TextareaState, Input = Textarea;
 export const settings = () => ({}), theme = () => ({}), layoutOptions = () => ({ office_style: H.style });
-export const props = () => H.props, spaces = () => H.spaces, panes = () => [], focused = () => null;
+export const props = () => H.props, spaces = () => H.spaces, panes = () => H.panes ?? [], focused = () => H.focus ?? null;
+export const terminals = () => H.terminals ?? [];
 export const exec = (...args) => H.exec(...args), run = (...args) => H.run(...args);
 export const knownAgents = async () => { H.probes++; return H.known; };
 export const watchFolder = async () => { throw new Error("no watches"); };
 export const shared = key => H.shared[key], setShared = (key, value) => { H.shared[key] = value; }, notify = () => {};
 export const Editor = {}, EditorState = {}, PathBuilder = {}, Background = {}, Scrollbar = {}, v_virtual_list = null;
-export const appHome = null, readTextFile = null, closeOverlay = () => {};
+export const appHome = () => "/tmp/herdr", readTextFile = null, closeOverlay = () => {};
 export const writeTextFile = async (...args) => { H.writes.push(args); };
 export const openOverlay = spec => { H.popup = spec; };
 `);
@@ -107,7 +108,7 @@ const temp = "/tmp/office-review.mock123";
 async function open({ folder = join(root, "src"), on = null, known = agents, keepPrefs = false } = {}) {
   if (!keepPrefs) prefs.clear();
   Object.assign(H, {
-    shared: {}, writes: [], cleanups: 0, requests: [], result: { code: 0, stdout: "Review this change." },
+    panes: [], focus: null, terminals: [], shared: {}, writes: [], cleanups: 0, requests: [], result: { code: 0, stdout: "Review this change." },
     props: { folder, on, tab: "changes", aurora: true }, style: "glass", known, probes: 0,
     spaces: [{ active: true, id: "space-1", folder: other, machine: on, tabs: [] }],
     calls: [], launches: [], run(...args) { this.launches.push(args); },
@@ -825,4 +826,90 @@ test("PR sync confirms only once, never marks a GitHub-only review clean or laun
   assert.equal(editorOf(panel,"boss-task").value(),task);
   assert.equal(stateOf(panel).findings[0].status,"open");
   assert.equal(H.launches.length,0);
+});
+
+async function bossRun(panel) {
+  H.spaces[0].tabs = [{id:"a"}];
+  H.focus = {pane:"p"};
+  H.panes = [{pane:"p",terminal:"t1",tab:"a"}];
+  H.terminals = [1,2].map(n => ({
+    address:"t"+n, state:"live", pid:n, created_ms:100+n, program:{agent:true}, report:{app:"codex"}, status:"idle",
+    labels:n===1 ? {"herdr.space":"space-1"} : {"office.role":"boss","office.space":"space-1"},
+  }));
+  const git = H.exec.bind(H), reads = [], drops = [];
+  let reply = "";
+  H.exec = async (cmd,args,opts) => {
+    if (cmd === "mktemp") return {code:0,stdout:"/tmp/office-boss.mock"};
+    if (args[2] === "office-review-boss") return {code:0,stdout:"Forwarded to Office for Space space-1."};
+    if (args[2] === "office-boss-cleanup") return {code:0};
+    if (cmd === "python3") {
+      (args[2] === "read-review" ? reads : drops).push(args.slice(3));
+      return {code:0,stdout:reply};
+    }
+    return git(cmd,args,opts);
+  };
+  await press(panel,"findings");
+  await manual(panel,"CSV");
+  await press(panel,"select-f-1");
+  await press(panel,"boss");
+  await press(panel,"boss-send");
+  assert.equal(panel.review.error,null);
+  const run = stateOf(panel).runs.at(-1);
+  const payload = JSON.parse(H.writes.at(-1)[1]);
+  assert.equal(payload.run,run.id);
+  assert.deepEqual(payload.ids,["f-1"]);
+  assert.ok(payload.task.includes("report-review " + run.id));
+  return { run, reads, drops, respond(id = "f-1") {
+    reply = JSON.stringify({version:1,run:run.id,verdicts:[{id,verdict:"fixed",evidence:"CSV regression test passed"}]});
+  } };
+}
+
+test("Active Review collects a Boss reply once and only confirmation can verify and clear it", async () => {
+  const panel = await open();
+  const {run, reads, drops, respond} = await bossRun(panel);
+  respond();
+  panel.refresh(cx); await settle();
+  panel.refresh(cx); await settle();
+  assert.deepEqual(reads, [[run.id,"space-1",root,run.head]]);
+  await press(panel,"verdict-" + run.id);
+  assert.ok(walk(panel.render(cx)).includes("CSV regression test passed"));
+  assert.equal(stateOf(panel).findings[0].status,"pending");
+  assert.deepEqual(drops,[]);
+  await press(panel,"confirm-import");
+  assert.equal(stateOf(panel).findings[0].status,"verified");
+  assert.deepEqual(drops, reads);
+  assert.equal(H.launches.length,0);
+});
+
+test("Wrong IDs cannot overwrite a manual draft and cancelling removes the pending channel", async () => {
+  const panel = await open();
+  const {run, reads, drops, respond} = await bossRun(panel);
+  respond("f-2");
+  await press(panel,"check-" + run.id);
+  assert.ok(!find(panel.render(cx),"review-verdict-"+run.id));
+  await press(panel,"import-"+run.id);
+  enter(panel,"report","manual draft");
+  respond();
+  panel.review.center.replies.next = 0;
+  panel.refresh(cx); await settle();
+  assert.equal(editorOf(panel,"report").value(),"manual draft");
+  await press(panel,"import-close");
+  await press(panel,"cancel-"+run.id);
+  assert.equal(stateOf(panel).findings[0].status,"open");
+  assert.equal(reads.length,2);
+  assert.deepEqual(drops,[reads[0]]);
+});
+
+test("No Boss result read from a hidden Review panel or a new HEAD", async () => {
+  const folder = repo("boss checkout");
+  const panel = await open({folder});
+  const {run, reads, respond} = await bossRun(panel);
+  respond();
+  click(panel.render(cx),"tab-changes"); await settle();
+  panel.refresh(cx); await settle();
+  execFileSync("git",["commit","--allow-empty","-qm","new"],{cwd:folder,env});
+  click(panel.render(cx),"tab-review"); await settle();
+  assert.deepEqual(reads,[]);
+  assert.ok(!find(panel.render(cx),"review-verdict-"+run.id));
+  assert.equal(stateOf(panel).findings[0].status,"pending");
 });

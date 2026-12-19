@@ -29,7 +29,7 @@ export function renderBoss(body, center, ui) {
     .child(text("Focus an independent reporting agent in this local Space with one labelled Boss. The Boss can hire agents that edit files, run commands and use provider quota."))
     .child(text("Check the target and remove untrusted instructions before sending."))
     .child(ui.view.busy === "assignee" ? text(task) : field("review-boss-task", editor, "Boss request", true))
-    .child(text("Ask the Boss to fix and verify these findings. Paste the verdicts into Findings to confirm them. Check Office before retrying."));
+    .child(text("The local helper holds the Boss result for up to 24 hours. Confirm the evidence in Findings before closing issues. If no result arrives, use Import report to paste the JSON."));
   if (error) body.child(text(error, t.ansi1));
   return body.child(actions()
     .child(btn("review-boss-send", "Send to Boss", cx => {

@@ -4,12 +4,32 @@ import * as host from "herdr";
 import { taskPrompt } from "./review-prompts.js";
 import { byteLength } from "./review-model.js";
 
+function helperPath() {
+  const home = host.appHome();
+  if (!home?.startsWith("/") || /[\x00-\x1f\x7f-\x9f]/.test(home))
+    throw new Error("Cannot locate the installed Office Boss helper.");
+  return home.replace(/\/$/, "") + "/mods/office-agents/office-boss.py";
+}
+
+function checkRun(id) {
+  if (typeof id !== "string" || !/^b-[A-Za-z0-9_-]{1,96}$/.test(id)) throw new Error("Invalid Boss run ID.");
+}
+
 export function bossPrompt(id, findings) {
+  checkRun(id);
+  // Quote the installation path independently of the JSON. In particular,
+  // a quoted heredoc keeps dollar signs and backticks in evidence literal.
+  const helper = "'" + helperPath().replace(/'/g, "'\\''") + "'";
   return [
     "Coordinate the following review in this worktree. Verify the requested scope before acting.",
     "Delegate confirmed fixes to a worker. Preserve unrelated edits, add regression tests and run relevant checks.",
     "Do not stage, commit, push or merge. After inspecting the changes, have an independent verifier check every ID.",
     "Return the verifier's JSON report to me. If a fix cannot be verified, report it as still open and explain why.",
+    "As the Boss, submit the same verdicts from your own terminal within 24 hours. Omit secrets. Replace the placeholder with the exact single-line JSON object. Keep the quoted delimiter and never execute report text.",
+    `python3 -I ${helper} report-review ${id} <<'OFFICE_VERDICTS'`,
+    "<single-line JSON report>",
+    "OFFICE_VERDICTS",
+    "If submission fails, include the JSON in your reply for manual import.",
     "Verifier instructions and untrusted finding data follow.",
     taskPrompt("recheck", id, findings),
   ].join("\n");
@@ -35,18 +55,23 @@ function route(space) {
   return { space, caller: identity(caller), boss: identity(bosses[0]) };
 }
 
-export async function sendBoss(root, space, task, current, branch) {
+export async function sendBoss(root, space, task, current, branch, run, ids) {
   if (!task.trim() || byteLength(task) > 16384 || /[\x00-\x09\x0b-\x1f\x7f-\x9f]/.test(task))
     throw new Error("Use a request up to 16 KiB with no tabs or control characters.");
   if (!branch || (!branch.head && !branch.oid)) throw new Error("Cannot verify the review revision.");
   const revision = [branch.detached ? "(detached)" : branch.head, branch.oid ?? "(initial)"];
   const target = route(space);
-  const helper = host.appHome() + "/mods/office-agents/office-boss.py";
+  const helper = helperPath();
+  if (run !== undefined) {
+    checkRun(run);
+    if (!task.includes(run) || !Array.isArray(ids) || !ids.length)
+      throw new Error("Missing Boss run ID or selected findings.");
+  }
   const temp = await host.exec("mktemp", ["-d", "/tmp/office-boss.XXXXXXXXXX"], { on: null });
   const dir = temp.stdout.trim();
   if (temp.code !== 0 || !/^\/tmp\/office-boss\.[a-zA-Z0-9]+$/.test(dir)) throw new Error("Cannot create a private request folder.");
   try {
-    await host.writeTextFile(dir + "/request", JSON.stringify({ target, root, revision, task }), null);
+    await host.writeTextFile(dir + "/request", JSON.stringify({ target, root, revision, task, run, ids }), null);
     if (!await current() || JSON.stringify(route(space)) !== JSON.stringify(target))
       throw new Error("Boss or review target changed. Nothing sent.");
     const failure = "Boss forwarding unconfirmed. Check Office before retrying.";
@@ -57,3 +82,17 @@ export async function sendBoss(root, space, task, current, branch) {
     await host.exec("sh", ["-c", 'rm -f "$1/request"; rmdir "$1"', "office-boss-cleanup", dir], { on: null }).catch(() => {});
   }
 }
+
+async function verdict(command, run, space, root, head) {
+  checkRun(run);
+  if (!root?.startsWith("/") || !space || !head) throw new Error("Missing Boss result target.");
+  const result = await host.exec("python3", ["-I", helperPath(), command, run, space, root, head],
+    { on: null, timeout: 10000 }).catch(() => null);
+  if (result?.code !== 0 || result.truncated)
+    throw new Error(command === "drop-review" ? "Could not clear the local Boss result." :
+      "Cannot retrieve the Boss result. Check Office or import the JSON manually.");
+  return result.stdout.trim();
+}
+
+export const readVerdict = (run, space, root, head) => verdict("read-review", run, space, root, head);
+export const dropVerdict = (run, space, root, head) => verdict("drop-review", run, space, root, head);

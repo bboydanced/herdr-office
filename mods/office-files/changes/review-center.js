@@ -2,6 +2,7 @@
 // No terminal reads or background jobs. The user previews every import and send.
 import { InputState, TextareaState } from "gpui-base";
 import { actions } from "../detail.js";
+import { BossReplies } from "./review-replies.js";
 import { Collection } from "./review-collect.js";
 import { prepareBoss, renderBoss } from "./review-boss-ui.js";
 import { Inbox } from "./review-inbox.js";
@@ -18,6 +19,7 @@ const manualFields = [
 
 export class ReviewCenter {
   constructor(store, key) {
+    this.replies = new BossReplies();
     this.store = store;
     this.key = key;
     this.collection = new Collection();
@@ -171,14 +173,15 @@ export class ReviewCenter {
       recheck ? "Confirm verdicts" : stale ? "Import as historical" : "Confirm import", cx => {
         const save = { type: "import", id: run.id, text: raw };
         const start = { type: "start", kind: "review", id: run.id, agent: run.agent, originalHead: run.head };
-        submit(cx, capture ? [start, save] : save, () => {
-          if (capture) this.collection.remove(capture);
+        submit(cx, capture && !recheck ? [start, save] : save, () => {
+          if (capture && !recheck) this.collection.remove(capture);
           this.form = this.preview = null;
         });
       }, true, true)));
   }
 
-  runs(body, { state, head, text, btn, t, act }) {
+  runs(body, ui) {
+    const { state, head, text, btn, t, act } = ui;
     const pending = state.runs.filter(r => r.status === "awaiting").reverse();
     const rows = this.history ? state.runs.slice().reverse() : pending;
     const end = Math.max(0, Math.ceil(rows.length / 4) - 1);
@@ -195,6 +198,7 @@ export class ReviewCenter {
       body.child(text(`${r.agent} · ${r.kind} · ${short(r.head)}${stale ? " · Earlier revision" : ""}`, stale ? t.accent : t.foreground))
         .child(text(`${r.id} · ${r.status} · ${r.time.slice(0, 16).replace("T", " ")} UTC`));
       if (r.status !== "awaiting") continue;
+      this.replies.controls(body, ui, r);
       if (stale && r.kind === "recheck") body.child(text("Cancel this run and recheck against the new HEAD."));
       body.child(actions().child(btn("review-import-" + r.id, "Import report", () => {
         this.preview = null;
@@ -205,7 +209,7 @@ export class ReviewCenter {
     }
   }
 
-  settings(body, { entry, text, btn, t, submit }) {
+  settings(body, { entry, text, btn, t, submit, view, panel, state }) {
     const { remember } = entry;
     body.child(text(remember ? "Saved locally · up to 20 runs and 256 KiB per target." : "Session only · closing the panel may lose findings."))
       .child(text("Saved reports and notes may contain sensitive code details. Turning off remembering removes the saved copy."));
@@ -214,9 +218,10 @@ export class ReviewCenter {
         submit(cx, null, () => this.store.remember(this.key, !remember)), true, remember))
       .child(btn("review-clear", "Clear history", () => { this.clearing = true; })));
     if (this.clearing) body.child(text("Erase runs, findings and notes for this target, including pending requests? This cannot be undone.", t.ansi1))
-      .child(actions().child(btn("review-clear-confirm", "Erase history", cx => submit(cx, null, () => {
+      .child(actions().child(btn("review-clear-confirm", "Erase history", cx => submit(cx, null, active => {
         this.store.clear(this.key);
         if (!entry.warning) {
+          this.replies.forget(active, state.runs, view.space, panel.root);
           this.collection = new Collection();
           this.inbox = new Inbox(() => this.revision++);
           this.clearing = this.history = false;

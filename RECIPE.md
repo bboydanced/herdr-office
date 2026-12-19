@@ -67,8 +67,11 @@ Git worktrees. See the [user guide](docs/office-guide.md) for details.
   Review the results before importing them. **Delegate to Boss** drafts a
   request for the current Space’s Boss. Sending it can lead to hires with
   the permissions above. The Boss keeps its own request history.
-  Findings stay in memory unless you opt into local storage. **Copy summary**
-  puts Markdown on your clipboard.
+  The Boss can return verdicts through the Python helper. Its private local
+  cache expires after 24 hours, even with review history saving off. Expired
+  files are cleaned up on use. The active Review panel checks for replies
+  during refresh. You confirm verdicts before they change finding status.
+  **Copy summary** puts Markdown on your clipboard.
 - The installer adds the [Office Boss skill](docs/office-boss-skill.md) under
   `~/.agents/skills/office-boss/` and `~/.claude/commands/office-boss.md`.
   The skill leads in the current chat by default; `--send` forwards to the Space's Boss.

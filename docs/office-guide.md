@@ -757,7 +757,9 @@ After inspecting the change, choose **Request recheck**. Each task waits for
 you to edit and send it. Paste the recheck report and confirm the evidence to
 update the findings. Alternatively, **Delegate to Boss** prepares a combined
 fix and verification request for the existing Boss. Review the draft and
-choose **Send to Boss**, then import the verdicts from its response.
+choose **Send to Boss**. Return to **Findings** and choose **Preview verdicts**
+when the reply arrives. Inspect the evidence before **Confirm verdicts**.
+Use **Check reply** to check again or **Import report** to paste the JSON.
 [Review Center walkthrough](office-review.md#track-findings)
 
 Office remembers the Writer and Reviewer selections separately. Review drafts
@@ -1061,6 +1063,10 @@ menu is not recognized, check **Inspect** before answering.
   GitHub CLI (`gh`) to read the PR and review threads on demand.
   **Send to Boss** passes the displayed request through the Python Boss
   helper. The Boss may hire agents and keeps its own request history.
+  The helper caches routing data and returned verdicts privately on this
+  machine even when local history is off. Records expire after 24 hours
+  and are cleaned up on use. While Review is active, Office checks for
+  replies on refresh. It never approves a returned verdict automatically.
 - `office-swarm` runs `python3` on `mods/office-swarm/swarm.py`. It keeps
   its data in `~/.config/office-swarm` (`HERDR_SWARM_HOME` overrides), creates
   git worktrees under Herdr's worktrees directory (`~/.herdr/worktrees`, or

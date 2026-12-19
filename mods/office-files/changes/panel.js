@@ -254,7 +254,10 @@ export class Panel {
           this.note = "HEAD changed. Amend was turned off; your draft was kept.";
         }
         this.root = root; this.on = on; this.branch = s.branch; this.hasHead = hasHead;
-        if (this.tab === "review" && !on) this.review.bind(this.draftTarget, cx);
+        if (this.tab === "review" && !on) {
+          this.review.bind(this.draftTarget, cx);
+          this.review.center.replies.refresh(this, this.review, cx);
+        }
         this.stashes = stash?.code === 0 ? G.parseStashes(stash.stdout).map((x) => ({ ...x, area: "stash" })) : [];
         this.remotes = remote?.code === 0 ? remote.stdout.split("\n").filter(Boolean) : [];
         this.last = last?.code === 0 ? G.parseLog(last.stdout).map((c) => ({ ...c, area: "commit" }))[0] ?? null : history ? this.history.find(s.branch.oid) ?? null : null;

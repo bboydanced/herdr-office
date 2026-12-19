@@ -11,8 +11,8 @@ const mod = new URL("../mods/office-files/changes/", import.meta.url);
 const source = readFileSync(new URL("review-boss.js", mod), "utf8")
   .replace('import * as host from "herdr";', "const host = globalThis.__reviewHost;")
   .replaceAll('from "./', 'from "' + mod.href);
-const host = globalThis.__reviewHost = {};
-const { bossPrompt, sendBoss } = await import("data:text/javascript," + encodeURIComponent(source));
+const host = globalThis.__reviewHost = { appHome: () => "/tmp/Office test's app" };
+const { bossPrompt, sendBoss, readVerdict, dropVerdict } = await import("data:text/javascript," + encodeURIComponent(source));
 const task = bossPrompt("b-one", [{ id: "f-1", title: "Bug", impact: "CSV", history: [] }]);
 
 test("Boss prompt asks for fixes and an independent verifier with the exact IDs", () => {
@@ -20,6 +20,38 @@ test("Boss prompt asks for fixes and an independent verifier with the exact IDs"
   assert.match(task, /independent verifier/);
   assert.match(task, /"run":"b-one"/);
   assert.match(task, /"id":"f-1"/);
+  assert.match(task, /report-review b-one <<'OFFICE_VERDICTS'/);
+  assert.throws(() => bossPrompt("b-one;echo", []), /Invalid Boss run/);
+});
+
+test("Boss helper command quotes paths and sends evidence literally through stdin", () => {
+  const evidence = JSON.stringify({ evidence: "$(echo changed) `echo changed` $HOME" });
+  const script = task.slice(task.indexOf("python3 -I"), task.indexOf("\nIf submission fails"))
+    .replace("<single-line JSON report>", evidence);
+  const result = spawnSync("sh", ["-c", 'python3() { printf "%s\\n" "$@"; cat; }\n' + script], { encoding: "utf8" });
+  assert.equal(result.status, 0, result.stderr);
+  assert.deepEqual(result.stdout.trim().split("\n"), ["-I", host.appHome() + "/mods/office-agents/office-boss.py",
+    "report-review", "b-one", evidence]);
+});
+
+test("Boss read and drop scope requests via argv and surface incomplete reads", async () => {
+  const target = ["b-one", "space", "/project $(not-a-command)", "(initial)"];
+  const calls = [];
+  host.exec = async (cmd, args, options) => {
+    calls.push([cmd, args, options.on]);
+    return { code: 0, stdout: args[2] === "read-review" ? '{"run":"b-one"}\n' : "" };
+  };
+  assert.equal(await readVerdict(...target), '{"run":"b-one"}');
+  await dropVerdict(...target);
+  assert.deepEqual(calls, ["read-review", "drop-review"].map(command => ["python3", [
+    "-I", host.appHome() + "/mods/office-agents/office-boss.py", command, ...target], null]));
+  await assert.rejects(readVerdict("../wrong", ...target.slice(1)), /Invalid Boss run/);
+  host.exec = async () => ({ code: 0, stdout: "" });
+  assert.equal(await readVerdict(...target), "");
+  host.exec = async () => ({ code: 0, stdout: "private", truncated: true });
+  await assert.rejects(readVerdict(...target), /import the JSON manually/);
+  host.exec = async () => ({ code: 1 });
+  await assert.rejects(dropVerdict(...target), /clear/);
 });
 
 test("Boss delegation pins both identities, local Space and Git roots through claim", async t => {
@@ -75,6 +107,20 @@ test("Boss delegation pins both identities, local Space and Git roots through cl
   assert.equal(result.status, 0, result.stderr);
   assert.equal(JSON.parse(result.stdout).request, task);
   assert.equal(claim().status, 3);
+  const target = ["b-one", "space", root, "(initial)"];
+  await sendBoss(root, "space", task, () => true, { head: "main" }, "b-one", ["f-1"]);
+  assert.equal(claim().status, 0);
+  assert.equal(await readVerdict(...target), "");
+  const verdict = { version: 1, run: "b-one", verdicts: [{ id: "f-1", verdict: "fixed", evidence: "Export verified" }] };
+  const submit = data => spawnSync("python3", ["-I", helper, "report-review", "b-one"], {
+    cwd: root, env: { ...env, HC_TERMINAL_ID: "t2" }, input: JSON.stringify(data) + "\n", encoding: "utf8",
+  });
+  assert.notEqual(submit({ ...verdict, verdicts: [{ ...verdict.verdicts[0], id: "f-2" }] }).status, 0);
+  const reply = submit(verdict);
+  assert.equal(reply.status, 0, reply.stderr);
+  assert.deepEqual(JSON.parse(await readVerdict(...target)), verdict);
+  await dropVerdict(...target);
+  assert.equal(await readVerdict(...target), "");
   await send();
   assert.equal(invoke("git", ["symbolic-ref", "HEAD", "refs/heads/other"]).status, 0);
   assert.notEqual(claim().status, 0);
