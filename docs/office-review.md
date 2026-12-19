@@ -163,6 +163,37 @@ The helper cleans up expired records on use. Office also tries to remove
 records when you confirm verdicts, cancel a run or clear its history.
 Keep secrets out of evidence. The Boss keeps its own request history.
 
+## Import an Alibaba Open Code Review report
+
+Use the official [native OCR skill](https://github.com/alibaba/open-code-review/blob/0ec4f613d66e1d291b7d424f154235bebafc58bb/skills/open-code-review/SKILL.md)
+outside Herdr, or export native JSON from the intended repository with
+`ocr review --format json --audience agent --output report.json`. OCR uses its
+own configured provider; check what code it can send before running it.
+Use the review result, not the skill helper’s `run.json` receipt, SARIF,
+raw logs, or a bare session-comments array. The official
+[delegation skill](https://github.com/alibaba/open-code-review/blob/0ec4f613d66e1d291b7d424f154235bebafc58bb/skills/open-code-review-delegate/SKILL.md)
+reviews through the host agent; its response is not native OCR JSON.
+
+In **Files → Review → Alibaba OCR**, choose **Import JSON**, paste the report,
+then choose **Preview report → Confirm import**. The selected worktree is
+where Herdr keeps the report, not proof that the report came from that
+worktree. The session, provider/model, revision and coverage are shown when
+reported. Coverage counts completed and reused files among OCR’s selected
+files, excluding files OCR did not select. A partial, failed, skipped or
+unknown run is not a clean review.
+
+Matching HEAD does not prove a workspace review covers today’s staged,
+unstaged or untracked edits. Findings and proposed changes stay read-only;
+**Preview fix brief** gives a next step without opening an agent or
+applying code. Herdr does not install or run OCR, read its raw logs, or
+call its provider. See the
+[pinned CLI JSON reference](https://github.com/alibaba/open-code-review/blob/0ec4f613d66e1d291b7d424f154235bebafc58bb/pages/src/content/docs/en/cli-reference.md).
+
+OCR reports share the Review history setting below. Keep at most 12 per
+target, up to 512 KiB while in memory; the combined on-disk history limit
+still applies. Use **Findings → Clear history** to clear both sources.
+The stored report can contain code excerpts: keep credentials out of it.
+
 ## Keep or clear history
 
 Findings stay in memory by default. To keep them across sessions, open

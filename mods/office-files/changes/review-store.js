@@ -1,10 +1,20 @@
 // One record per local Space, worktree and branch. Only an explicit opt-in
 // creates a record. A missing record means this target stays in memory.
+import { validateOcrReport } from "./review-ocr-report.js";
 import { byteLength, createState, validateState } from "./review-model.js";
 
 const slot = key => "office.review.history." + key;
 const MAX_BYTES = 256 * 1024;
 const tooLarge = "Local history is limited to 20 runs and 256 KiB. Turn off remembering to continue in memory or clear history.";
+
+function checkOcrHistory(reports) {
+  if (reports === undefined) return;
+  if (!Array.isArray(reports) || reports.length > 12 ||
+      new Set(reports.map(r => r?.id)).size !== reports.length ||
+      byteLength(JSON.stringify(reports)) > 512 * 1024)
+    throw new Error("OCR history is limited to 12 reports and 512 KiB per target.");
+  if (!reports.every(validateOcrReport)) throw new Error("Invalid saved OCR report.");
+}
 
 export class ReviewStore {
   constructor(storage = localStorage) {
@@ -25,6 +35,7 @@ export class ReviewStore {
         if (byteLength(raw) > MAX_BYTES) throw new Error(tooLarge);
         const state = JSON.parse(raw);
         validateState(state);
+        checkOcrHistory(state.ocr);
         if (state.runs.length > 20) throw new Error(tooLarge);
         entry.state = state;
         entry.remember = true;
@@ -40,6 +51,7 @@ export class ReviewStore {
   // Check before dispatch as well as at save time. Never silently prune runs.
   check(key, state, remember = this.get(key).remember) {
     validateState(state);
+    checkOcrHistory(state.ocr);
     if (!remember) return;
     const raw = JSON.stringify(state);
     if (state.runs.length > 20 || byteLength(raw) > MAX_BYTES) throw new Error(tooLarge);

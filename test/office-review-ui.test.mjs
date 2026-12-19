@@ -162,7 +162,7 @@ test("Review shows the two agent pickers and editors without starting either act
     assert.equal(find(panel.render(cx), "review-prompt").border_color, "#f0c06e");
     editor.handlers.blur({}, cx);
     assert.deepEqual(walk(tree).filter(n => n?.role === "button").map(n => n.id),
-      ["review-analysis", "review-findings", "review-preset-security", "review-preset-performance", "review-preset-edge-cases", "review-preset-tests", "review-preset-readability",
+      ["review-analysis", "review-findings", "review-ocr", "review-preset-security", "review-preset-performance", "review-preset-edge-cases", "review-preset-tests", "review-preset-readability",
         "review-writer", "review-generate", "review-format", "review-parallel", "review-reviewer", "review-send"]);
   }
   assert.deepEqual(H.launches, []);
@@ -912,4 +912,107 @@ test("No Boss result read from a hidden Review panel or a new HEAD", async () =>
   assert.deepEqual(reads,[]);
   assert.ok(!find(panel.render(cx),"review-verdict-"+run.id));
   assert.equal(stateOf(panel).findings[0].status,"pending");
+});
+
+const ocrReport = (overrides = {}) => ({
+  session_id: "ocr-session-1", status: "success", llm: { model: "fixture-model" },
+  summary: { files_reviewed: 1 },
+  comments: [{ path: "src/export.js", start_line: 42, end_line: 43,
+    content: "Export ignores the active filter.", severity: "high",
+    existing_code: "table.allRows()", suggestion_code: "table.filteredRows()", thinking: "UNSAVED_PRIVATE_TRACE" }],
+  ...overrides,
+});
+
+async function previewOcr(panel, report) {
+  await press(panel, "ocr-import");
+  type(editorOf(panel, "ocr-json"), JSON.stringify(report));
+  await press(panel, "ocr-preview");
+}
+
+test("Alibaba OCR previews, imports idempotently and never runs code or creates ordinary agent findings", async () => {
+  const panel = await open();
+  await press(panel, "ocr");
+  const before = H.calls.length;
+  await previewOcr(panel, ocrReport());
+  const preview = walk(panel.render(cx));
+  assert.ok(preview.includes("Coverage unknown"));
+  assert.ok(preview.includes("Suggested code · not applied"));
+  assert.ok(preview.includes("table.filteredRows()"));
+  assert.ok(!preview.includes("UNSAVED_PRIVATE_TRACE"));
+  assert.equal(stateOf(panel).ocr, undefined);
+  await press(panel, "ocr-confirm");
+  assert.equal(stateOf(panel).ocr.length, 1);
+  assert.equal(stateOf(panel).findings.length, 0);
+  assert.equal(stateOf(panel).runs.length, 0);
+  assert.equal(H.calls.length, before);
+  assert.equal(H.launches.length, 0);
+  await press(panel, "ocr-fix");
+  for (const width of [275, 720, 1024]) for (const style of ["glass", "aurora", "solid"]) {
+    panel.panelWidth = width;
+    H.style = style;
+    assert.ok(find(panel.render(cx), "review-ocr-session-0"));
+    assert.ok(walk(panel.render(cx)).some(x => typeof x === "string" && x.includes("nothing is sent")));
+  }
+  await previewOcr(panel, ocrReport());
+  await press(panel, "ocr-confirm");
+  assert.equal(stateOf(panel).ocr.length, 1);
+  await previewOcr(panel, ocrReport({ comments: [] }));
+  assert.equal(find(panel.render(cx), "review-ocr-confirm").disabled, true);
+  assert.equal(stateOf(panel).ocr[0].findings.length, 1);
+  assert.equal(H.launches.length, 0);
+});
+
+test("OCR confirm is invalid after editing the JSON or changing Space; remembering is opt-in", async () => {
+  const panel = await open();
+  await press(panel, "ocr");
+  await previewOcr(panel, ocrReport());
+  const first = panel.render(cx);
+  type(editorOf(panel, "ocr-json"), JSON.stringify(ocrReport({ session_id: "edited" })));
+  click(first, "review-ocr-confirm");
+  assert.equal(stateOf(panel).ocr, undefined);
+  await press(panel, "ocr-preview");
+  const second = panel.render(cx);
+  H.spaces = [{ ...H.spaces[0], id: "space-2" }];
+  click(second, "review-ocr-confirm");
+  assert.equal(stateOf(panel).ocr, undefined);
+  H.spaces = [{ ...H.spaces[0], id: "space-1" }];
+  await press(panel, "ocr-confirm");
+  assert.equal(stateOf(panel).ocr[0].id, "edited");
+  assert.ok(!JSON.stringify([...prefs]).includes("table.filteredRows"));
+  await press(panel, "findings");
+  await press(panel, "storage");
+  await press(panel, "remember");
+  const restored = await open({ keepPrefs: true });
+  assert.equal(stateOf(restored).ocr[0].id, "edited");
+  await press(restored, "findings");
+  await press(restored, "storage");
+  await press(restored, "clear");
+  await press(restored, "clear-confirm");
+  assert.equal(stateOf(restored).ocr, undefined);
+  assert.ok(!JSON.stringify([...prefs]).includes("table.filteredRows"));
+});
+
+test("OCR historical partial reports show failed coverage and remain read-only", async () => {
+  const folder = repo("ocr historical");
+  execFileSync("git", ["commit", "--allow-empty", "-qm", "local"], { cwd: folder, env });
+  const panel = await open({ folder });
+  await press(panel, "ocr");
+  const before = H.calls.length;
+  const reviewed = { item_id: "a".repeat(64), path: "src/export.js" };
+  const pending = { item_id: "b".repeat(64), path: "src/columns.js" };
+  await previewOcr(panel, ocrReport({ status: "partial", manifest: {
+    schema_version: "ocr.run-manifest/v1", operation: "review", terminal_state: "partial",
+    input: { mode: "range", resolved_base: "d".repeat(40), resolved_head: "e".repeat(40) },
+    execution: { ocr_version: "fixture-build" },
+    coverage: { selected: [reviewed, pending], completed: [reviewed], failed: [pending], reused: [], waived: [], excluded: [] },
+  } }));
+  await press(panel, "ocr-confirm");
+  let tree = panel.render(cx);
+  assert.ok(walk(tree).includes("Historical revision"));
+  assert.ok(walk(tree).includes("1 / 2 reviewed · 0 excluded"));
+  await press(panel, "ocr-coverage");
+  tree = panel.render(cx);
+  assert.ok(walk(tree).includes("src/columns.js"));
+  assert.equal(H.calls.length, before);
+  assert.deepEqual(H.launches, []);
 });

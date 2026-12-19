@@ -8,6 +8,7 @@ import { actions, button } from "../detail.js";
 import { icon, writerIcon } from "./menu.js";
 import { canGenerate, checkReviewTarget, generatePrompt, reviewerLaunch, writerInput } from "./review-context.js";
 import { sendBoss } from "./review-boss.js";
+import { OcrView } from "./review-ocr-view.js";
 import { ReviewCenter } from "./review-center.js";
 import { apply } from "./review-model.js";
 import { ReviewStore } from "./review-store.js";
@@ -290,10 +291,15 @@ export class ReviewView {
       } }),
     };
     body.child(actions()
-      .child(btn("review-analysis", "Agent analysis", () => { center.findings = false; }, true, !center.findings))
-      .child(btn("review-findings", "Findings", () => { center.collection.batch = null; center.findings = true; }, true, !!center.findings)))
+      .child(btn("review-analysis", "Agent analysis", () => { center.ocrOpen = false; center.findings = false; }, true, !center.ocrOpen && !center.findings))
+      .child(btn("review-findings", "Findings", () => { center.ocrOpen = false; center.collection.batch = null; center.findings = true; }, true, !center.ocrOpen && !!center.findings))
+      .child(btn("review-ocr", "Alibaba OCR", () => {
+        center.ocr ??= new OcrView(() => center.revision++);
+        center.ocrOpen = true;
+      }, true, !!center.ocrOpen)))
       .child(text(`${root.split("/").pop() || root} · ${ref}`).truncate().tooltip(`${root} · ${ref}`));
     if (this.error) body.child(text(this.error, t.ansi1));
+    if (center.ocrOpen) return center.ocr.render(body, ui, center.key);
     if (center.findings) return center.render(body, ui);
     if (center.collection.batch) return center.collection.choose(body, ui);
     if (this.loading) body.child(text("Finding installed agents…"));
