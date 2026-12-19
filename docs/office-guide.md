@@ -69,6 +69,16 @@ can open the Swarm board, but it does not start a new swarm from Pi.
 Antigravity can continue using its own Swarm; Office does not change that setup.
 Existing Office Swarms remain visible, including those created with other
 agent engines.
+
+In **New swarm → Start new** or **Add member** for a Worker or Verifier, turn
+on **Remember role engines** to reuse explicit engine picks on this Herdr
+installation. Coordinator, Worker, and Verifier are remembered separately.
+If you have not picked an engine for that role yet, or the saved engine is
+unavailable, choose an installed one before launching. Turning the option off
+forgets the saved picks. This option applies to local Spaces; for a remote
+Space, turn it off to use the existing launch flow. It does not change
+existing members, start anything automatically, or affect Monitor.
+
 Changing swarms keeps board drafts separate, discards stale snapshots, and
 requires a new Clear confirmation for the selected swarm. Overview groups
 Goal, Tasks, Threads and Team into separate cards. Board and Members keep
@@ -297,6 +307,13 @@ rug for Herdr's pane, tab or space menu, on an office card (`office-menu`); midd
 terminal without leaving your tab. `agent.next` / `agent.prev` walk the
 desks in the order they are drawn. Narrowed below 160 px, Office Agent becomes a
 column of faces framed in their status colour.
+
+**Back to last desk** in the Office Agent sidebar switches between the last
+two live agent panes you visited, even in different Spaces. The arrow shows
+the destination as a label or tooltip. Opening a Peek or Inspect window does
+not replace either desk. If the previous pane closes or no longer points to
+the same live agent terminal, the button cannot jump there. The pair is only
+remembered while that sidebar instance is open; nothing is saved to disk.
 
 ### The Office panel
 

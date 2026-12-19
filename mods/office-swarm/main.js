@@ -87,6 +87,10 @@ const ROLE_ENGINES = new Map([
   ["monitor", ["claude", "pi"]],
 ]);
 
+// These local preferences are for new launches only, never explicit switches or revives.
+const ENGINE_MEMORY = "office.swarm.rememberEngines";
+const MEMORY_ROLES = ["coordinator", "worker", "verifier"];
+
 const ROLE_LABELS = {
   coordinator: "Coordinator",
   worker: "Worker",
@@ -421,6 +425,8 @@ export default class SwarmPanel extends View {
     this.activeDocTab = "CONTEXT.md";
 
     // Form fields
+    this.rememberEngines = false;
+    this.engineFormVersion = 0;
     this.coordMode = "spawn"; // "existing" | "spawn" | "human"
     this.coordAddress = "";
     this.coordAgent = "";
@@ -1084,6 +1090,98 @@ export default class SwarmPanel extends View {
     return preferred || this.engineChoices(role).find(a => a.installed)?.key || "";
   }
 
+  // Restore only when opening a form or changing its role, never while typing.
+  // An unavailable saved key stays selected (and blocked), not silently replaced.
+  restoreFormEngine(role) {
+    this.rememberEngines = localStorage.getItem(ENGINE_MEMORY) === "1";
+    return this.rememberEngines && MEMORY_ROLES.includes(role)
+      ? localStorage.getItem(`${ENGINE_MEMORY}.${role}`) || "" : "";
+  }
+
+  formEngine(role, draft) {
+    return this.rememberEngines && MEMORY_ROLES.includes(role) ? draft : this.selectedEngine(role, draft);
+  }
+
+  captureEngineScope() {
+    this.engineFormVersion++;
+    const space = spaces().find(s => s.active);
+    this.formSpaceId = space?.id || "";
+    this.formMachine = space?.machine || "";
+  }
+
+  formScopeMatches(role, space) {
+    return !!space?.id && this.formSpaceId === space.id && this.formMachine === (space.machine || "") &&
+      (role === "coordinator" || !this.detail?.swarm?.space_id || this.detail.swarm.space_id === space.id);
+  }
+
+  formEngineError(role, key) {
+    if (MEMORY_ROLES.includes(role)) {
+      if ((localStorage.getItem(ENGINE_MEMORY) === "1") !== this.rememberEngines)
+        return "Engine memory changed in another window. Reopen this form.";
+      if (this.rememberEngines) {
+        const space = spaces().find(s => s.active);
+        if (space?.machine) return "Remembered engines are local. Turn memory off or choose a local Space.";
+        if (!this.formScopeMatches(role, space))
+          return "Space changed. Reopen this form before launching.";
+      }
+    }
+    return this.launchEngineError(role, key);
+  }
+
+  formEngineField(role) {
+    if (this.drawer === "new-swarm" && this.coordMode === "spawn" && role === "coordinator") return "coordAgent";
+    if (this.drawer === "add-member" && this.newMemberRole === role) return "newMemberAgent";
+    return null;
+  }
+
+  pickFormEngine(role, key, cx) {
+    const field = this.formEngineField(role);
+    if (!field || this.formEngineError(role, key)) return;
+    this[field] = key;
+    if (this.rememberEngines && MEMORY_ROLES.includes(role)) {
+      localStorage.setItem(`${ENGINE_MEMORY}.${role}`, key);
+    }
+    this.error = "";
+    cx.notify();
+  }
+
+  renderFormEngineGrid(c, role, selected, prefix) {
+    const on = this.rememberEngines, version = this.engineFormVersion;
+    const grid = this.renderAgentGrid(c, role, selected, (key, cx) => {
+      if (this.engineFormVersion === version) this.pickFormEngine(role, key, cx);
+    }, prefix, this.formEngineError(role, selected));
+    if (!MEMORY_ROLES.includes(role)) return grid;
+    const shown = spaces().find(s => s.active);
+    const tip = on ? "Turn off and forget saved role engines on this device" : "Remember engine picks per role on this device";
+    return grid.child(h_flex().child(this.ghostBtn(c, "remember-role-engines",
+      `Remember role engines: ${on ? "on" : "off"}`, tip, (_e, cx) => {
+        const field = this.formEngineField(role);
+        const space = spaces().find(s => s.active);
+        if (!field || this.engineFormVersion !== version || this.rememberEngines !== on ||
+            (localStorage.getItem(ENGINE_MEMORY) === "1") !== on ||
+            !space?.id || space.id !== shown?.id || (space.machine || "") !== (shown.machine || "")) return;
+        if (!on && (space.machine || !this.formScopeMatches(role, space))) {
+          this.error = "Open the form in a local Space to remember engines.";
+          cx.notify(); return;
+        }
+        this.engineFormVersion++;
+        this.rememberEngines = !on;
+        if (on) {
+          localStorage.removeItem(ENGINE_MEMORY);
+          for (const r of MEMORY_ROLES) localStorage.removeItem(`${ENGINE_MEMORY}.${r}`);
+          this[field] = "";
+        } else {
+          localStorage.setItem(ENGINE_MEMORY, "1");
+          // Keep an explicit pick, not the legacy first-installed fallback.
+          if (this[field] && !this.launchEngineError(role, this[field])) {
+            localStorage.setItem(`${ENGINE_MEMORY}.${role}`, this[field]);
+          } else this[field] = this.restoreFormEngine(role);
+        }
+        this.error = "";
+        cx.notify();
+      }, on)));
+  }
+
   launchEngineError(role, key) {
     const choices = this.engineChoices(role);
     const label = ROLE_LABELS[role] || "this role";
@@ -1105,8 +1203,9 @@ export default class SwarmPanel extends View {
   openNewSwarmDrawer(cx) {
     const space = spaces().find(s => s.active);
     const bindings = this.coordinatorBindings(space);
+    this.captureEngineScope();
     this.coordMode = "spawn";
-    this.coordAgent = "";
+    this.coordAgent = this.restoreFormEngine("coordinator");
     this.coordAddress = (bindings.find(a => a.focused) || bindings[0])?.address || "";
     this.drawer = this.drawer === "new-swarm" ? null : "new-swarm";
     this.error = "";
@@ -1117,6 +1216,7 @@ export default class SwarmPanel extends View {
   }
 
   openAddMemberDrawer(defaultRole = "worker", cx) {
+    this.captureEngineScope();
     this.newMemberRole = defaultRole;
     if (defaultRole === "verifier") {
       if (!this.memberNameInput.value().trim()) this.memberNameInput.set_value("verifier");
@@ -1128,7 +1228,7 @@ export default class SwarmPanel extends View {
     } else {
       this.newMemberWorkspace = "worktree";
     }
-    this.newMemberAgent = "";
+    this.newMemberAgent = this.restoreFormEngine(defaultRole);
     this.drawer = this.drawer === "add-member" ? null : "add-member";
     this.error = "";
     cx.notify();
@@ -1160,11 +1260,13 @@ export default class SwarmPanel extends View {
       }
       coordAgent = liveCoordinatorEngine(bound);
     } else if (mode === "spawn") {
-      coordAgent = this.selectedEngine("coordinator", this.coordAgent);
-      this.error = this.launchEngineError("coordinator", coordAgent);
+      coordAgent = this.formEngine("coordinator", this.coordAgent);
+      this.error = this.formEngineError("coordinator", coordAgent);
       if (this.error) { cx.notify(); return; }
     }
     const version = this.selectionVersion;
+    const guarded = mode === "spawn" && this.rememberEngines;
+    const formVersion = this.engineFormVersion;
     this.busy = true;
     this.error = "";
     cx.spawn(async cx => {
@@ -1173,6 +1275,13 @@ export default class SwarmPanel extends View {
         if (space?.id) args.push("--space", space.id);
         if (title) args.push("--title", title);
         if (goal) args.push("--goal", goal);
+        if (guarded) {
+          const issue = this.formEngineError("coordinator", coordAgent);
+          if (issue || version !== this.selectionVersion || this.engineFormVersion !== formVersion ||
+              !this.formEngineField("coordinator") || this.coordAgent !== coordAgent)
+            throw new Error(issue || "Coordinator selection changed. Review before launching.");
+          args.push("--require-installed");
+        }
         args.push("--coordinator-agent", coordAgent);
         if (mode === "existing") args.push("--coordinator-address", coordAddress, "--wake-coordinator");
         const created = await this.command(args);
@@ -1219,10 +1328,11 @@ export default class SwarmPanel extends View {
       cx.notify();
       return;
     }
-    const agent = this.selectedEngine(role, this.newMemberAgent);
-    this.error = this.launchEngineError(role, agent);
+    const agent = this.formEngine(role, this.newMemberAgent);
+    this.error = this.formEngineError(role, agent);
     if (this.error) { cx.notify(); return; }
     const swarmId = this.detail.swarm.swarm_id;
+    const guarded = this.rememberEngines && MEMORY_ROLES.includes(role), formVersion = this.engineFormVersion;
     this.busy = true;
     this.error = "";
     cx.spawn(async cx => {
@@ -1244,6 +1354,13 @@ export default class SwarmPanel extends View {
           "--n",
           String(this.newMemberCount),
         ];
+        if (guarded) {
+          const issue = this.formEngineError(role, agent);
+          if (issue || this.engineFormVersion !== formVersion || !this.formEngineField(role) ||
+              this.newMemberAgent !== agent || this.detail?.swarm?.swarm_id !== swarmId)
+            throw new Error(issue || "Swarm or engine changed. Review before launching.");
+          args.push("--require-installed");
+        }
         if (model) args.push("--model", model);
         if (thread) args.push("--thread", thread);
         const res = await this.command(args);
@@ -3559,8 +3676,7 @@ export default class SwarmPanel extends View {
       );
   }
 
-  renderAgentGrid(c, role, selectedKey, onPick, prefix) {
-    const issue = this.launchEngineError(role, selectedKey);
+  renderAgentGrid(c, role, selectedKey, onPick, prefix, issue = this.launchEngineError(role, selectedKey)) {
     return v_flex()
       .gap(4)
       .child(h_flex().gap(6).flex_wrap().children(
@@ -3590,10 +3706,11 @@ export default class SwarmPanel extends View {
   renderNewSwarmDrawer(c) {
     const space = spaces().find(s => s.active);
     const spaceAgents = this.coordinatorBindings(space);
-    const selected = this.selectedEngine("coordinator", this.coordAgent);
+    const selected = this.formEngine("coordinator", this.coordAgent);
+    const guarded = this.coordMode === "spawn" && this.rememberEngines, version = this.engineFormVersion;
     const canCreate = this.coordMode === "human"
       || (this.coordMode === "existing" && spaceAgents.some(a => a.address === this.coordAddress))
-      || (this.coordMode === "spawn" && !this.launchEngineError("coordinator", selected));
+      || (this.coordMode === "spawn" && !this.formEngineError("coordinator", selected));
     const modeChip = (id, label) => {
       const on = this.coordMode === id;
       return div()
@@ -3662,7 +3779,7 @@ export default class SwarmPanel extends View {
         )
       )
       .when(this.coordMode === "spawn", el =>
-        el.child(this.renderAgentGrid(c, "coordinator", selected, (key, cx) => { this.coordAgent = key; cx.notify(); }, "coord-ag"))
+        el.child(this.renderFormEngineGrid(c, "coordinator", selected, "coord-ag"))
       )
       .when(this.coordMode === "existing" && !canCreate, el =>
         el.child(div().text_size(11).text_color(c.dim).child("Bind a live Claude Code or Codex terminal in the current space."))
@@ -3684,7 +3801,10 @@ export default class SwarmPanel extends View {
               .flex()
               .items_center()
               .when(!!c.glass && canCreate, el => c.glass.primary(el, "btn-create-swarm"))
-              .when(canCreate, el => el.cursor_pointer().on_click((_e, cx) => this.submitCreateSwarm(cx)))
+              .when(canCreate, el => el.cursor_pointer().on_click((_e, cx) => {
+                if (version === this.engineFormVersion && (!guarded || (this.formEngineField("coordinator") && this.coordAgent === selected)))
+                  this.submitCreateSwarm(cx);
+              }))
               .when(!canCreate, el => el.opacity(0.55))
               .gap(5).child(officeIcon("plus", c.solidFg, 14)).child(this.busy ? "Creating…" : "Create Swarm")
           )
@@ -3692,8 +3812,10 @@ export default class SwarmPanel extends View {
   }
 
   renderAddMemberDrawer(c) {
-    const selected = this.selectedEngine(this.newMemberRole, this.newMemberAgent);
-    const canAdd = !this.launchEngineError(this.newMemberRole, selected);
+    const role = this.newMemberRole, selected = this.formEngine(role, this.newMemberAgent);
+    const guarded = this.rememberEngines && MEMORY_ROLES.includes(role), version = this.engineFormVersion;
+    const swarmId = this.detail?.swarm?.swarm_id;
+    const canAdd = !this.formEngineError(role, selected);
     const chip = (id, label, on, onClick) =>
       div()
         .id(id)
@@ -3722,17 +3844,20 @@ export default class SwarmPanel extends View {
           .gap(6)
           .flex_wrap()
           .child(chip("role-worker", "Worker", this.newMemberRole === "worker", (_e, cx) => {
+            if (this.newMemberRole !== "worker" && this.rememberEngines) this.newMemberAgent = this.restoreFormEngine("worker");
             this.newMemberRole = "worker";
             this.newMemberWorkspace = "worktree";
             cx.notify();
           }))
           .child(chip("role-verifier", "Verifier", this.newMemberRole === "verifier", (_e, cx) => {
+            if (this.newMemberRole !== "verifier" && this.rememberEngines) this.newMemberAgent = this.restoreFormEngine("verifier");
             this.newMemberRole = "verifier";
             if (!this.memberNameInput.value().trim()) this.memberNameInput.set_value("verifier");
             this.newMemberWorkspace = "inherit";
             cx.notify();
           }))
           .child(chip("role-monitor", "Monitor", this.newMemberRole === "monitor", (_e, cx) => {
+            if (this.newMemberRole !== "monitor" && this.rememberEngines) this.newMemberAgent = this.restoreFormEngine("monitor");
             this.newMemberRole = "monitor";
             if (!this.memberNameInput.value().trim()) this.memberNameInput.set_value("monitor");
             this.newMemberWorkspace = "inherit";
@@ -3741,10 +3866,7 @@ export default class SwarmPanel extends View {
       )
       .child(sectionTitle(c, "terminal", "Engine").pt(8).border_t(1).border_color(c.borderSubtle))
       .child(
-        this.renderAgentGrid(c, this.newMemberRole, selected, (key, cx) => {
-          this.newMemberAgent = key;
-          cx.notify();
-        }, "mem-ag")
+        this.renderFormEngineGrid(c, this.newMemberRole, selected, "mem-ag")
       )
       .child(
         (this.logicalWidth < 410 ? v_flex() : h_flex())
@@ -3795,7 +3917,11 @@ export default class SwarmPanel extends View {
               .flex()
               .items_center()
               .when(!!c.glass && canAdd, el => c.glass.primary(el, "btn-spawn-member"))
-              .when(canAdd, el => el.cursor_pointer().on_click((_e, cx) => this.submitAddMember(cx)))
+              .when(canAdd, el => el.cursor_pointer().on_click((_e, cx) => {
+                if (version === this.engineFormVersion && this.detail?.swarm?.swarm_id === swarmId &&
+                    (!guarded || (this.formEngineField(role) && this.newMemberAgent === selected)))
+                  this.submitAddMember(cx);
+              }))
               .when(!canAdd, el => el.opacity(0.55))
               .gap(5).child(officeIcon("send", c.solidFg, 14)).child(this.busy ? "Spawning…" : "Spawn & Post Brief")
           )

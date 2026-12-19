@@ -152,6 +152,29 @@ else:
         spec.loader.exec_module(mod)
         return mod
 
+    def test_remembered_engine_rechecked_before_swarm_side_effects(self) -> None:
+        core = self._import_swarm()
+        parser = core.build_parser()
+        # Mimic detection during render followed by an uninstall before submit.
+        bin_dir = self.root / "bin"
+        bin_dir.mkdir()
+        executable = bin_dir / "pi"
+        executable.write_text("#!/bin/sh\nexit 0\n")
+        executable.chmod(0o755)
+        with mock.patch.object(core, "augmented_path", return_value=str(bin_dir)):
+            self.assertTrue(next(a for a in core.installed_agents() if a["key"] == "pi")["installed"])
+            executable.unlink()
+            with mock.patch.object(core, "connect_db", side_effect=AssertionError("unexpected state change")):
+                for command, extra in [
+                    ("init", ["--cwd", str(self.repo), "--coordinator-agent", "codex"]),
+                    ("add", ["--swarm", "sw-test", "--name", "worker", "--agent", "pi"]),
+                ]:
+                    args = parser.parse_args([command, *extra, "--require-installed"])
+                    with self.assertRaises(core.SwarmError) as raised:
+                        getattr(core, f"cmd_{command}")(args)
+                    self.assertEqual(raised.exception.code, "engine_not_installed")
+        self.assertFalse(self._hc_calls())
+
     def _member_db(self, swarm_id: str, name: str) -> dict:
         conn = sqlite3.connect(str(self.swarm_home / "swarm.sqlite3"))
         conn.row_factory = sqlite3.Row
