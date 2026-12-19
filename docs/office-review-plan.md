@@ -1,5 +1,7 @@
 # Review: chỉ giữ Agent analysis
 
+> Đây là kế hoạch cũ. Xem [Review Center](office-review.md) để theo dõi phát hiện, giao sửa và xác minh kết quả trong **Findings**.
+
 **Mục tiêu:** dùng AI soạn prompt theo thay đổi Git, cho người dùng đọc và
 sửa, rồi chuyển cho agent được chọn để review. [Hướng dẫn](office-review.md)
 

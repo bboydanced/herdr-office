@@ -34,10 +34,13 @@ function element() {
   return el;
 }
 export const div = element, svg = element, image = element, v_flex = element, h_flex = element;
-export const TextareaState = { new: () => ({
-  text: "", handlers: {}, value() { return this.text; }, set_value(text) { this.text = text; },
-  on(name, fn) { this.handlers[name] = fn; }, set_selected_range() {}, set_auto_grow() {},
-}) };
+export const TextareaState = { new() {
+  if (H.rendering) throw new Error("Herdr forbids allocating input states during render.");
+  return {
+    text: "", handlers: {}, value() { return this.text; }, set_value(text) { this.text = text; },
+    on(name, fn) { this.handlers[name] = fn; }, set_selected_range() {}, set_auto_grow() {},
+  };
+} };
 export const Textarea = { new: state => element().state(state) };
 export const InputState = TextareaState, Input = Textarea;
 export const settings = () => ({}), theme = () => ({}), layoutOptions = () => ({ office_style: H.style });
@@ -53,7 +56,7 @@ export const openOverlay = spec => { H.popup = spec; };
 `);
 const H = globalThis.__herdr = {};
 const prefs = new Map();
-globalThis.localStorage = { getItem: k => prefs.get(k) ?? null, setItem: (k, v) => prefs.set(k, v) };
+globalThis.localStorage = { getItem: k => prefs.get(k) ?? null, setItem: (k, v) => prefs.set(k, v), removeItem: k => prefs.delete(k) };
 const { Panel } = await import(pathToFileURL(join(lib, "changes/panel.js")));
 const { Menu } = await import(pathToFileURL(join(lib, "changes/menu.js")));
 const { loadDiff } = await import(pathToFileURL(join(lib, "changes/diff.js")));
@@ -78,6 +81,7 @@ const pending = [];
 const cx = {
   spawn(fn) { pending.push(Promise.resolve().then(() => fn(cx))); },
   timer: { every() {}, after(_ms, fn) { H.after = () => fn(cx); } },
+  write_to_clipboard(value) { H.clipboard = value; },
   notify() {}, stop_propagation() {}, focus_handle: () => ({ focus() {} }),
 };
 async function settle() { while (pending.length) await Promise.all(pending.splice(0)); }
@@ -122,6 +126,12 @@ async function open({ folder = join(root, "src"), on = null, known = agents, kee
     },
   });
   const panel = new Panel();
+  const render = panel.render.bind(panel);
+  panel.render = cx => {
+    H.rendering = true;
+    try { return render(cx); }
+    finally { H.rendering = false; }
+  };
   panel.init(cx, { show() {}, render: () => null });
   await settle();
   assert.equal(H.probes, 0);
@@ -151,8 +161,8 @@ test("Review shows the two agent pickers and editors without starting either act
     assert.equal(find(panel.render(cx), "review-prompt").border_color, "#f0c06e");
     editor.handlers.blur({}, cx);
     assert.deepEqual(walk(tree).filter(n => n?.role === "button").map(n => n.id),
-      ["review-preset-security", "review-preset-performance", "review-preset-edge-cases", "review-preset-tests", "review-preset-readability",
-        "review-writer", "review-generate", "review-reviewer", "review-send"]);
+      ["review-analysis", "review-findings", "review-preset-security", "review-preset-performance", "review-preset-edge-cases", "review-preset-tests", "review-preset-readability",
+        "review-writer", "review-generate", "review-format", "review-reviewer", "review-send"]);
   }
   assert.deepEqual(H.launches, []);
   assert.ok(H.calls.every(([cmd, args]) => cmd === "git" && (!args.includes("diff") || args.includes("--numstat"))));
@@ -231,8 +241,10 @@ test("Changes while checking the root cancel dispatch; launch errors keep the dr
     click(panel.render(cx), "review-send"); await settle();
     assert.deepEqual(H.launches, []);
     assert.ok(!panel.review.busy);
+    // Each race starts back in the same Space with its original draft.
+    H.spaces[0].id = "space-1";
+    H.props.folder = join(root, "src");
   }
-  H.props.folder = join(root, "src");
   H.exec = git;
   H.run = () => { throw new Error("Tab unavailable"); };
   click(panel.render(cx), "review-send"); await settle();
@@ -468,4 +480,273 @@ test("Panel publishes office.dirtyCount and consumes office.filesTab handoffs", 
   panel.render(cx);
   await settle();
   assert.equal(panel.tab, "review");
+});
+
+// Review Center integration through the real panel, Git and guarded launch path.
+const stateOf = panel => panel.review.store.get(panel.review.key).state;
+const editorOf = (panel, id) => find(panel.render(cx), "review-" + id).kids[0].raw.state;
+const enter = (panel, id, value) => type(editorOf(panel, id), value);
+async function press(panel, id) {
+  const button = find(panel.render(cx), "review-" + id);
+  assert.ok(button && !button.disabled, `${id} unavailable: ${panel.review.error}`);
+  button.on_click({}, cx);
+  await settle();
+}
+const example = { severity: "high", title: "Filter", impact: "Ignores the visible rows", path: "src/new.js", line: 1 };
+
+async function track(panel) {
+  await press(panel, "analysis");
+  type(panel.review.prompt, "Review working changes.");
+  await press(panel, "format");
+  const prompt = panel.review.prompt.value();
+  const id = JSON.parse(prompt.split("\n").at(-1)).run;
+  const tree = panel.render(cx);
+  click(tree, "review-send");
+  click(tree, "review-send");
+  await settle();
+  assert.equal(stateOf(panel).runs.at(-1)?.id, id, panel.review.error);
+  assert.equal(H.launches.at(-1)[1].task, prompt);
+  assert.equal(panel.review.prompt.value(), "Review working changes.");
+  H.after();
+  return id;
+}
+async function preview(panel, run, data) {
+  await press(panel, "import-" + run);
+  enter(panel, "report", JSON.stringify({ version: 1, run, ...data }));
+  await press(panel, "preview");
+  assert.ok(find(panel.render(cx), "review-confirm-import"), panel.review.error);
+}
+async function manual(panel, title) {
+  await press(panel, "new");
+  enter(panel, "manual-title", title);
+  enter(panel, "manual-impact", "A regression");
+  await press(panel, "manual-save");
+}
+
+test("Tracked review → fix → independent recheck sends only visible text and confirms evidence", async () => {
+  const panel = await open();
+  const id = await track(panel);
+  assert.equal(H.launches.length, 1);
+  assert.equal(stateOf(panel).runs[0].status, "awaiting");
+  await preview(panel, id, { findings: [example, { ...example, title: "Separate issue" }] });
+  assert.equal(stateOf(panel).findings.length, 0);
+  await press(panel, "confirm-import");
+  assert.equal(stateOf(panel).findings.length, 2, panel.review.error);
+  assert.equal(find(panel.render(cx), "review-diff-f-1"), undefined, "untracked file");
+  await press(panel, "select-f-1");
+  await press(panel, "prepare-fix");
+  const prompt = editorOf(panel, "task").value() + "\nRun the export test.";
+  assert.ok(prompt.includes("Filter") && !prompt.includes("Separate issue"));
+  enter(panel, "task", prompt);
+  assert.equal(H.launches.length, 1);
+  await press(panel, "task-send");
+  assert.equal(H.launches[1][1].task, prompt);
+  assert.equal(stateOf(panel).findings[0].status, "requested");
+  H.after();
+  await press(panel, "select-f-1");
+  await press(panel, "request-recheck");
+  assert.equal(find(panel.render(cx), "review-assignee").accessibility_label, "Verifier: Pi");
+  await press(panel, "task-send");
+  H.after();
+  assert.equal(H.launches.length, 3);
+  const check = stateOf(panel).runs[1].id;
+  assert.ok(H.launches[2][1].task.includes(check));
+  await preview(panel, check, { verdicts: [{ id: "f-1", verdict: "fixed", evidence: "Export test passed" }] });
+  assert.equal(stateOf(panel).findings[0].status, "pending");
+  await press(panel, "confirm-import");
+  assert.deepEqual(stateOf(panel).findings.map(f => f.status), ["verified", "open"]);
+  await press(panel, "copy");
+  assert.match(H.clipboard, /Verified \(1\)/);
+  assert.ok(!H.clipboard.includes(root));
+  assert.equal(H.launches.length, 3);
+  assert.ok(!JSON.stringify([...prefs]).includes("Separate issue"));
+  await press(panel, "analysis");
+  assert.equal(panel.review.prompt.value(), "Review working changes.");
+});
+
+test("Edits invalidate report previews, confirmations revalidate Git, historical reports keep their revision", async () => {
+  const folder = repo("historical");
+  const commit = () => execFileSync("git", ["commit", "--allow-empty", "-qm", "new"], { cwd: folder, env });
+  commit();
+  const panel = await open({ folder });
+  const id = await track(panel);
+  await preview(panel, id, { findings: [example] });
+  const old = panel.render(cx);
+  enter(panel, "report", "wrong");
+  click(old, "review-confirm-import"); await settle();
+  await press(panel, "preview");
+  assert.match(panel.review.error, /JSON/);
+  assert.equal(editorOf(panel, "report").value(), "wrong");
+  assert.equal(stateOf(panel).findings.length, 0);
+  enter(panel, "report", JSON.stringify({ version: 1, run: id, findings: [example] }));
+  await press(panel, "preview");
+  commit();
+  await press(panel, "confirm-import");
+  assert.match(panel.review.error, /HEAD changed/);
+  assert.equal(stateOf(panel).runs[0].status, "awaiting");
+  panel.refresh(cx); await settle();
+  assert.ok(!find(panel.render(cx), "review-confirm-import"));
+  await press(panel, "preview");
+  assert.equal(find(panel.render(cx), "review-confirm-import").accessibility_label, "Import as historical");
+  await press(panel, "confirm-import");
+  assert.notEqual(stateOf(panel).findings[0].history[0].head, panel.branch.oid);
+  await press(panel, "select-f-1");
+  await press(panel, "request-recheck");
+  await press(panel, "task-send");
+  H.after();
+  const check = stateOf(panel).runs[1].id;
+  commit();
+  H.clipboard = "unchanged";
+  await press(panel, "copy");
+  assert.equal(H.clipboard, "unchanged");
+  panel.refresh(cx); await settle();
+  assert.equal(find(panel.render(cx), "review-import-" + check).disabled, true);
+  await press(panel, "cancel-" + check);
+  assert.equal(stateOf(panel).findings[0].status, "open");
+});
+
+test("Same checkout across Spaces keeps separate reports, drafts and guarded actions", async () => {
+  const panel = await open();
+  const id = await track(panel);
+  await preview(panel, id, { findings: [example] });
+  const previous = panel.render(cx);
+  H.spaces[0].id = "other-space";
+  click(previous, "review-confirm-import"); await settle();
+  panel.refresh(cx); await settle();
+  assert.equal(panel.review.prompt.value(), "");
+  assert.equal(stateOf(panel).runs.length, 0);
+  await press(panel, "findings");
+  await manual(panel, "Private to other Space");
+  assert.equal(stateOf(panel).findings.length, 1);
+  H.spaces[0].id = "space-1";
+  panel.refresh(cx); await settle();
+  assert.equal(stateOf(panel).runs[0].status, "awaiting");
+  assert.ok(editorOf(panel, "report").value().includes(id));
+  await press(panel, "confirm-import");
+  assert.deepEqual(stateOf(panel).findings.map(f => f.title), ["Filter"]);
+});
+
+test("Manual findings, Retry, opt-in persistence, dismissal races and clear confirmation", async () => {
+  const panel = await open({ known: [] });
+  await press(panel, "findings");
+  await manual(panel, "Manual issue");
+  await press(panel, "select-f-1");
+  await press(panel, "prepare-fix");
+  assert.equal(find(panel.render(cx), "review-task-send").disabled, true);
+  await press(panel, "analysis");
+  H.known = agents;
+  await press(panel, "retry");
+  await press(panel, "findings");
+  assert.equal(find(panel.render(cx), "review-task-send").disabled, false);
+  await press(panel, "task-close");
+  await press(panel, "details-f-1");
+  await press(panel, "dismiss-f-1");
+  const input = editorOf(panel, "reason");
+  type(input, "First reason");
+  const git = H.exec.bind(H);
+  H.exec = (...args) => {
+    if (args[1].includes("status")) type(input, "Updated reason");
+    return git(...args);
+  };
+  await press(panel, "confirm-dismiss");
+  assert.equal(stateOf(panel).findings[0].status, "open");
+  H.exec = git;
+  await press(panel, "confirm-dismiss");
+  assert.equal(stateOf(panel).findings[0].history.at(-1).note, "Updated reason");
+  assert.ok(!JSON.stringify([...prefs]).includes("Manual issue"));
+  await press(panel, "storage");
+  await press(panel, "remember");
+  const restored = await open({ keepPrefs: true });
+  assert.equal(stateOf(restored).findings[0].status, "dismissed");
+  await press(restored, "findings");
+  await press(restored, "details-f-1");
+  await press(restored, "reopen-f-1");
+  await press(restored, "storage");
+  await press(restored, "clear");
+  assert.equal(stateOf(restored).findings[0].status, "open");
+  await press(restored, "clear-confirm");
+  assert.equal(stateOf(restored).runs.length, 0);
+  assert.ok(!JSON.stringify([...prefs]).includes("Manual issue"));
+  assert.equal(H.launches.length, 0);
+});
+
+test("A full local history leaves the new finding editable and recoverable in memory", async () => {
+  const panel = await open();
+  await press(panel, "findings");
+  await press(panel, "storage");
+  await press(panel, "remember");
+  for (let i = 1; i <= 20; i++) await manual(panel, "Issue " + i);
+  await manual(panel, "Issue 21");
+  assert.match(panel.review.error, /20 runs/);
+  assert.equal(stateOf(panel).runs.length, 20);
+  await press(panel, "stop-remembering");
+  assert.equal(editorOf(panel, "manual-title").value(), "Issue 21");
+  await press(panel, "manual-save");
+  assert.equal(stateOf(panel).runs.length, 21);
+  assert.ok(!JSON.stringify([...prefs]).includes("Issue 21"));
+});
+
+test("Two reviewers can link reports without losing sources or silently starting another CLI", async () => {
+  const folder = repo("tracked paths");
+  const git = (...args) => execFileSync("git", args, { cwd: folder, env });
+  for (const path of ["cart[1].js", "cart1.js"]) writeFileSync(join(folder, path), "initial\n");
+  git("add", "."); git("commit", "-qm", "base");
+  for (const path of ["cart[1].js", "cart1.js"]) writeFileSync(join(folder, path), "edit " + path + "\n");
+  const panel = await open({ folder });
+  const first = await track(panel);
+  await press(panel, "analysis");
+  await pick(panel, "reviewer", "Pi");
+  const second = await track(panel);
+  for (const run of [first, second]) {
+    await preview(panel, run, { findings: [{ ...example, path: "cart[1].js" }] });
+    await press(panel, "confirm-import");
+  }
+  await press(panel, "details-f-1");
+  await press(panel, "link-f-2");
+  assert.deepEqual(stateOf(panel).findings.map(f => f.links), [["f-2"], ["f-1"]]);
+  assert.deepEqual(stateOf(panel).runs.map(r => r.agent), ["Codex", "Pi"]);
+  let chosen;
+  panel.pick = item => { chosen = item; };
+  await press(panel, "diff-f-1");
+  assert.equal(chosen, panel.entries.find(e => e.path === "cart[1].js"));
+  const patch = await loadDiff(chosen, { root: folder, hasHead: true });
+  assert.deepEqual(patch.lines.filter(l => /^\+[^+]/.test(l)), ["+edit cart[1].js"]);
+  for (const style of ["glass", "aurora", "solid"]) for (const width of [275, 720]) {
+    H.style = style;
+    panel.panelWidth = width;
+    assert.ok(find(panel.render(cx), "review-finding-f-2"));
+  }
+  enter(panel, "filter-file", "no-match");
+  assert.ok(!find(panel.render(cx), "review-finding-f-1"));
+  assert.equal(H.launches.length, 2);
+});
+
+test("Failed tracked sends are retryable and a changing draft cannot assign a fix", async () => {
+  const panel = await open();
+  type(panel.review.prompt, "Review this");
+  await press(panel, "format");
+  const original = panel.review.prompt.value();
+  const dispatch = H.run;
+  H.run = () => { throw new Error("Unavailable"); };
+  await press(panel, "send");
+  assert.equal(panel.review.prompt.value(), original);
+  assert.equal(stateOf(panel).runs.length, 0);
+  H.run = dispatch;
+  await press(panel, "send");
+  H.after();
+  const run = stateOf(panel).runs[0];
+  await preview(panel, run.id, { findings: [example] });
+  await press(panel, "confirm-import");
+  await press(panel, "select-f-1");
+  await press(panel, "prepare-fix");
+  const task = editorOf(panel, "task");
+  const git = H.exec.bind(H);
+  H.exec = (...args) => {
+    if (args[1].includes("status")) type(task, "Do something else");
+    return git(...args);
+  };
+  await press(panel, "task-send");
+  assert.equal(H.launches.length, 1);
+  assert.equal(stateOf(panel).findings[0].status, "open");
+  assert.equal(editorOf(panel, "task").value(), "Do something else");
 });

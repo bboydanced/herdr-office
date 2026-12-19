@@ -738,12 +738,21 @@ Files tree is pinned elsewhere. Check the repository and branch, then:
    from the current Git changes. This does not start the review.
 2. Inspect and edit **Full prompt**. You can also write it yourself, for
    example to [review a committed branch](office-review.md#ask-for-a-review).
-3. Pick a **Reviewer** independently of the writer. Click **Send to new agent**
+3. To track results, click **Add report format** and check the instructions
+   in the draft. Skip this step for a free-form reply.
+4. Pick a **Reviewer** independently of the writer. Click **Send to new agent**
    to open a new terminal tab in the active Space at the repository root.
-   Read the response and continue there.
+5. For a tracked review, copy the JSON reply from that terminal. Under
+   **Findings**, choose **Import report** for the matching run, paste the
+   reply, preview it and confirm. For a prose reply, use **New finding**.
 
-Office remembers each agent selection separately. Drafts stay in memory per
-worktree and branch. **Staged** beside Commit still opens the index diff
+Select open findings and choose **Prepare fix** to draft a task for an agent.
+After inspecting the change, choose **Request recheck**. Each task waits for
+you to edit and send it. Paste the recheck report and confirm the evidence to
+update the findings. [Review Center walkthrough](office-review.md#track-findings)
+
+Office remembers the Writer and Reviewer selections separately. Review drafts
+stay in memory per Space, worktree and branch. **Staged** beside Commit still opens the index diff
 without starting an agent.
 
 ### The boss
@@ -1029,8 +1038,13 @@ menu is not recognized, check **Inspect** before answering.
   tab with exactly the displayed prompt. For Antigravity it uses `agy -i`;
   the text may be visible in process arguments. Office appends no patch,
   chat history or hire flags.
-  Both CLIs use their configured accounts and quota. The reviewer can run
-  commands, edit files and send repository content to its provider.
+  All CLIs use their configured accounts and quota. Interactive agents can
+  run commands, edit files and send repository content to their providers.
+  Fix and recheck prompts include selected finding details. Read them before
+  sending. **Copy summary** writes Markdown to the clipboard. **Remember
+  findings locally** saves review history in the mod’s local storage for the
+  current Space, worktree and branch or detached commit. It defaults to off.
+  Use **Clear history** to remove that target’s records.
 - `office-swarm` runs `python3` on `mods/office-swarm/swarm.py`. It keeps
   its data in `~/.config/office-swarm` (`HERDR_SWARM_HOME` overrides), creates
   git worktrees under Herdr's worktrees directory (`~/.herdr/worktrees`, or

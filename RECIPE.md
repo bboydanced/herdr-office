@@ -55,11 +55,15 @@ Git worktrees. See the [user guide](docs/office-guide.md) for details.
   deny rules for commands, files, URLs and MCP. Review uses `mktemp -d` under
   `/tmp`, passes a temporary file on stdin and removes it with `rm` and
   `rmdir`. Filtering may miss secrets.
-  Only **Send to new agent** opens a new terminal at the local Git root with
-  the displayed prompt as its first message (`agy -i` for Antigravity, so the
-  prompt can be visible in process arguments). Both steps use the selected
-  CLI’s account and quota. The interactive reviewer can run commands, edit
-  files and send code to its provider. A review request is not a sandbox.
+  Sending a review, fix or recheck request opens a new terminal at the local
+  Git root with the displayed prompt as its first message (`agy -i` for
+  Antigravity, so the prompt can be visible in process arguments). Each
+  agent uses its CLI’s account and quota. Interactive agents can run commands,
+  edit files and send code to their providers.
+- [Review Center](docs/office-review.md) accepts reports you paste. Importing
+  a report starts no agent. Findings stay in memory unless you enable local
+  storage for the current Space, worktree and branch. **Copy summary** puts
+  Markdown on your clipboard. No additional tools or services are required.
 - The installer adds the [Office Boss skill](docs/office-boss-skill.md) under
   `~/.agents/skills/office-boss/` and `~/.claude/commands/office-boss.md`.
   The skill leads in the current chat by default; `--send` forwards to the Space's Boss.

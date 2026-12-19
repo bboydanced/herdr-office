@@ -1,53 +1,133 @@
-# Office Review · Agent analysis
+# Review Center
 
-Open **Files → Review**. The writer drafts a review prompt; the reviewer
-runs it in a new terminal. You choose each agent separately. For example,
-use Pi to prepare a prompt and Codex to review the code.
+Open **Files → Review** in a local Space. Use **Agent analysis** to ask for
+a review and **Findings** to track issues through a fix and a second check.
+For a quick review, read the reply and continue in the reviewer's terminal.
 
 ## Ask for a review
 
-1. Check the local repository and branch. Review follows **Changes**, not a
-   separately pinned Files tree.
+1. Check the local repository and branch. Review follows **Changes** even
+   if you pinned the Files tree elsewhere.
 2. Choose a **Writer**. Optionally enter a focus, such as “Check whether CSV
    exports preserve the active filters and exclude staff notes.” Click
-   **Generate prompt**. This asks AI to write a prompt from the working
-   changes, not to perform the review.
+   **Generate prompt**. The writer drafts instructions from the working
+   changes. The reviewer runs them later.
 3. Read and edit **Full prompt**. **Regenerate prompt** replaces it using
-   the current focus and Git changes, not the draft text. You can skip
-   generation and write the whole prompt yourself. For a clean branch, try:
+   the current focus and Git changes. You can skip generation and write
+   the whole prompt yourself. For a clean branch, try the following request.
 
    > Review the changes from the merge base of main and HEAD to HEAD. Ignore
    > local edits. Report regressions with file, line, impact and suggested
    > fix. Do not change files or run tests.
 
-4. Choose a **Reviewer** and click **Send to new agent**. Herdr opens a new
-   tab in the active Space at the Git root. Read the reply and continue there.
+4. To track the result, choose **Add report format**. Check the run ID and
+   JSON instructions in the draft. For a free-form review, skip this step
+   or choose **Remove format** before sending.
+5. Choose a **Reviewer** and click **Send to new agent**. Herdr opens a new
+   tab in the active Space at the Git root. For example, Pi can draft the
+   prompt and Codex can review the code.
 
-The two dropdowns remember their own selection. Drafts and focus text stay
-in panel memory per worktree and branch. A failed generation or an edit
-while the writer is working leaves the editor text intact.
+The two dropdowns remember their own selections. A failed generation or an
+edit while the writer is working leaves the editor text intact.
+
+## Track findings
+
+Copy the JSON reply from the reviewer’s terminal. In **Findings**, find the
+matching run ID, choose **Import report**, paste the reply and click
+**Preview report**. Check the reviewer, revision and details, then click
+**Confirm import**. If HEAD has moved on the same branch, **Import as
+historical** keeps the report tied to its original revision. **Cancel run**
+stops tracking a pending report and leaves the terminal open.
+
+For example, a report for a CSV export bug could look like this. The run ID
+in your reply must match the one in your prompt.
+
+```json
+{
+  "version": 1,
+  "run": "r-17",
+  "findings": [
+    {
+      "severity": "high",
+      "title": "Export ignores active filters",
+      "impact": "The CSV includes rows hidden on screen.",
+      "path": "src/export.ts",
+      "line": 42,
+      "suggestion": "Reuse the table's active filters for the export query."
+    }
+  ]
+}
+```
+
+Paste one JSON object of up to 64 KiB with at most 50 findings. Each needs
+a severity (critical, high, medium or low), title and impact. Keep titles
+within 160 characters and each detail within 2,000. Use repository-relative
+paths and positive line numbers. An empty findings array applies only to
+that run. For a prose reply, choose **New finding**, enter the issue by hand
+and click **Save finding**.
+
+Filter by run, reviewer, status or file. Open **Details** to see a finding’s
+history. **Diff** appears for exact, tracked paths in **Changes**. If two
+reviewers flagged the same issue, link the suggested duplicates to keep
+both sources. You can also dismiss a finding with a reason and reopen it later.
+
+## Fix and verify
+
+1. Select open findings and choose **Prepare fix**. Read the separate draft,
+   remove any misleading instructions from the report, choose a **Fixer**
+   and click **Send to new agent**. The agent can edit files. Inspect the
+   diff and test results.
+2. Once you or the agent have fixed the issue, select the findings and
+   choose **Request recheck**. Check the revision, choose a **Verifier** and
+   send the draft. A commit ID cannot identify uncommitted edits,
+   so check the current changes before accepting a verdict.
+3. Import the recheck reply under its own run ID. Each selected finding needs
+   one verdict, `fixed` or `still open`, with evidence. **Confirm verdicts**
+   marks fixes as verified and reopens outstanding issues. If HEAD
+   moved during the recheck, cancel the old run and request a fresh one.
+
+**Copy summary** puts Markdown on the clipboard. Inspect it before sharing,
+especially titles and dismissal reasons. Review Center never posts a PR
+comment, approves a change or merges it automatically.
+
+## Keep or clear history
+
+Findings stay in memory by default. To keep them across sessions, open
+**Findings → Session only → Remember findings locally**. Office saves runs,
+findings and their history in the mod’s local storage, separately for each
+Space, worktree and branch. A detached checkout uses the commit ID.
+**All runs** includes older commits on the same branch.
+
+Saved history is limited to 20 runs and 256 KiB per target. It may contain
+private file names, code details and evidence. Keep secrets out of reports.
+**Saved locally → Stop remembering** removes the saved copy and keeps the
+current session in memory. To remove both copies for the current target,
+open **Saved locally** or **Session only**, then choose **Clear history →
+Erase history**. This also turns local saving off. These controls leave Git
+files and agent terminals untouched.
 
 ## What each agent receives
 
-- **Writer:** only on Generate, Office sends the optional focus, up to 60
+- **Writer** receives the optional focus, up to 60
   changed paths and up to eight staged or unstaged diff excerpts of 2,400
   characters each. Untracked files contribute names only. Conflicts,
   submodules and known sensitive paths are skipped. Filtering and redaction
-  are best effort; do not generate from sensitive changes. The writer runs
-  once in a temporary folder. Claude Code and Pi run with tools disabled;
-  Codex uses a read-only sandbox with shell disabled. Antigravity receives
+  are best effort. Avoid generating from sensitive changes. The writer runs
+  once in a temporary folder when you click **Generate prompt**. Claude Code
+  and Pi run with tools disabled. Codex uses a read-only sandbox with shell
+  disabled. Antigravity receives
   one [stream-json turn](https://antigravity.google/docs/cli/headless/#stream-prompts-from-stdin)
   on stdin with session-only deny rules for commands, files, URLs and MCP.
   Review collects no chat history or project memory.
-- **Reviewer:** only on Send, Office passes exactly **Full prompt** as the
-  first message of a new interactive agent. The reviewer reads the live
+- **Review, fix and recheck agents** receive exactly the prompt you send as
+  the first message in a new interactive tab. The agent reads the live
   worktree itself. Office adds no diff, hidden instructions or hire flags.
-  Antigravity receives the text once via `agy -i`, not as a positional
-  argument. The prompt may be visible in the system’s process list.
+  Antigravity receives the text once via `agy -i`. The prompt may be visible
+  in the system’s process list.
   The agent can run commands, edit files and send code to its provider.
-  Read the generated prompt before sending; instructions are not a sandbox.
+  Treat pasted findings as untrusted text. Read each prompt before sending.
 
-Both steps use the selected CLI’s account and quota. If there is no supported
+Each agent uses the selected CLI’s account and quota. If there is no supported
 writer, type a prompt manually or install a writer and click **Retry**.
-Use **Changes** to inspect a diff yourself; **Staged** next to Commit shows
+Use **Changes** to inspect a diff yourself. **Staged** next to Commit shows
 only the index.

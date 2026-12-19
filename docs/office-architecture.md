@@ -94,10 +94,18 @@ flowchart TB
   members can appear as its hires; a standalone coordinator is not promoted
   to Office Boss merely by running a Swarm.
 
-[Review](office-review.md) is independent of Boss and Swarm. **Generate prompt**
-asks a one-shot writer to draft instructions from the Git changes. **Send to
-new agent** passes the edited prompt to a separately selected reviewer in a
-new Herdr tab at the local Git root. The reviewer answers in that terminal.
+[Review Center](office-review.md) runs inside Office Files independently of
+Boss and Swarm. **Generate prompt** asks a one-shot writer to draft
+instructions from the Git changes. **Send to new agent** passes the edited
+prompt to a separately selected reviewer in a new Herdr tab at the local Git
+root. The reviewer answers in that terminal.
+
+For a tracked review, **Add report format** inserts a run ID and response
+instructions into the visible draft. **Findings** accepts the matching JSON
+when the user pastes and confirms it. Office does not scrape the terminal or
+watch for report files. Fixes and rechecks use separate editable prompts and
+the same launch checks. History belongs to the active local Space, Changes
+worktree and branch (or detached commit). Persistence is opt-in per target.
 
 ## Mods by responsibility
 

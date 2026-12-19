@@ -1,6 +1,8 @@
 # Review Center implementation plan
 
-**Proposed feature · based on main at 4f6c0a3 (#19) · planning only**
+**Local Review Center · implementation based on main at 4f6c0a3 (#19)**
+
+This document records the design and acceptance checks. See the [user walkthrough](office-review.md) for the implemented controls. The automated suite exercises real Git repositories with mocked agent launches. Live CLI replies and desktop interaction still require a manual check.
 
 A developer should be able to leave a review, return to the right worktree, see which findings still matter and verify each fix. The first release covers one local Git worktree and branch at a time. It supports multiple reviewers through separate runs.
 
@@ -12,7 +14,7 @@ Keep **Files → Review** and add two views, **Agent analysis** (default) and **
 
 ## Everyday workflow
 
-1. **Start.** Show the active Changes root, branch or detached commit, reviewer and scope. Choose working changes or a user-specified comparison in the prompt. Inserting the report format creates a draft run ID. Repeated clicks reuse the same block. If the user removes it, offer free-form Send. Never append text at launch.
+1. **Start.** Show the active Changes root, branch or detached commit, reviewer and scope. Choose working changes or a user-specified comparison in the prompt. Inserting the report format creates a draft run ID. The control changes to **Remove format** while the block is present. If the user removes it, offer free-form Send. Never append text at launch.
 2. **Collect.** Record a tracked run as *Awaiting report* after dispatch. Show its ID, reviewer, start time and original HEAD. Offer Import and Cancel. Cancellation stops tracking only and leaves the agent terminal alone. A second reviewer gets a separate ID. A timeout, closed tab or missing report never means zero findings.
 3. **Triage.** Show open counts by severity, then sort by severity and path. Filter by run, reviewer, status and file. Each row shows severity, title, location and status. A detail view shows impact, suggested fix and history. Open the matching Changes diff when available. Otherwise show the path and explain why navigation is unavailable.
 4. **Delegate.** Select one or more open findings from the same target. **Prepare fix** builds a separate editable prompt with only the selected IDs, locations, evidence, suggested changes and requested tests. Pick an agent, inspect the prompt, then explicitly send it to a new tab. Preserve the original review draft. Record who was asked and when.
@@ -23,7 +25,7 @@ Keep **Files → Review** and add two views, **Agent analysis** (default) and **
 
 ## Report and state contracts
 
-The following is a proposed reviewer reply for an example project. Office owns target identity, reviewer identity, timestamps, finding IDs and status transitions.
+The following is a sample reviewer reply for an example project. Office owns target identity, reviewer identity, timestamps, finding IDs and status transitions.
 
 ```json
 {

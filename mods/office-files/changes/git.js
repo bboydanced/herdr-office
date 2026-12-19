@@ -186,7 +186,8 @@ export function diffArgs(item, hasHead) {
   }
   if (item.area === "commit") return [["show", "--format=", "-p", "--diff-merges=first-parent", ...DIFF, item.hash]];
   const path = item.area === "all" ? [] : ["--", item.path];
-  return hasHead ? [["diff", "HEAD", ...DIFF, ...path]] : [["diff", "--cached", ...DIFF, ...path], ["diff", ...DIFF, ...path]];
+  const diff = path.length ? ["--literal-pathspecs", "diff"] : ["diff"];
+  return hasHead ? [[...diff, "HEAD", ...DIFF, ...path]] : [[...diff, "--cached", ...DIFF, ...path], [...diff, ...DIFF, ...path]];
 }
 
 // Zed's placeholder: one changed file names the commit for you.
