@@ -16,6 +16,21 @@ function checkOcrHistory(reports) {
   if (!reports.every(validateOcrReport)) throw new Error("Invalid saved OCR report.");
 }
 
+function checkOcrMarks(state) {
+  const marks = state.ocrMarks;
+  if (marks === undefined) return;
+  if (!marks || typeof marks !== "object" || Array.isArray(marks))
+    throw new Error("Invalid saved OCR marks.");
+  const reports = new Map((state.ocr ?? []).map(r => [r.id, r]));
+  for (const [id, entries] of Object.entries(marks)) {
+    const report = reports.get(id);
+    if (!report || !entries || typeof entries !== "object" || Array.isArray(entries) ||
+        !Object.entries(entries).every(([n, status]) => /^(0|[1-9][0-9]*)$/.test(n) &&
+          Number(n) < report.findings.length && ["handled", "ignored"].includes(status)))
+      throw new Error("Invalid saved OCR marks.");
+  }
+}
+
 export class ReviewStore {
   constructor(storage = localStorage) {
     this.storage = storage;
@@ -36,6 +51,7 @@ export class ReviewStore {
         const state = JSON.parse(raw);
         validateState(state);
         checkOcrHistory(state.ocr);
+        checkOcrMarks(state);
         if (state.runs.length > 20) throw new Error(tooLarge);
         entry.state = state;
         entry.remember = true;
@@ -52,6 +68,7 @@ export class ReviewStore {
   check(key, state, remember = this.get(key).remember) {
     validateState(state);
     checkOcrHistory(state.ocr);
+    checkOcrMarks(state);
     if (!remember) return;
     const raw = JSON.stringify(state);
     if (state.runs.length > 20 || byteLength(raw) > MAX_BYTES) throw new Error(tooLarge);

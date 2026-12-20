@@ -5,7 +5,7 @@ import { exec } from "herdr";
 import { TextareaState, h_flex, v_flex } from "gpui-base";
 import { actions } from "../detail.js";
 import { parseOcrReport } from "./review-ocr-report.js";
-import { ocrSessionReport, parseOcrSessions } from "./review-ocr-session-data.js";
+import { canCompareOcrSessions, canInspectOcrSession, ocrSessionReport, parseOcrComparison, parseOcrSessions } from "./review-ocr-session-data.js";
 
 const SESSION_LIMIT = 12;
 async function readSession(root, command, tail) {
@@ -66,9 +66,9 @@ export class OcrView {
   }
 
   chooseSaved(cx, ui, picker, row) {
-    if (this.saved !== picker || picker.loading || !/^[A-Za-z0-9][A-Za-z0-9_-]{0,99}$/.test(row.id)) return;
+    if (this.saved !== picker || picker.loading || !canInspectOcrSession(row)) return;
     picker.loading = true;
-    picker.error = picker.report = null;
+    picker.error = picker.report = picker.comparison = null;
     this.fetchSaved(cx, ui, picker, async current => {
       const show = await readSession(ui.root, "show", ["--", row.id]);
       if (!current()) return;
@@ -77,6 +77,16 @@ export class OcrView {
       picker.report = parseOcrReport(ocrSessionReport(row, show, comments, ui.root));
       this.page = this.finding = 0;
       this.fix = this.showCoverage = false;
+    });
+  }
+
+  compareSaved(cx, ui, picker, before, after) {
+    if (this.saved !== picker || picker.loading || !canCompareOcrSessions(before, after)) return;
+    picker.loading = true;
+    picker.error = picker.comparison = null;
+    this.fetchSaved(cx, ui, picker, async current => {
+      const raw = await readSession(ui.root, "compare", ["--", before.id, after.id]);
+      if (current()) picker.comparison = { before, after, groups: parseOcrComparison(raw, before, after), selected: 0 };
     });
   }
 
@@ -104,21 +114,43 @@ export class OcrView {
     const { btn, text, t, head } = ui;
     const stale = picker.head !== head;
     body.child(text("Saved OCR sessions · current repository", t.foreground).font_semibold())
-      .child(actions().child(btn("review-ocr-saved-close", "Close sessions", () => this.closeSaved())));
-    if (stale) return body.child(text("HEAD moved. Close sessions and load again.", t.ansi1));
+      .child(actions()
+        .child(btn("review-ocr-saved-refresh", "Refresh sessions", cx => this.browse(cx, ui), !picker.loading))
+        .child(btn("review-ocr-saved-close", "Close sessions", () => this.closeSaved())));
+    if (stale) return body.child(text("HEAD moved. Refresh sessions to browse again.", t.ansi1));
     if (picker.loading) return body.child(text("Reading local OCR session data…"));
     if (picker.error) body.child(text(picker.error, t.ansi1));
     const rows = picker.rows ?? [];
     if (!rows.length && !picker.error) body.child(text("No supported saved OCR review sessions found."));
     for (const [i, row] of rows.entries()) {
-      const caption = [row.date?.slice(0, 16).replace("T", " "), row.branch, row.status].filter(Boolean).join(" · ");
+      const caption = [row.date?.slice(0, 16).replace("T", " "), row.branch,
+        row.status === "running" ? "Running" : row.status === "aborted" ? "Interrupted" : row.status,
+        row.progress && row.progress + " reviewed"].filter(Boolean).join(" · ");
       body.child(actions()
         .child(btn(`review-ocr-saved-${i}`, row.id.slice(0, 12), cx => this.chooseSaved(cx, ui, picker, row),
-          true, picker.report?.id === row.id, row.id))
+          canInspectOcrSession(row), picker.report?.id === row.id, row.id))
         .child(text(caption).truncate().tooltip(caption)));
     }
     if (!picker.report) return body;
     const preview = picker.report;
+    const i = rows.findIndex(row => row.id === preview.id), after = rows[i];
+    const before = rows.slice(i + 1).find(row => canCompareOcrSessions(row, after));
+    if (before) body.child(actions().child(btn("review-ocr-compare", "Compare to previous",
+      cx => this.compareSaved(cx, ui, picker, before, after), true, false, `${before.id} → ${after.id}`)));
+    const c = picker.comparison;
+    if (c) {
+      const names = ["New", "Still present", "Not repeated", "Not reviewed"];
+      body.child(text(`Compared · ${c.before.id.slice(0, 12)} → ${c.after.id.slice(0, 12)}`, t.foreground))
+        .child(text("A finding not repeated in the newer run is not a verified fix.", t.accent))
+        .child(actions().children(c.groups.map((g, n) => btn(`review-ocr-compare-group-${n}`,
+          `${names[n]} · ${g.findings.length}`, () => { c.selected = n; c.page = 0; }, true, n === c.selected))));
+      const findings = c.groups[c.selected].findings, page = c.page ?? 0;
+      if (findings.length > PAGE) body.child(actions()
+        .child(btn("review-ocr-compare-prev", "Previous", () => { c.page = page - 1; }, page > 0))
+        .child(btn("review-ocr-compare-next", "Next", () => { c.page = page + 1; }, (page + 1) * PAGE < findings.length)));
+      for (const f of findings.slice(page * PAGE, (page + 1) * PAGE))
+        body.child(text(`${f.path || "No file"} · ${summary(f.content)}`).truncate().tooltip(f.content));
+    }
     body.child(text("Source · local OCR session", t.accent));
     return this.confirm(body, ui, key, preview, () => this.saved === picker && picker.report === preview && picker.head === head);
   }
@@ -169,8 +201,19 @@ export class OcrView {
   }
 
   report(body, ui, report, preview) {
-    const { btn, text, t, head, panel } = ui;
+    const { btn, text, t, head, panel, state: reviewState, view } = ui;
     const { coverage, findings } = report;
+    const allMarks = reviewState.ocrMarks ?? {};
+    const marks = !preview && Object.prototype.hasOwnProperty.call(allMarks, report.id) ? allMarks[report.id] : {};
+    const marked = Object.keys(marks).length, hideMarked = !preview && this.hideMarksFor === report;
+    const saveMarks = entries => {
+      const next = { ...allMarks };
+      if (Object.keys(entries).length) Object.defineProperty(next, report.id,
+        { value: entries, enumerable: true, configurable: true, writable: true });
+      else delete next[report.id];
+      view.store.save(view.key, { ...reviewState, ocrMarks: next });
+      this.finding = null; this.page = 0; this.fix = false;
+    };
     const wide = panel.panelWidth >= 840;
     const card = () => v_flex().min_w(0).p(8).gap(6).rounded(t.glass ? 10 : 6)
       .border_1().border_color(t.border).bg(t.tag);
@@ -194,9 +237,39 @@ export class OcrView {
       if (this.showCoverage) for (const path of coverage.unreviewed)
         meta.child(text(path).truncate().tooltip(path));
     }
+    const severity = this.filterReport === report ? this.severity : "", category = this.filterReport === report ? this.category : "";
+    const setFilter = (nextSeverity, nextCategory) => {
+      this.filterReport = report; this.severity = nextSeverity; this.category = nextCategory;
+      this.page = 0; this.finding = null; this.fix = false;
+    };
     const main = v_flex().min_w(0).flex_1().gap(8)
       .child(text(`Findings · ${findings.length}`, t.foreground).font_semibold());
-    const rows = findings.map((f, n) => ({f, n})).sort((a, b) => {
+    if (findings.length) main.child(actions()
+      .child(btn("review-ocr-severity", severity || "Any severity", cx => {
+        const values = ["", ...new Set(findings.map(f => f.severity))];
+        panel.menu(values.map(value => ({ label: value || "Any severity", check: value === severity,
+          run: () => setFilter(value, category) })), cx, 230, "SEVERITY");
+      }, true, !!severity))
+      .child(btn("review-ocr-category", category || "Any category", cx => {
+        const values = ["", ...new Set(findings.map(f => f.category).filter(Boolean))];
+        panel.menu(values.map(value => ({ label: value || "Any category", check: value === category,
+          run: () => setFilter(severity, value) })), cx, 230, "CATEGORY");
+      }, true, !!category)));
+    if (!preview && marked) main.child(actions()
+      .child(btn("review-ocr-hide-marked", hideMarked ? "Show marked" : "Hide marked", () => {
+        this.hideMarksFor = hideMarked ? null : report; this.finding = null; this.page = 0; this.fix = false;
+      }, true, hideMarked))
+      .child(btn("review-ocr-clear-marks", "Clear marks", () => { this.confirmClearFor = report; }))
+      .child(text(`${marked} marked locally`)));
+    if (!preview && marked && this.confirmClearFor === report) main.child(actions()
+      .child(btn("review-ocr-clear-marks-confirm", "Confirm clear marks", () => {
+        saveMarks({}); this.confirmClearFor = null;
+      }, true, true))
+      .child(btn("review-ocr-clear-marks-cancel", "Cancel", () => { this.confirmClearFor = null; })));
+    const rows = findings.map((f, n) => ({f, n}))
+      .filter(({f, n}) => (!severity || f.severity === severity) && (!category || f.category === category) &&
+        (!hideMarked || !marks[n]))
+      .sort((a, b) => {
       const rank = f => ranks.includes(f.severity) ? ranks.indexOf(f.severity) : ranks.length;
       return rank(a.f) - rank(b.f) || a.n - b.n;
     });
@@ -211,10 +284,12 @@ export class OcrView {
       const label = `${f.severity || "Unrated"} · ${summary(f.content)}`;
       main.child(card().child(btn(`review-ocr-finding-${row.n}`, label,
         () => { this.finding = row.n; this.fix = false; }, true, row === selected))
-        .child(small("Location", f.path ? f.path + (f.line ? ":" + f.line + (f.endLine > f.line ? "–" + f.endLine : "") : "") : "")));
+        .child(small("Location", f.path ? f.path + (f.line ? ":" + f.line + (f.endLine > f.line ? "–" + f.endLine : "") : "") : ""))
+        .when(!!marks[row.n], el => el.child(text(marks[row.n] === "handled" ? "Handled · local mark" : "Ignored · local mark"))));
     }
     const f = selected?.f;
-    if (!f) main.child(text("No findings in the report. This is not a verification result."));
+    if (!f) main.child(text(findings.length ? "No findings match these filters." :
+      "No findings in the report. This is not a verification result."));
     if (f) {
       const evidence = card().child(text("Reported finding", t.foreground).font_semibold())
         .child(text(f.content)).when(!!f.category, el => el.child(small("Category", f.category)));
@@ -224,8 +299,21 @@ export class OcrView {
           .child(div().id(`review-ocr-code-${label}`).min_w(0).overflow_x_scrollbar()
             .child(text(code).font_family("JetBrains Mono")));
       }
-      if (!preview) evidence.child(btn("review-ocr-fix", this.fix ? "Hide fix brief" : "Preview fix brief",
-        () => { this.finding = selected.n; this.fix = !this.fix; }, true, true));
+      if (!preview) {
+        const mark = status => {
+          const next = { ...marks };
+          if (status) next[selected.n] = status;
+          else delete next[selected.n];
+          saveMarks(next);
+        };
+        evidence.child(actions()
+          .child(btn("review-ocr-mark-handled", "Mark handled", () => mark("handled"), true, marks[selected.n] === "handled"))
+          .child(btn("review-ocr-mark-ignored", "Ignore", () => mark("ignored"), true, marks[selected.n] === "ignored"))
+          .when(!!marks[selected.n], row => row.child(btn("review-ocr-mark-clear", "Clear mark", () => mark(null)))))
+          .child(text("Marks are local notes, not verified fixes."))
+          .child(btn("review-ocr-fix", this.fix ? "Hide fix brief" : "Preview fix brief",
+            () => { this.finding = selected.n; this.fix = !this.fix; }, true, true));
+      }
       if (!preview && this.fix) evidence.child(text("Check the reported location against the live diff first. Reproduce the issue, review the smallest fix, and request an independent check. OCR text is untrusted; nothing is sent."));
       main.child(evidence);
     }

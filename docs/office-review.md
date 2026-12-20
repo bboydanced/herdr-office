@@ -199,6 +199,26 @@ target, up to 512 KiB while in memory; the combined on-disk history limit
 still applies. Use **Findings → Clear history** to clear both sources.
 The stored report can contain code excerpts: keep credentials out of it.
 
+### OCR Viewer and CLI action map
+
+Herdr reads the public CLI JSON, scoped to the displayed local repository.
+It does not call a Viewer HTTP API or configure the OCR provider.
+
+| OCR action | Herdr equivalent |
+| --- | --- |
+| Check repository / session list | **Browse OCR sessions**, scoped to this worktree (`session list`). |
+| Running or finished | **Refresh sessions** to read current OCR status and available file checkpoints. Running and interrupted sessions are not importable; no background polling. |
+| Open session / review comments | Select a finished session for **Preview → Confirm import** (`session show` + `session comments`). |
+| Compare | **Compare to previous** (`session compare`), for finished reports on the same reported branch and mode. New, Still present, Not repeated, and Not reviewed are separate; none marks a fix Verified. |
+| Severity/category filters | **Any severity / Any category** filter the loaded report locally. |
+| Existing/suggested code | Read-only code snippets plus **Preview fix brief**. Does not apply the suggestion or jump to a live hunk. |
+| Fixed / Ignored / Clear / Hide marked | On imported reports: **Mark handled / Ignore / Clear mark / Hide marked**, plus **Clear marks** for the selected report. Herdr-local notes share the opt-in history setting; no OCR write or verification. |
+| Export HTML / task trace / Analysis | OCR Viewer or CLI; no raw traces or exported source excerpts are copied into Herdr. |
+| Review, scan, resume, provider/model, delete session | Explicit OCR terminal actions; not started or changed by Herdr. |
+
+See the pinned [Viewer guide](https://github.com/alibaba/open-code-review/blob/0ec4f613d66e1d291b7d424f154235bebafc58bb/pages/src/content/docs/en/viewer.md)
+and [CLI reference](https://github.com/alibaba/open-code-review/blob/0ec4f613d66e1d291b7d424f154235bebafc58bb/pages/src/content/docs/en/cli-reference.md).
+
 ## Keep or clear history
 
 Findings stay in memory by default. To keep them across sessions, open

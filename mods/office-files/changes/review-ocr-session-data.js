@@ -1,6 +1,6 @@
 // Adapter for the public session list/show/comments JSON of Alibaba OCR 0ec4f61.
 import { byteLength } from "./review-model.js";
-import { OCR_REPORT_MAX_BYTES, OCR_REPORT_MAX_FINDINGS } from "./review-ocr-report.js";
+import { OCR_REPORT_MAX_BYTES, OCR_REPORT_MAX_FINDINGS, parseOcrReport } from "./review-ocr-report.js";
 
 const MODES = ["workspace", "range", "commit"];
 const STATES = ["complete", "partial", "failed", "skipped"];
@@ -18,15 +18,21 @@ function parse(raw) {
 }
 function session(summary, expectedRoot) {
   if (!record(summary) || typeof summary.session_id !== "string" || !ID.test(summary.session_id) ||
-      summary.running !== false || summary.aborted !== false || summary.repo_dir !== expectedRoot) return null;
+      typeof summary.running !== "boolean" || typeof summary.aborted !== "boolean" || summary.repo_dir !== expectedRoot) return null;
   const manifest = summary.run_manifest;
   if (manifest !== undefined && (!record(manifest) || manifest.schema_version !== "ocr.run-manifest/v1" ||
       manifest.run_id !== summary.session_id || manifest.operation !== "review" ||
       !STATES.includes(manifest.terminal_state) || !MODES.includes(field(manifest.input, "mode")))) return null;
-  if (!manifest && (summary.legacy !== true || !MODES.includes(summary.review_mode))) return null;
+  if (!manifest && (!MODES.includes(summary.review_mode) ||
+      (!summary.running && !summary.aborted && summary.legacy !== true))) return null;
   const head = manifest?.input.resolved_head, start = summary.start_time;
+  const count = n => Number.isSafeInteger(n) && n >= 0;
+  const total = summary.selected_files;
+  const done = (summary.completed_files ?? 0) + (summary.reused_files ?? 0);
   return {
-    id: summary.session_id, status: manifest?.terminal_state ?? "completed_with_warnings",
+    id: summary.session_id, status: summary.running ? "running" : summary.aborted ? "aborted" :
+      manifest?.terminal_state ?? "completed_with_warnings",
+    progress: count(total) && total > 0 && count(done) && done <= total ? `${done}/${total}` : "",
     mode: manifest?.input.mode ?? summary.review_mode, branch: label(summary.git_branch),
     head: typeof head === "string" && COMMIT.test(head) ? head.toLowerCase() : "",
     date: typeof start === "string" && /^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d/.test(start) &&
@@ -43,7 +49,7 @@ export function parseOcrSessions(raw, expectedRoot) {
 export function ocrSessionReport(item, showRaw, commentsRaw, expectedRoot) {
   const { summary } = parse(showRaw) ?? {};
   const selected = session(summary, expectedRoot);
-  check(record(item) && selected &&
+  check(record(item) && selected && canInspectOcrSession(selected) &&
       ["id", "status", "mode", "branch", "head", "date"].every(key => selected[key] === item[key]),
     "OCR session changed or does not belong to this worktree. Reopen the session list.");
   const comments = parse(commentsRaw);
@@ -76,4 +82,24 @@ export function ocrSessionReport(item, showRaw, commentsRaw, expectedRoot) {
     };
   }
   return JSON.stringify(out);
+}
+
+export const canInspectOcrSession = row => !!row && !["running", "aborted"].includes(row.status);
+export const canCompareOcrSessions = (before, after) => !!before && !!after && before.id !== after.id &&
+  ["complete", "partial"].includes(before.status) && ["complete", "partial"].includes(after.status) &&
+  before.mode === after.mode && before.branch === after.branch && !!before.branch;
+
+export function parseOcrComparison(raw, before, after) {
+  const data = parse(raw);
+  check(canCompareOcrSessions(before, after) && data?.before?.session_id === before.id &&
+    data?.after?.session_id === after.id && data.before.review_mode === before.mode &&
+    data.after.review_mode === after.mode, "OCR comparison does not match the selected sessions.");
+  return ["new", "persisting", "resolved", "not_reviewed"].map(key => {
+    const comments = data[key];
+    check(Array.isArray(comments) && comments.length <= OCR_REPORT_MAX_FINDINGS, "Invalid OCR comparison.");
+    // Reuse the same bounded sanitizer, with no history write or verified status.
+    return { key, findings: parseOcrReport(JSON.stringify({
+      status: "success", session_id: after.id, comments,
+    })).findings };
+  });
 }

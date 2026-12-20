@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { parseOcrSessions, ocrSessionReport } from "../mods/office-files/changes/review-ocr-session-data.js";
+import { parseOcrSessions, ocrSessionReport, parseOcrComparison } from "../mods/office-files/changes/review-ocr-session-data.js";
 import { parseOcrReport } from "../mods/office-files/changes/review-ocr-report.js";
 
 const root = "/tmp/one repo";
@@ -20,13 +20,16 @@ const saved = {
 const list = (...rows) => parseOcrSessions(JSON.stringify(rows), root);
 const details = summary => JSON.stringify({ summary, items: [] });
 
-test("OCR session listing stays in the captured repo and omits active, aborted and non-review sessions", () => {
-  const rows = list(saved, { ...saved, repo_dir: "/tmp/other" }, { ...saved, running: true },
-    { ...saved, aborted: true }, { ...saved, run_manifest: { ...manifest, operation: "scan" } },
+test("OCR session listing stays in the captured repo and distinguishes active and aborted runs and omits non-review sessions", () => {
+  const rows = list(saved, { ...saved, repo_dir: "/tmp/other" }, { ...saved, session_id: "running", running: true, run_manifest: undefined, selected_files: 5, completed_files: 2, reused_files: 1 },
+    { ...saved, session_id: "aborted", aborted: true, run_manifest: undefined }, { ...saved, run_manifest: { ...manifest, operation: "scan" } },
     { ...saved, session_id: "--help" }, { ...saved, run_manifest: { ...manifest, schema_version: "next" } });
-  assert.equal(rows.length, 1);
-  assert.deepEqual(rows[0], { id: "saved-session", status: "partial", mode: "range", branch: "main",
+  assert.deepEqual(rows.map(r => r.status), ["partial", "running", "aborted"]);
+  assert.deepEqual(rows[0], { id: "saved-session", status: "partial", progress: "", mode: "range", branch: "main",
     head: "d".repeat(40), date: "2026-12-19T16:40:00.000Z" });
+  assert.equal(rows[1].progress, "3/5");
+  assert.throws(() => ocrSessionReport(rows[1], details({ ...saved, session_id: "running", running: true,
+    run_manifest: undefined }), "[]", root), /changed/);
   assert.deepEqual(parseOcrSessions("null", root), []);
   assert.throws(() => list(saved, saved), /duplicate/);
 });
@@ -52,4 +55,16 @@ test("A legacy OCR session stays unverified and cannot invent revision or covera
   assert.equal(result.head, "");
   assert.equal(result.coverage, null);
   assert.equal(result.status, "completed_with_warnings");
+});
+
+test("Comparison checks both session IDs and keeps OCR non-reported findings separate", () => {
+  const [after] = list(saved);
+  const before = { ...after, id: "older" };
+  const diff = { before: { session_id: before.id, review_mode: "range" },
+    after: { session_id: after.id, review_mode: "range" },
+    new: [], persisting: [], resolved: [{ content: "Not repeated" }], not_reviewed: [{ content: "Not checked" }] };
+  const r = parseOcrComparison(JSON.stringify(diff), before, after);
+  assert.deepEqual(r.map(g => [g.key, g.findings.length]),
+    [["new", 0], ["persisting", 0], ["resolved", 1], ["not_reviewed", 1]]);
+  assert.throws(() => parseOcrComparison(JSON.stringify(diff), { ...before, id: "stale" }, after), /selected/);
 });

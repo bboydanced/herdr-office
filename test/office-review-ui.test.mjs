@@ -1017,7 +1017,7 @@ test("OCR historical partial reports show failed coverage and remain read-only",
   assert.deepEqual(H.launches, []);
 });
 
-function useSavedOcr(panel, beforeReply) {
+function useSavedOcr(panel, beforeReply, reply) {
   const git = H.exec.bind(H);
   const cwd = panel.root;
   const row = { session_id: "saved-ocr-session", repo_dir: cwd, review_mode: "range", git_branch: "main",
@@ -1038,7 +1038,8 @@ function useSavedOcr(panel, beforeReply) {
     assert.equal(opts.timeout, 8000);
     assert.deepEqual(args.slice(2, 5), ["--repo", cwd, "--json"]);
     await beforeReply?.(args[1]);
-    const data = args[1] === "list" ? [row] : args[1] === "show" ? { summary: row, items: [] } : comments;
+    const data = reply?.(args[1], row) ??
+      (args[1] === "list" ? [row] : args[1] === "show" ? { summary: row, items: [] } : comments);
     return { code: 0, stdout: JSON.stringify(data) };
   };
   return commands;
@@ -1081,4 +1082,57 @@ test("Leaving an OCR session picker while a request is pending skips comments an
   assert.deepEqual(commands.map(args => args[1]), ["list", "show"]);
   assert.equal(find(panel.render(cx), "review-ocr-confirm"), undefined);
   assert.equal(stateOf(panel).ocr, undefined);
+});
+
+test("Refreshing OCR reports progress without importing an active session; compare uses only explicit CLI calls", async () => {
+  const panel = await open();
+  let running = true;
+  const commands = useSavedOcr(panel, null, (op, row) => {
+    const older = { ...row, session_id: "older", run_manifest: { ...row.run_manifest, run_id: "older" } };
+    if (op === "list") return [running ? {
+      ...row, run_manifest: undefined, running: true, selected_files: 5, completed_files: 3,
+    } : row, older];
+    if (op === "compare") return { before: { session_id: "older", review_mode: "range" },
+      after: { session_id: row.session_id, review_mode: "range" },
+      new: [], persisting: [], resolved: [{ content: "Earlier issue" }], not_reviewed: [] };
+  });
+  await press(panel, "ocr");
+  await press(panel, "ocr-browse");
+  let tree = panel.render(cx);
+  assert.equal(find(tree, "review-ocr-saved-0").disabled, true);
+  assert.ok(walk(tree).some(s => typeof s === "string" && s.includes("Running · 3/5 reviewed")));
+  running = false;
+  await press(panel, "ocr-saved-refresh");
+  assert.equal(find(panel.render(cx), "review-ocr-saved-0").disabled, false);
+  await press(panel, "ocr-saved-0");
+  await press(panel, "ocr-compare");
+  assert.deepEqual(commands.map(args => args[1]), ["list", "list", "show", "comments", "compare"]);
+  assert.deepEqual(commands.at(-1).slice(5), ["--", "older", "saved-ocr-session"]);
+  tree = panel.render(cx);
+  assert.ok(walk(tree).includes("Not repeated · 1"));
+  assert.ok(walk(tree).includes("A finding not repeated in the newer run is not a verified fix."));
+  assert.equal(stateOf(panel).ocr, undefined);
+  assert.equal(H.launches.length, 0);
+});
+
+test("OCR finding triage is reversible, local, and never marks a finding verified", async () => {
+  const panel = await open();
+  await press(panel, "ocr");
+  await previewOcr(panel, ocrReport());
+  await press(panel, "ocr-confirm");
+  const before = H.calls.length;
+  await press(panel, "ocr-mark-handled");
+  assert.equal(stateOf(panel).ocrMarks["ocr-session-1"]["0"], "handled");
+  assert.equal(stateOf(panel).findings.length, 0);
+  assert.ok(walk(panel.render(cx)).includes("Handled · local mark"));
+  await press(panel, "ocr-hide-marked");
+  assert.equal(find(panel.render(cx), "review-ocr-finding-0"), undefined);
+  await press(panel, "ocr-hide-marked");
+  await press(panel, "ocr-mark-ignored");
+  assert.equal(stateOf(panel).ocrMarks["ocr-session-1"]["0"], "ignored");
+  await press(panel, "ocr-clear-marks");
+  assert.ok(stateOf(panel).ocrMarks["ocr-session-1"]);
+  await press(panel, "ocr-clear-marks-confirm");
+  assert.equal(stateOf(panel).ocrMarks["ocr-session-1"], undefined);
+  assert.equal(H.calls.length, before);
 });
