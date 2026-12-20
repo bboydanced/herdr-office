@@ -290,6 +290,7 @@ export class Panel {
   setTab(tab, cx) {
     if (this.tab === tab) return;
     this.menuActions = {}; this.armed = null;
+    if (this.tab === "review") this.review.center?.ocr?.closeSaved();
     this.tab = tab;
     if (tab !== "review") localStorage.setItem("tab", tab);
     if (tab === "files") this.files?.show(cx);

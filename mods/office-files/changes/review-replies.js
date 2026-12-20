@@ -21,7 +21,7 @@ export class BossReplies {
     const { center, space, store, key } = view;
     const head = branch.oid ?? "(initial)";
     const state = () => store.get(key).state;
-    const active = () => view.center === center && panel.screen() === "review" && !panel.on &&
+    const active = () => view.center === center && !center.ocrOpen && panel.screen() === "review" && !panel.on &&
       panel.root === root && panel.contextVersion === contextVersion && panel.contextKey() === panel.context &&
       panel.draftTarget === view.target && panel.branch?.oid === branch.oid &&
       spaces().some(s => s.active && !s.machine && s.id === space);

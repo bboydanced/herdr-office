@@ -8,6 +8,7 @@ import { actions, button } from "../detail.js";
 import { icon, writerIcon } from "./menu.js";
 import { canGenerate, checkReviewTarget, generatePrompt, reviewerLaunch, writerInput } from "./review-context.js";
 import { sendBoss } from "./review-boss.js";
+import { OcrView } from "./review-ocr-view.js";
 import { ReviewCenter } from "./review-center.js";
 import { apply } from "./review-model.js";
 import { ReviewStore } from "./review-store.js";
@@ -82,7 +83,10 @@ export class ReviewView {
     const key = JSON.stringify([space, target]);
     if (this.key === key) return;
     const task = this.prompt.value(), focus = this.focus.value();
-    if (this.key) this.drafts.set(this.key, { task, focus, center: this.center });
+    if (this.key) {
+      this.center?.ocr?.closeSaved();
+      this.drafts.set(this.key, { task, focus, center: this.center });
+    }
     this.key = key;
     this.space = space;
     this.target = target;
@@ -264,11 +268,12 @@ export class ReviewView {
     const ref = branch.head || branch.oid?.slice(0, 7) || "HEAD", head = branch.oid ?? "(initial)";
     const entry = this.store.get(center.key), state = entry.state;
     const spaceId = space.id;
-    const current = () => panel.tab === "review" && !panel.busy && !panel.error && !panel.on && panel.root === root &&
+    const sameTarget = () => panel.tab === "review" && !panel.busy && !panel.error && !panel.on && panel.root === root &&
       panel.contextVersion === contextVersion && panel.contextKey() === panel.context && panel.draftTarget === draftTarget &&
-      panel.branch?.oid === branch.oid && this.center === center && center.revision === serial && entry.state === state &&
-      this.revision === revision && this.prompt.value() === task && this.focus.value() === focus &&
+      panel.branch?.oid === branch.oid && this.center === center &&
       spaces().some(s => s.active && !s.machine && s.id === spaceId);
+    const current = () => sameTarget() && center.revision === serial && entry.state === state &&
+      this.revision === revision && this.prompt.value() === task && this.focus.value() === focus;
     const snapshot = { root, branch, head, space: spaceId, writer, reviewer, task, focus, center, state, current };
     const idle = !this.busy && !panel.busy;
     const btn = (id, label, callback, enabled = true, on = false, tip = label) => button(c, id, label, tip, cx => {
@@ -282,7 +287,8 @@ export class ReviewView {
     const field = (id, state, label, multi = false) => div().id(id).flex_none().min_w(0).px(8).py(6).rounded(t.glass ? 10 : 6).border_1()
       .border_color(this.typing === state ? t.accent : t.border).bg(t.tag).cursor_text()
       .child((multi ? Textarea : Input).new(state).accessibility_label(label).w_full().text_size(12).text_color(t.foreground));
-    const ui = { view: this, panel, c, t, state, entry, head, ref, task, idle, text, field, btn,
+    const ui = { view: this, panel, c, t, state, entry, head, ref, task, idle, text, field, btn, root,
+      ocrScope: () => sameTarget() && center.ocrOpen && !this.busy,
       local: () => spaces().some(s => s.active && !s.machine && s.id === spaceId),
       submit: (cx, action, after, launch) => this.start(cx, panel, snapshot, { action, after, launch }),
       act: (action, cx) => this.start(cx, panel, snapshot, { action, after: () => {
@@ -290,10 +296,15 @@ export class ReviewView {
       } }),
     };
     body.child(actions()
-      .child(btn("review-analysis", "Agent analysis", () => { center.findings = false; }, true, !center.findings))
-      .child(btn("review-findings", "Findings", () => { center.collection.batch = null; center.findings = true; }, true, !!center.findings)))
+      .child(btn("review-analysis", "Agent analysis", () => { center.ocr?.closeSaved(); center.ocrOpen = false; center.findings = false; }, true, !center.ocrOpen && !center.findings))
+      .child(btn("review-findings", "Findings", () => { center.ocr?.closeSaved(); center.ocrOpen = false; center.collection.batch = null; center.findings = true; }, true, !center.ocrOpen && !!center.findings))
+      .child(btn("review-ocr", "Alibaba OCR", () => {
+        center.ocr ??= new OcrView(() => center.revision++);
+        center.ocrOpen = true;
+      }, true, !!center.ocrOpen)))
       .child(text(`${root.split("/").pop() || root} · ${ref}`).truncate().tooltip(`${root} · ${ref}`));
     if (this.error) body.child(text(this.error, t.ansi1));
+    if (center.ocrOpen) return center.ocr.render(body, ui, center.key);
     if (center.findings) return center.render(body, ui);
     if (center.collection.batch) return center.collection.choose(body, ui);
     if (this.loading) body.child(text("Finding installed agents…"));

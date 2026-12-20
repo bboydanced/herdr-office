@@ -217,12 +217,14 @@ export class ReviewCenter {
       .child(btn("review-remember", remember ? "Stop remembering" : "Remember findings locally", cx =>
         submit(cx, null, () => this.store.remember(this.key, !remember)), true, remember))
       .child(btn("review-clear", "Clear history", () => { this.clearing = true; })));
-    if (this.clearing) body.child(text("Erase runs, findings and notes for this target, including pending requests? This cannot be undone.", t.ansi1))
+    if (this.clearing) body.child(text("Erase runs, findings, OCR reports and notes for this target, including pending requests? This cannot be undone.", t.ansi1))
       .child(actions().child(btn("review-clear-confirm", "Erase history", cx => submit(cx, null, active => {
         this.store.clear(this.key);
         if (!entry.warning) {
           this.replies.forget(active, state.runs, view.space, panel.root);
           this.collection = new Collection();
+          this.ocr = null;
+          this.ocrOpen = false;
           this.inbox = new Inbox(() => this.revision++);
           this.clearing = this.history = false;
           this.page = 0;
