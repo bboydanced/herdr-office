@@ -118,7 +118,7 @@ keep the plain gray art.
   Graphite or Custom. For Custom, first put a JPEG at
   `~/.config/herdr-app/backgrounds/office.jpg`. Herdr stores layout choices
   in `settings.json`, so reinstalling Office keeps them. The installer copies
-  the wallpapers with `mods/office-aurora/`; the pointer sheen is drawn
+  the wallpapers from `backgrounds/`; the pointer sheen is drawn
   natively by the glass controls. Glass uses rounded tabs with a moving
   highlight instead of neon tab frames and panel signs. New Tab / New Space /
   New Group
@@ -130,11 +130,8 @@ keep the plain gray art.
   contrast follows wallpaper and tint presets, not live pixel sampling. With
   Custom and a light or medium tint, the panels add a darker backing.
   Regenerate Midnight City with `python3 tools/build-midnight.py` (Pillow).
-- **Aurora** restores animated edges around the terminal and sidebars. It uses
-  stills while hidden, inactive, or with "Pixel effects: off". **Solid** uses
-  opaque cards without a wallpaper. Both ignore Glass settings without erasing
-  them. Regenerate Aurora art with `python3 tools/build-aurora.py` (`--stills`
-  for just the PNGs). The card treatment is inspired by
+- **Solid** uses opaque cards without a wallpaper. It ignores Glass settings
+  without erasing them. The card treatment is inspired by
   [Herdr Glass](https://github.com/noah4520/herdr-glass).
 - **Sidebar:** on top the **Office Agent** logo (`mods/office-chrome/logo.js`,
   a chibi in cyan headphones at a laptop in a night office, drawn in blocks), then two parts:
@@ -333,8 +330,7 @@ bottom:
    full team count. The chevron folds or expands the band.
    **Seasonal hats** (`mods/office-agents/season.js`): from 1 December to
    6 January, the staff at their desks and the boss wear Santa hats
-   (`tools/preview-figure.mjs --hat` draws them). The palette's "Seasonal
-   effects: off" / "on" commands hide or show the hats.
+   (`tools/preview-figure.mjs --hat` draws them).
    **Pixel effects** (`mods/office-agents/fx.js`) answer what you do, in the
    panel's office and on the sidebar's agent rows: a space opened, a portal
    on its rug; a terminal (or a tab) opened, a beam on its desk; a terminal
@@ -398,7 +394,7 @@ a window** (a double-click goes to their terminal instead, as a click does in
 the sidebar). It is Herdr's own terminal, drawn like the panes in the main
 area: click into it and type, scroll back, answer its questions. One window
 for every desk: pick someone else and their terminal takes its place, where
-you last dropped it. Its header shows who and where, `Go to desk` (goes there
+you last dropped it. Its header shows who and where, `Copy handoff` (opens an editable 4-point handoff draft seeded with Space, tab, branch and agent, then copies it to the clipboard without reading terminal output or sending automatically), `Go to desk` (goes there
 and closes the window), `Stop` (`hc interrupt`: Esc for an agent, Ctrl+C for
 anything else), `✕` to close (Esc goes to the terminal, not the window) and the
 **quick replies** from `mods/office-agents/replies.json` (a list of up to eight

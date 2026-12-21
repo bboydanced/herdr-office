@@ -21,7 +21,7 @@ test("Office menu upgrade backs up retired mods and data; uninstall removes left
   assert.ok(generated.length > 0);
   // Exercise the real installer from a checkout without generated helpers.
   const clean = join(root, "repo with spaces");
-  for (const path of ["install.sh", "tools/sync-shared.sh", "keys.json", "mods", "layouts", "themes", "adapters", "extensions", "skills"]) {
+  for (const path of ["install.sh", "tools/sync-shared.sh", "keys.json", "mods", "layouts", "themes", "backgrounds", "adapters", "extensions", "skills"]) {
     cpSync(join(repo, path), join(clean, path), { recursive: true });
   }
   for (const path of generated) rmSync(join(clean, path), { force: true });

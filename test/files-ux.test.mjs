@@ -72,7 +72,7 @@ test("Files button shows dirty file count badge in Glass, non-Glass, normal and 
 
   // Dirty active space: badge shown in Glass & non-Glass, normal & compact.
   state.dirty = { spaceId: "sp-1", count: 5 };
-  for (const style of ["glass", "aurora", "solid"]) {
+  for (const style of ["glass", "solid"]) {
     state.style = style;
     for (const compact of [false, true]) {
       view.compact = compact;

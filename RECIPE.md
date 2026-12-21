@@ -18,7 +18,7 @@ bundled playbook so the lead can report those states explicitly.
 
 ## What the layout includes
 
-- **Glass** is the default. Open **Settings → Look** to select a wallpaper, tint and terminal darkness. Sidebar contrast follows wallpaper and tint presets, not live image sampling. Aurora and Solid are alternatives.
+- **Glass** is the default. Open **Settings → Look** to select a wallpaper, tint and terminal darkness. Sidebar contrast follows wallpaper and tint presets, not live image sampling. Solid is the alternative.
 - **Agent desks and Peek** in Boss and Swarm share one movable terminal window. It includes quick replies, a stop control and mascots. A background terminal can be kept as a tab.
 - **Needs you** shows a waiting agent's prompt in Boss and Swarm. Select an option, send text or inspect the terminal. A prompt is checked again before sending.
 - **Files** includes Git Changes, history, diffs, editing and project search. **Swarm** adds a shared board and isolated worktrees.

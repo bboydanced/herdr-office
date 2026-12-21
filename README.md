@@ -23,13 +23,13 @@ Optional tools: Python 3 for Swarm and shortcut installation, Python 3.9+ for th
 
 ## Start here
 
-- **Spaces and agents:** Open a project in Spaces. Click an agent in the sidebar to go to its terminal. Click a desk or use **Peek** in Boss or Swarm to open the same movable window. Picking another agent replaces its contents.
+- **Spaces and agents:** Open a project in Spaces. Click an agent in the sidebar to go to its terminal, or use **Back to last desk** in the sidebar to return to your previous live agent desk. Click a desk or use **Peek** in Boss or Swarm to open the same movable window, with **Copy handoff** for an editable 4-point handoff draft. Picking another agent replaces its contents.
 - **Needs you:** Read the prompt, select a numbered answer or send text. Use **Inspect** to see the live terminal if the prompt is unclear. [Response controls](docs/office-guide.md#needs-you)
 - **Boss:** Choose a Space and give its Boss a request. **Task progress** shows Working, Waiting, Paused and Done for the active Space's Boss request, not ordinary agent turns. [Boss workflow](docs/office-guide.md#the-boss)
 - **Swarm:** Use a shared board and separate worktrees. Claude Code or Codex coordinates; Claude Code or Pi can work or verify. [Roles](docs/office-guide.md#office-swarm-roles)
 - **Files:** Open diffs and history, edit files or search the project. In **Review → Agent analysis**, choose a **Writer** (Antigravity, Claude Code, Pi or Codex) and click **Generate prompt**. Edit the draft, choose a **Reviewer** and click **Send to new agent** to run the review in a new tab. [Files and Git](docs/office-guide.md#files-and-git)
 - **Mascots:** Hover to see a mascot’s personality and best friend. Rest the pointer near its head for a nuzzle or hold to pet it, even while moving or stacked. With pixel effects on, neighbours can hug, nap together or open tiny laptops in the Garden while agents work. [Mascot controls](docs/office-guide.md#mascots)
-- **Appearance:** Click **◐** beside Search or open **Settings → Look**. Glass is the default. Pick a wallpaper, tint and terminal darkness, or switch to Aurora or Solid. [Appearance and customization](docs/office-guide.md#appearance)
+- **Appearance:** Click **◐** beside Search or open **Settings → Look**. Glass is the default. Pick a wallpaper, tint and terminal darkness, or switch to Solid. [Appearance and customization](docs/office-guide.md#appearance)
 
 Custom `boss.md`? Match the bundled `office.stage` (`plan`, `hire`, `review`, `report`, `waiting`, `done`) labels so progress includes waiting and completion.
 

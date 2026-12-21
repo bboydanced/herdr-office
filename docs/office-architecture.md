@@ -105,7 +105,7 @@ new Herdr tab at the local Git root. The reviewer answers in that terminal.
 | --- | --- | --- |
 | Rooms | office-spaces, office-space-new, office-lobby | Room directory, new-room dialog, persistent lobby |
 | Staff | office-agents | Staff list, Office floor, terminal preview, Boss and whiteboard |
-| Window | office-chrome, office-tabs, office-aurora | Header/status, terminal tabs and panel switcher, animated frame |
+| Window | office-chrome, office-tabs | Header/status, terminal tabs and panel switcher |
 | Actions | office-menu | Right-click, tab launcher and Add Desk / Tab popups |
 | Files | office-files | Changes, Review, file views and search |
 | Extras | office-usage, office-mascots | Usage panel and animated mascots |

@@ -67,11 +67,6 @@ const READ_EVERY = 2000;
 const away = () => appWindow()?.visible === false || appWindow()?.active === false;
 // Event positions and on_size_change sizes are window px; styles are points.
 const zoom = () => Number(settings()?.zoom) || 1;
-// Holiday Santa hats: SEASON_OFF hides them in every view (the palette's
-// "Seasonal effects: off" / "on").
-const SEASON_OFF = "office.seasonOff";
-const seasonOn = () => shared(SEASON_OFF) !== true;
-const holidaysNow = () => seasonOn() && holidays(new Date());
 // Pixel effects are on by default. Only an explicit true turns them off in any mod.
 const FX_OFF = "office.fxOff", FX_WARM = 8000;
 const KUDOS = "office.bossKudos", KUDOS_FX = "boss-kudos";
@@ -367,7 +362,7 @@ export default class Office extends View {
     this.fxSeen = null;
     this.fxLoad = null;
     this.fxReadyAt = Date.now() + FX_WARM; // ignore changes while Office is still loading
-    // Palette commands toggle holiday hats and the optional pixel effects.
+    // Palette commands toggle the optional pixel effects.
     cx.spawn(async (cx) => {
       for (;;) {
         const command = String(await nextCommand());
@@ -376,8 +371,7 @@ export default class Office extends View {
         // a ticket; the helper unlinks it atomically before returning it.
         if (handoff && props()?.wide && this.shown()) this.receiveBoss(handoff[1], cx);
         const c = command.replace(/^.*\./, "");
-        if (c === "season-off" || c === "season-on") setShared(SEASON_OFF, c === "season-off");
-        else if (c === "fx-off" || c === "fx-on") {
+        if (c === "fx-off" || c === "fx-on") {
           const off = c === "fx-off";
           try { localStorage.setItem(FX_OFF, String(off)); } catch { /* session only */ }
           setShared(FX_OFF, off);
@@ -2231,7 +2225,7 @@ export default class Office extends View {
     this.z = this.wide ? WIDE : SMALL;
     this.most = this.wide ? fitAcross(width - this.z.pad, this.z.slot, this.z.gap) : MOST_ACROSS;
     this.now = Date.now();
-    this.hat = holidaysNow();
+    this.hat = holidays(new Date());
     this.bossAddrs = new Set(Object.values(this.bosses()));
     // Each space's own folder, as a desk shows one (shortPath), and its room
     // number, as Spaces numbers its doors.

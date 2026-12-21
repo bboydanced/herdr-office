@@ -28,7 +28,7 @@
         { "value": "custom", "label": "Custom" }
       ],
       "set": {
-        "midnight": { "root": { "background": { "image": "mods/office-aurora/midnight.jpg", "fit": "cover" } } },
+        "midnight": { "root": { "background": { "image": "backgrounds/midnight.jpg", "fit": "cover" } } },
         "ocean": { "root": { "background": { "gradient": ["#146578", "#151934"], "angle": 145 } } },
         "violet": { "root": { "background": { "gradient": ["#775783", "#232353"], "angle": 155 } } },
         "graphite": { "root": { "background": { "gradient": ["#565f6b", "#191b24"], "angle": 125 } } },
@@ -85,17 +85,9 @@
       "kind": "choice", "label": "Office appearance", "default": "glass",
       "choices": [
         { "value": "glass", "label": "Glass" },
-        { "value": "aurora", "label": "Aurora" },
         { "value": "solid", "label": "Solid" }
       ],
       "set": {
-        "aurora": {
-          "root": { "background": "canvas", "terminal_opacity": 0.56 },
-          "main": { "content": { "pane": { "background": "#00000000" } } },
-          "sidebar": { "background": "chrome" }, "tabs": { "background": "chrome" },
-          "panel": { "background": "chrome" }, "status": { "background": "chrome" },
-          "terminal-stage": { "background": "canvas" }
-        },
         "solid": {
           "root": { "background": "canvas", "terminal_opacity": 1 },
           "main": { "content": { "pane": { "background": "canvas" } } },
@@ -115,13 +107,6 @@
     {
       "id": "sidebar",
       "type": "stack",
-      "header": {
-        "height": 0,
-        "content": {
-          "mod": "office-aurora",
-          "props": { "area": "left" }
-        }
-      },
       "children": [
         {
           "id": "sidebar-content",
@@ -227,12 +212,6 @@
               "id": "terminal-stage",
               "type": "stack",
               "background": "#00000000",
-              "header": {
-                "height": 0,
-                "content": {
-                  "mod": "office-aurora"
-                }
-              },
               "children": [
                 {
                   "id": "main",
@@ -272,13 +251,6 @@
                 {
                   "id": "panel-body",
                   "type": "stack",
-                  "header": {
-                    "height": 0,
-                    "content": {
-                      "mod": "office-aurora",
-                      "props": { "area": "right" }
-                    }
-                  },
                   "children": [
                     {
                       "id": "files",
@@ -372,7 +344,7 @@
       "align": "end"
     }
   ],
-  "background": { "image": "mods/office-aurora/violet-silk.jpg", "fit": "cover" },
+  "background": { "image": "backgrounds/violet-silk.jpg", "fit": "cover" },
   "terminal_padding": [
     14,
     12

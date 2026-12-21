@@ -133,7 +133,7 @@ async function open({ folder = join(root, "src"), on = null, known = agents, kee
 test("Review shows the two agent pickers and editors without starting either action", async () => {
   const panel = await open();
   assert.equal(H.probes, 1);
-  for (const style of ["glass", "aurora", "solid"]) for (const width of [275, 720]) {
+  for (const style of ["glass", "solid"]) for (const width of [275, 720]) {
     H.style = style;
     panel.panelWidth = width;
     const tree = panel.render(cx);

@@ -77,7 +77,6 @@ test("overlay windows fall back to the saved Office style", () => {
     settings: () => ({ zoom: 1, layouts: { office: { office_style: style } } }),
   })({ glint: null });
   assert.ok(run("glass"));
-  assert.equal(run("aurora"), null);
 });
 
 test("deskPanelStyle matches the Office panel glass tint and disables on non-glass", () => {
@@ -96,12 +95,11 @@ test("deskPanelStyle matches the Office panel glass tint and disables on non-gla
     { gradient: ["#262235d9", "#141120e6"], angle: 155 });
   assert.deepEqual(run({}, { office_style: "glass", glass_tint: "dark" }).background,
     { gradient: ["#151220f2", "#0c0a13f7"], angle: 155 });
-  assert.deepEqual(run({ office_style: "aurora" }, {}), {});
   assert.deepEqual(run({ office_style: "solid" }, {}), {});
 });
 
 test("non-glass styles pass through original handlers without pointer effects", () => {
-  for (const style of ["aurora", "solid"]) {
+  for (const style of ["solid"]) {
     const view = { glint: { id: "room" } }, hover = () => {}, move = () => {};
     const item = controls(style, 1, view)("room", { hover, move })(row());
     assert.equal(item.hover, hover);
@@ -162,19 +160,43 @@ test("sidebar mascot stairs and pipes switch to translucent glass only in glass 
     return nodes;
   };
   const glassNodes = run("glass");
-  const auroraNodes = run("aurora");
+  const solidNodes = run("solid");
   const byId = (list, id) => list.find(n => n.id === id);
   assert.equal(byId(glassNodes, "garden-floor").bg, "#ffffff30");
-  assert.equal(byId(auroraNodes, "garden-floor").bg, "#58978a");
+  assert.equal(byId(solidNodes, "garden-floor").bg, "#58978a");
   assert.equal(byId(glassNodes, "garden-shelf-0").bg, "#1c192b66");
-  assert.equal(byId(auroraNodes, "garden-shelf-0").bg, "#24423f");
+  assert.equal(byId(solidNodes, "garden-shelf-0").bg, "#24423f");
   assert.equal(byId(glassNodes, "garden-shelf-1").bg, "#221e387a");
   assert.equal(byId(glassNodes, "garden-crate").bg, "#f7ca8333");
-  assert.equal(byId(auroraNodes, "garden-crate").bg, "#604923");
+  assert.equal(byId(solidNodes, "garden-crate").bg, "#604923");
   const glassPipe = byId(glassNodes, "mascot-warp-pipe-0");
-  const auroraPipe = byId(auroraNodes, "mascot-warp-pipe-0");
+  const solidPipe = byId(solidNodes, "mascot-warp-pipe-0");
   assert.equal(glassPipe.children[1].bg, "#14b8662e");
-  assert.equal(auroraPipe.children[1].bg, "#0c6b3a");
+  assert.equal(solidPipe.children[1].bg, "#0c6b3a");
   assert.equal(glassPipe.children[2].border, 1);
-  assert.equal(auroraPipe.children[2].border, 2);
+  assert.equal(solidPipe.children[2].border, 2);
+});
+
+test("Glass defaults and style overrides keep static and animated backgrounds separate", () => {
+  const root = JSON.parse(readFileSync(new URL("../layouts/office.json", import.meta.url), "utf8"));
+  assert.equal(root.options.office_style.default, "glass");
+  assert.equal(root.terminal_opacity, 0);
+  const find = (node, id) => node.id === id ? node : node.children?.map(child => find(child, id)).find(Boolean);
+  assert.equal(find(root, "terminal-stage").background, "#00000000");
+  const glass = root.options.glass_terminal;
+  assert.equal(glass.default, "70");
+  for (const { value } of glass.choices) {
+    const pane = (glass.set[value]?.main ?? find(root, "main")).content.pane;
+    assert.equal(parseInt(pane.background.slice(7), 16), Math.round(Number(value) / 100 * 255));
+  }
+  assert.ok(readFileSync(new URL(`../${root.background.image}`, import.meta.url)).length);
+  // Herdr applies option patches in declaration order; style must win over tint and image.
+  assert.equal(Object.keys(root.options).at(-1), "office_style");
+  const solid = root.options.office_style.set.solid;
+  assert.equal(solid.root.background, "canvas");
+  assert.equal(solid.main.content.pane.background, "canvas");
+  assert.equal(solid.root.terminal_opacity, 1);
+  for (const id of ["sidebar", "tabs", "panel", "status", "terminal-stage"]) {
+    assert.ok(["chrome", "canvas"].includes(solid[id].background));
+  }
 });

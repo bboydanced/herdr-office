@@ -6,7 +6,7 @@ Herdr Office is a layout plus QuickJS mods, not a Node application. Start with [
 
 - Window tree and appearance options: `layouts/office.json`. Theme: `themes/office-night.json`.
 - Sidebar and Boss panel: `mods/office-agents/main.js` (the `wide` prop selects the panel). Space rows and ordering: `mods/office-spaces/`.
-- Shared Glass controls and palettes: `mods/office-agents/glass.js`. Keep Aurora and Solid fallbacks. Preserve hover and drag handlers when adding reflections.
+- Shared Glass controls and palettes: `mods/office-agents/glass.js`. Keep the Solid fallback. Preserve hover and drag handlers when adding reflections.
 - Agent and Swarm previews: `mods/office-agents/desk-window.js` owns the single keyed window. Its header and quick replies live in `mods/office-agents/desk.js`. Do not create a second preview window.
 - Waiting prompts: `mods/office-agents/approval.js` serves Boss and Swarm. Preserve the screen and terminal checks before sending. Never auto-answer a prompt.
 - Boss behavior: `mods/office-agents/boss.md`, `hiring.js` and `hire.sh`. Keep the playbook, permission disclosures and tests aligned. The [Boss skill](docs/office-boss-skill.md) is separate from Swarm coordination.

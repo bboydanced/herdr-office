@@ -32,7 +32,7 @@ for horizon, base in [(350, 54), (435, 31), (515, 14)]:
                 if rng.random() < .31:
                     draw.rectangle((i, j, i+3, j+4), rng.choice(['#ffc88f', '#a1e4ff', '#918adb']))
         x += width + rng.randint(1, 4)
-out = Path(__file__).resolve().parents[1] / 'mods/office-aurora/midnight.jpg'
+out = Path(__file__).resolve().parents[1] / 'backgrounds/midnight.jpg'
 city.filter(ImageFilter.GaussianBlur(5)).resize((1920, 1080)).save(out, quality=94)
 
 # Broad backlight and two soft folds, baked before the cards tint the image.

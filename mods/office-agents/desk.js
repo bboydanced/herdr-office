@@ -9,9 +9,9 @@
 //
 // props: { desk: terminal address, job: the face it wears or null, overlay: the window }
 import { div, image } from "gpui-kit";
-import { h_flex, v_flex } from "gpui-base";
+import { Popover, Textarea, TextareaState, h_flex, v_flex } from "gpui-base";
 import { agents, appHome, closeOverlay, hc, panes, props, readTextFile, run, spaces, terminals, theme } from "herdr";
-import { DEFAULT_REPLIES, backings, deskLabel, deskState, firstLine, mixHex, parseReplies, portraitPath, shortPath, withAlpha } from "./lib.js";
+import { DEFAULT_REPLIES, backings, deskLabel, deskState, firstLine, formatHandoff, mixHex, parseReplies, portraitPath, shortPath, withAlpha } from "./lib.js";
 import { panelGlass } from "./glass.js";
 
 const REPLIES_FILE = `${appHome()}/mods/office-agents/replies.json`;
@@ -21,6 +21,10 @@ export class Desk {
     this.replies = DEFAULT_REPLIES;
     this.busy = false; // a reply or a stop on its way
     this.note = null; // { text, tone }: what the last one did
+    this.handoffOpen = false;
+    this.handoffFor = null;
+    this.handoffInput = TextareaState.new({ placeholder: "Edit handoff before copying…" });
+    this.handoffInput.set_auto_grow(6, 12);
     cx.spawn(async (cx) => {
       this.replies = parseReplies(await readTextFile(REPLIES_FILE).catch(() => null));
       cx.notify();
@@ -56,6 +60,7 @@ export class Desk {
     const bk = backings(t);
     const g = this.glass = panelGlass(this);
     const { desk: key, job, overlay } = props() ?? {};
+    if (this.handoffOpen && this.handoffFor && this.handoffFor !== key) this.handoffOpen = false;
     const a = agents().find((x) => x.address === key) ?? null;
     const pane = panes().find(p => a?.pane != null ? p.pane === a.pane : p.terminal === key) ?? null;
     const tabId = a?.tab ?? pane?.tab;
@@ -90,7 +95,7 @@ export class Desk {
         .bg(g?.raised ?? bk.button)
         .cursor_pointer().hover((s) => s.bg(g?.hover ?? t.hover).text_color(t.foreground)).tooltip(tip)
         .on_mouse_down("left", (_e, cx) => cx.stop_propagation())
-        .on_click(action);
+        .when(Boolean(action), (el) => el.on_click(action));
       return (g ? g.shine(el, id, 11) : el).child(div().min_w(0).truncate().child(label));
     };
     const reply = (r) => (_e, cx) => {
@@ -102,6 +107,53 @@ export class Desk {
       try { outcome = JSON.parse(r.stdout)?.outcome ?? outcome; } catch {}
       return `Stop: ${String(outcome).replace(/_/g, " ")}`;
     }, cx);
+    const seedHandoff = () => {
+      this.handoffFor = key;
+      this.handoffInput.set_value(formatHandoff({
+        space: space?.name,
+        tab: tab?.name,
+        branch: pane?.branch,
+        agent: what,
+      }));
+    };
+    const toggleHandoff = (open, cx) => {
+      this.handoffOpen = open;
+      if (open) {
+        if (this.handoffFor !== key || !this.handoffInput.value().trim()) seedHandoff();
+        this.handoffInput.focus();
+      }
+      cx.notify();
+    };
+    const copyHandoff = (_e, cx) => {
+      const text = this.handoffInput.value().trim();
+      if (!text) return this.flash("Handoff draft is empty", "blocked", cx);
+      cx.write_to_clipboard(text);
+      this.handoffOpen = false;
+      this.flash("Copied handoff to clipboard", "done", cx);
+      cx.notify();
+    };
+    const handoffButton = Popover.new("desk-handoff-pop").anchor("top_right").open(this.handoffOpen)
+      .on_open_change((open, cx) => toggleHandoff(open, cx))
+      .trigger(button("desk-handoff", "Copy handoff",
+        "Review and edit a short 4-point handoff draft, then copy to clipboard", null))
+      .content(v_flex().id("desk-handoff-card").w(420).p(10).gap(8)
+        .rounded(g ? 14 : 8).border(1).border_color(g?.edge ?? t.border)
+        .bg(g?.bar ?? bk.panel).text_color(t.foreground)
+        .on_mouse_down("left", (_e, cx) => cx.stop_propagation())
+        .child(h_flex().gap(6).items_center()
+          .child(div().flex_1().text_size(12).font_semibold().text_color(t.foreground).child("Copy handoff"))
+          .child(div().text_size(10).text_color(t.dim).child("Edit before copying · never sent automatically")))
+        .child(div().min_h(110).px(8).py(6).rounded(g ? 10 : 5)
+          .border(1).border_color(g?.edge ?? t.border).bg(g?.input ?? t.canvas)
+          .cursor_text().on_click(() => this.handoffInput.focus())
+          .child(Textarea.new(this.handoffInput).w_full().text_size(11.5)))
+        .child(h_flex().gap(6).items_center()
+          .child(button("desk-handoff-reset", "Reset", "Reset draft to this desk's template",
+            (_e, cx) => { seedHandoff(); this.handoffInput.focus(); cx.notify(); }))
+          .child(div().flex_1())
+          .child(button("desk-handoff-cancel", "Cancel", "Close without copying",
+            (_e, cx) => toggleHandoff(false, cx)))
+          .child(button("desk-handoff-copy", "Copy", "Copy draft to clipboard", copyHandoff, t.accent))));
     if (!key) return div().size_full().bg(g ? g.bar : bk.panel);
     return v_flex().id("desk-head").relative().size_full().px(10).py(7).gap(6)
       .bg(g ? g.bar : bk.panel).border_b(1).border_color(g?.rule ?? t.accent)
@@ -113,6 +165,7 @@ export class Desk {
           .child(div().truncate().text_size(12.5).font_semibold().text_color(t.foreground).child(title))
           .child(div().truncate().text_size(10.5).text_color(t.dim).child(place || " ")))
         .child(div().flex_none().text_size(11).text_color(tone).child(state ? state.text : "Terminal"))
+        .child(handoffButton)
         .child(button("desk-go", pane ? "Go to desk" : "Keep as tab",
           pane ? "Their terminal in its space and tab (closes this window)" : "Keep this terminal open as a tab", go))
         .child(button("desk-stop", "Stop", "The stop key: Esc for an agent, else Ctrl+C", stop, t.blocked))

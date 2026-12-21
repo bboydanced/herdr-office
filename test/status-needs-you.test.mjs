@@ -64,7 +64,7 @@ test("status bar Needs you pill renders across styles and cycles blocked agents"
     { address: "t1", status: "blocked", title: "Alpha" },
     { address: "t2", status: "blocked", title: "Beta" },
   ];
-  for (const style of ["glass", "aurora", "solid"]) {
+  for (const style of ["glass", "solid"]) {
     const { tree, runs, nodes } = renderStatus({ blocked, style });
     const pill = tree.find(n => n?.id === "status-needs-you");
     assert.ok(pill, `pill missing in ${style}`);

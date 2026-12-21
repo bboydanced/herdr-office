@@ -603,3 +603,25 @@ export function teamFinished(before, after) {
   }
   return finished;
 }
+
+// Build an editable 4-point handoff draft from desk metadata and optional user notes.
+// Never reads terminal output; the user reviews and edits the draft before copying.
+export function formatHandoff({ space, tab, branch, agent, goal = "", verified = "", checked = "", next = "", note = "" } = {}) {
+  const clean = (s) => (typeof s === "string" ? s.replace(/\s+/g, " ").trim() : "");
+  const where = [
+    space && tab ? `${clean(space)} › ${clean(tab)}` : clean(space || tab),
+    clean(branch),
+    clean(agent),
+  ].filter(Boolean).join(" · ");
+  const lines = [];
+  if (where) lines.push(`Context: ${where}`);
+  lines.push(
+    `- Goal: ${clean(goal)}`,
+    `- Verified: ${clean(verified)}`,
+    `- Checked: ${clean(checked)}`,
+    `- Next: ${clean(next)}`,
+  );
+  const extra = typeof note === "string" ? note.trim() : "";
+  if (extra) lines.push("", "Notes:", extra);
+  return lines.join("\n");
+}

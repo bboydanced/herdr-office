@@ -28,10 +28,10 @@ done
 say() { printf '%s\n' "$*"; }
 run() { if [ $dry = 1 ]; then say "  would: $*"; else "$@"; fi; }
 
-MODS="office-agents office-chrome office-spaces office-tabs office-files office-lobby office-menu office-space-new office-usage office-mascots office-swarm office-aurora"
+MODS="office-agents office-chrome office-spaces office-tabs office-files office-lobby office-menu office-space-new office-usage office-mascots office-swarm"
 DATA="$MODS office"                     # each mod's data folder, plus the layout's own ("office")
 KEEP="jobs.json replies.json boss.md"   # per-user files inside mods/office-agents, never overwritten on update
-OBSOLETE="mods/office-inbox data/office-inbox mods/office-workflows data/office-workflows mods/office-add data/office-add mods/office-new-menu data/office-new-menu"   # what earlier versions installed and nothing reads now
+OBSOLETE="mods/office-inbox data/office-inbox mods/office-workflows data/office-workflows mods/office-add data/office-add mods/office-new-menu data/office-new-menu mods/office-aurora"   # what earlier versions installed and nothing reads now
 # office-swarm's companion files, as "repo source:destination under $HOME". They live outside the
 # Herdr home, in other tools' own folders: one skill for the agent CLIs (the shared ~/.agents and
 # Antigravity's ~/.gemini/config), the Pi extension and the Claude command.
@@ -116,6 +116,7 @@ if [ $uninstall = 1 ]; then
   for d in $DATA; do [ -e "$home/data/$d" ] && run rm -rf "$home/data/$d"; done
   for o in $OBSOLETE; do [ -e "$home/$o" ] && run rm -rf "$home/$o"; done
   run rm -f "$home/layouts/office.json" "$home/layouts/office.png" "$home/themes/office-night.json"
+  run rm -f "$home/backgrounds/midnight.jpg" "$home/backgrounds/violet-silk.jpg"
   while IFS=: read -r src dst; do
     case $(companion_state "$src" "$dst") in
       same) run rm -f "$HOME/$dst" ;;
@@ -200,6 +201,8 @@ run mkdir -p "$home/layouts" "$home/themes" "$home/mods"
 copy_dir layouts/office.json "layouts/office.json"
 [ -f "$here/layouts/office.png" ] && { move_aside "layouts/office.png"; run cp "$here/layouts/office.png" "$home/layouts/office.png"; if [ $dry = 1 ]; then say "  would install: layouts/office.png"; else say "  installed: layouts/office.png"; fi; }
 copy_dir themes/office-night.json "themes/office-night.json"
+run mkdir -p "$home/backgrounds"
+for b in midnight.jpg violet-silk.jpg; do run cp "$here/backgrounds/$b" "$home/backgrounds/$b"; done
 # Earlier versions' leftovers go to the backup too (files inside the office mods already do,
 # with the mod they sat in).
 for o in $OBSOLETE; do move_aside "$o"; done
