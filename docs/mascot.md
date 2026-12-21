@@ -6,7 +6,7 @@
 
 ## Điểm xuất phát
 
-Hiện có 10 mascot pixel art, mỗi bạn có trò riêng và một số phản ứng theo cặp. Có thể chọc, giữ để vuốt, nhấc, thả và xếp tháp. Các bạn biết đi dạo, ngủ, cáu khi bị đánh thức, đuổi bắt, đấu phép, che chắn cho nhau, ăn nấm và di chuyển qua ống giữa các khu vực.
+Hiện có 11 mascot pixel art: 10 bạn đầy đủ có trò riêng và một số phản ứng theo cặp, cùng AI-chan (`aichan`, sprite Gemini-chan từ pixel-ai-chan — đi/đứng, vẫy tay, vui, vuốt, ngủ bằng sheet riêng và phản ứng nhẹ khi bấm/giữ/kéo thả, không tham gia cảnh, tháp, kỹ năng hay hồ sơ tính cách). Có thể chọc, giữ để vuốt, nhấc, thả và xếp tháp. Các bạn biết đi dạo, ngủ, cáu khi bị đánh thức, đuổi bắt, đấu phép, che chắn cho nhau, ăn nấm và di chuyển qua ống giữa các khu vực.
 
 Hướng tiếp theo: ưu tiên cử chỉ nhỏ và quan hệ giữa các bạn thay vì thêm phép. Không bắt người dùng cho ăn, điểm danh hay chăm sóc hằng ngày. Không phạt khi vắng mặt. Kể chuyện bằng tư thế, ánh mắt và đạo cụ nhỏ thay vì hộp thoại.
 
@@ -86,6 +86,8 @@ V2: M03–M10 đã có code và kiểm thử mô phỏng. Cần xem trực tiế
 | OpenClaw | `openclaw` | Hiếu thắng, khoe sức, thích thi với Claude | Giả vờ khó chịu nhưng đứng yên |
 | Copilot | `copilot` | Trung thành, hay mang đồ giúp Codex | Giơ chân chạm tay |
 
+AI-chan (`aichan`) không có hồ sơ tính cách hay bảng cử chỉ vuốt riêng như các bạn khác; nó đi/đứng, ngủ, phản ứng khi bấm/giữ/kéo thả/thả xuống bằng `PLAIN_ACTIONS` (các clip có sheet riêng `special`/`happy`/`pet`/`sleep` vẽ trên sheet đó kèm chuyển động/icon; các clip ảo còn lại vẽ từ ảnh idle), và thường dẫn theo một đoàn tối đa 6 mascot đi phía sau bằng dây xích khi đi dạo. Các sheet gốc và sheet hành động nằm trong `mods/office-mascots/art/aichan`.
+
 **Cách chỉnh V3**
 
 - [actions.js](../mods/office-mascots/actions.js) → `PET_ACTIONS`: mỗi dòng là `gesture(clip, chuyển động, ...biểu tượng)`. Dùng clip gốc như `special` hoặc `pet`, hoặc tham chiếu trực tiếp công thức `GESTURES.hug`, `GESTURES.nuzzle`, `GESTURES.look`. `bob` nhún dọc, `sway` lắc ngang, `heart` dùng chung `icons/pet.svg`. Ví dụ `gesture("pet", sway(2, 600), heart(10, 24))`. Chỉ thay phần hình, không di chuyển vùng bấm. Không cần build lại asset khi đổi công thức.
@@ -146,12 +148,17 @@ Chỉ diễn ở **Mascot Garden** dưới danh sách agent để một sự ki�
 | Loài, thời gian, điều kiện rảnh, trạng thái, gián đoạn | [lib.js](../mods/office-mascots/lib.js) — `KINDS`, `makeMascot`, `sceneReady`, `sceneFree`, `interruptScene` |
 | Con trỏ, lịch chạy, hiển thị | [main.js](../mods/office-mascots/main.js) — `mascot`, `down`, `move`, `release`, `tickStage`, `schedule` |
 | Vẽ và tạo clip WebP | [mascot-art.mjs](../tools/mascot-art.mjs), [build-mascots.mjs](../tools/build-mascots.mjs) |
+| AI-chan: sheet hành động, clip ảo, cử chỉ | [actions.js](../mods/office-mascots/actions.js) — `PLAIN_ACTIONS`; `EXTERNAL` trong [mascot-art.mjs](../tools/mascot-art.mjs); ref và prompt trong `mods/office-mascots/art/aichan` |
 | Di chuyển giữa các sân | [pipes.js](../mods/office-mascots/pipes.js), [spots.js](../mods/office-mascots/spots.js) |
 | Kiểm thử | [Hành vi](../test/mascots.test.mjs), [vườn](../test/mascot-garden.test.mjs), [hiệu ứng](../test/mascots-effects.test.mjs), [tải trước](../test/mascots-preload.test.mjs) |
 
 ### Nguyên tắc chung V1–V4: không tạo WebP riêng cho tương tác
 
 `look`, `nuzzle`, `hug`, `yawn` là **tên hành động**, không phải tên tệp. `GESTURES` trong [actions.js](../mods/office-mascots/actions.js) ánh xạ hành động sang clip nền, chuyển động và lớp vẽ. V1, V2 và V3 dùng chung các công thức này. Tùy chỉnh hành động không cần chạy FFmpeg. Chỉ thêm clip gốc nếu không thể diễn tả bằng cách kết hợp tài nguyên hiện có.
+
+### AI-chan mở rộng
+
+`EXTERNAL` trong [mascot-art.mjs](../tools/mascot-art.mjs) dùng sheet riêng cho `special` (vẫy tay), `happy`, `pet` và `sleep`; các clip còn lại (`jiggle`, `ask`, `wow`, `sulk`, `dangle`, `land`) vẫn là clip ảo trỏ về `base: "idle"`. `PLAIN_ACTIONS` trong [actions.js](../mods/office-mascots/actions.js) vẽ chuyển động/icon lên cả hai loại. [main.js](../mods/office-mascots/main.js) vẽ clip có sheet bằng WebP của nó, còn clip ảo dùng ảnh idle. Muốn thêm sheet mới, sinh ảnh NB3 16:9 2K với ref nhân vật và pose card side2 của nb3, rồi extract/assemble bằng công cụ side2 của nb3 thành sheet 256x128 (R/L × 4 frame) và thêm `file`, `frames`, `ms` trong `EXTERNAL.aichan.clips` (bỏ `base`), sau đó chạy build.
 
 ### Tinh chỉnh V1
 

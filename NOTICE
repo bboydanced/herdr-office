@@ -72,6 +72,17 @@ idea of four pixel pets by the prompt that react to pokes, pets, drags and
 towers; their sprites are drawn cell by cell in tools/mascot-art.mjs and the
 behaviour in mods/office-mascots/lib.js is written here.
 
+The AI-chan mascot uses the Gemini-chan pixel sprites from pixel-ai-chan
+(https://github.com/yiqiangchen2026/pixel-ai-chan), derived from
+lmy414/ai-chan-sheets (CC BY-NC-SA 4.0) and
+cayden970207/nb3-pixel-character-craft (CC0 / MIT); the original character
+design is by ZipZipPipe (胖次狐). The source sheets, generated action sheets
+and built aichan-* sprites under mods/office-mascots/art/aichan/ are licensed
+CC BY-NC-SA 4.0 (non-commercial, attribution, share-alike; see the LICENSE
+and CREDITS.md in that folder), not the Apache License 2.0 of this repository.
+The idle and walk sheets plus the generated wave, happy, pet and sleep sheets
+are built; remaining reactions reuse the idle sheet.
+
 The agent marks in mods/office-chrome (claude.svg, codex.svg, agy.svg) are LobeHub
 icons (https://github.com/lobehub/lobe-icons), Copyright (c) 2023 LobeHub, MIT
 License; the copies come from Herdr's bundled icons.

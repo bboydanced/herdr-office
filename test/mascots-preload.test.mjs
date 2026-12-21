@@ -7,7 +7,7 @@ import * as Friends from "../mods/office-mascots/friends.js";
 import { OfficeLife } from "../mods/office-mascots/office-life.js";
 import { officeProp } from "../mods/office-mascots/office-props.js";
 import * as Personality from "../mods/office-mascots/personality.js";
-import { GESTURES, moodAction, petAction } from "../mods/office-mascots/actions.js";
+import { GESTURES, moodAction, petAction, plainAction } from "../mods/office-mascots/actions.js";
 import { ART } from "../mods/office-mascots/art/assets.js";
 import { TASK_BOSS } from "../mods/office-agents/encounter.js";
 
@@ -40,8 +40,9 @@ function harness(spot = "agents") {
     setShared: (key, value) => shared.set(key, value),
     props: () => ({ spot }),
     agents: () => hosts.staff ?? [],
-    M, ART, Friends, Personality, GESTURES, moodAction, petAction, OfficeLife, officeProp, svg: element,
+    M, ART, Friends, Personality, GESTURES, moodAction, petAction, plainAction, OfficeLife, officeProp, svg: element,
     settings: () => ({ zoom: 2 }),
+    layoutOptions: () => hosts.options ?? {},
     Date: { now: () => hosts.now ?? Date.now() },
     SPELLS, S,
   });
@@ -348,11 +349,12 @@ test("pet recipes use existing art; completed scenes alone add friendship", () =
   hosts.now = 100;
   for (const m of view.s.list) M.pet(view.s, m, hosts.now);
   const paths = render();
-  for (const m of view.s.list) {
+  for (const m of view.s.list.filter(m => !M.isPlain(m.kind))) {
     const clip = petAction(m).clip;
     assert.ok(paths.includes(`${m.kind}-${clip}-${m.face}.${clip === "idle" ? "png" : "webp"}`));
     assert.match(view.personalityLabel(m, hosts.now), /shy|affectionate/);
   }
+  assert.equal(view.personalityLabel(view.s.list.find(m => M.isPlain(m.kind)), hosts.now), "AI-chan");
   view.s = M.stage(400, 0, () => 0, 88, ["crab", "cat"]);
   const [a, b] = view.s.list;
   assert.ok(view.startFriends("hug", hosts.now));
@@ -370,6 +372,7 @@ test("pet recipes use existing art; completed scenes alone add friendship", () =
 
 test("a completed spar offers a flower to the actual opponent, not a bystander", () => {
   const { view, hosts } = harness();
+  hosts.options = { mascot_skills: true };
   hosts.now = 2000;
   const s = view.s = M.stage(420, 0, () => 0, 88, ["cat", "crab", "dragon"]);
   s.patrol = true;
@@ -442,6 +445,30 @@ test("V1 polish: sleep peek, interrupted nuzzle '?', restless dangle, drop bounc
   view.tickStage(hosts.now);
   assert.equal(view.friends?.kind, "hug");
   assert.deepEqual(view.friends.team, [crab, claw]);
+});
+
+test("plain AI-chan plays sheet-backed clips and draws virtual ones over idle", () => {
+  const { view, hosts, render, Mascots } = harness();
+  view.mascot = Mascots.prototype.mascot;
+  view.warm = false;
+  hosts.now = 100;
+  const s = view.s = M.stage(420, 0, () => 0.5, 120, ["aichan"]);
+  const ai = s.list[0];
+  ai.face = "r";
+  for (const clip of ["special", "happy", "pet", "sleep"]) {
+    M.play(ai, clip, hosts.now);
+    const files = render();
+    assert.ok(files.includes(`aichan-${clip}-r.webp`), `${clip}: draws its own sheet`);
+    assert.ok(!files.includes("aichan-idle-r.png"), `${clip}: no idle fallback`);
+  }
+  for (const clip of ["jiggle", "ask", "wow", "sulk", "dangle", "land"]) {
+    M.play(ai, clip, hosts.now);
+    const files = render();
+    assert.ok(files.includes("aichan-idle-r.png"), `${clip}: draws the idle base`);
+    assert.ok(!files.some((f) => f.startsWith(`aichan-${clip}-`)), `${clip}: requests no virtual webp`);
+  }
+  M.pet(s, ai, hosts.now);
+  assert.equal(petAction(ai), plainAction("aichan", "pet"));
 });
 
 test("Office Life: dashboard reacts once, yields to a press and never fakes friendship", () => {
@@ -517,12 +544,12 @@ test("no image warmup on a hidden, effects-off, empty or non-warming stage", () 
 });
 
 
-test("opening the panel redistributes a crowded terminal within 2–5 without old copies", () => {
+test("opening the panel redistributes a crowded terminal within the roster limits without old copies", () => {
   const { Mascots, shared, rosterFor } = harness("pane");
   const launcher = new Mascots();
   shared.set("office-mascots.roster", JSON.stringify(Object.fromEntries(M.KINDS.map(k => [k, "pane"]))));
   launcher.publish(["agents", "pane"]);
-  assert.equal(rosterFor("pane").length, 5);
+  assert.ok(rosterFor("pane").length >= 5 && rosterFor("pane").length <= M.MAX_RESIDENTS);
   const pane = new Mascots();
   pane.spot = "pane";
   pane.s = M.stage(600, Date.now(), Math.random, M.STRIP_H, rosterFor("pane"));
@@ -530,7 +557,7 @@ test("opening the panel redistributes a crowded terminal within 2–5 without ol
   const spots = ["agents", "pane", "panel"];
   launcher.publish(spots);
   pane.react();
-  assert.ok(spots.every(s => rosterFor(s).length >= 2 && rosterFor(s).length <= 5));
+  assert.ok(spots.every(s => rosterFor(s).length >= 2 && rosterFor(s).length <= M.MAX_RESIDENTS));
   assert.equal(new Set(spots.flatMap(s => rosterFor(s))).size, M.KINDS.length);
   assert.deepEqual(pane.s.list.map(m => m.kind), [...rosterFor("pane")]);
   pane.s.list.length = 2;
@@ -542,14 +569,14 @@ test("a simultaneous arrival that would crowd the hub returns to its original wi
   const { Mascots, shared, rosterFor } = harness();
   const view = new Mascots(), now = Date.now();
   shared.set("office-mascots.activeSpots", JSON.stringify(["agents", "pane", "panel"]));
-  shared.set("office-mascots.roster", JSON.stringify(Object.fromEntries(M.KINDS.map((k, i) => [k, i < 3 ? "agents" : i < 8 ? "pane" : "panel"]))));
+  shared.set("office-mascots.roster", JSON.stringify(Object.fromEntries(M.KINDS.map((k, i) => [k, i < 3 ? "agents" : i < 3 + M.MAX_RESIDENTS ? "pane" : "panel"]))));
   view.spot = "agents";
   view.s = M.stage(290, now, () => 0.5, 320, rosterFor("agents").slice(1));
   view.s.warpPipes = true;
   view.s.departures.push({ kind: M.KINDS[0], toSpot: "pane" });
   view.schedule({ timer: { after() { return { cancel() {} }; } } });
   assert.equal(view.s.list.length, 3);
-  assert.equal(rosterFor("pane").length, 5);
+  assert.equal(rosterFor("pane").length, M.MAX_RESIDENTS);
   assert.ok(!shared.get("office-mascots.transit.pane"));
 });
 
@@ -650,4 +677,53 @@ test("quiet stages finish explicit actions; task updates never wake mascot stage
     sync();
     assert.equal(view.s.encounters.length, 0);
   }
+});
+
+test("AI-chan's leash draws chain links between its wrapper and followers", () => {
+  const element = () => {
+    const node = { props: {}, kids: [] };
+    const api = new Proxy(node, {
+      get: (target, key) => {
+        if (key === "when") return (cond, fn) => (cond ? fn(api) : api);
+        if (key === "props" || key === "kids") return target[key];
+        return (...args) => {
+          if (["id", "left", "top", "w", "h"].includes(key)) target.props[key] = args[0];
+          if (key === "child") target.kids.push(args[0]);
+          if (key === "children") target.kids.push(...args[0]);
+          return api;
+        };
+      },
+    });
+    return api;
+  };
+  const { Mascots } = vm.runInNewContext(script, {
+    View: class {}, div: element, image: element, svg: element, M, ART,
+    SPELLS: {
+      "arcane-missiles": { sprite: "missile" },
+      "chain-lightning": { sprite: "lightning" },
+      "ice-lance-throw": { sprite: "ice-lance" },
+    },
+  });
+  const T0 = 1000;
+  const s = M.stage(500, T0, () => 0.5, M.STAGE_H, ["crab", "cat", "aichan"]);
+  const [crab, cat, lead] = s.list;
+  lead.x = 300 - ART.species.aichan.box.x;
+  cat.x = 250 - ART.species.cat.box.x;
+  crab.x = 210 - ART.species.crab.box.x;
+  lead.walk = { from: lead.x - 50, t0: T0, ms: 1000 };
+  cat.walk = { from: cat.x - 50, t0: T0, ms: 1000 };
+  crab.walk = { from: crab.x - 50, t0: T0, ms: 1000 };
+  lead.leash = ["cat", "crab"];
+  const view = new Mascots();
+  view.s = s;
+  const chains = view.leash(lead);
+  assert.deepEqual(Array.from(chains, (c) => c.props.id), ["leash-aichan-0", "leash-aichan-1"]);
+  assert.deepEqual(Array.from(chains, (c) => [c.props.left, c.props.top, c.props.w]), [[-13, 39, 26], [-51, 39, 14]]);
+  assert.ok(Array.from(chains).every((c) => c.kids.length >= 3));
+  lead.walk = cat.walk = crab.walk = null;
+  lead.clip = cat.clip = crab.clip = "idle";
+  assert.deepEqual(Array.from(view.leash(lead), (c) => c.props.id), ["leash-aichan-0", "leash-aichan-1"],
+    "the chain stays drawn while they rest");
+  cat.walk = { from: cat.x, t0: T0, ms: 1000 };
+  assert.equal(view.leash(lead).length, 0, "a follower walking on its own drops the chains");
 });

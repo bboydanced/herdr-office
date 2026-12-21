@@ -8,7 +8,7 @@
 import { existsSync, readFileSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
-import { W, H, GROUND, SPECIES, CLIPS, clipFrames, pose } from "../tools/mascot-art.mjs";
+import { W, H, GROUND, SPECIES, EXTERNAL, CLIPS, clipFrames, pose } from "../tools/mascot-art.mjs";
 import { ART } from "../mods/office-mascots/art/assets.js";
 import * as M from "../mods/office-mascots/lib.js";
 import * as P from "../mods/office-mascots/pipes.js";
@@ -23,7 +23,8 @@ const seq = (...v) => { let i = 0; return () => v[i++ % v.length]; };
 
 // ---- the art ----
 
-ok(JSON.stringify(Object.keys(SPECIES)) === JSON.stringify(M.KINDS), "the art's species are the mod's KINDS, in order");
+const PLAYABLE = M.KINDS.filter((kind) => !M.isPlain(kind));
+ok(JSON.stringify([...Object.keys(SPECIES), ...Object.keys(EXTERNAL)]) === JSON.stringify(M.KINDS), "the art's species are the mod's KINDS, in order");
 for (const [name, sp] of Object.entries(SPECIES)) {
   const rows = [...sp.body, ...Object.values(sp.legs).flat(), ...Object.values(sp.variants).flat().filter(Boolean)];
   ok(rows.every((r) => r.length === 14), `${name}: every body, leg and variant row is 14 cells`);
@@ -43,8 +44,25 @@ for (const [name, sp] of Object.entries(SPECIES)) {
   ok(r.slice(0, 2).map((row) => row.slice(W - 4, W - 1).join("")).join() === l.slice(0, 2).map((row) => row.slice(1, 4).join("")).join(), `${name}: "?" is not mirrored`);
 }
 for (const kind of M.KINDS) {
-  const b = ART.species[kind].box;
-  ok(b.x >= 0 && b.y >= 0 && b.x + b.w <= ART.w && b.y + b.h <= ART.h, `${kind}: its body box is inside the frame`);
+  const b = ART.species[kind].box, frame = ART.species[kind].frame ?? { w: ART.w, h: ART.h };
+  ok(b.x >= 0 && b.y >= 0 && b.x + b.w <= frame.w && b.y + b.h <= frame.h, `${kind}: its body box is inside the frame`);
+}
+for (const [name, ext] of Object.entries(EXTERNAL)) {
+  ok(M.isPlain(name) && ART.species[name]?.plain === true, `${name}: external plain mascot`);
+  ok(ART.species[name].frame.w === ext.frame.w * (ext.scale ?? 1) && ART.species[name].frame.h === ext.frame.h * (ext.scale ?? 1), `${name}: scaled frame size`);
+  ok(JSON.stringify(Object.keys(ART.species[name].clips)) === JSON.stringify(Object.keys(ext.clips)), `${name}: assets.js has its own clips`);
+  for (const clip of Object.keys(ext.clips)) {
+    const def = ext.clips[clip];
+    if (def.base) {
+      ok(ART.species[name].clips[clip].base === def.base && ART.species[name].clips[clip].ms === def.ms,
+        `${name} ${clip}: virtual clip points at its base sheet`);
+      ok(!existsSync(join(root, `mods/office-mascots/art/${name}-${clip}-r.webp`)), `${name} ${clip}: virtual clip has no webp yet`);
+      continue;
+    }
+    ok(existsSync(join(root, `mods/office-mascots/art/${name}-${clip}-r.webp`)) && existsSync(join(root, `mods/office-mascots/art/${name}-${clip}-l.webp`)), `${name} ${clip}: webps are built`);
+    ok(ART.species[name].clips[clip].ms === def.frames * def.ms, `${name} ${clip}: assets.js length matches its frame timing`);
+  }
+  for (const face of ["l", "r"]) ok(existsSync(join(root, `mods/office-mascots/art/${name}-idle-${face}.png`)), `${name} idle ${face} uses a static sprite`);
 }
 
 // The desk window's strip is as high as the tallest tower.
@@ -78,7 +96,7 @@ const span = (m) => [m.x + ART.species[m.kind].box.x, m.x + ART.species[m.kind].
   ok(M.cheer(s, T0 + 2000) && s.list.filter((m) => m.clip === "happy").length === 1, "Kudos: only one free mascot cheers");
 }
 
-for (const kind of M.KINDS) {
+for (const kind of PLAYABLE) {
   ok(Boolean(M.SIGNATURES[kind]?.name) && existsSync(join(root, `mods/office-mascots/icons/trick-${kind}.svg`)), `${kind}: signature has a name and icon`);
   const s = M.stage(300, T0, seq(0.5), M.STAGE_H, [kind]);
   const [actor] = s.list;
@@ -147,7 +165,7 @@ for (const kind of M.KINDS) {
 {
   const s = fresh(), cat = get(s, "cat"), whale = get(s, "whale");
   M.napAll(s, T0);
-  ok(s.list.every((m) => m.asleep && m.clip === "sleep"), "nap: all asleep");
+  ok(s.list.every((m) => m.asleep && m.clip === "sleep"), "nap: all mascots asleep");
   M.poke(s, cat, T0 + 10);
   ok(!cat.asleep && cat.clip === "sulk", "poked awake: sulks");
   M.pet(s, whale, T0 + 10);
@@ -194,7 +212,8 @@ for (const kind of M.KINDS) {
   const s = fresh();
   M.towerAll(s, T0);
   const top = s.list.reduce((a, m) => (m.lift > a.lift ? m : a));
-  ok(top.lift + ART.h <= M.STAGE_H + 0.01 && M.towerFrom(s, s.list[0]).length === M.KINDS.length, "a tower of all kinds fits STAGE_H");
+  ok(top.lift + ART.h <= M.STAGE_H + 0.01 && M.towerFrom(s, s.list[0]).length === PLAYABLE.length
+    && get(s, "aichan").on === null && get(s, "aichan").lift === 0, "a tower of every playing mascot fits STAGE_H; AI-chan stays grounded");
 }
 
 // Left alone for a day on a fake clock: always something next and later,
@@ -205,7 +224,7 @@ for (const kind of M.KINDS) {
   const s = M.stage(0, T0, rand);
   M.resize(s, 500, M.STAGE_H, T0);
   let now = T0, steps = 0, stuck = false, naps = 0, strolls = 0;
-  while (now < T0 + 24 * 3600_000 && steps < 20000) {
+  while (now < T0 + 24 * 3600_000 && steps < 100000) {
     const at = M.nextAt(s);
     if (!(at > now - 1)) { stuck = true; break; }
     now = Math.max(now + 1, at);
@@ -217,7 +236,7 @@ for (const kind of M.KINDS) {
     if (g.some((x, i) => x[0] < -0.01 || x[1] > 500.01 || (i && x[0] - g[i - 1][1] < M.GAP - 0.01))) { stuck = true; console.log("overlap at", now - T0, JSON.stringify(g)); break; }
   }
   ok(!stuck, "a day alone: time always moves on and nobody overlaps or leaves the stage");
-  ok(steps > 100 && steps < 20000, `a day alone takes a sane number of steps (${steps})`);
+  ok(steps > 100 && steps < 100000, `a day alone takes a sane number of steps (${steps})`);
   ok(strolls > 0 && naps > 0, "a day alone has strolls and naps");
 }
 
@@ -227,21 +246,22 @@ for (const kind of M.KINDS) {
   const rand = seq(0.5); // not a block (0.5 >= 0.4), and of five shelves the middle one
   const s = fresh(200);
   s.bounce = true;
+  const players = () => s.list.filter((m) => !M.isPlain(m.kind));
   const t0 = T0 + 1;
-  ok(M.tick(s, t0, rand) && s.list.every((m) => m.hop === "to" && m.walk && m.clip === "walk"), "bounce: everyone walks to a shelf");
-  const walked = Math.max(...s.list.map((m) => m.hopAt));
+  ok(M.tick(s, t0, rand) && players().every((m) => m.hop === "to" && m.walk && m.clip === "walk"), "bounce: everyone walks to a shelf");
+  const walked = Math.max(...players().map((m) => m.hopAt));
   M.tick(s, walked + 1, rand);
-  ok(s.list.every((m) => m.hop === "rise" && m.lift === M.SHELVES[2].h), "bounce: springs onto the middle shelf");
+  ok(players().every((m) => m.hop === "rise" && m.lift === M.SHELVES[2].h), "bounce: springs onto the middle shelf");
   const landed = walked + M.HOP_MS + 1;
   M.tick(s, landed, rand);
-  ok(s.list.every((m) => m.hop === "stand" && m.lift === M.SHELVES[2].h), "bounce: stands on the shelf");
+  ok(players().every((m) => m.hop === "stand" && m.lift === M.SHELVES[2].h), "bounce: stands on the shelf");
   ok(s.minis.filter((mn) => mn.shelf === 2).every((mn) => mn.eaten === landed && mn.back > landed), "bounce: the little agent there is eaten");
   ok(s.items.every((it) => !it.knocked && !it.eaten), "bounce: flowers on other shelves are left alone");
-  ok(s.list.every((m) => (m.scale ?? 1) === 1), "bounce: no mushroom there, nobody grows");
+  ok(players().every((m) => (m.scale ?? 1) === 1), "bounce: no mushroom there, nobody grows");
   ok(Number.isFinite(M.nextAt(s)), "bounce: a moment always comes next");
   s.list.forEach((m) => { m.hop = null; m.hopAt = landed; m.clip = "idle"; m.napAt = T0; });
   M.tick(s, landed + 1, rand);
-  ok(s.list.every((m) => m.hop === "to"), "bounce: walks off again after a rest");
+  ok(players().every((m) => m.hop === "to"), "bounce: walks off again after a rest");
   ok(s.list.every((m) => !m.asleep), "bounce: nobody naps");
 }
 
@@ -251,19 +271,20 @@ for (const kind of M.KINDS) {
   const rand = seq(0.1); // below BLOCK_CHANCE: a block, the first one
   const s = fresh(200);
   s.bounce = true;
-  ok(M.tick(s, T0 + 1, rand) && s.list.every((m) => m.hop === "to" && m.hopBlock === 0), "bounce: everyone walks under the block");
-  const walked = Math.max(...s.list.map((m) => m.hopAt));
+  const players = () => s.list.filter((m) => !M.isPlain(m.kind));
+  ok(M.tick(s, T0 + 1, rand) && players().every((m) => m.hop === "to" && m.hopBlock === 0), "bounce: everyone walks under the block");
+  const walked = Math.max(...players().map((m) => m.hopAt));
   M.tick(s, walked + 1, rand);
-  ok(s.list.every((m) => m.hop === "rise" && m.lift === M.BLOCKS[0].h - ART.h), "bounce: springs up to butt it");
+  ok(players().every((m) => m.hop === "rise" && m.lift === M.BLOCKS[0].h - ART.h), "bounce: springs up to butt it");
   const butted = walked + M.HOP_MS + 1;
   M.tick(s, butted, rand);
   ok(s.blocks[0].open === butted && s.blocks[0].back > butted, "bounce: the block opens");
   ok(s.ground.length === 1 && s.ground[0].f === M.BLOCKS[0].f && s.ground[0].knocked === butted, "bounce: it drops the mushroom it held");
-  ok(s.list.every((m) => m.hop === "fall"), "bounce: and drops back down");
+  ok(players().every((m) => m.hop === "fall"), "bounce: and drops back down");
   M.tick(s, butted + M.HOP_MS + 2, rand);
-  ok(s.list.every((m) => !m.hop), "bounce: back on the floor");
+  ok(players().every((m) => !m.hop), "bounce: back on the floor");
   M.tick(s, butted + M.HOP_MS + 3, rand);
-  ok(s.ground.length === 0 && s.list.some((m) => m.scale === 1 + M.GROW), "bounce: the dropped mushroom is eaten and one grows");
+  ok(s.ground.length === 0 && players().some((m) => m.scale === 1 + M.GROW), "bounce: the dropped mushroom is eaten and one grows");
 }
 
 // The pipe grows a mushroom on top; walking past eats it.
@@ -392,16 +413,16 @@ for (const exit of [0, 1]) {
 // rest of a stroll, and rendering `x` would teleport it).
 {
   const T0 = 1_000_000, rand = seq(0.5);
-  const s = M.stage(400, T0, rand, M.STAGE_H);
+  const s = M.stage(400, T0, rand, M.STAGE_H, ["crab", "cat"]);
   const crab = get(s, "crab");
   crab.walk = { from: crab.x, t0: T0, ms: 1000 };
   crab.x += 40;
   M.play(crab, "walk", T0);
   const at = M.xAt(crab, T0 + 500);
-  const back = M.revive(JSON.parse(JSON.stringify(s)), T0 + 500, rand);
+  const back = M.revive(JSON.parse(JSON.stringify(s)), T0 + 500, rand, { partial: true });
   const r = back.list.find((m) => m.kind === "crab");
   ok(!r.walk && Math.abs(r.x - at) < 0.01 && r.clip === "idle", "revive: a stroll stops where it had got to, not at its destination");
-  const ended = M.revive(JSON.parse(JSON.stringify(s)), T0 + 2000, rand);
+  const ended = M.revive(JSON.parse(JSON.stringify(s)), T0 + 2000, rand, { partial: true });
   const e = ended.list.find((m) => m.kind === "crab");
   ok(Math.abs(e.x - (at + 20)) < 0.01 && e.clip === "idle", "revive: a stroll already over leaves it at its destination");
 }
@@ -717,7 +738,7 @@ const onePair = (rand) => M.stage(760, T0, rand, M.STAGE_H, ["crab", "cat"]);
   M.tick(smooth, crab.hopAt, seq(0.5));
   ok(!crab.hop && crab.lift === 0, "pane patrol: settles without jumping on most strides");
 
-  ok(M.KINDS.every((k) => M.MASCOT_TRAITS[k]?.speed > 0 && M.MASCOT_TRAITS[k].spells.length === 2), "traits: every species defines gait and spell affinity");
+  ok(M.KINDS.every((k) => M.MASCOT_TRAITS[k]?.speed > 0 && M.MASCOT_TRAITS[k].spells.length === (M.isPlain(k) ? 0 : 2)), "traits: every species defines gait and spell affinity");
   ok(M.MASCOT_TRAITS.whale.hopChance < M.MASCOT_TRAITS.cat.hopChance && M.MASCOT_TRAITS.whale.speed < M.MASCOT_TRAITS.cat.speed, "traits: whale cruises calmer and jumps less than cat");
   ok(M.pickMushroomSpell("whale", () => 0.1) === "wave" && M.pickMushroomSpell("kiro", () => 0.1) === "lantern", "traits: weighted mushroom roll favors species affinity");
   const pairStage = M.stage(260, T0, seq(0.5), M.STRIP_H, ["crab", "openclaw"]);
@@ -1001,8 +1022,8 @@ const onePair = (rand) => M.stage(760, T0, rand, M.STAGE_H, ["crab", "cat"]);
 }
 
 // Display labels change, but kind keys in saved rosters and paths remain stable.
-for (const [kind, label] of Object.entries({ crab: "Claude", cat: "Gemini", dragon: "Codex", whale: "DeepSeek" })) {
-  ok(M.KINDS.includes(kind) && SPECIES[kind]?.label === label, `${kind}: stable kind and new display name`);
+for (const [kind, label] of Object.entries({ crab: "Claude", cat: "Gemini", dragon: "Codex", whale: "DeepSeek", aichan: "AI-chan" })) {
+  ok(M.KINDS.includes(kind) && (SPECIES[kind] ?? EXTERNAL[kind])?.label === label, `${kind}: stable kind and new display name`);
 }
 
 // Hidden stages finish in-flight work without waking for ambient starts.
@@ -1066,6 +1087,176 @@ for (const [kind, label] of Object.entries({ crab: "Claude", cat: "Gemini", drag
 ok(SPECIES.openclaw.pal["#"] === "#ff4d4d" && SPECIES.openclaw.pal.k === "#991b1b"
   && SPECIES.openclaw.pal.c === "#00e5cc" && M.SIGNATURES.openclaw.color === SPECIES.openclaw.pal["#"],
   "OpenClaw keeps the official red, maroon, and teal accents");
+
+{
+  const rand = seq(0.5), s = fresh(760);
+  s.lolOff = true;
+  s.patrol = true;
+  const cat = get(s, "cat");
+  cat.charmReady = true;
+  cat.bigUntil = T0 + M.MUSHROOM_MS;
+  M.enableBossMoves(s, T0);
+  M.resetEncounter(s, T0, rand);
+  ok(M.tick(s, T0 + 10_000, rand, true), "skills off: patrol still moves mascots");
+  ok(!s.list.some((m) => m.bossMove) && !s.charm, "skills off: no Boss moves or spell casts");
+  ok(!M.cycleBossMove(s, cat) && !M.castCharm(s, cat, T0) && !M.autoCharm(s, T0) && !M.forceVolley(s, T0),
+    "skills off: manual skill triggers are ignored");
+}
+
+{
+  const s = fresh(760);
+  s.patrol = true;
+  const cat = get(s, "cat");
+  cat.bossMove = "dash";
+  cat.charmSeeking = "whale";
+  cat.charmReady = true;
+  s.charm = { casterRef: cat };
+  s.fieldMushroom = { kind: "cat", serial: cat.serial };
+  s.encounters = [{ chaser: "cat", runner: "whale" }];
+  M.applySkillsOff(s, true);
+  ok(s.lolOff && !s.charm && !s.fieldMushroom && !s.fieldMushroomAt && !s.encounters.length
+    && !cat.bossMove && !cat.charmSeeking && !cat.charmReady, "skills off clears active casts, moves and charges");
+  M.applySkillsOff(s, false);
+  ok(!s.lolOff && M.cycleBossMove(s, cat), "skills on restores manual skill triggers");
+}
+
+// AI-chan uses action sheets and virtual reactions, naps and petting, but
+// stays out of towers, signatures, scenes and personality.
+{
+  const s = fresh(600), rand = seq(0.5);
+  const ai = get(s, "aichan"), cat = get(s, "cat");
+  ai.x = 100; cat.x = 180;
+  M.poke(s, ai, T0, rand, true);
+  ok(ai.clip === "happy" && !M.activeSignature(s, T0) && ai.social === undefined,
+    "plain: clicks react without a signature or personality memory");
+  const pokes = [1, 2, 3, 4].map((i) => { M.poke(s, ai, T0 + 1000 + i * 1000, rand); return ai.clip; });
+  ok(pokes.join() === "jiggle,ask,wow,sulk", `plain: poke escalation uses virtual clips: ${pokes}`);
+  M.pet(s, ai, T0 + 6000, rand);
+  ok(ai.clip === "pet" && ai.social === undefined, "plain: holding pets AI-chan");
+  M.play(ai, "special", T0 + 7000);
+  ok(ai.clip === "special" && ai.until === T0 + 7000 + ART.species.aichan.clips.special.ms,
+    "plain: action clips play for their duration");
+  M.play(ai, "carry", T0 + 8000);
+  ok(ai.clip === "idle" && ai.until === 0, "plain: undefined clips still fall back to idle");
+  M.grab(s, ai, T0 + 9000, rand);
+  ok(ai.clip === "dangle" && ai.held, "plain: grabbed AI-chan dangles");
+  M.dragTo(s, ai, cat.x, 30);
+  M.drop(s, ai, T0 + 9060, rand);
+  ok(ai.on === null && ai.clip === "land" && ai.dropLift > 0, "plain: dropping AI-chan on another never stacks");
+  M.grab(s, cat, T0 + 9100, rand);
+  M.dragTo(s, cat, ai.x, 30);
+  M.drop(s, cat, T0 + 9160, rand);
+  ok(cat.on === null, "plain: nothing stacks on AI-chan");
+  M.napAll(s, T0 + 10_000);
+  ok(ai.asleep && ai.clip === "sleep", "plain: nap command puts AI-chan to sleep");
+  M.poke(s, ai, T0 + 10_100, rand);
+  ok(!ai.asleep && ai.clip === "sulk", "plain: poking AI-chan awake makes it sulk");
+  const solo = M.stage(200, T0, seq(0.5), M.STAGE_H, ["aichan"]);
+  const soloAi = solo.list[0];
+  soloAi.strollAt = T0;
+  M.tick(solo, T0 + 1, seq(0.5), true);
+  ok(soloAi.clip === "walk" && soloAi.walk, "plain: strolls on the strip");
+  const walkEnd = soloAi.walk.t0 + soloAi.walk.ms;
+  M.tick(solo, walkEnd, seq(0.5), true);
+  const again = M.nextAt(solo, walkEnd);
+  ok(soloAi.clip === "idle" && again > walkEnd && again <= walkEnd + 2500, "plain: strolls again after a short rest");
+  const side = M.stage(290, T0, seq(0.5), P.FIELD_H, ["aichan"]);
+  side.spot = "agents";
+  side.bounce = side.warpPipes = true;
+  M.openGarden(side, T0);
+  side.list[0].strollAt = T0;
+  M.tick(side, T0 + 1, seq(0.5), true);
+  ok(side.list[0].clip === "walk" && side.list[0].walk, "plain: strolls in the sidebar garden too");
+  const pane = M.stage(300, T0, seq(0.5), M.STAGE_H, ["aichan"]);
+  pane.spot = "pane";
+  pane.patrol = true;
+  pane.lolOff = true;
+  M.tick(pane, T0 + 1, seq(0.5), true);
+  ok(pane.list[0].clip === "walk" && pane.list[0].hop === "to" && !pane.list[0].patrolHop, "plain: patrols the pane strip without hopping");
+
+  const convoy = M.stage(500, T0, seq(0.5), M.STAGE_H, ["crab", "cat", "aichan"]);
+  const lead = get(convoy, "aichan"), c1 = get(convoy, "cat"), c2 = get(convoy, "crab");
+  const bA = ART.species.aichan.box, bC = ART.species.cat.box, bR = ART.species.crab.box;
+  lead.x = 200 - bA.x; lead.face = "r"; lead.strollAt = T0;
+  c1.x = 168 - bC.x; c2.x = 134 - bR.x;
+  const starts = [lead.x, c1.x, c2.x];
+  M.tick(convoy, T0, seq(0.5), true);
+  const half = lead.walk ? lead.walk.t0 + lead.walk.ms / 2 : 0;
+  const leftAt = (m, t) => M.xAt(m, t) + ART.species[m.kind].box.x;
+  const rightAt = (m, t) => leftAt(m, t) + ART.species[m.kind].box.w;
+  ok(lead.walk && c1.walk && c2.walk && c1.walk.ms === lead.walk.ms && c2.walk.ms === lead.walk.ms,
+    "plain: AI-chan leads followers in step");
+  ok(rightAt(c1, half) <= leftAt(lead, half) - M.GAP && rightAt(c2, half) <= leftAt(c1, half) - M.GAP,
+    "plain: followers trail behind AI-chan without overlapping");
+  ok(JSON.stringify(lead.leash) === JSON.stringify(["cat", "crab"]), "plain: AI-chan's leash links the followers");
+  ok(Math.abs((lead.x - starts[0]) - (c1.x - starts[1])) < 0.01
+    && Math.abs((lead.x - starts[0]) - (c2.x - starts[2])) < 0.01,
+    "plain: followers move in lockstep so the leash stays taut");
+  const convoyEnd = lead.walk.t0 + lead.walk.ms;
+  M.tick(convoy, convoyEnd, seq(0.5), true);
+  ok(!lead.walk && !c1.walk && !c2.walk && JSON.stringify(lead.leash) === JSON.stringify(["cat", "crab"])
+    && c1.clip === "idle" && c2.clip === "idle",
+    "plain: the convoy rests with the leash still attached");
+  lead.strollAt = convoyEnd + 1;
+  M.tick(convoy, convoyEnd + 1, seq(0.5), true);
+  ok(lead.walk && c1.walk && c2.walk && JSON.stringify(lead.leash) === JSON.stringify(["cat", "crab"]),
+    "plain: AI-chan sets off again with the same chained followers");
+
+  const trainKinds = ["kiro", "openclaw", "copilot", "llama", "dragon", "whale", "crab", "cat"];
+  const train = M.stage(900, T0, seq(0.5), M.STAGE_H, [...trainKinds, "aichan"]);
+  const tLead = get(train, "aichan");
+  tLead.x = 700 - bA.x; tLead.face = "r"; tLead.strollAt = T0;
+  let edge = 700 - M.GAP;
+  for (const kind of ["cat", "crab", "whale", "dragon", "llama", "copilot", "openclaw"]) {
+    const m = get(train, kind), b = ART.species[kind].box;
+    const left = edge - b.w;
+    m.x = left - b.x;
+    edge = left - M.GAP;
+  }
+  M.tick(train, T0, seq(0.5), true);
+  ok(tLead.walk && tLead.leash?.length === 6 && train.list.filter((m) => m.walk && m !== tLead).length === 6,
+    "plain: the chain holds up to six followers");
+  ok(!get(train, "openclaw").walk && get(train, "openclaw").clip === "idle", "plain: a seventh follower stays behind");
+
+  const blocked = M.stage(500, T0, seq(0.5), M.STAGE_H, ["crab", "cat", "aichan"]);
+  const bl = get(blocked, "aichan"), bc = get(blocked, "cat"), br = get(blocked, "crab");
+  bl.x = 200 - bA.x; bl.face = "r"; bl.strollAt = T0;
+  bc.x = 168 - bC.x; bc.asleep = true;
+  br.x = 134 - bR.x;
+  M.tick(blocked, T0, seq(0.5), true);
+  ok(bl.walk && !bc.walk && !br.walk && !bl.leash, "plain: no follower skipped past a blocked neighbour");
+
+  const back = M.stage(500, T0, seq(0.5), M.STAGE_H, ["crab", "cat", "aichan"]);
+  const backLead = get(back, "aichan"), backCat = get(back, "cat"), backCrab = get(back, "crab");
+  backLead.x = 300 - bA.x; backLead.face = "l"; backLead.strollAt = T0;
+  backCat.x = 346 - bC.x; backCrab.x = 378 - bR.x;
+  M.tick(back, T0, seq(0.5), true);
+  const backHalf = backLead.walk ? backLead.walk.t0 + backLead.walk.ms / 2 : 0;
+  ok(backLead.walk && backCat.walk && backCrab.walk
+    && leftAt(backCat, backHalf) >= leftAt(backLead, backHalf) + bA.w + M.GAP
+    && leftAt(backCrab, backHalf) >= leftAt(backCat, backHalf) + bC.w + M.GAP,
+    "plain: followers trail on the right when AI-chan walks left");
+
+  const parade = M.stage(300, T0, seq(0.5), M.STAGE_H, ["crab", "cat", "aichan"]);
+  const pLead = get(parade, "aichan"), pCat = get(parade, "cat"), pCrab = get(parade, "crab");
+  parade.spot = "pane"; parade.patrol = true; parade.lolOff = true;
+  pLead.x = 100 - bA.x; pLead.face = "r"; pLead.hopAt = 0;
+  pCat.x = 68 - bC.x; pCat.face = "r"; pCat.hopAt = T0 + 1e6;
+  pCrab.x = 34 - bR.x; pCrab.face = "r"; pCrab.hopAt = T0 + 1e6;
+  M.tick(parade, T0 + 1, seq(0.5), true);
+  ok(pLead.walk && pCat.walk && pCrab.walk && pCat.walk.ms === pLead.walk.ms && pCrab.walk.ms === pLead.walk.ms
+    && pCat.hop === "to" && !pCat.patrolHop && pCrab.hop === "to" && !pCrab.patrolHop,
+    "plain: AI-chan leads followers on the pane patrol");
+  const paradeEnd = pLead.walk.t0 + pLead.walk.ms;
+  M.tick(parade, paradeEnd, seq(0.5), true);
+  ok(!pLead.walk && !pCat.walk && !pCrab.walk && pLead.leash?.length === 2 && pCat.clip === "idle" && pCrab.clip === "idle",
+    "plain: patrol followers rest chained with AI-chan");
+  pLead.hopAt = paradeEnd + 1e6;
+  const later = paradeEnd + 5000;
+  M.tick(parade, later, seq(0.5), true);
+  ok(!pCat.walk && !pCrab.walk && pLead.leash?.length === 2,
+    "plain: leashed patrol followers wait for AI-chan instead of walking off");
+}
 
 console.log(`mascots: ${pass} passed, ${fail} failed`);
 process.exit(fail ? 1 : 0);

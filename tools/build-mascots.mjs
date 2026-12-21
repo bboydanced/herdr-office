@@ -11,7 +11,7 @@
 import { spawnSync } from "node:child_process";
 import { existsSync, mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { W, H, TICK, SPECIES, CLIPS, clipFrames, bodyBox, pose, rgba } from "./mascot-art.mjs";
+import { W, H, TICK, SPECIES, EXTERNAL, CLIPS, clipFrames, bodyBox, pose, rgba } from "./mascot-art.mjs";
 
 const root = new URL("..", import.meta.url).pathname;
 const out = join(root, "mods/office-mascots/art");
@@ -66,6 +66,67 @@ for (const name of Object.keys(SPECIES)) {
     }
   }
   if (sheetDir) sheet(name, join(sheetDir, `mascots-${name}.png`));
+  console.log(`${name.padEnd(7)} ${Object.entries(table[name].clips).map(([c, v]) => `${c} ${v.ms}`).join(", ")}`);
+}
+// External sheets keep their own pixels: 64 px cells, cropped to the drawn
+// height so the feet sit on the frame's floor line; 2 px a point like the rest.
+const EXT_PX = 2, CELL = 64;
+const decodePng = (file) => {
+  const res = spawnSync("ffmpeg", ["-v", "error", "-i", file, "-f", "rawvideo", "-pix_fmt", "rgba", "-"], { maxBuffer: 1 << 28 });
+  if (res.error || res.status !== 0) throw new Error(`ffmpeg failed to read ${file}: ${res.error ?? res.stderr}`);
+  const w = CELL * 4, h = CELL * 2;
+  if (res.stdout.length !== w * h * 4) throw new Error(`unexpected sprite sheet size for ${file}`);
+  return res.stdout;
+};
+for (const [name, ext] of Object.entries(EXTERNAL)) {
+  const { frame, box, clips, dir } = ext;
+  const scale = ext.scale ?? 1;
+  table[name] = {
+    ...(ext.plain ? { plain: true } : {}),
+    frame: { w: frame.w * scale, h: frame.h * scale },
+    box: { x: box.x * scale, y: box.y * scale, w: box.w * scale, h: box.h * scale },
+    clips: {},
+  };
+  for (const [clip, def] of Object.entries(clips)) {
+    table[name].clips[clip] = def.base
+      ? { ms: def.ms, ...(def.loop ? { loop: true } : {}), base: def.base }
+      : { ms: def.frames * def.ms, ...(def.loop ? { loop: true } : {}) };
+  }
+  if (webp || stills) {
+    const fw = frame.w * EXT_PX, fh = frame.h * EXT_PX;
+    const upscale = (/** @type {Buffer} */ src, s) => {
+      if (s === 1) return src;
+      const out = Buffer.alloc(fw * s * fh * s * 4);
+      for (let y = 0; y < fh * s; y++) for (let x = 0; x < fw * s; x++) {
+        const si = ((Math.floor(y / s) * fw) + Math.floor(x / s)) * 4;
+        src.copy(out, ((y * fw * s + x) * 4), si, si + 4);
+      }
+      return out;
+    };
+    for (const [clip, def] of Object.entries(clips)) {
+      if (def.base) continue; // virtual clip: drawn from its base sheet and a gesture
+      const sheet = decodePng(join(root, dir, def.file));
+      for (const [row, face] of [[0, "r"], [1, "l"]]) {
+        const frames = [];
+        for (let c = 0; c < def.frames; c++) {
+          const bytes = Buffer.alloc(fw * fh * 4);
+          for (let y = 0; y < fh; y++) {
+            const src = ((row * CELL + y) * CELL * 4 + c * CELL) * 4;
+            sheet.copy(bytes, y * fw * 4, src, src + fw * 4);
+          }
+          frames.push(upscale(bytes, scale));
+        }
+        const outW = fw * scale, outH = fh * scale;
+        if (stills) {
+          if (clip === "idle") png(frames[0], outW, outH, join(out, `${name}-idle-${face}.png`));
+          continue;
+        }
+        ffmpeg(Buffer.concat(frames), outW, outH,
+          { in: ["-r", String(1000 / def.ms)], out: ["-c:v", "libwebp_anim", "-lossless", "1", "-compression_level", "6", "-pix_fmt", "bgra", "-loop", def.loop ? "0" : "1"] },
+          join(out, `${name}-${clip}-${face}.webp`));
+      }
+    }
+  }
   console.log(`${name.padEnd(7)} ${Object.entries(table[name].clips).map(([c, v]) => `${c} ${v.ms}`).join(", ")}`);
 }
 // The bugs on the shelves are looping FX (office-agents/fx): draw their first

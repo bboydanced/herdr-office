@@ -16,7 +16,7 @@
 // when something changes (a click, a clip ending, a stroll) and lets native
 // transitions carry a stroll, a slide and a fall.
 import { View, div, image, svg } from "gpui-kit";
-import { agents, closeOverlay, focused, layout, nextCommand, openOverlay, props, setShared, settings, shared, window as appWindow } from "herdr";
+import { agents, closeOverlay, focused, layout, layoutOptions, nextCommand, openOverlay, props, setShared, settings, shared, window as appWindow } from "herdr";
 import { ART } from "./art/assets.js";
 import { officeStyle } from "./glass.js";
 import * as M from "./lib.js";
@@ -24,7 +24,7 @@ import * as Friends from "./friends.js";
 import { OfficeLife } from "./office-life.js";
 import { officeProp } from "./office-props.js";
 import * as Personality from "./personality.js";
-import { GESTURES, moodAction, petAction } from "./actions.js";
+import { GESTURES, moodAction, petAction, plainAction } from "./actions.js";
 import * as P from "./pipes.js";
 import { bossSpellEffect } from "./spell-effects.js";
 import { SPELLS } from "./spells.js";
@@ -35,7 +35,7 @@ const DIR = "mods/office-mascots/art";
 const MASCOT_NAMES = {
   crab: "Claude", cat: "Gemini", dragon: "Codex", whale: "DeepSeek",
   llama: "Llama", minimax: "MiniMax", muse: "Jolly", kiro: "Kiro", openclaw: "OpenClaw",
-  copilot: "GitHub Copilot",
+  copilot: "GitHub Copilot", aichan: "AI-chan",
 };
 const ICONS = "mods/office-mascots/icons";
 const MUSHROOM_FX = /** @type {const} */ ({
@@ -67,6 +67,8 @@ const WARM_CLIPS = ["walk", "special", "happy"];
 const SAVE_MS = 10000;
 const KUDOS = "office.bossKudos";
 const fxOn = () => shared("office.fxOff") !== true;
+// Layout switch "Mascot skills" in Settings -> Look; off by default.
+const skillsOff = () => layoutOptions()?.mascot_skills !== true;
 const WINDOW_SHOWN = "office-mascots.windowShown";
 const TERMINAL_FOCUSED = "office-mascots.terminalFocused";
 const PANEL_STRIP = "office-mascots.strip";
@@ -101,6 +103,7 @@ const SUMMON = "office-mascots.summon";
 const DEFAULT_ROSTER = {
   crab: "agents", cat: "agents", dragon: "pane", whale: "pane", llama: "agents",
   minimax: "panel", muse: "panel", kiro: "pane", openclaw: "panel", copilot: "agents",
+  aichan: "pane",
 };
 const readShared = (key, fallback) => { try { return JSON.parse(shared(key) ?? "null") ?? fallback; } catch { return fallback; } };
 const normalizeRoster = (raw, active = []) => {
@@ -113,7 +116,7 @@ const normalizeRoster = (raw, active = []) => {
   return out;
 };
 // Choose feasible starting counts on layout changes only. With two windows
-// all ten fit at five each; with one, everyone stays in that window.
+// the eleven split five and six; with one, everyone stays in that window.
 function balancedRoster(raw, active, rand = Math.random) {
   const roster = normalizeRoster(raw, active);
   const spare = [];
@@ -177,6 +180,7 @@ export default class Mascots extends View {
       M.place(saved);
     }
     this.s = saved ?? M.stage(0, now, Math.random, 0, this.spot ? rosterFor(this.spot) : M.KINDS);
+    M.applySkillsOff(this.s, skillsOff());
     this.s.patrol = this.spot === "pane" || this.spot === "panel";
     this.s.fillPanel = false;
     if (this.s.patrol) M.openFieldMushrooms(this.s, now);
@@ -190,7 +194,7 @@ export default class Mascots extends View {
       this.s.spot = this.spot;
       this.s.panePipe = this.spot === "pane" || this.spot === "panel";
       this.s.rightPipe = this.spot === "pane" && peers.includes("panel");
-      this.s.combat = !this.s.bounce;
+      this.s.combat = !this.s.bounce && !this.s.lolOff;
       this.s.peerSpots = peers;
       this.s.peerSpot = peers[0] ?? null;
     }
@@ -426,6 +430,16 @@ export default class Mascots extends View {
 
   tickStage(now) {
     const effects = fxOn();
+    const stopped = skillsOff();
+    const skillsChanged = stopped !== Boolean(this.s.lolOff);
+    if (skillsChanged) {
+      M.applySkillsOff(this.s, stopped);
+      if (!stopped) {
+        if (this.spot) this.s.combat = !this.s.bounce;
+        if (this.s.patrol || this.s.combat) { M.resetEncounter(this.s, now); M.enableBossMoves(this.s, now); }
+        if (this.s.patrol) M.openFieldMushrooms(this.s, now);
+      }
+    }
     const staff = agents() ?? [];
     // A waiting terminal suppresses celebrations, not the sidebar's walkways.
     this.s.quiet = !effects || this.quiet() || Boolean(this.press)
@@ -437,7 +451,7 @@ export default class Mascots extends View {
     // Let a completed spar settle before patrol can walk its pair away.
     const spar = !scene && this.s.encounters?.find(e => e.phase === "spar" && now >= e.at);
     const reconcile = spar && now >= (this.flowerAt ?? 0) && this.canCelebrate();
-    const changed = M.tick(this.s, now, Math.random, visible && !this.pointerBusy(now) && !scene && !reconcile);
+    const changed = M.tick(this.s, now, Math.random, visible && !this.pointerBusy(now) && !scene && !reconcile) || skillsChanged;
     if (!visible || this.quiet()) this.pendingHug = null;
     if (scene) {
       if (!visible || (this.quiet() && scene.kind !== "stack") || !Friends.valid(scene, this.s)
@@ -527,7 +541,7 @@ export default class Mascots extends View {
     const kudos = this.spot === "panel" ? shared(KUDOS) : "";
     const staff = this.officeLife && fxOn() && this.shown()
       ? (agents() ?? []).map(a => `${a.address}:${a.status}`).join(",") : "";
-    return `${staff}|${shared(ACTIVE_SPOTS) ?? ""}|${shared(ROSTER) ?? ""}|${shared(TRANSIT(this.spot)) ?? ""}|${shared(SUMMON) ?? ""}|${kudos ?? ""}|${!fxOn()}|${this.shown()}|${shared(TERMINAL_FOCUSED) === true}`;
+    return `${staff}|${shared(ACTIVE_SPOTS) ?? ""}|${shared(ROSTER) ?? ""}|${shared(TRANSIT(this.spot)) ?? ""}|${shared(SUMMON) ?? ""}|${kudos ?? ""}|${!fxOn()}|${!skillsOff()}|${this.shown()}|${shared(TERMINAL_FOCUSED) === true}`;
   }
 
   // Cross-window state lives in `shared`; apply it a frame later, so render()
@@ -747,7 +761,7 @@ export default class Mascots extends View {
       p.petted = true;
       const now = Date.now();
       M.pet(this.s, m, now);
-      if (M.groupOf(this.s, m).length === 1) this.startFriends("jealous", now, m);
+      if (!M.isPlain(m.kind) && M.groupOf(this.s, m).length === 1) this.startFriends("jealous", now, m);
       this.schedule(cx);
       cx.notify();
     });
@@ -825,7 +839,7 @@ export default class Mascots extends View {
     const centre = m.x + b.x + b.w / 2;
     const size = 19;
     const x = Math.max(0, Math.min(this.s.width - size, centre - size / 2));
-    const y = Math.max(0, M.floorHeight(this.s) - m.lift - (ART.h - b.y) * sc - size - 2);
+    const y = Math.max(0, M.floorHeight(this.s) - m.lift - (M.frameH(kind) - b.y) * sc - size - 2);
     return [div().id(`signature-${kind}-${trick.serial}`).absolute().left(x).top(y).size(size)
       .rounded(size / 2).border(1).border_color(info.color).bg("#101427")
       .flex().items_center().justify_center()
@@ -1236,7 +1250,7 @@ export default class Mascots extends View {
     const dir = face === "r" ? 1 : -1;
     const motion = action.motion;
     const body = div().id(`gesture-${m.kind}-${m.serial}-${action.layer ?? action.clip}-${face}`)
-      .absolute().left(0).top(0).w(ART.w * scale).h(h).child(art)
+      .absolute().left(0).top(0).w(M.frameW(m.kind) * scale).h(h).child(art)
       .when(Boolean(action.layer), el => el.child(this.gestureLayer(m, action.layer, centre, h, scale, face)));
     if (motion) body.loop(motion.axis, { from: 0, to: motion.amount * scale * (motion.axis === "left" ? dir : 1),
       period: motion.period, easing: "ease-in-out" });
@@ -1249,6 +1263,7 @@ export default class Mascots extends View {
   }
 
   personalityLabel(m, now) {
+    if (M.isPlain(m.kind)) return MASCOT_NAMES[m.kind];
     const friend = Personality.favorite(m, now);
     const feeling = Personality.mood(m, now);
     const relation = friend && Personality.PROFILES[m.kind].rival === friend ? "Friendly rival" : "Best friend";
@@ -1267,15 +1282,21 @@ export default class Mascots extends View {
       : look.nuzzling ? GESTURES.nuzzle
       : m.asleep ? null
       : GESTURES.look;
-    const restless = effects && this.press?.moved && this.press.restless && this.press.m === m ? GESTURES.restless : null;
+    const plain = M.isPlain(m.kind);
+    const restless = effects && this.press?.moved && this.press.restless && this.press.m === m
+      ? (plainAction(m.kind, "restless") ?? GESTURES.restless) : null;
+    const bounceKey = m.dropLift >= 24 ? "bounce" : "hopLand";
     const landBounce = effects && m.clip === "land" && !m.on && m.dropLift > 0
-      ? GESTURES[m.dropLift >= 24 ? "bounce" : "hopLand"] : null;
+      ? (plainAction(m.kind, bounceKey) ?? GESTURES[bounceKey]) : null;
+    const clips = ART.species[m.kind].clips;
+    const plainClip = effects && plain ? plainAction(m.kind, m.clip) : null;
     const gesture = pose?.clip ? pose.gesture : lookGesture ?? restless ?? (effects ? petAction(m) : null)
-      ?? landBounce ?? (effects ? moodAction(m, Personality.mood(m, now)) : null);
+      ?? landBounce ?? plainClip ?? (effects ? moodAction(m, Personality.mood(m, now)) : null);
     const clip = gesture?.clip ?? pose?.clip ?? m.clip;
+    const artClip = clips[clip]?.base ?? clip;
     const face = pose?.face ?? (look && !m.asleep ? look.face : null) ?? m.face;
-    const art = image(clip === "idle" ? still(m.kind, face) : src(m.kind, clip, face))
-      .id(`mascot-${m.kind}-${m.serial}${pose?.clip ? `-${pose.key}` : look ? `-${clip}-${face}` : ""}`).absolute().left(0).top(0).w(ART.w * scale).h(h);
+    const art = image(artClip === "idle" ? still(m.kind, face) : src(m.kind, artClip, face))
+      .id(`mascot-${m.kind}-${m.serial}${pose?.clip ? `-${pose.key}` : look ? `-${clip}-${face}` : ""}`).absolute().left(0).top(0).w(M.frameW(m.kind) * scale).h(h);
     if (gesture) return this.drawGesture(m, gesture, art, centre, h, scale, face);
     if (effects && M.surfing(this.s, m, now)) {
       return div().id(`surf-${m.kind}-${m.serial}`).absolute().left(0).top(0).w(ART.w * scale).h(h)
@@ -1335,6 +1356,46 @@ export default class Mascots extends View {
         .transition("top", { duration: M.POP_MS, easing: "ease-out" }));
   }
 
+  leash(m) {
+    if (!Array.isArray(m.leash) || !m.leash.length || m.held || m.warp || m.on) return [];
+    const moving = Boolean(m.walk), floor = M.floorHeight(this.s), sc = M.mascotScale(this.s, m), b = ART.species[m.kind].box;
+    const frameLeft = m.x - (b.x + b.w / 2) * (sc - 1);
+    const top = Math.max(0, floor - M.frameH(m.kind) * sc);
+    const body = (o) => {
+      const os = M.mascotScale(this.s, o), ob = ART.species[o.kind].box;
+      const fl = o.x - (ob.x + ob.w / 2) * (os - 1);
+      return [fl + ob.x * os, fl + (ob.x + ob.w) * os];
+    };
+    const cy = Math.round(floor - 18 - top) - 3;
+    let prev = m, prevBody = body(m);
+    const out = [];
+    for (let i = 0; i < m.leash.length; i++) {
+      const f = this.s.list.find((o) => o.kind === m.leash[i]);
+      const inStep = moving
+        ? f?.walk && f.walk.t0 === m.walk.t0 && f.walk.ms === m.walk.ms
+        : f && !f.walk && !f.hop && !f.held && !f.warp && f.clip === "idle";
+      if (!inStep) break;
+      const fb = body(f);
+      const followerLeft = fb[0] + fb[1] < prevBody[0] + prevBody[1];
+      const start = followerLeft ? fb[1] - 1 : prevBody[1] - 1;
+      const end = followerLeft ? prevBody[0] + 1 : fb[0] + 1;
+      const x0 = Math.round(Math.min(start, end) - frameLeft);
+      const span = Math.max(4, Math.round(Math.abs(end - start)));
+      const count = Math.max(1, Math.floor(span / 6));
+      const links = Array.from({ length: count }, (_, k) => {
+        const x = count === 1 ? Math.max(0, (span - 4) / 2) : 2 + k * ((span - 6) / (count - 1));
+        return div().absolute().left(Math.round(x)).top(k % 2 ? 0 : 1).w(4).h(4).rounded(2)
+          .bg(k % 2 ? "#f2d07a" : "#b98d4c").border(1).border_color("#3a2930");
+      });
+      out.push(div().id(`leash-${m.kind}-${i}`).absolute().left(x0).top(cy).w(span).h(6)
+        .child(div().absolute().left(1).right(1).top(2).h(2).bg("#2b2030"))
+        .children(links));
+      prev = f;
+      prevBody = fb;
+    }
+    return out;
+  }
+
   mascot(m) {
     const b = ART.species[m.kind].box, base = M.baseOf(this.s, m);
     const pose = this.friends ? Friends.pose(this.friends, m) : null;
@@ -1365,7 +1426,7 @@ export default class Mascots extends View {
       : base.hop === "fall" ? { duration: M.HOP_MS, easing: "ease-in" }
       : INSTANT;
     // A mushroom eaten makes it bigger: grow around the body's middle, feet where they were.
-    const sc = M.mascotScale(this.s, m), w = ART.w * sc, h = ART.h * sc, centre = b.x + b.w / 2;
+    const sc = M.mascotScale(this.s, m), w = M.frameW(m.kind) * sc, h = M.frameH(m.kind) * sc, centre = b.x + b.w / 2;
     const baseLeft = m.x + (pose?.dx ?? 0) - centre * (sc - 1);
     const left = horiz === "r" ? (submerged ? port.x + 2 : baseLeft)
       : horiz === "l" ? (submerged ? -w - 2 : baseLeft - port.x)
@@ -1383,6 +1444,7 @@ export default class Mascots extends View {
       .top(Math.round(top * 2) / 2).transition("top", up)
       // A new id each clip, so it plays from its first frame; idle is a still.
       .child(this.mascotArt(m, centre, h, sc, pose))
+      .children(this.leash(m))
       .when(Boolean(pose?.prop), el => el.child(this.friends?.office && pose.prop !== "blanket"
         ? officeProp(div, m.kind, pose, centre * sc, h, sc)
         : this.friendProp(m, pose, centre * sc, h, sc)))
@@ -1397,7 +1459,7 @@ export default class Mascots extends View {
         .child(svg(`${ICONS}/${chargeFx.icon}`).size(badge - 7).text_color(chargeFx.edge))))
       .child(div().id(`mascot-${m.kind}-hit`).absolute().left(b.x * sc).top(b.y * sc).w(b.w * sc).h(b.h * sc)
         .when(m.held, (el) => el.cursor_grabbing()).when(!m.held, (el) => el.cursor_grab())
-        .tooltip(`${this.personalityLabel(m, now)} · ${charged ? `${chargeFx.name} · looking for a companion` : "Click for trick"} · hold to pet`)
+        .tooltip(M.isPlain(m.kind) ? `${this.personalityLabel(m, now)} · Click to say hi · hold to pet` : `${this.personalityLabel(m, now)} · ${charged ? `${chargeFx.name} · looking for a companion` : "Click for trick"} · hold to pet`)
         .on_mouse_down("left", (e, cx) => this.down(m, e, cx)));
     if (!clipped) return [sprite];
     if (horiz === "r") {
@@ -1583,7 +1645,7 @@ export default class Mascots extends View {
   warmArt() {
     if (!this.warm || !this.s.list.length || !this.shown() || !fxOn()) return null;
     const images = this.s.list.flatMap(({ kind, face, clip: active }) =>
-      WARM_CLIPS.filter((clip) => clip !== active).map((clip) => image(src(kind, clip, face)).w(1).h(1)));
+      (M.isPlain(kind) ? ["walk"] : WARM_CLIPS).filter((clip) => clip !== active).map((clip) => image(src(kind, clip, face)).w(1).h(1)));
     return div().absolute().left(0).top(0).w(1).h(1).overflow_hidden().opacity(0).children(images);
   }
 

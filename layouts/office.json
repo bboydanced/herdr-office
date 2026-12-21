@@ -81,6 +81,10 @@
         }
       }
     },
+    "mascot_skills": {
+      "kind": "switch", "label": "Mascot skills", "default": false,
+      "description": "LoL-style skills, Boss moves, sparring, garden mushrooms and spell casts. Walking, hops and garden scenes stay on."
+    },
     "office_style": {
       "kind": "choice", "label": "Office appearance", "default": "glass",
       "choices": [

@@ -1032,6 +1032,7 @@ MASCOT_SCALE = 0.92
 MASCOT_ROSTER = {
     "crab": "agents", "cat": "agents", "dragon": "pane", "whale": "pane", "llama": "agents",
     "minimax": "pane", "muse": "agents", "kiro": "pane", "openclaw": "pane", "copilot": "agents",
+    "aichan": "pane",
 }
 MASCOT_PIPES = [
     {"body": "#0c6b3a", "hi": "#a8ffd4", "lip": "#14b866", "border": "#00ff88"},
@@ -1090,13 +1091,15 @@ def _mascot_layer(width: int, height: int, kinds: list[str], floor: float, art, 
         d.rounded_rectangle([lx, ty, lx + 9, ty + py], radius=3, fill=_rgba(c["lip"]), outline=_rgba(c["border"]), width=2)
         d.rounded_rectangle([lx + 2, ty + 9, lx + 4, ty + 16], radius=1, fill=_rgba("#ffe066"))
     for i, (kind, x) in enumerate(_mascot_spread(kinds, width, art)):
-        box = art["species"][kind]["box"]
+        spec = art["species"][kind]
+        box = spec["box"]
+        frame = spec.get("frame", {"w": art["w"], "h": art["h"]})
         face = "r" if i % 2 == 0 else "l"
         sprite = Image.open(os.path.join(ROOT, f"mods/office-mascots/art/{kind}-idle-{face}.png")).convert("RGBA")
-        size = (round(art["w"] * MASCOT_SCALE), round(art["h"] * MASCOT_SCALE))
+        size = (round(frame["w"] * MASCOT_SCALE), round(frame["h"] * MASCOT_SCALE))
         sprite = sprite.resize(size, Image.LANCZOS)
         left = x - (box["x"] + box["w"] / 2) * (MASCOT_SCALE - 1)
-        top = floor - art["h"] * MASCOT_SCALE
+        top = floor - frame["h"] * MASCOT_SCALE
         layer.alpha_composite(sprite, (round(left), round(top)))
     return layer
 

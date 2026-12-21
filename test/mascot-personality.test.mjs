@@ -5,14 +5,14 @@ import { ART } from "../mods/office-mascots/art/assets.js";
 import * as M from "../mods/office-mascots/lib.js";
 import * as F from "../mods/office-mascots/friends.js";
 import * as P from "../mods/office-mascots/personality.js";
-import { GESTURES, MOOD_ACTIONS, PET_ACTIONS, moodAction, petAction } from "../mods/office-mascots/actions.js";
+import { GESTURES, MOOD_ACTIONS, PET_ACTIONS, PLAIN_ACTIONS, moodAction, petAction, plainAction } from "../mods/office-mascots/actions.js";
 import { CLIPS, SPECIES, pose } from "../tools/mascot-art.mjs";
 
 test("V1/V2 actions are recipes, not per-species WebPs; gaze crops fit either facing", () => {
   for (const [name, recipe] of Object.entries(GESTURES)) {
     assert.ok(CLIPS[recipe.clip]);
     assert.ok(!CLIPS[name]);
-    for (const kind of M.KINDS) {
+    for (const kind of M.KINDS.filter((k) => !M.isPlain(k))) {
       const { clips, gaze } = ART.species[kind];
       assert.ok(clips[recipe.clip] && !clips[name]);
       for (const face of ["l", "r"]) {
@@ -34,10 +34,28 @@ test("V1/V2 actions are recipes, not per-species WebPs; gaze crops fit either fa
 
 const stage = kinds => M.stage(420, 0, () => 0, 88, kinds);
 
-test("all ten profiles and gestures use existing clips and icons", () => {
-  assert.deepEqual(Object.keys(P.PROFILES), M.KINDS);
-  assert.deepEqual(Object.keys(PET_ACTIONS), M.KINDS);
-  for (const kind of M.KINDS) {
+test("every playing profile and gesture uses existing clips and icons", () => {
+  const playable = M.KINDS.filter((k) => !M.isPlain(k));
+  assert.deepEqual(Object.keys(P.PROFILES), playable);
+  assert.deepEqual(Object.keys(PET_ACTIONS), playable);
+  for (const plain of M.KINDS.filter(M.isPlain)) {
+    const clips = ART.species[plain].clips;
+    assert.ok(clips.idle && clips.walk);
+    assert.equal(P.PROFILES[plain], undefined);
+    assert.equal(PET_ACTIONS[plain], undefined);
+    assert.ok(PLAIN_ACTIONS[plain], `${plain}: has a plain action recipe`);
+    for (const [clip, def] of Object.entries(clips)) {
+      if (!def.base) continue;
+      const action = plainAction(plain, clip);
+      assert.ok(action && action.clip === clip && action.layer === undefined, `${plain} ${clip}: virtual clip has a plain recipe`);
+    }
+    for (const recipe of Object.values(PLAIN_ACTIONS[plain])) {
+      assert.ok(clips[recipe.clip], `${plain}: recipe clip ${recipe.clip} exists`);
+      assert.equal(recipe.layer, undefined, `${plain}: plain recipes need no face layer`);
+      for (const mark of recipe.marks) assert.ok(existsSync(new URL(`../mods/office-mascots/icons/${mark.icon}.svg`, import.meta.url)));
+    }
+  }
+  for (const kind of playable) {
     const action = PET_ACTIONS[kind];
     assert.ok(ART.species[kind].clips[action.clip]);
     for (const mark of action.marks) assert.ok(existsSync(new URL(`../mods/office-mascots/icons/${mark.icon}.svg`, import.meta.url)));

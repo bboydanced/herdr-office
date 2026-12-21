@@ -10,7 +10,7 @@ const box = m => ART.species[m.kind].box;
 const centre = m => m.x + box(m).x + box(m).w / 2;
 const radius = (s, m) => box(m).w * M.mascotScale(s, m) / 2;
 const opposite = face => face === "r" ? "l" : "r";
-const still = (s, m) => !m.held && !m.on && !M.riderOf(s, m) && !m.walk && !m.warp
+const still = (s, m) => !M.isPlain(m.kind) && !m.held && !m.on && !M.riderOf(s, m) && !m.walk && !m.warp
   && !m.hop && !m.lift && !m.fall && !m.slide && !m.charmReady;
 
 // Pick neighbours in screen order, never walk through a bystander or a tower.

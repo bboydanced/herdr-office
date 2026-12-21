@@ -603,6 +603,36 @@ export const CLIPS = {
   land: { frames: () => [{ squash: true, eyes: "closed" }, { squash: true, eyes: "closed" }, {}, {}] },
 };
 
+// Sprites drawn elsewhere and copied in as-is: 64 px cells; row 0 faces
+// right, row 1 left. External plain mascots still stay out of scenes,
+// towers, skills and personality; virtual clips reuse a base sheet plus a
+// gesture recipe until a real sheet replaces them. Plain action recipes also
+// overlay motion or icons on the sheet-backed clips.
+export const EXTERNAL = {
+  aichan: {
+    label: "AI-chan",
+    plain: true,
+    dir: "mods/office-mascots/art/aichan",
+    scale: 2, // nearest-upscale the 64px sheet so it reads at mascot size (2 px a point)
+    frame: { w: 32, h: 30 }, // 64 x 60 source px at 2 px a point
+    box: { x: 6, y: 1, w: 20, h: 27 },
+    clips: {
+      idle: { file: "gemini_chan_idle_side2.png", frames: 4, ms: 220, loop: true },
+      walk: { file: "gemini_chan_walk_side2.png", frames: 4, ms: 180, loop: true },
+      special: { file: "gemini_chan_wave_side2.png", frames: 4, ms: 300 },
+      happy: { file: "gemini_chan_happy_side2.png", frames: 4, ms: 300 },
+      jiggle: { base: "idle", ms: 960 },
+      ask: { base: "idle", ms: 1200 },
+      wow: { base: "idle", ms: 960 },
+      sulk: { base: "idle", ms: 2880 },
+      pet: { file: "gemini_chan_pet_side2.png", frames: 4, ms: 360 },
+      dangle: { base: "idle", ms: 880, loop: true },
+      land: { base: "idle", ms: 480 },
+      sleep: { file: "gemini_chan_sleep_side2.png", frames: 4, ms: 220, loop: true },
+    },
+  },
+};
+
 // Every frame of a clip, as cell grids.
 export const clipFrames = (name, clip, face) => CLIPS[clip].frames(SPECIES[name], name).map((o) => pose(SPECIES[name], { ...o, face }));
 

@@ -406,12 +406,17 @@ when the terminal ends, and on a layout switch.
 
 For proposed interactions and character profiles, see the [mascot design roadmap (Vietnamese)](mascot.md).
 
-Under the terminal, by the prompt, live **ten mascots** (`mods/office-mascots`),
+Under the terminal, by the prompt, live **eleven mascots** (`mods/office-mascots`),
 each with its own look: Claude (crab), Gemini (cat), Codex (robot),
 DeepSeek (whale), a white llama (local LLM), MiniMax (pink-red octopus), Jolly
-(Muse), Kiro (moon ghost), OpenClaw (red lobster) and GitHub Copilot
-(a black-and-violet cat with a cream face), in pixel art. The Copilot character is original
-Office artwork, not the official GitHub mascot or GIF.
+(Muse), Kiro (moon ghost), OpenClaw (red lobster), GitHub Copilot
+(a black-and-violet cat with a cream face) and AI-chan (a purple-haired,
+cat-eared girl drawn from pixel-ai-chan's Gemini-chan sprites), in pixel art.
+The Copilot character is original Office artwork, not the official GitHub mascot or GIF.
+AI-chan idles, strolls (often with a chain of other mascots behind it), naps,
+waves, cheers up and enjoys pets with her own sheets, and reacts to clicks,
+hold-to-pet and drag/drop; she does not stack, show signature tricks, join
+scenes or use skills, and her art is CC BY-NC-SA 4.0 (see **Art and license**).
 Hover to see their names. With pixel effects on, the mascot under the pointer
 looks toward it; this also works while it is walking, hopping or taking part in
 a scene. Rest the pointer near its head for about 1.5 seconds without pressing
@@ -459,8 +464,9 @@ poke one until it sulks and a friend may comfort it. After a spar, the chaser
 can offer its opponent a flower. Press a participant to interrupt the scene.
 Automatic scenes need space and pause in the focused terminal strip.
 
-Keep clicking for a jiggle, a puzzled `?`, a startled `!`, then a sulk. Hold one still to pet it (hearts). Drag one anywhere on the strip and drop
-it on another's head to build a tower, up to all ten; pick one out of a tower
+Keep clicking for a jiggle, a puzzled `?`, a startled `!`, then a sulk. Hold one still to pet it (hearts). AI-chan reacts to the same inputs with her wave, happy, pet and sleep sheets plus simpler gestures. Drag one anywhere on the strip and drop
+it on another's head to build a tower, up to the ten playing mascots (AI-chan
+stays on the ground); pick one out of a tower
 and those on it come along, drop it beside another and that one jumps aside.
 Holding a mascot in the air for a couple of seconds makes it squirm restlessly;
 dropping it from height gives a livelier landing bounce, and setting it down
@@ -471,14 +477,19 @@ Only the piece you grab comes away: riders above it stay attached.
 With pixel effects on (the default), they stroll, show off and nap now and then
 (a tower stays awake), and a poke wakes a sleeper grumpy. With pixel effects off
 they stay still between interactions. Their clips are animated WebP that Herdr
-plays itself (`tools/build-mascots.mjs` draws them from `tools/mascot-art.mjs`),
+plays itself (`tools/build-mascots.mjs` draws them from `tools/mascot-art.mjs`,
+and builds AI-chan from the external sheets in `mods/office-mascots/art/aichan`;
+AI-chan's clips without their own sheet reuse its idle sprite through `PLAIN_ACTIONS`),
 so the mod redraws only when something happens. A hidden stage skips ambient
 starts but can finish animations already in flight. The initial warmup only
 loads common clips for visible mascots on that stage. Six more stand over the
 bottom right of the tab's terminals, walking and hopping back and forth on
 an empty strip. Icons above their heads show what they're doing; hover over
-one to see its name and status. Now and then two chase each other and spar
-briefly, then go back to roaming. The Boss sometimes gives an unarmed mascot
+one to see its name and status. LoL-style skills are off by default: walking
+and hops stay on. Turn on **Mascot skills** in **Settings → Look** to bring
+back the Boss moves, sparring encounters, garden mushrooms and spell casts
+below; switch it off to disable them again. When on, now and then two chase
+each other and spar briefly, then go back to roaming. The Boss sometimes gives an unarmed mascot
 one move; click its icon to cycle **Dash → Shield → Stun → Air Volley**
 yourself. A chaser spends Dash to close the gap faster or Stun to daze its
 opponent at the end of the chase. A runner spends Shield to block the hit,
@@ -541,7 +552,9 @@ The lantern arcs to a companion and pauses. The companion takes it on its own,
 or you can click to pull it back early. A blocked return path cancels the ride.
 A solo mascot holds its charge until it meets a companion or the growth wears
 off. Charges do not stack, and each mascot has a cooldown before it can get
-another. "Pixel effects: off" mutes all twelve spells. Only one mushroom can sit
+another. **Mascot skills** off (the default) disables all twelve spells, Boss
+moves, sparring and mushrooms; "Pixel effects: off" mutes all twelve spells
+along with the other pixel effects. Only one mushroom can sit
 in the garden tray. The terminal strip and the open right panel also get
 occasional floor mushrooms. The terminal strip sends companions to the right
 panel when it has mascots to spare.
@@ -1144,3 +1157,13 @@ The office art drawn here is **drawn in code** — the blocks of `figure.js`,
 `room.js` and `logo.js`, the bitmaps of `tools/build-art.py`, no image model — so they carry the same Apache 2.0 license as
 the code; the SVGs in `mods/office-swarm` keep herdr-swarm's MIT license. Art you generate from `docs/ART-PROMPTS.md` with a hosted model is
 yours to license; the prompts grant nothing and make no warranty.
+
+AI-chan's sprites are the exception: `mods/office-mascots/art/aichan` holds
+Gemini-chan sheets from
+[pixel-ai-chan](https://github.com/yiqiangchen2026/pixel-ai-chan), derived from
+[lmy414/ai-chan-sheets](https://github.com/lmy414/ai-chan-sheets) and
+[cayden970207/nb3-pixel-character-craft](https://github.com/cayden970207/nb3-pixel-character-craft)
+(original design by ZipZipPipe), plus the generated wave, happy, pet and sleep
+sheets. The sheets and generated `aichan-*` files are licensed CC BY-NC-SA 4.0
+(non-commercial, attribution, share-alike): see that folder's `LICENSE` and
+`CREDITS.md`. They are not covered by this repository's Apache 2.0 license.

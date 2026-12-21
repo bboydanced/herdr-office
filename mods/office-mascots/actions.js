@@ -3,6 +3,7 @@
 const sway = (amount, period) => ({ axis: "left", amount, period });
 const bob = (amount, period) => ({ axis: "top", amount, period });
 const heart = (x, y, color = "#ff87ae", size = 8) => ({ icon: "pet", x, y, color, size });
+const mark = (icon, x, y, color, size = 8) => ({ icon, x, y, color, size });
 const gesture = (clip, motion, ...marks) => ({ clip, motion, marks });
 
 // These are action names, not filenames. All species share the same recipes.
@@ -48,8 +49,33 @@ export const PET_ACTIONS = {
   copilot: gesture("special", bob(-2, 520), heart(12, 24, "#d6aaff")),
 };
 
+// Plain mascots keep their reactions simple: sheet-backed clips decorate their
+// real art with this recipe, virtual clips (no sheet yet) reuse the idle sheet.
+export const PLAIN_ACTIONS = {
+  aichan: {
+    special: gesture("special", bob(-2, 640)),
+    happy: gesture("happy", bob(-3, 520), heart(0, 58)),
+    jiggle: gesture("jiggle", sway(2, 260)),
+    ask: gesture("ask", sway(1, 720), mark("ask", 0, 58, "#ffe08a", 9)),
+    wow: gesture("wow", bob(-2, 700), mark("react", 0, 58, "#ff9a73", 9)),
+    sulk: gesture("sulk", sway(1, 900)),
+    dangle: gesture("dangle", sway(2, 220)),
+    land: gesture("land", bob(-1, 320)),
+    sleep: gesture("sleep", bob(1, 1300), mark("sleep", 11, 56, "#c9b8ff", 8)),
+    pet: gesture("pet", sway(2, 720), heart(0, 58)),
+    restless: gesture("dangle", sway(2, 220)),
+    bounce: gesture("land", bob(-3, 260)),
+    hopLand: gesture("land", bob(-1, 320)),
+  },
+};
+
+export function plainAction(kind, name) {
+  return PLAIN_ACTIONS[kind]?.[name] ?? null;
+}
+
 export function petAction(m) {
-  return m.clip === "pet" && m.social?.petSerial === m.serial ? PET_ACTIONS[m.kind] : null;
+  if (m.clip !== "pet") return null;
+  return PLAIN_ACTIONS[m.kind]?.pet ?? (m.social?.petSerial === m.serial ? PET_ACTIONS[m.kind] : null);
 }
 
 export function moodAction(m, feeling) {

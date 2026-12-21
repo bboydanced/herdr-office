@@ -12,7 +12,12 @@ import * as Personality from "./personality.js";
 import { FIELD_H, GROUND_DEPTH, GROUND_PORTS, PANE_PORTAL_PORT, PIPE_MIN_W, SIDEBAR_PORTAL_PORT, WARP_MS, portalPort, portsAt, stagePorts } from "./pipes.js";
 import { aimSpell, isBossSpell, pickSpell, SPELL_NAMES, SPELLS } from "./spells.js";
 
-export const KINDS = ["crab", "cat", "dragon", "whale", "llama", "minimax", "muse", "kiro", "openclaw", "copilot"];
+export const KINDS = ["crab", "cat", "dragon", "whale", "llama", "minimax", "muse", "kiro", "openclaw", "copilot", "aichan"];
+// External plain mascots keep the simple set: idle/walk plus virtual reactions
+// and naps, but stay out of scenes, towers, skills and personality.
+export const isPlain = (kind) => ART.species[kind]?.plain === true;
+export const frameW = (kind) => ART.species[kind]?.frame?.w ?? ART.w;
+export const frameH = (kind) => ART.species[kind]?.frame?.h ?? ART.h;
 export const SIGNATURES = /** @type {const} */ ({
   crab: { name: "High Five", color: "#ff9a73", reply: "happy", delay: 0 },
   cat: { name: "Catwalk", color: "#fface8", reply: "pet", delay: 240 },
@@ -36,6 +41,7 @@ export const MASCOT_TRAITS = /** @type {const} */ ({
   kiro:     { speed: 66, stroll: 52, stride: [135, 240], hopChance: 0.10, lift: 16, rest: [1300, 2700], spells: ["lantern", "portal"] },
   openclaw: { speed: 76, stroll: 60, stride: [95, 175],  hopChance: 0.18, lift: 16, rest: [900, 2050],  spells: ["grab", "chain-lightning"] },
   copilot:  { speed: 80, stroll: 62, stride: [115, 210], hopChance: 0.22, lift: 19, rest: [950, 2200],  spells: ["arc", "arcane-missiles"] },
+  aichan:   { speed: 64, stroll: 44, stride: [120, 200], hopChance: 0, lift: 0, rest: [350, 900], spells: [] },
 });
 const PAIR_REPLIES = /** @type {Record<string, string>} */ ({
   "whale:cat": "special",
@@ -157,7 +163,7 @@ const BLOCK_BACK = [7_000, 13_000];           // a used block before it holds an
 const PIPE_BACK = [6_000, 12_000];            // a pipe before its next mushroom
 const WARP_AGAIN = 6500;
 export const CROSS_WARP_AGAIN = 14_000;
-export const MIN_RESIDENTS = 2, MAX_RESIDENTS = 5;
+export const MIN_RESIDENTS = 2, MAX_RESIDENTS = 6;
 /** @param {() => number} rand */
 export const travelDelay = (rand) => 4500 + Math.round(rand() * 4500);
 const ITEMS = [                              // flowers a landing knocks off, `f` across the width
@@ -179,10 +185,10 @@ const clamp = (v, lo, hi) => Math.max(lo, Math.min(hi, v));
 const mid = (m) => m.x + box(m).x + box(m).w / 2;
 // The height of its body, feet to the top of its head: where a rider stands.
 /** @param {{warpPipes?: boolean}} s @param {*} m */
-const height = (s, m) => (ART.h - 2 - box(m).y) * mascotScale(s, m);
+const height = (s, m) => (frameH(m.kind) - 2 - box(m).y) * mascotScale(s, m);
 
-// The desk stage fits the entire roster in one tower.
-const HEIGHTS = KINDS.map((kind) => ART.h - 2 - ART.species[kind].box.y);
+// The desk stage fits every tower-playing mascot in one tower; plain ones never stack.
+const HEIGHTS = KINDS.filter((kind) => !isPlain(kind)).map((kind) => frameH(kind) - 2 - ART.species[kind].box.y);
 export const STAGE_H = ART.h + HEIGHTS.reduce((a, b) => a + b, 0) - Math.min(...HEIGHTS);
 // The terminal and panel strips keep room for four in a tower (the original
 // roster) so new mascots don't make them cover more of what is behind.
@@ -192,6 +198,7 @@ function makeMascot(kind, now, rand) {
   return {
     kind, x: 0, lift: 0, on: null, face: rand() < 0.5 ? "l" : "r", clip: "idle", serial: 0, until: 0,
     pokes: 0, lastPoke: 0, asleep: false, napAt: now + between(AWAKE, rand()), wakeAt: 0,
+    strollAt: isPlain(kind) ? now + between([1200, 2800], rand()) : 0, leash: null,
     walk: null, slide: false, fall: false, held: false, hop: null, hopAt: 0, scale: 1, bigUntil: 0,
     charmReady: false, charmShowUntil: 0, nextMushroomCharge: 0, mushroomSpell: "kiss",
   };
@@ -287,6 +294,10 @@ export function revive(saved, now, rand = Math.random, opts = {}) {
     // Nobody is holding it now: the dangle is over. A clip still running keeps
     // playing; the rest go back to resting.
     if (wasHeld || wasWarping || !m.until || now >= m.until) play(m, rest(s, m), now);
+    if (isPlain(m.kind)) {
+      m.on = null; m.asleep = false; m.hop = null; m.lift = 0; m.scale = 1; m.bigUntil = 0; m.charmReady = false; m.bossMove = null; m.leash = null;
+      if (!Number.isFinite(m.strollAt)) m.strollAt = now + between([1000, 2500], rand());
+    }
   }
   if (!(s.wanderAt > now)) s.wanderAt = now + between(WANDER, rand());
   separate(s, null);
@@ -312,7 +323,7 @@ export function baseOf(s, m) {
 const grounded = (s) => s.list.filter((m) => !m.on);
 const alone = (s, m) => !m.on && !riderOf(s, m);
 // What it plays when nothing else: asleep, carrying someone (no breath), or idle.
-const rest = (s, m) => (m.asleep ? "sleep" : riderOf(s, m) ? "carry" : "idle");
+const rest = (s, m) => (m.asleep ? "sleep" : isPlain(m.kind) ? "idle" : riderOf(s, m) ? "carry" : "idle");
 
 // Puts every rider on its holder's head, centred, from the ground up.
 export function place(s) {
@@ -336,7 +347,7 @@ function spread(s) {
   const ground = grounded(s), n = ground.length;
   if (!n) return;
   const slot = Math.min(s.width / n, SLOT), start = Math.max(0, s.width - slot * n - 12);
-  ground.forEach((m, i) => { m.x = start + slot * (i + 0.5) - box(m).x - box(m).w / 2; });
+  ground.forEach((m, i) => { m.x = clamp(start + slot * (i + 0.5) - box(m).x - box(m).w / 2, lo(m), hi(s, m)); });
   place(s);
 }
 
@@ -369,6 +380,7 @@ export function xAt(m, now) {
 }
 
 export function play(m, clip, now) {
+  if (isPlain(m.kind) && !ART.species[m.kind].clips[clip]) clip = "idle";
   m.clip = clip;
   m.serial++;
   if (clip !== "land") m.dropLift = 0;
@@ -391,6 +403,7 @@ function stop(s, m, now) {
   if (!m.walk) return;
   m.x = xAt(m, now);
   m.walk = null;
+  if (isPlain(m.kind)) m.leash = null;
   if (m.clip === "walk") play(m, rest(s, m), now);
 }
 
@@ -399,8 +412,9 @@ const awake = (m, now, rand) => { m.asleep = false; m.napAt = now + between(AWAK
 // These short scenes reuse one-shot clips. Never interrupt a move, a tower,
 // or any other scene on the strip.
 /** @param {*} s @param {*} m */
-const sceneReady = (s, m) => m.clip === "idle" && !m.asleep && !m.held && !m.walk
+const idleFree = (s, m) => m.clip === "idle" && !m.asleep && !m.held && !m.walk
   && !m.hop && !m.lift && !m.fall && !m.slide && !m.warp && alone(s, m);
+const sceneReady = (s, m) => !isPlain(m.kind) && idleFree(s, m);
 /** @param {*} s */
 const sceneFree = (s) => s.width > 0 && s.h > 0 && !s.signature && !s.charm
   && !s.encounter && !s.encounters?.length
@@ -427,7 +441,7 @@ export function pointerTarget(s, x, y, now, previous = null, offset = null) {
   if (!s.width || !s.h || s.signature || s.charm || s.list.some(m => m.held)) return null;
   let closest = null, distance = Infinity;
   for (const m of s.list) {
-    if (m.warp || m.slide || m.hop === "wall" || m.hop === "return") continue;
+    if (isPlain(m.kind) || m.warp || m.slide || m.hop === "wall" || m.hop === "return") continue;
     const sleeping = Boolean(m.asleep);
     const moving = Boolean(m.walk || m.hop);
     if (m.walk && !(m.walk.ms > 0)) continue;
@@ -439,7 +453,7 @@ export function pointerTarget(s, x, y, now, previous = null, offset = null) {
     const dx = x - (xAt(m, now) + b.x + b.w / 2 + (shift ?? 0));
     const lift = previous?.m === m && previous.serial === m.serial && previous.caughtLift != null
       ? previous.caughtLift : liftAt(m, now);
-    const head = Math.max(0, floorHeight(s) - lift - ART.h * scale) + b.y * scale;
+    const head = Math.max(0, floorHeight(s) - lift - frameH(m.kind) * scale) + b.y * scale;
     const dy = y - head;
     const d = Math.hypot(dx, dy - b.h * scale / 3);
     // A neighbour walking past must not steal the cursor on a tiny movement.
@@ -482,7 +496,7 @@ function signaturePartner(s, actor, range = 72, far = false) {
 /** @param {*} s @param {*} actor @param {number} now @param {boolean} [asked] */
 function showSignature(s, actor, now, asked = false) {
   if (!asked && (!sceneFree(s) || !sceneReady(s, actor))) return false;
-  if (actor.held || actor.asleep || actor.warp || !alone(s, actor)) return false;
+  if (actor.held || actor.asleep || actor.warp || !alone(s, actor) || isPlain(actor.kind)) return false;
   const partner = signaturePartner(s, actor);
   if (partner) {
     actor.face = mid(actor) < mid(partner) ? "r" : "l";
@@ -581,12 +595,12 @@ export function gateTravel(s, m) {
 }
 
 /** @param {*} s @param {*} m */
-const charmFree = (s, m) => !m.asleep && !m.held && !m.warp && !m.walk && !m.hop && !m.lift
+const charmFree = (s, m) => !isPlain(m.kind) && !m.asleep && !m.held && !m.warp && !m.walk && !m.hop && !m.lift
   && !m.slide && !m.fall && alone(s, m) && !encounterOf(s, m);
 
 /** @param {*} s @param {*} m @param {number} now @param {boolean} [asked] */
 export function castCharm(s, m, now, asked = false) {
-  if (s.charm || !charmReady(m, now) || now < (m.charmShowUntil ?? 0) || !charmFree(s, m) || s.width < 32) return false;
+  if (isPlain(m.kind) || s.lolOff || s.charm || !charmReady(m, now) || now < (m.charmShowUntil ?? 0) || !charmFree(s, m) || s.width < 32) return false;
   if (!asked && m.clip !== "idle" && m.clip !== "happy") return false;
   const spell = mushroomSpellOf(m);
   if (spell === "wave") return castWave(s, m, now);
@@ -1060,12 +1074,13 @@ function spaceForCast(s, m, target, now, gap) {
 
 /** The two actors get first dibs on the stage, not on a ride out of it. @param {*} s @param {number} now */
 function spellPair(s, now) {
+  if (s.lolOff) return [];
   const shot = s.charm;
   if (shot) return [shot.casterRef, shot.duelTarget ?? shot.targetRef];
   if (s.quiet || s.muteMushroomFX || s.signature || s.encounter || s.encounters?.length || s.width < 32) return [];
   for (const caster of s.list) {
-    if (!charmReady(caster, now)) continue;
-    const seeking = caster.walk && s.list.find((/** @type {*} */ m) => m.kind === caster.charmSeeking && !m.held && !m.warp);
+    if (isPlain(caster.kind) || !charmReady(caster, now)) continue;
+    const seeking = caster.walk && s.list.find((/** @type {*} */ m) => m.kind === caster.charmSeeking && !isPlain(m.kind) && !m.held && !m.warp);
     if (seeking) return [caster, seeking];
     if (!(sceneReady(s, caster) || (caster.clip === "happy" && charmFree(s, caster)))) continue;
     const spell = mushroomSpellOf(caster), range = charmRange(spell);
@@ -1079,7 +1094,7 @@ function spellPair(s, now) {
     const nearest = signaturePartner(s, caster, s.width);
     if (nearest && castPosition(s, caster, nearest, now, range - 14) !== null) return [caster, nearest];
     // A companion already hopping can finish its route, but should not take a pipe.
-    const hopping = s.list.find((/** @type {*} */ m) => m !== caster && m.hop && !m.held && !m.warp && !encounterRole(s, m));
+    const hopping = s.list.find((/** @type {*} */ m) => m !== caster && !isPlain(m.kind) && m.hop && !m.held && !m.warp && !encounterRole(s, m));
     if (hopping) return [caster, hopping];
   }
   return [];
@@ -1087,9 +1102,9 @@ function spellPair(s, now) {
 
 /** @param {*} s @param {number} now */
 export function autoCharm(s, now) {
-  if (!sceneFree(s)) return false;
+  if (s.lolOff || !sceneFree(s)) return false;
   for (const m of s.list) {
-    if (!charmReady(m, now) || now < (m.charmShowUntil ?? 0) || !sceneReady(s, m) || encounterOf(s, m)) continue;
+    if (isPlain(m.kind) || !charmReady(m, now) || now < (m.charmShowUntil ?? 0) || !sceneReady(s, m) || encounterOf(s, m)) continue;
     const spell = mushroomSpellOf(m), range = charmRange(spell);
     const aimed = spell !== "arc" && spell !== "spark" && range > CHARM_MEET;
     const partner = signaturePartner(s, m, range, aimed);
@@ -1162,6 +1177,18 @@ export function stopForPress(s, m, now) {
 // further: delight (or its own trick), a jiggle, a puzzled "?", a startled "!",
 // and at the fifth it sulks and the count starts over.
 export function poke(s, m, now, rand = Math.random, signature = false) {
+  if (isPlain(m.kind)) {
+    stop(s, m, now);
+    m.slide = m.fall = false;
+    if (m.asleep) { awake(m, now, rand); m.pokes = 0; return play(m, "sulk", now); }
+    awake(m, now, rand);
+    if (now - m.lastPoke > POKE_RESET) m.pokes = 0;
+    m.pokes++;
+    m.lastPoke = now;
+    const clip = m.pokes === 1 ? (rand() < 0.5 ? "special" : "happy") : ["jiggle", "ask", "wow", "sulk"][m.pokes - 2];
+    if (m.pokes >= 5) m.pokes = 0;
+    return play(m, clip, now);
+  }
   const group = groupOf(s, m);
   reactToPoke(s, m, now, rand, signature && group.length === 1);
   Personality.poked(m, now);
@@ -1188,6 +1215,13 @@ function reactToPoke(s, m, now, rand, signature) {
 
 // Held still: hearts, even from a nap.
 export function pet(s, m, now, rand = Math.random) {
+  if (isPlain(m.kind)) {
+    stop(s, m, now);
+    m.slide = m.fall = false;
+    awake(m, now, rand);
+    m.pokes = 0;
+    return play(m, "pet", now);
+  }
   for (const member of groupOf(s, m)) {
     stop(s, member, now);
     member.slide = member.fall = false;
@@ -1218,7 +1252,7 @@ export function dragTo(s, m, x, lift) {
   if (nx > m.x + 0.5) m.face = "r"; else if (nx < m.x - 0.5) m.face = "l";
   m.x = nx;
   const above = towerFrom(s, m).slice(1).reduce((n, r) => n + height(s, r), 0);
-  m.lift = clamp(lift, 0, Math.max(0, floorHeight(s) - ART.h * mascotScale(s, m) - above));
+  m.lift = clamp(lift, 0, Math.max(0, floorHeight(s) - frameH(m.kind) * mascotScale(s, m) - above));
   place(s);
 }
 
@@ -1230,7 +1264,8 @@ export function drop(s, m, now, rand = Math.random) {
   const dropLift = m.lift;
   const carried = towerFrom(s, m);
   const c = mid(m);
-  const top = s.list.find((o) => !carried.includes(o) && !o.warp && !riderOf(s, o) && Math.abs(mid(o) - c) < box(o).w * 0.6);
+  const top = isPlain(m.kind) ? null
+    : s.list.find((o) => !isPlain(o.kind) && !carried.includes(o) && !o.warp && !riderOf(s, o) && Math.abs(mid(o) - c) < box(o).w * 0.6);
   m.on = top ? top.kind : null;
   m.fall = true;
   m.dropLift = top ? 0 : dropLift;
@@ -1246,7 +1281,7 @@ export function drop(s, m, now, rand = Math.random) {
   for (const o of s.list) if (o !== m) stop(s, o, now);
   for (const o of separate(s, m)) {
     o.slide = true;
-    if (o !== m && !o.asleep && !o.held) play(o, "wow", now);
+    if (o !== m && !o.asleep && !o.held && !isPlain(o.kind)) play(o, "wow", now);
   }
 }
 
@@ -1277,22 +1312,83 @@ export function separate(s, fixed) {
 // ---- on their own ----
 
 // The stretch it can stroll along, between its neighbours.
-function range(s, m, now) {
+function range(s, m, now, skip = null) {
   const b = box(m), left = m.x + b.x;
   let min = 0, max = s.width - b.w;
   for (const o of grounded(s)) {
-    if (o === m) continue;
-    const ol = xAt(o, now) + box(o).x;
-    if (ol < left) min = Math.max(min, ol + box(o).w + GAP);
-    else max = Math.min(max, ol - GAP - b.w);
+    if (o === m || skip?.has(o)) continue;
+    const ol = o.x + box(o).x, cl = xAt(o, now) + box(o).x;
+    for (const l of ol === cl ? [ol] : [ol, cl]) {
+      if (l < left) min = Math.max(min, l + box(o).w + GAP);
+      else max = Math.min(max, l - GAP - b.w);
+    }
   }
   return [min, max];
+}
+
+const leashedBy = (s, m) => (isPlain(m.kind) ? null
+  : s.list.find((o) => isPlain(o.kind) && Array.isArray(o.leash) && o.leash.includes(m.kind) && !o.held && !o.warp) ?? null);
+
+// The next free mascots behind a strolling leader follow in lockstep, keeping
+// their spacing so the leash stays taut.
+function leadFollowers(s, leader, now, bounds = null, patrol = false) {
+  leader.leash = null;
+  if (!leader.walk) return false;
+  const lb = box(leader);
+  const dir = leader.x > leader.walk.from ? 1 : leader.x < leader.walk.from ? -1 : 0;
+  if (!dir) return false;
+  const step = dir > 0 ? leader.x - leader.walk.from : leader.walk.from - leader.x;
+  const startLeft = xAt(leader, now) + lb.x;
+  let tail = dir > 0 ? startLeft : startLeft + lb.w;
+  const skip = new Set([leader]);
+  const leftOf = (m) => xAt(m, now) + box(m).x;
+  const edge = (m) => { const l = leftOf(m); return dir > 0 ? l + box(m).w : l; };
+  const behind = (m) => dir > 0 ? leftOf(m) + box(m).w <= tail - GAP : leftOf(m) >= tail + GAP;
+  const linked = [];
+  for (let n = 0; n < 6; n++) {
+    const near = s.list.filter((m) => m !== leader && !skip.has(m) && !m.held && !m.warp && !m.on && behind(m))
+      .sort((a, b) => dir > 0 ? edge(b) - edge(a) : edge(a) - edge(b))[0];
+    if (!near || isPlain(near.kind) || !idleFree(s, near) || encounterRole(s, near) || charmReady(near, now)) break;
+    const mb = box(near), left = leftOf(near), right = left + mb.w;
+    const to = left + dir * step;
+    if (bounds && (to < bounds[0] || to + mb.w > bounds[1] + lb.w)) break;
+    const [min, max] = range(s, near, now, skip);
+    if (to < min - 0.5 || to > max + 0.5) break;
+    near.walk = { from: near.x, t0: now, ms: leader.walk.ms };
+    near.face = dir > 0 ? "r" : "l";
+    near.x = to - mb.x;
+    play(near, "walk", now);
+    if (patrol) { near.hop = "to"; near.patrolHop = false; near.hopAt = now + leader.walk.ms; delete near.hopSpan; }
+    skip.add(near);
+    linked.push(near.kind);
+    tail = dir > 0 ? left : right;
+  }
+  leader.leash = linked.length ? linked : null;
+  return linked.length > 0;
+}
+
+// Plain mascots roam on their own short cadence instead of the shared wander tick.
+function plainStroll(s, m, now, rand, bounds = null) {
+  const b = box(m), left = m.x + b.x;
+  let [min, max] = range(s, m, now);
+  if (bounds) { min = Math.max(min, bounds[0]); max = Math.min(max, bounds[1]); }
+  if (!(max - min >= 8)) return false;
+  const dir = m.face === "r" ? 1 : -1;
+  let to = clamp(left + dir * between([56, 120], rand()), min, max);
+  if (Math.abs(to - left) < 12) to = clamp(left - dir * between([56, 120], rand()), min, max);
+  if (Math.abs(to - left) < 8) { m.face = m.face === "r" ? "l" : "r"; return false; }
+  m.walk = { from: m.x, t0: now, ms: Math.max(180, Math.round(Math.abs(to - left) / traitsOf(m).stroll * 1000)) };
+  m.face = to > left ? "r" : "l";
+  m.x = to - b.x;
+  play(m, "walk", now);
+  leadFollowers(s, m, now, bounds);
+  return true;
 }
 
 // Now and then one mascot standing alone strolls somewhere between its
 // neighbours, or shows off its trick.
 function wander(s, now, rand) {
-  const free = s.list.filter((m) => alone(s, m) && !m.held && !m.asleep && !m.walk && m.clip === "idle");
+  const free = s.list.filter((m) => !isPlain(m.kind) && alone(s, m) && !m.held && !m.asleep && !m.walk && m.clip === "idle" && !leashedBy(s, m));
   if (!free.length || s.width <= 0) return false;
   const m = free[Math.floor(rand() * free.length)];
   if (rand() < 0.3) { play(m, "special", now); return true; }
@@ -1428,7 +1524,7 @@ export function receiveFromPipe(s, transfer, now, rand = Math.random) {
       : (ports[fallbackPort] ? fallbackPort : 0);
     const port = ports[portIndex];
     m.x = portStandX(m, port);
-    m.lift = port.horizontal ? 0 : port.h - (port.hanging ? ART.h * mascotScale(s, m) : 0);
+    m.lift = port.horizontal ? 0 : port.h - (port.hanging ? frameH(m.kind) * mascotScale(s, m) : 0);
     if (port.horizontal) m.face = port.horizontal === "r" ? "l" : "r";
     m.warp = { phase: "arrive", port: portIndex, home: portIndex, to: portIndex, at: now + WARP_MS.arrive };
     s.list.push(m);
@@ -1539,7 +1635,7 @@ function advanceWarp(s, m, now) {
       if (!port) { m.warp = null; m.lift = 0; return true; }
       m.x = portStandX(m, port);
       // A hanging pipe releases a mascot feet-first below its lip; horizontal slides out on the floor.
-      m.lift = port.horizontal ? 0 : port.h - (port.hanging ? ART.h * mascotScale(s, m) : 0);
+      m.lift = port.horizontal ? 0 : port.h - (port.hanging ? frameH(m.kind) * mascotScale(s, m) : 0);
       if (port.horizontal) m.face = port.horizontal === "r" ? "l" : "r";
       return warpPhase(m, "arrive", now);
     }
@@ -1559,6 +1655,22 @@ function advanceWarp(s, m, now) {
   }
 }
 
+// Turn LoL-style skills, casts and encounters off; walking and the garden stay.
+/** @param {*} s @param {boolean} off */
+export function applySkillsOff(s, off) {
+  s.lolOff = off;
+  if (!off) return;
+  s.charm = null;
+  s.encounters = [];
+  s.encounter = null;
+  delete s.fieldMushroom;
+  delete s.fieldMushroomAt;
+  for (const m of s.list) {
+    delete m.charmSeeking;
+    m.bossMove = null; m.charmReady = false; m.charmShowUntil = 0; m.bigUntil = 0; m.scale = 1;
+  }
+}
+
 // One Boss move per mascot. A click cycles the slot; automatic gifts only fill empty ones.
 /** @param {*} s @param {number} now */
 export function enableBossMoves(s, now) {
@@ -1570,7 +1682,7 @@ const canCombat = (s) => Boolean(s.patrol || s.combat);
 
 /** @param {*} s @param {*} m */
 export function cycleBossMove(s, m) {
-  if (!canCombat(s)) return false;
+  if (isPlain(m.kind) || s.lolOff || !canCombat(s)) return false;
   m.bossMove = BOSS_MOVES[(BOSS_MOVES.indexOf(m.bossMove) + 1) % BOSS_MOVES.length];
   return true;
 }
@@ -1604,9 +1716,9 @@ export function shielding(s, m) {
 
 /** @param {*} s @param {number} now @param {() => number} rand @param {boolean} visible */
 function giftBossMove(s, now, rand, visible) {
-  if (!visible || !(now >= s.bossAt)) return false;
+  if (s.lolOff || !visible || !(now >= s.bossAt)) return false;
   s.bossAt = now + between(BOSS_PAUSE, rand());
-  const eligible = s.list.filter((/** @type {*} */ m) => !m.bossMove && !m.held && !m.asleep && !m.warp && !encounterRole(s, m));
+  const eligible = s.list.filter((/** @type {*} */ m) => !isPlain(m.kind) && !m.bossMove && !m.held && !m.asleep && !m.warp && !encounterRole(s, m));
   if (!eligible.length) return false;
   const lucky = eligible[Math.floor(rand() * eligible.length)];
   lucky.bossMove = BOSS_MOVES[Math.floor(rand() * BOSS_MOVES.length)];
@@ -1660,7 +1772,7 @@ function startEncounter(s, now, rand) {
   const pairForSpell = spellPair(s, now);
   while (!started) {
     const candidates = s.list.filter((/** @type {*} */ m) =>
-      !pairForSpell.includes(m) && !m.held && !m.asleep && !m.lift && !m.fall && !m.slide && !m.warp && !encounterRole(s, m)
+      !isPlain(m.kind) && !pairForSpell.includes(m) && !m.held && !m.asleep && !m.lift && !m.fall && !m.slide && !m.warp && !encounterRole(s, m)
       && alone(s, m) && (m.clip === "idle" || m.clip === "walk"));
     const ready = candidates.map((/** @type {*} */ m) => ({ m, c: xAt(m, now) + mid(m) - m.x }))
       .sort((/** @type {{c: number}} */ a, /** @type {{c: number}} */ b) => a.c - b.c);
@@ -1743,10 +1855,10 @@ function startVolley(s, e, chaser, runner, now) {
 // Pick a pair with a long shot without making them cross the whole strip.
 /** @param {*} s @param {number} now */
 export function forceVolley(s, now) {
-  if (!sceneFree(s)) return false;
+  if (s.lolOff || !sceneFree(s)) return false;
   if (!canCombat(s)) return false;
   if (!Array.isArray(s.encounters)) s.encounters = s.encounter ? [s.encounter] : [];
-  const ready = s.list.filter((/** @type {*} */ m) => !m.held && !m.asleep && !m.lift && !m.fall && !m.slide && !m.warp && !encounterRole(s, m) && alone(s, m));
+  const ready = s.list.filter((/** @type {*} */ m) => !isPlain(m.kind) && !m.held && !m.asleep && !m.lift && !m.fall && !m.slide && !m.warp && !encounterRole(s, m) && alone(s, m));
   if (ready.length < 2) return false;
   let a = ready[0], b = ready[1], best = Infinity;
   for (const x of ready) for (const y of ready) {
@@ -1915,13 +2027,13 @@ function patrol(s, now, rand, visible) {
         distance = Math.min(hopHalf, available() / 2);
         m.hop = "rise";
         m.hopSpan = distance;
-        m.lift = clamp(s.h - ART.h * (m.scale ?? 1), 0, tr.lift);
+        m.lift = clamp(s.h - frameH(m.kind) * (m.scale ?? 1), 0, tr.lift);
       } else if (m.hop === "rise") {
         distance = Math.min(m.hopSpan ?? hopHalf, available());
         m.hop = "fall";
         m.lift = 0;
       } else {
-        if (!visible || !patrolReady(s, m, pair)) continue;
+        if (!visible || leashedBy(s, m) || !patrolReady(s, m, pair)) continue;
         let dir = m.face === "r" ? 1 : -1;
         const avail = available();
         const oppAvail = dir > 0 ? m.x - lo(m) : hi(s, m) - m.x;
@@ -1930,7 +2042,7 @@ function patrol(s, now, rand, visible) {
           m.face = dir > 0 ? "r" : "l";
         }
         const room = available();
-        const willHop = room >= hopHalf * 2 + 56 && rand() < tr.hopChance;
+        const willHop = !isPlain(m.kind) && room >= hopHalf * 2 + 56 && rand() < tr.hopChance;
         const maxWalk = willHop ? Math.max(24, room - hopHalf * 2) : room;
         distance = Math.min(between(tr.stride, rand()), maxWalk);
         ms = Math.max(220, Math.round(distance / tr.speed * 1000));
@@ -1941,6 +2053,7 @@ function patrol(s, now, rand, visible) {
       m.walk = { from: m.x, t0: now, ms };
       m.x = clamp(m.x + (m.face === "r" ? distance : -distance), lo(m), hi(s, m));
       if (m.clip !== "walk") play(m, "walk", now);
+      if (isPlain(m.kind)) leadFollowers(s, m, now, null, true);
     }
     changed = true;
   }
@@ -1992,12 +2105,13 @@ export function openGarden(s, now) {
 // shelves. Give a grounded mascot a short anticipation beat before it eats.
 /** @param {*} s @param {number} now */
 export function openFieldMushrooms(s, now) {
+  if (s.lolOff) return;
   s.fieldMushroomAt ??= now + (s.spot === "panel" ? 4200 : 2800);
 }
 
 /** @param {*} s @param {number} now @param {boolean} visible @param {() => number} rand */
 function tickFieldMushroom(s, now, visible, rand) {
-  if (!(now >= s.fieldMushroomAt)) return false;
+  if (s.lolOff || !(now >= s.fieldMushroomAt)) return false;
   visible = visible && !s.muteMushroomFX;
   const snack = s.fieldMushroom;
   if (snack) {
@@ -2007,7 +2121,7 @@ function tickFieldMushroom(s, now, visible, rand) {
       s.fieldMushroomAt = now + 1600;
       return true;
     }
-    growFromMushroom(m, now, rand, Boolean(s.unified));
+    growFromMushroom(s, m, now, rand, Boolean(s.unified));
     play(m, "happy", now);
     s.fieldMushroomAt = now + between([13_000, 21_000], rand());
     return true;
@@ -2023,7 +2137,7 @@ function tickFieldMushroom(s, now, visible, rand) {
 }
 
 /** @param {*} m @param {number} now */
-const canCharge = (m, now) => !charmReady(m, now) && now >= (m.nextMushroomCharge ?? 0);
+const canCharge = (m, now) => !isPlain(m.kind) && !charmReady(m, now) && now >= (m.nextMushroomCharge ?? 0);
 
 /** @param {string} kind @param {() => number} rand */
 export function pickMushroomSpell(kind, rand) {
@@ -2034,9 +2148,9 @@ export function pickMushroomSpell(kind, rand) {
   return MUSHROOM_SPELLS[Math.floor(u * MUSHROOM_SPELLS.length)] ?? MUSHROOM_SPELLS[0];
 }
 
-/** @param {*} m @param {number} now @param {() => number} rand @param {boolean} [weighted] */
-function growFromMushroom(m, now, rand, weighted = false) {
-  if (!canCharge(m, now)) return;
+/** @param {*} s @param {*} m @param {number} now @param {() => number} rand @param {boolean} [weighted] */
+function growFromMushroom(s, m, now, rand, weighted = false) {
+  if (s.lolOff || !canCharge(m, now)) return;
   m.scale = Math.min(BIG, (m.scale ?? 1) + GROW);
   m.bigUntil = now + MUSHROOM_MS;
   m.charmReady = true;
@@ -2051,7 +2165,7 @@ function gardenPickup(s, m, now, rand) {
   if (s.garden.mushroomAt !== -1 || !canCharge(m, now) || m.on || m.lift || Math.abs(mid(m) - gardenLayout(s).pickup) > GARDEN_REACH) return false;
   s.garden.mushroomAt = 0;
   s.garden.crateAt = now + GARDEN_RECHARGE;
-  growFromMushroom(m, now, rand, Boolean(s.unified));
+  growFromMushroom(s, m, now, rand, Boolean(s.unified));
   s.popSeq = (s.popSeq ?? 0) + 1;
   const spell = mushroomSpellOf(m);
   s.pops.push({ id: s.popSeq, x: gardenLayout(s).pickup, y: floorHeight(s) - 18,
@@ -2061,7 +2175,7 @@ function gardenPickup(s, m, now, rand) {
 }
 
 /** @param {*} s @param {*} m */
-const gardenHead = (s, m) => (ART.h - box(m).y) * mascotScale(s, m);
+const gardenHead = (s, m) => (frameH(m.kind) - box(m).y) * mascotScale(s, m);
 
 /** @param {*} s @param {*} m @param {number} now */
 function gardenJump(s, m, now) {
@@ -2155,7 +2269,7 @@ function advanceGardenHop(s, m, now, rand) {
     case "wall":
       // Mount above the top landing before setting the transition target.
       m.x = clamp(m.x + s.width * 0.82 - mid(m), lo(m), hi(s, m));
-      m.lift = floorHeight(s) - ART.h * mascotScale(s, m);
+      m.lift = floorHeight(s) - frameH(m.kind) * mascotScale(s, m);
       m.hop = "return";
       m.hopAt = now + 50;
       break;
@@ -2191,7 +2305,7 @@ function strollGarden(s, now, rand) {
   if (!s.unified || s.quiet || now < g.strollAt || s.width < PIPE_MIN_W) return false;
   g.strollAt = now + between([1300, 2500], rand());
   const pair = spellPair(s, now);
-  const free = s.list.filter((/** @type {*} */ m) => sceneReady(s, m) && !pair.includes(m) && !charmReady(m, now));
+  const free = s.list.filter((/** @type {*} */ m) => !isPlain(m.kind) && idleFree(s, m) && !pair.includes(m) && !charmReady(m, now) && !leashedBy(s, m));
   if (!free.length) return false;
   const m = free[Math.floor(rand() * free.length)];
   const minX = s.width * 0.14, maxX = s.width * 0.86, here = mid(m);
@@ -2218,6 +2332,13 @@ function tickGarden(s, now, rand, visible) {
       changed = true;
     } else if (advanceGardenHop(s, m, now, rand)) changed = true;
   }
+  if (visible) {
+    for (const m of s.list) {
+      if (!isPlain(m.kind) || !idleFree(s, m) || now < (m.strollAt ?? 0)) continue;
+      if (plainStroll(s, m, now, rand, [s.width * 0.12, s.width * 0.86 - box(m).w])) changed = true;
+      m.strollAt = (m.walk ? m.walk.t0 + m.walk.ms : now) + between([800, 1900], rand());
+    }
+  }
   if (!s.list.length) return changed;
   if (visible && now >= s.warpAt) {
     s.warpAt = now + (s.unified ? travelDelay(rand) : CROSS_WARP_AGAIN);
@@ -2230,8 +2351,8 @@ function tickGarden(s, now, rand, visible) {
       const trick = activeSignature(s, now);
       const pair = spellPair(s, now);
       // A charged mascot stays on the floor for its cast, even before a partner is ready.
-      const free = s.list.filter((/** @type {*} */ m) => !pair.includes(m) && !charmReady(m, now)
-        && !m.hop && !m.warp && !m.held && !m.fall && !m.asleep && !m.walk && alone(s, m) && !performingSignature(m, trick) && !surfing(s, m, now));
+      const free = s.list.filter((/** @type {*} */ m) => !isPlain(m.kind) && !pair.includes(m) && !charmReady(m, now)
+        && !m.hop && !m.warp && !m.held && !m.fall && !m.asleep && !m.walk && alone(s, m) && !performingSignature(m, trick) && !surfing(s, m, now) && !leashedBy(s, m));
       const eligible = g.mushroomAt === -1 ? free.filter((/** @type {*} */ m) => canCharge(m, now)) : free;
       if (eligible.length) {
         const { crate, pickup, shelves } = gardenLayout(s);
@@ -2273,7 +2394,7 @@ function tickGarden(s, now, rand, visible) {
 export function tick(s, now, rand = Math.random, visible = true) {
   const opener = s.charm;
   let changed = advanceCharm(s, now, visible);
-  if (opener?.duelTarget && opener.landed && !s.charm && visible && !s.quiet && !s.muteMushroomFX) {
+  if (opener?.duelTarget && opener.landed && !s.charm && visible && !s.quiet && !s.muteMushroomFX && !s.lolOff) {
     const { casterRef: caster, duelTarget: target } = opener;
     // The reply is one decorative cast; it neither spends nor invents a charge.
     if (s.list.includes(caster) && s.list.includes(target) && charmFree(s, caster) && charmFree(s, target)) {
@@ -2315,10 +2436,18 @@ export function tick(s, now, rand = Math.random, visible = true) {
       changed = true;
     }
     if (m.bigUntil && now >= m.bigUntil) { m.scale = 1; m.bigUntil = 0; m.charmReady = false; changed = true; }
-    if (visible && !s.bounce && !s.patrol && !m.asleep && !m.walk && m.clip === "idle" && alone(s, m) && now >= m.napAt) {
+    if (visible && !s.bounce && !s.patrol && !m.asleep && !m.walk && m.clip === "idle" && alone(s, m) && now >= m.napAt && !leashedBy(s, m)) {
+      if (isPlain(m.kind)) m.leash = null;
       m.asleep = true; m.wakeAt = now + between(NAP, rand()); play(m, "sleep", now); changed = true;
     } else if (m.asleep && m.clip === "sleep" && now >= m.wakeAt) {
       awake(m, now, rand); play(m, "land", now); changed = true;
+    }
+  }
+  if (visible && !s.patrol && !s.garden && !s.bounce) {
+    for (const m of s.list) {
+      if (!isPlain(m.kind) || !idleFree(s, m) || now < (m.strollAt ?? 0)) continue;
+      if (plainStroll(s, m, now, rand)) changed = true;
+      m.strollAt = (m.walk ? m.walk.t0 + m.walk.ms : now) + between([1000, 2400], rand());
     }
   }
   if (s.patrol) {
@@ -2348,8 +2477,8 @@ export function tick(s, now, rand = Math.random, visible = true) {
     const xOf = (f) => s.width * f;
     const pipe = mushroomPipe(s);
     const lift = (m) => (m.hopBlock != null
-      ? Math.max(0, BLOCKS[m.hopBlock].h - ART.h * mascotScale(s, m))
-      : Math.min(SHELVES[m.hopShelf].h, Math.max(0, floorHeight(s) - ART.h * mascotScale(s, m))));
+      ? Math.max(0, BLOCKS[m.hopBlock].h - frameH(m.kind) * mascotScale(s, m))
+      : Math.min(SHELVES[m.hopShelf].h, Math.max(0, floorHeight(s) - frameH(m.kind) * mascotScale(s, m))));
     // A mushroom within reach of a walking one is eaten.
     const eat = (m, now) => {
       let ate = false;
@@ -2358,7 +2487,7 @@ export function tick(s, now, rand = Math.random, visible = true) {
         if ((gm.knocked && now < gm.knocked + ITEM_FALL) || Math.abs((gm.pipe ? pipe.x : xOf(gm.f)) - c) >= REACH) return true;
         if (!canCharge(m, now)) return true;
         if (gm.pipe) s.pipe.back = now + between(PIPE_BACK, rand());
-        growFromMushroom(m, now, rand, Boolean(s.unified));
+        growFromMushroom(s, m, now, rand, Boolean(s.unified));
         s.popSeq = (s.popSeq ?? 0) + 1;
         (s.pops ??= []).push({ id: s.popSeq, x: c, y: Math.max(12, floorHeight(s) - 18), color: "#ffd477", kind: "grow", at: now });
         play(m, "happy", now);
@@ -2451,7 +2580,7 @@ export function tick(s, now, rand = Math.random, visible = true) {
         if (sendThroughPipe(s, null, now, rand)) changed = true;
       }
       for (const m of s.list) {
-        if (m.held || m.hop || m.warp || m.asleep || m.clip !== "idle" || !alone(s, m) || encounterRole(s, m) || now < m.hopAt) continue;
+        if (isPlain(m.kind) || m.held || m.hop || m.warp || m.asleep || m.clip !== "idle" || !alone(s, m) || encounterRole(s, m) || now < m.hopAt) continue;
         const b = box(m), sc = mascotScale(s, m);
         const open = (s.blocks ?? []).flatMap((blk, j) => (blk.back <= now ? [j] : []));
         let to;
@@ -2461,7 +2590,7 @@ export function tick(s, now, rand = Math.random, visible = true) {
           to = xOf(s.blocks[j].f);
         } else {
           // Only a shelf with room above it for a grown one.
-          const fits = SHELVES.flatMap((sh, k) => (sh.h + ART.h * sc <= floorHeight(s) ? [k] : []));
+          const fits = SHELVES.flatMap((sh, k) => (sh.h + frameH(m.kind) * sc <= floorHeight(s) ? [k] : []));
           const k = fits.length ? fits[Math.min(fits.length - 1, Math.floor(rand() * fits.length))] : 0;
           const sh = SHELVES[k], span = sh.to - sh.from;
           m.hopBlock = null;
@@ -2501,6 +2630,7 @@ function nextGardenAt(s, at, visible) {
   for (const m of s.list) {
     if (m.warp) at = Math.min(at, m.warp.at);
     if (!m.held && m.hop) at = Math.min(at, m.hopAt);
+    if (visible && isPlain(m.kind) && !m.held && !m.asleep && !m.walk && m.clip === "idle" && alone(s, m)) at = Math.min(at, m.strollAt ?? now);
   }
   return at;
 }
@@ -2535,9 +2665,10 @@ export function nextAt(s, now = Date.now(), visible = true) {
     if ((m.scale ?? 1) > 1 && m.bigUntil) at = Math.min(at, m.bigUntil);
     if (m.until) at = Math.min(at, m.until);
     else if (m.asleep && m.clip === "sleep") at = Math.min(at, m.wakeAt);
-    else if (visible && !s.bounce && !s.patrol && !m.asleep && !m.walk && m.clip === "idle" && alone(s, m)) at = Math.min(at, m.napAt);
+    else if (visible && !s.bounce && !s.patrol && !m.asleep && !m.walk && m.clip === "idle" && alone(s, m) && !leashedBy(s, m)) at = Math.min(at, Math.max(m.napAt, now));
+    if (visible && !s.patrol && !s.bounce && !s.garden && isPlain(m.kind) && !m.walk && !m.asleep && m.clip === "idle" && alone(s, m)) at = Math.min(at, m.strollAt ?? now);
     if (s.panePipe && m.warp) at = Math.min(at, m.warp.at);
-    if (s.patrol && !m.warp && !encounterRole(s, m) && (m.hop || (visible && patrolReady(s, m, pair)))) at = Math.min(at, m.hopAt);
+    if (s.patrol && !m.warp && !encounterRole(s, m) && !leashedBy(s, m) && (m.hop || (visible && patrolReady(s, m, pair)))) at = Math.min(at, m.hopAt);
   }
   if (s.garden) return nextGardenAt(s, at, visible);
   // A bounce in progress or a rest between two: `hopAt` is the next one. A
@@ -2546,7 +2677,8 @@ export function nextAt(s, now = Date.now(), visible = true) {
     if (visible && s.warpPipes) at = Math.min(at, s.warpAt);
     for (const m of s.list) {
       if (m.warp) { at = Math.min(at, m.warp.at); continue; }
-      if (m.held || m.asleep || encounterRole(s, m) || (!m.hop && !(visible && m.clip === "idle" && alone(s, m)))) continue;
+      if (isPlain(m.kind) || m.held || m.asleep || encounterRole(s, m)
+          || (!m.hop && !(visible && m.clip === "idle" && alone(s, m)))) continue;
       at = Math.min(at, m.hopAt);
     }
     for (const it of s.items ?? []) {
@@ -2563,7 +2695,11 @@ export function nextAt(s, now = Date.now(), visible = true) {
 
 // Every one standing alone to sleep now, or everyone awake (the mod's nap / wake commands).
 export function napAll(s, now, rand = Math.random) {
-  for (const m of s.list) if (!m.held && !m.asleep && alone(s, m)) { stop(s, m, now); m.asleep = true; m.wakeAt = now + between(NAP, rand()); play(m, "sleep", now); }
+  for (const m of s.list) if (!m.held && !m.asleep && alone(s, m)) {
+    stop(s, m, now);
+    if (isPlain(m.kind)) m.leash = null;
+    m.asleep = true; m.wakeAt = now + between(NAP, rand()); play(m, "sleep", now);
+  }
 }
 export function wakeAll(s, now, rand = Math.random) {
   for (const m of s.list) if (m.asleep) { awake(m, now, rand); play(m, "land", now); }
@@ -2571,9 +2707,10 @@ export function wakeAll(s, now, rand = Math.random) {
 
 // All four in one tower where the first stands (the mod's tower command).
 export function towerAll(s, now, rand = Math.random) {
-  if (!s.list.length) return;
-  const [base, ...up] = s.list;
-  for (const m of s.list) { stop(s, m, now); m.on = null; m.held = false; awake(m, now, rand); }
+  const stack = s.list.filter((m) => !isPlain(m.kind));
+  if (!stack.length) return;
+  const [base, ...up] = stack;
+  for (const m of s.list) { stop(s, m, now); m.on = null; m.held = false; if (!isPlain(m.kind)) awake(m, now, rand); }
   up.forEach((m, i) => { m.on = (i ? up[i - 1] : base).kind; });
   for (const m of s.list) play(m, rest(s, m), now);
   separate(s, base);
