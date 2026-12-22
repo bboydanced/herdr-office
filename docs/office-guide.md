@@ -202,7 +202,9 @@ keep the plain gray art.
     The list starts collapsed and remembers your choice. When expanded, each room is one
     compact row with its shut door, name and folder: a click opens it again in the same
     folder, with its name and colour; `×` forgets it, and **Clear** forgets all closed
-    rooms on that machine. Only the place comes back, not what was running.
+    rooms on that machine. Only the place comes back, not what was running: closing a room
+    ends its terminals and agents, including background terminals and any Swarm bound to it
+    (workers stopped, worktrees kept).
     A machine that is away doesn't count as closing its rooms.
   - **Machines:** a machine whose core was replaced (a rebuilt server, a new
     container) says so where its name is, with **Connect**: the machine is

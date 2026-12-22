@@ -50,8 +50,9 @@ flowchart LR
 - On the Office floor, desks follow the tab's pane splits when Office can read
   them, and fall back to pane order otherwise. Clicking a staff row focuses
   the terminal; selecting a desk in the floor opens its terminal preview.
-- The lobby keeps the room open when its last regular tab closes. Reopening a
-  closed room restores its place, not its old processes.
+- The lobby keeps the room open when its last regular tab closes. Closing a room
+  ends its agents and terminals, including background terminals and its Swarm;
+  reopening a closed room restores its place, not its old processes.
 
 ## Office Boss versus Office Swarm
 

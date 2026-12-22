@@ -23,7 +23,7 @@ Optional tools: Python 3 for Swarm and shortcut installation, Python 3.9+ for th
 
 ## Start here
 
-- **Spaces and agents:** Open a project in Spaces. Click an agent in the sidebar to go to its terminal, or use **Back to last desk** in the sidebar to return to your previous live agent desk. Click a desk or use **Peek** in Boss or Swarm to open the same movable window, with **Copy handoff** for an editable 4-point handoff draft. Picking another agent replaces its contents.
+- **Spaces and agents:** Open a project in Spaces. Click an agent in the sidebar to go to its terminal, or use **Back to last desk** in the sidebar to return to your previous live agent desk. Closing a room stops its agents and terminals, including background terminals and Swarm workers. Click a desk or use **Peek** in Boss or Swarm to open the same movable window, with **Copy handoff** for an editable 4-point handoff draft. Picking another agent replaces its contents.
 - **Needs you:** Read the prompt, select a numbered answer or send text. Use **Inspect** to see the live terminal if the prompt is unclear. [Response controls](docs/office-guide.md#needs-you)
 - **Boss:** Choose a Space and give its Boss a request. **Task progress** shows Working, Waiting, Paused and Done for the active Space's Boss request, not ordinary agent turns. [Boss workflow](docs/office-guide.md#the-boss)
 - **Swarm:** Use a shared board and separate worktrees. Claude Code or Codex coordinates; Claude Code or Pi can work or verify. [Roles](docs/office-guide.md#office-swarm-roles)

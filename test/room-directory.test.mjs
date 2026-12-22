@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { roomDirectory } from "../mods/office-spaces/directory.js";
+import { roomDirectory, roomLeftovers } from "../mods/office-spaces/directory.js";
 
 const row = (id, machine = null, tree = false) => ({ w: { id, machine }, tree });
 
@@ -27,4 +27,23 @@ test("machine sections share one sequence and worktrees do not consume room numb
   assert.equal(directory.get(null)[0].range, "01");
   assert.equal(directory.get("server")[0].range, "03");
   assert.equal(directory.get("server")[1].range, undefined);
+});
+
+test("closed room leftovers cover its labels, outliving children and bound Swarm on its machine", () => {
+  const t = (address, extra = {}) => ({ address, state: "live", ...extra });
+  const terms = [
+    t("t1", { labels: { "herdr.space": "sp1" } }),
+    t("t2", { labels: { "office.space": "sp1" } }),
+    t("t3", { labels: { "herdr.space": "sp2" } }),
+    t("t4", { state: "finished", labels: { "herdr.space": "sp1" } }),
+    t("t5", { parent: "t1" }),
+    t("t6", { parent: "t1", labels: { "herdr.space": "sp2" } }),
+    t("vps/t7", { labels: { "herdr.space": "sp1" } }),
+    t("t8", { labels: { "herdr.swarm": "sw1" } }),
+    t("t9", { labels: { "herdr.swarm": "sw2" } }),
+    t("t10", { parent: "t4" }),
+    t("vps/t11", { parent: "vps/t7" }),
+  ];
+  assert.deepEqual(roomLeftovers({ id: "sp1", machine: null }, terms, ["sw1"]), ["t1", "t2", "t5", "t8", "t10"]);
+  assert.deepEqual(roomLeftovers({ id: "vps/sp1", machine: "vps" }, terms, ["sw1"]), ["vps/t7", "vps/t11"]);
 });

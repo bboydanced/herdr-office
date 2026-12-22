@@ -19,9 +19,9 @@ import { View, div, image, svg } from "gpui-kit";
 import { plainControls, panelGlass, dialogFrame } from "./glass.js";
 import { v_flex, h_flex } from "gpui-base";
 import * as host from "herdr";
-import { spaces, machines, panes, agents, run, openOverlay, exec, hc, home, theme, shared, setShared, watchFolder, window, layout } from "herdr";
+import { spaces, machines, panes, agents, terminals, appHome, run, openOverlay, exec, hc, home, theme, shared, setShared, watchFolder, window, layout } from "herdr";
 import { groupFolds, groupOf, loadGroups, regroup, saveGroups } from "./groups.js";
-import { closableDoneTabs, orderPinnedClusters, roomDirectory } from "./directory.js";
+import { closableDoneTabs, orderPinnedClusters, roomDirectory, roomLeftovers } from "./directory.js";
 import { neonSign, signSize } from "./neon.js";
 import { LOBBY_MOD, lobbyPlan, lobbyTabs } from "./lobby.js";
 import { branchesBySpace, roomCount } from "./worktrees.js";
@@ -243,11 +243,12 @@ export default class Spaces extends View {
       known[s.id] = { name: s.name, named: s.named, folder, machine: s.machine ?? null, color: colors[s.id] ?? this.known[s.id]?.color ?? null, group: groupOf(groups, s.id) };
     }
     let closed = this.closed;
-    const gone = [];
+    const gone = [], vanished = [];
     for (const [id, r] of Object.entries(this.known)) {
       if (known[id]) continue;
       // A machine away or still loading hides its spaces: they aren't closed.
       if (!ready.has(r.machine ?? null)) { known[id] = r; continue; }
+      vanished.push({ id, ...r });
       if (!r.folder || (!r.machine && r.folder === this.homeDir())) continue;
       // Its id leaves its group; the closed room remembers the group (r.group).
       gone.push(id);
@@ -272,6 +273,43 @@ export default class Spaces extends View {
       localStorage.setItem("rooms.closed", c);
       setShared("office.rooms", closed);
       cx.notify();
+    }
+    if (vanished.length) this.reapClosed(vanished, cx);
+  }
+
+  // A closed room leaves nothing behind: marked terminals still live (parked
+  // or outliving children) end, and any Swarm bound to the room is archived
+  // with its workers stopped. Its worktrees stay.
+  reapClosed(rooms, cx) {
+    for (const room of rooms) {
+      const killed = new Set();
+      const kill = (swarmIds = []) => {
+        for (const terminal of roomLeftovers({ id: room.id, machine: room.machine }, terminals() ?? [], swarmIds)) {
+          if (killed.has(terminal)) continue;
+          killed.add(terminal);
+          try { run("terminal.kill", { terminal }); } catch {}
+        }
+      };
+      kill();
+      if (!cx?.spawn) continue;
+      cx.spawn(async (cx) => {
+        const script = `${appHome()}/mods/office-swarm/swarm.py`;
+        const ask = async (args) => {
+          const r = await exec("python3", [script, ...args], { timeout: 25000 }).catch(() => null);
+          if (!r || r.code !== 0) return null;
+          try { return JSON.parse(r.stdout); } catch { return null; }
+        };
+        const snap = await ask(["snapshot", "--space", room.id, "--no-dispatch"]);
+        if (!snap?.ok) return;
+        const local = room.machine && room.id.startsWith(`${room.machine}/`) ? room.id.slice(room.machine.length + 1) : room.id;
+        const ids = (snap.data?.swarms ?? [])
+          .filter((s) => s?.swarm_id && (s.space_id === room.id || s.space_id === local))
+          .map((s) => s.swarm_id);
+        for (const swarmId of ids) {
+          await ask(["close", "--swarm", swarmId, "--archive", "--kill-workers"]);
+        }
+        if (ids.length) kill(ids);
+      });
     }
   }
 

@@ -18,6 +18,46 @@ export function orderPinnedClusters(clusters) {
   return [...pinned, ...rest];
 }
 
+// Live terminals left behind when `space` closes: terminals labelled with its
+// Herdr/Office space id (or a Swarm bound to it), and live children whose
+// parent chain reaches one of them (children kept with --outlive-parent).
+// A child now labelled for another space is left alone.
+export function roomLeftovers(space, terminals = [], swarmIds = []) {
+  const id = space?.id;
+  if (typeof id !== "string" || !id) return [];
+  const machine = space?.machine ?? null;
+  const local = machine && id.startsWith(`${machine}/`) ? id.slice(machine.length + 1) : id;
+  const swarms = new Set((swarmIds ?? []).filter(Boolean));
+  const onMachine = (t) => {
+    if (typeof t?.address !== "string") return false;
+    const cut = t.address.indexOf("/");
+    return (cut > 0 ? t.address.slice(0, cut) : null) === machine;
+  };
+  const labels = (t) => t?.labels ?? {};
+  const own = (t) => {
+    const l = labels(t);
+    return l["herdr.space"] === local || l["office.space"] === local || l["office.space"] === id
+      || (swarms.size > 0 && typeof l["herdr.swarm"] === "string" && swarms.has(l["herdr.swarm"]));
+  };
+  const mine = (terminals ?? []).filter((t) => onMachine(t) && own(t));
+  const roots = new Set(mine.map((t) => t.address));
+  const byAddress = new Map((terminals ?? []).filter(onMachine).map((t) => [t.address, t]));
+  const child = (t) => {
+    const l = labels(t);
+    if (l["herdr.space"] && l["herdr.space"] !== local) return false;
+    if (l["office.space"] && l["office.space"] !== local && l["office.space"] !== id) return false;
+    const seen = new Set([t.address]);
+    for (let p = t.parent; p && !seen.has(p); p = byAddress.get(p)?.parent) {
+      if (roots.has(p)) return true;
+      seen.add(p);
+    }
+    return false;
+  };
+  return (terminals ?? [])
+    .filter((t) => t?.state === "live" && onMachine(t) && (own(t) || child(t)))
+    .map((t) => t.address);
+}
+
 // Regular (non-lobby, non-active) tabs in `space` whose status is "done" and
 // that have no working or blocked pane or agent.
 export function closableDoneTabs(space, panes = [], agents = [], lobbies = lobbyTabs(panes)) {
