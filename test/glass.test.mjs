@@ -146,14 +146,9 @@ test("sidebar mascot stairs and pipes switch to translucent glass only in glass 
         PIPE_W: 26, H_PIPE_LEN: 26, PIPE_MIN_W: 120, FIELD_H: 320, SIDEBAR_PORTAL_PORT: 1,
         stagePorts: () => [{ x: 18, h: 28, base: 0 }, { x: 214, h: 26, base: 0, horizontal: "r", len: 26 }],
       },
-      SPELLS: {
-        "arcane-missiles": { icon: "a", color: "#fff", core: "#fff", glow: "#fff" },
-        "chain-lightning": { icon: "b", color: "#fff", core: "#fff", glow: "#fff" },
-        "ice-lance-throw": { icon: "c", color: "#fff", core: "#fff", glow: "#fff" },
-      },
     });
     const view = new Mascots();
-    view.s = { width: 240, h: 320, list: [], garden: { crateAt: 0, mushroomAt: 0 }, peerSpot: "pane" };
+    view.s = { width: 240, h: 320, list: [], garden: {}, peerSpot: "pane" };
     view.incomingPorts = new Set();
     view.garden();
     view.warpPipes();
@@ -167,8 +162,6 @@ test("sidebar mascot stairs and pipes switch to translucent glass only in glass 
   assert.equal(byId(glassNodes, "garden-shelf-0").bg, "#1c192b66");
   assert.equal(byId(solidNodes, "garden-shelf-0").bg, "#24423f");
   assert.equal(byId(glassNodes, "garden-shelf-1").bg, "#221e387a");
-  assert.equal(byId(glassNodes, "garden-crate").bg, "#f7ca8333");
-  assert.equal(byId(solidNodes, "garden-crate").bg, "#604923");
   const glassPipe = byId(glassNodes, "mascot-warp-pipe-0");
   const solidPipe = byId(solidNodes, "mascot-warp-pipe-0");
   assert.equal(glassPipe.children[1].bg, "#14b8662e");

@@ -464,7 +464,7 @@ poke one until it sulks and a friend may comfort it. After a spar, the chaser
 can offer its opponent a flower. Press a participant to interrupt the scene.
 Automatic scenes need space and pause in the focused terminal strip.
 
-Keep clicking for a jiggle, a puzzled `?`, a startled `!`, then a sulk. Hold one still to pet it (hearts). AI-chan reacts to the same inputs with her wave, happy, pet and sleep sheets plus simpler gestures. Drag one anywhere on the strip and drop
+Keep clicking for a jiggle, a puzzled `?`, a startled `!`, then a sulk. Hold one still to pet it (hearts). AI-chan reacts to the same inputs with dedicated wave, happy, jiggle, ask, wow, sulk, pet, dangle, land and sleep sheets. Drag one anywhere on the strip and drop
 it on another's head to build a tower, up to the ten playing mascots (AI-chan
 stays on the ground); pick one out of a tower
 and those on it come along, drop it beside another and that one jumps aside.
@@ -478,86 +478,14 @@ With pixel effects on (the default), they stroll, show off and nap now and then
 (a tower stays awake), and a poke wakes a sleeper grumpy. With pixel effects off
 they stay still between interactions. Their clips are animated WebP that Herdr
 plays itself (`tools/build-mascots.mjs` draws them from `tools/mascot-art.mjs`,
-and builds AI-chan from the external sheets in `mods/office-mascots/art/aichan`;
-AI-chan's clips without their own sheet reuse its idle sprite through `PLAIN_ACTIONS`),
+and builds AI-chan from the external sheets in `mods/office-mascots/art/aichan`),
 so the mod redraws only when something happens. A hidden stage skips ambient
 starts but can finish animations already in flight. The initial warmup only
 loads common clips for visible mascots on that stage. Six more stand over the
 bottom right of the tab's terminals, walking and hopping back and forth on
 an empty strip. Icons above their heads show what they're doing; hover over
-one to see its name and status. LoL-style skills are off by default: walking
-and hops stay on. Turn on **Mascot skills** in **Settings → Look** to bring
-back the Boss moves, sparring encounters, garden mushrooms and spell casts
-below; switch it off to disable them again. When on, now and then two chase
-each other and spar briefly, then go back to roaming. The Boss sometimes gives an unarmed mascot
-one move; click its icon to cycle **Dash → Shield → Stun → Air Volley**
-yourself. A chaser spends Dash to close the gap faster or Stun to daze its
-opponent at the end of the chase. A runner spends Shield to block the hit,
-including Stun. In a Volley, both stay grounded and trade four shots using the mascot
-spells — Mưa Plasma, Tia Hextech, and Cầu Băng — back and forth
-(a shield can block one). A nearby mascot holding Shield can dash in front of
-its companion, Braum-style: the shot stops at its ice shield and kicks off a
-pixel spark instead of reaching the original target. Mascots use the same spell
-art in a Volley and when a mushroom charges one. Each move is single-use and only affects the mascot
-animation. Shield draws a ring around the mascot when it blocks. Each signature
-trick shows a small icon above the mascot, with no floating text. "Pixel effects:
-off" pauses autonomous play, shield rings, signature scenes and Kudos,
-without changing petting or dragging.
-At the foot of the sidebar's Office Agent list is the **Mascot Garden**.
-
-**Office Life** plays only in the Garden, with pixel effects on. One or two
-free mascots can type on tiny laptops while agents work. A light bulb is a
-playful variation, not a report of what an agent is thinking. A raised hand
-means an agent is blocked; check **Needs you** to see why. Pressing a mascot
-only interrupts its scene and never answers a prompt. A laptop closing marks
-an observed `working` → `done` transition for the same agent, not a test result
-or confirmation that a whole task succeeded.
-
-When nobody is working or blocked, look for a morning wave, a lunch box,
-a late-night cup of coffee or a short nap. The Garden can also welcome you
-back after a minute away. These scenes take turns with existing tricks and
-may be skipped when the mascots are busy.
-
-The Garden has one `?` crate, one mushroom tray and up to two shelves (one in a narrow
-sidebar), drawn directly over the sidebar without a separate backdrop. The
-mascots take turns hopping onto shelves, hitting the crate and picking up the
-mushroom to grow temporarily and charge one random spell from
-**Sóng Thần** (Tidal Wave), **Hành Trình Kỳ Diệu** (Magical Journey),
-**Biến Hóa** (Polymorph), **Hôn Gió** (Wind Kiss), **Cầu Vồng Tối Thượng** (Final Spark),
-**Bàn Tay Hỏa Tiễn** (Rocket Grab), **Cung Ánh Sáng** (Trueshot Barrage),
-**Bùng Nổ Sức Mạnh** (Unleashed Power), **Mưa Plasma**, **Tia Hextech**, **Cầu Băng**,
-and **Lồng Đèn Cứu Bạn** (inspired by Thresh W).
-A large wave sweeps the
-whole width of its mascot strip, lifting free companions in order without
-moving their feet along the strip. A cast near an edge sweeps toward the other
-edge; a cast from the middle sends a front toward each edge. Magical Journey
-opens two gold gates and takes only its caster from left to right (or right to
-left), to a clear landing on the opposite side of the same strip. A violet star turns
-a nearby companion into a hopping pixel frog, while a pink kiss makes them
-show hearts. Final Spark projects a thin laser warning before firing a wide
-prismatic beam across the strip, Rocket Grab shoots a mechanical fist on an
-electric chain to yank a companion across the floor, Trueshot Barrage sends
-a golden-cyan crescent arc sweeping across the strip, and Unleashed Power gathers
-six dark spheres around the caster before firing them into a companion.
-Mưa Plasma and Cầu Băng use 12 pre-rendered directions each, 30° apart.
-The animation moves during flight to align the impact with the target;
-Tia Hextech remains a moving amber ray (Viktor E). The icon appears
-above the mascot as soon as it gains a charge. After a short pause the mascot
-casts at an available companion; most projectiles can be launched from up to
-340 points away, and the three Boss spells leave extra space when there is room.
-Tidal Wave and Dark Spheres use still sprites during their fading tails. Their
-flight, impacts, and fade durations stay the same.
-
-The lantern arcs to a companion and pauses. The companion takes it on its own,
-or you can click to pull it back early. A blocked return path cancels the ride.
-A solo mascot holds its charge until it meets a companion or the growth wears
-off. Charges do not stack, and each mascot has a cooldown before it can get
-another. **Mascot skills** off (the default) disables all twelve spells, Boss
-moves, sparring and mushrooms; "Pixel effects: off" mutes all twelve spells
-along with the other pixel effects. Only one mushroom can sit
-in the garden tray. The terminal strip and the open right panel also get
-occasional floor mushrooms. The terminal strip sends companions to the right
-panel when it has mascots to spare.
+one to see its name and status.
+The terminal strip sends companions to the right panel when it has mascots to spare.
 The pipes still connect the sidebar, terminal
 and right panel. The right panel is an 88-point strip at its foot, over whichever of
 Files, Office or Swarm is open. Each mascot stage sits in a frameless window

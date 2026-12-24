@@ -46,20 +46,20 @@ V2: M03–M10 đã có code và kiểm thử mô phỏng. Cần xem trực tiế
 |---|---|
 | Chuột dừng trên đầu / vuốt qua lại không nhấn | Ngẩng đầu, chớp mắt / nhắm mắt nghiêng đầu, lăn ngửa nếu thích |
 | Đang vuốt thì dừng | `[x]` Rời vùng đầu giữa lúc dụi đầu → hiện phản ứng `?` ngắn (`GESTURES.puzzled`) |
-| Chuột đến bất ngờ / lắc trước mặt | Giật mình / mắt tròn xoe rồi xoay vòng |
-| Chuột chậm rãi rời đi | Tò mò bước theo vài bước, không đuổi ra khỏi sân |
+| Chuột đến bất ngờ / lắc trước mặt | `[x]` Lắc qua lại nhanh trước mặt → chóng mặt có sao nhỏ xoay quanh đầu (`GESTURES.dizzy`) |
+| Chuột chậm rãi rời đi | `[x]` Tò mò bước theo 1–2 bước ngắn (`curiousStep`), giữ chặt trong biên sân |
 | Chuột ghé lúc đang ngủ | `[x]` Hé một mắt (`GESTURES.peek`) rồi ngủ tiếp, khác với bấm để đánh thức |
 | Nhấc lên / giữ trên không lâu | `[x]` Giữ trên không quá 2,4 giây → vùng vẫy/phụng phịu (`GESTURES.restless`) |
-| Kéo nhanh / đổi hướng | Nghiêng theo quán tính, co giãn nhẹ như mochi, không đổi hitbox |
-| Lắc nhẹ / lắc nhiều | Cười / chóng mặt có sao nhỏ quanh đầu |
+| Kéo nhanh / đổi hướng | `[x]` Nghiêng theo hướng kéo (`GESTURES.dragLean`), không đổi hitbox |
+| Lắc nhẹ / lắc nhiều | `[x]` Lắc nhanh khi đang giữ trên tay → chóng mặt có sao nhỏ quanh đầu (`GESTURES.dizzy`) |
 | Thả thấp / thả cao | `[x]` Nhún nhẹ hoặc nảy mạnh hơn theo độ cao thả (`hopLand`/`bounce`), giữ nguyên quy tắc xếp tháp |
 | Nhấc khi đang ngủ hoặc chơi | Ôm theo gối hoặc để bạn chơi ngước nhìn theo |
 | Thả cạnh bạn thân | `[x]` Sau khi đáp đất cạnh bạn thân (không xếp tháp) thì chạy lại ôm (`M03`) |
 
 ### V2 — Chuyện giữa các bạn
 
-- `[x]` Lén hù rồi chạy (`boo`) và lén tặng hoa rồi đỏ mặt chạy về (`crush`, tái sử dụng `item-flower.png` và `GESTURES.blush`).
-- Chưa làm: chia đôi đồ ăn, tặng quà khác, trốn sau lưng bạn rồi ló đầu, bắt chước điệu nhảy, ôm nhóm, đứng ra bảo vệ bạn, lấy bụng bạn làm gối.
+- `[x]` Lén hù rồi chạy (`boo`), ú òa (`peekaboo`), bắt chước điệu nhảy (`danceCopy`), ngủ thành đống 3 bạn (`sleepPile`) và lén tỏ tình đỏ mặt chạy về (`crush`, dùng `GESTURES.blush`).
+- Chưa làm: chia đôi đồ ăn, tặng quà khác, ôm nhóm, đứng ra bảo vệ bạn, lấy bụng bạn làm gối.
 - Cảnh mẫu dài nhiều hồi (Gemini/Claude/Llama): giữ ở mức ý tưởng dài hạn để tránh nặng state machine khi bị người dùng ngắt.
 
 ### V3 — Personality · Tính cách và ký ức trong phiên
@@ -98,13 +98,9 @@ AI-chan (`aichan`) không có hồ sơ tính cách hay bảng cử chỉ vuốt 
 
 **Đã bổ sung từ đợt mở rộng V3 (chưa kiểm tra trực quan trong Herdr):**
 
-- [x] `MOOD_ACTIONS` trong [actions.js](../mods/office-mascots/actions.js): biểu hiện nhẹ khi đứng nghỉ theo `mood` (`happy`/`playful` nhún chân, `affectionate`/`relieved` nghiêng nhẹ kèm tim nhỏ, `curious` liếc tò mò, `grumpy`/`jealous` phụng phịu, `shy` má hồng, `sleepy` mí nặng).
+- [x] `MOOD_ACTIONS` trong [actions.js](../mods/office-mascots/actions.js): biểu hiện nhẹ khi đứng nghỉ theo `mood` (`happy`/`playful`/`excited` nhún chân, `affectionate`/`relieved` nghiêng nhẹ kèm tim nhỏ, `curious`/`lonely` liếc quanh, `grumpy`/`jealous` phụng phịu, `shy` má hồng, `sleepy`/`bored` mí nặng).
 - [x] Đối thủ thân thiết (`crab` ↔ `openclaw`): ưu tiên bắt cặp đấu tập và tăng độ thân thiết sau trận (`Personality.sparred`), hiển thị `Friendly rival` trên tooltip.
-
-**Ý tưởng mở rộng chưa triển khai đầy đủ:**
-
-- Cô đơn → nhìn quanh; chán → nằm chống cằm; ngại → trốn sau bạn; hào hứng → chạy vòng.
-- Gemini được vuốt nhiều tự tiến lại gần; Kiro thích đứng gần Jolly vì hay được an ủi.
+- [x] Gemini (`cat`) khi `trust >= 3` tự tin bước theo con trỏ gần hơn và ưu tiên cảnh thân thiết; Kiro (`kiro`) và Jolly (`muse`) tăng điểm ưu tiên ghép cặp cho các cảnh `comfort`/`hug`/`nap`/`sleepPile`.
 
 ### V4 — Office Life · Nhịp làm việc
 
@@ -130,7 +126,7 @@ Chỉ diễn ở **Mascot Garden** dưới danh sách agent để một sự ki�
 |---|---|
 | Coffee Break | `[x]` Hai bạn uống cà phê, cụng ly (luân phiên trong `OfficeLife` khi rảnh) |
 | Rainy Day | `[x]` Một đám mây nhỏ đổ mưa, hai bạn che ô (luân phiên trong `OfficeLife` khi rảnh) |
-| Sleep Pile | Từng bạn kéo đến ngủ thành đống, mở rộng M04 |
+| Sleep Pile | `[x]` Ba bạn kéo đến ngủ thành đống (`sleepPile` trong `friends.js`, mở rộng M04) |
 | Office Meeting | `[x]` Codex thuyết trình với bảng nhỏ, một bạn ngủ gật (luân phiên trong `OfficeLife` khi rảnh) |
 | Little Train | Cả nhóm nối đuôi nhau đi, xem M08 |
 | Bubble Party | DeepSeek thổi bong bóng, cả nhóm đuổi bắt |
@@ -139,7 +135,7 @@ Chỉ diễn ở **Mascot Garden** dưới danh sách agent để một sự ki�
 | Fishing | Ngồi câu cá, câu nhầm bạn |
 | Photo Booth | Cả nhóm tạo dáng, máy ảnh pixel lóe nhẹ; không chụp màn hình |
 | Blanket Time | Mang chăn đắp cho bạn, xem M09 |
-| Secret Crush | `[x]` Lén tặng hoa, đỏ mặt bỏ chạy (`crush` trong `friends.js`) |
+| Secret Crush | `[x]` Lén tỏ tình, đỏ mặt bỏ chạy (`crush` trong `friends.js`) |
 
 ## Ghi chú khi triển khai
 
@@ -150,7 +146,7 @@ Chỉ diễn ở **Mascot Garden** dưới danh sách agent để một sự ki�
 | Vẽ và tạo clip WebP | [mascot-art.mjs](../tools/mascot-art.mjs), [build-mascots.mjs](../tools/build-mascots.mjs) |
 | AI-chan: sheet hành động, clip ảo, cử chỉ | [actions.js](../mods/office-mascots/actions.js) — `PLAIN_ACTIONS`; `EXTERNAL` trong [mascot-art.mjs](../tools/mascot-art.mjs); ref và prompt trong `mods/office-mascots/art/aichan` |
 | Di chuyển giữa các sân | [pipes.js](../mods/office-mascots/pipes.js), [spots.js](../mods/office-mascots/spots.js) |
-| Kiểm thử | [Hành vi](../test/mascots.test.mjs), [vườn](../test/mascot-garden.test.mjs), [hiệu ứng](../test/mascots-effects.test.mjs), [tải trước](../test/mascots-preload.test.mjs) |
+| Kiểm thử | [Hành vi](../test/mascots.test.mjs), [vườn](../test/mascot-garden.test.mjs), [tải trước](../test/mascots-preload.test.mjs) |
 
 ### Nguyên tắc chung V1–V4: không tạo WebP riêng cho tương tác
 
@@ -158,7 +154,7 @@ Chỉ diễn ở **Mascot Garden** dưới danh sách agent để một sự ki�
 
 ### AI-chan mở rộng
 
-`EXTERNAL` trong [mascot-art.mjs](../tools/mascot-art.mjs) dùng sheet riêng cho `special` (vẫy tay), `happy`, `pet` và `sleep`; các clip còn lại (`jiggle`, `ask`, `wow`, `sulk`, `dangle`, `land`) vẫn là clip ảo trỏ về `base: "idle"`. `PLAIN_ACTIONS` trong [actions.js](../mods/office-mascots/actions.js) vẽ chuyển động/icon lên cả hai loại. [main.js](../mods/office-mascots/main.js) vẽ clip có sheet bằng WebP của nó, còn clip ảo dùng ảnh idle. Muốn thêm sheet mới, sinh ảnh NB3 16:9 2K với ref nhân vật và pose card side2 của nb3, rồi extract/assemble bằng công cụ side2 của nb3 thành sheet 256x128 (R/L × 4 frame) và thêm `file`, `frames`, `ms` trong `EXTERNAL.aichan.clips` (bỏ `base`), sau đó chạy build.
+`EXTERNAL` trong [mascot-art.mjs](../tools/mascot-art.mjs) hiện đã có đủ 12 sheet riêng 256×128 (R/L × 4 frame) cho `idle`, `walk`, `special` (vẫy tay), `happy`, `jiggle`, `ask`, `wow`, `sulk`, `pet`, `dangle`, `land` và `sleep`. `PLAIN_ACTIONS` trong [actions.js](../mods/office-mascots/actions.js) vẽ thêm chuyển động/icon lên trên clip tương ứng. [main.js](../mods/office-mascots/main.js) vẽ mỗi hành động bằng WebP riêng của nó.
 
 ### Tinh chỉnh V1
 
@@ -171,19 +167,19 @@ Chỉ diễn ở **Mascot Garden** dưới danh sách agent để một sự ki�
 
 ### Tinh chỉnh V2 — Little Friends
 
-- [friends.js](../mods/office-mascots/friends.js) → `ROTATION`: ôm, ngáp, ngủ tựa, nối đuôi, đắp chăn. `cast` chọn các bạn rảnh đứng cạnh nhau. Đoàn tàu cần ba bạn và ít nhất 26 điểm đường trống sau khi trừ lề. Các cảnh đôi cho phép khoảng trống tối đa 104 điểm giữa hai thân.
+- [friends.js](../mods/office-mascots/friends.js) → `ROTATION`: ôm, ngáp, ngủ tựa, ngủ thành đống, nối đuôi, đắp chăn, lén hù, ú òa, bắt chước nhảy, tỏ tình. `cast` chọn các bạn rảnh đứng cạnh nhau. Đoàn tàu cần ba bạn và ít nhất 26 điểm đường trống sau khi trừ lề. Các cảnh đôi cho phép khoảng trống tối đa 104 điểm giữa hai thân.
 - `start` → mỗi `beat` gồm thời lượng (ms) và tư thế từng bạn: `[clip, độ lệch ngang, hướng, đạo cụ]`. Dùng `null` để giữ biểu cảm thật. `pose` dịch cả hình lẫn vùng bấm. `catchAt` tính vị trí khi bấm giữa chuyển động. Lịch cảnh không lưu vào trạng thái dùng chung.
 - Tương tác nhóm: `lib.js` → `groupOf` lấy cả tháp từ dưới lên. `M.poke`, `M.pet` lan phản ứng lên mọi thành viên; đếm chọc, chiêu và ký ức được tạo riêng cho từng bạn. `Friends.stackWelcome` tạo chuỗi nhún chào khi thả trúng lên đầu. Gaze dùng cùng `group` của bạn đang trúng chuột. Kéo bắt đầu từ giữa tháp chỉ nhấc bạn đó và những bạn phía trên.
 - `main.js` → `tryAmbientSignature`: luân phiên với trò riêng, dùng chung `SOCIAL_GAP` (15 giây). Nếu không đủ bạn thì quay lại trò riêng. `startFriends` kiểm tra trạng thái chờ, focus và hiệu ứng.
 - M06 bắt đầu sau khi chọc đến giận, M07 khi giữ để vuốt. M10 chỉ sau pha đấu tay đôi kết thúc tự nhiên, giới hạn một lần mỗi 45 giây trên mỗi sân. Không kích hoạt khi người dùng ngắt trận.
 - M04/M09 ưu tiên bạn đang ngủ thật. Nếu không có, hai bạn diễn một giấc ngủ ngắn mà không thay đổi giờ ngủ. Chăn trên bạn ngủ thật được giữ đến khi thức hoặc đổi trạng thái.
-- `GESTURES.hug` dùng clip `pet`, tay vẽ bằng code và chuyển động nghiêng sát bạn. `GESTURES.yawn` dùng đoạn đầu clip `sleep`, miệng tròn và nhún nhẹ. Chăn và cử chỉ xoa đầu được vẽ tại `main.js` → `friendProp`; hoa dùng `art/item-flower.png`.
+- `GESTURES.hug` dùng clip `pet`, tay vẽ bằng code và chuyển động nghiêng sát bạn. `GESTURES.yawn` dùng đoạn đầu clip `sleep`, miệng tròn và nhún nhẹ. Chăn và cử chỉ xoa đầu được vẽ tại `main.js` → `friendProp`.
 - Kiểm tra: [kịch bản](../test/mascot-friends.test.mjs), [tương tác và bộ hẹn giờ](../test/mascots-preload.test.mjs). Khi thử trong Herdr, chú ý bấm khi đang ôm, kéo giữa đoàn tàu, tắt hiệu ứng khi đắp chăn, và chuyển focus sang terminal.
 
 ### Tinh chỉnh V4
 
 - [office-life.js](../mods/office-mascots/office-life.js) → `scripts`: mỗi đoạn là `beat(thời_lượng_ms, hành_động, đạo_cụ)`. `observe` chỉ dùng địa chỉ và trạng thái agent. `start` chọn cảnh theo giờ địa phương hoặc sự kiện và đặt thời gian nghỉ. Nhịp thường tối đa một lần/phút, ngoại lệ là `waiting` và `finish`. Không phát bù các lượt hoàn thành trong lúc ẩn.
-- [office-props.js](../mods/office-mascots/office-props.js) → `officeProp`: đạo cụ bằng khối màu, không có vùng bấm riêng. [actions.js](../mods/office-mascots/actions.js) → `type`, `sip` dùng ảnh idle và chuyển động nhẹ. `friends.js` → `stationaryScene`: mượn sân khấu V2 nhưng không di chuyển vị trí thật của các bạn.
+- [actions.js](../mods/office-mascots/actions.js) → `type`, `sip` dùng ảnh idle và chuyển động nhẹ. `friends.js` → `stationaryScene`: mượn sân khấu V2 nhưng không di chuyển vị trí thật của các bạn. Đạo cụ khối màu, item rơi, mini-bug và bộ phép/kỹ năng đã được gỡ bỏ để giữ sân gọn nhẹ.
 - [Kiểm thử V4](../test/mascot-office-life.test.mjs) và [tích hợp](../test/mascots-preload.test.mjs). Khi mở Herdr: xem Garden lúc một/hai agent chạy, chuyển `blocked` về `working`, bấm vào mascot lúc giơ tay và tắt hiệu ứng khi đang diễn.
 
 ### Quy tắc và kiểm tra trước khi đánh dấu hoàn thành

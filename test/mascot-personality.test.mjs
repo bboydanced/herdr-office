@@ -125,3 +125,25 @@ test("idle mood gestures and friendly rival sparring stay lightweight", () => {
   assert.equal(P.favorite(crab, 300), "openclaw");
   assert.equal(P.favorite(claw, 300), "crab");
 });
+
+test("V3 extensions: new moods, shaken, high-trust Gemini and Kiro-Jolly affinity", () => {
+  const s = stage(["cat", "kiro", "muse"]), [cat, kiro, muse] = s.list;
+  assert.equal(moodAction(cat, "lonely"), MOOD_ACTIONS.lonely);
+  assert.equal(moodAction(cat, "bored"), MOOD_ACTIONS.bored);
+  assert.equal(moodAction(cat, "excited"), MOOD_ACTIONS.excited);
+
+  const baseCat = P.preference(kiro, cat, "hug", 100);
+  for (let i = 0; i < 3; i++) M.pet(s, cat, 100 + i * 10);
+  assert.equal(P.trust(cat, 200), 3);
+  assert.ok(P.preference(kiro, cat, "hug", 200) > baseCat);
+
+  assert.ok(P.preference(kiro, muse, "comfort", 200) > P.preference(cat, muse, "comfort", 200));
+
+  P.completed({ kind: "danceCopy", team: [kiro, muse] }, 500);
+  assert.equal(P.mood(kiro, 600), "excited");
+  P.completed({ kind: "sleepPile", team: [cat, kiro, muse] }, 700);
+  assert.equal(P.mood(cat, 800), "sleepy");
+
+  P.shaken(cat, 900);
+  assert.equal(P.mood(cat, 950), "startled");
+});

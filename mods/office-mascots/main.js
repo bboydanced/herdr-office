@@ -16,18 +16,15 @@
 // when something changes (a click, a clip ending, a stroll) and lets native
 // transitions carry a stroll, a slide and a fall.
 import { View, div, image, svg } from "gpui-kit";
-import { agents, closeOverlay, focused, layout, layoutOptions, nextCommand, openOverlay, props, setShared, settings, shared, window as appWindow } from "herdr";
+import { agents, closeOverlay, focused, layout, nextCommand, openOverlay, props, setShared, settings, shared, window as appWindow } from "herdr";
 import { ART } from "./art/assets.js";
 import { officeStyle } from "./glass.js";
 import * as M from "./lib.js";
 import * as Friends from "./friends.js";
 import { OfficeLife } from "./office-life.js";
-import { officeProp } from "./office-props.js";
 import * as Personality from "./personality.js";
 import { GESTURES, moodAction, petAction, plainAction } from "./actions.js";
 import * as P from "./pipes.js";
-import { bossSpellEffect } from "./spell-effects.js";
-import { SPELLS } from "./spells.js";
 import * as S from "./spots.js";
 
 const DIR = "mods/office-mascots/art";
@@ -38,23 +35,6 @@ const MASCOT_NAMES = {
   copilot: "GitHub Copilot", aichan: "AI-chan",
 };
 const ICONS = "mods/office-mascots/icons";
-const MUSHROOM_FX = /** @type {const} */ ({
-  kiss: { name: "Hôn Gió", icon: "wind-kiss.svg", tint: "#ff75ca", edge: "#ffb9ed", glow: "#ff7ac540" },
-  polymorph: { name: "Biến Hóa", icon: "polymorph.svg", tint: "#ba87ff", edge: "#e3c7ff", glow: "#a361ff44" },
-  wave: { name: "Sóng Thần", icon: "tidal-wave.svg", tint: "#50dbff", edge: "#c7fbff", glow: "#20c8ff40" },
-  portal: { name: "Hành Trình Kỳ Diệu", icon: "bard-gate.svg", tint: "#ffc64b", edge: "#fff1a1", glow: "#ffad3233" },
-  spark: { name: "Cầu Vồng Tối Thượng", icon: "final-spark.svg", tint: "#ffe26a", edge: "#ffffff", glow: "#ffd84d44" },
-  grab: { name: "Bàn Tay Hỏa Tiễn", icon: "rocket-grab.svg", tint: "#ffbe3b", edge: "#fff09c", glow: "#ff9e2244" },
-  arc: { name: "Cung Ánh Sáng", icon: "light-bow.svg", tint: "#ffd447", edge: "#fff7b8", glow: "#ffbe2e44" },
-  unleash: { name: "Bùng Nổ Sức Mạnh", icon: "dark-spheres.svg", tint: "#b64cff", edge: "#f0b3ff", glow: "#8b2cff44" },
-  lantern: { name: "Lồng Đèn Cứu Bạn", icon: "soul-lantern.svg", tint: "#57dda7", edge: "#d3ffe0", glow: "#4affaa44" },
-  "arcane-missiles": { name: "Mưa Plasma", ...bossCharge(SPELLS["arcane-missiles"]) },
-  "chain-lightning": { name: "Tia Hextech", ...bossCharge(SPELLS["chain-lightning"]) },
-  "ice-lance-throw": { name: "Cầu Băng", ...bossCharge(SPELLS["ice-lance-throw"]) },
-});
-
-/** @param {typeof SPELLS[keyof typeof SPELLS]} fx */
-function bossCharge(fx) { return { icon: fx.icon, tint: fx.color, edge: fx.core, glow: fx.glow }; }
 const src = (kind, clip, face) => `${DIR}/${kind}-${clip}-${face}.webp`;
 // An idle mascot is drawn still (tools/build-mascots.mjs --stills): a WebP
 // animating keeps its whole window redrawing every frame it is on screen.
@@ -67,8 +47,6 @@ const WARM_CLIPS = ["walk", "special", "happy"];
 const SAVE_MS = 10000;
 const KUDOS = "office.bossKudos";
 const fxOn = () => shared("office.fxOff") !== true;
-// Layout switch "Mascot skills" in Settings -> Look; off by default.
-const skillsOff = () => layoutOptions()?.mascot_skills !== true;
 const WINDOW_SHOWN = "office-mascots.windowShown";
 const TERMINAL_FOCUSED = "office-mascots.terminalFocused";
 const PANEL_STRIP = "office-mascots.strip";
@@ -180,10 +158,8 @@ export default class Mascots extends View {
       M.place(saved);
     }
     this.s = saved ?? M.stage(0, now, Math.random, 0, this.spot ? rosterFor(this.spot) : M.KINDS);
-    M.applySkillsOff(this.s, skillsOff());
     this.s.patrol = this.spot === "pane" || this.spot === "panel";
     this.s.fillPanel = false;
-    if (this.s.patrol) M.openFieldMushrooms(this.s, now);
     this.s.bounce = this.spot === "agents";
     this.s.warpPipes = this.s.bounce;
     if (this.spot) {
@@ -194,18 +170,12 @@ export default class Mascots extends View {
       this.s.spot = this.spot;
       this.s.panePipe = this.spot === "pane" || this.spot === "panel";
       this.s.rightPipe = this.spot === "pane" && peers.includes("panel");
-      this.s.combat = !this.s.bounce && !this.s.lolOff;
       this.s.peerSpots = peers;
       this.s.peerSpot = peers[0] ?? null;
     }
     // A newly opened pane can't resume a transition from the previous window.
-    // It also discards any shelf hop; what it grew and its Boss move stay.
     if (this.s.patrol) {
       for (const m of this.s.list) { m.hop = null; m.hopAt = 0; m.lift = 0; }
-    }
-    if (this.s.patrol || this.s.combat) {
-      M.resetEncounter(this.s, now);
-      M.enableBossMoves(this.s, now);
     }
     if (this.s.bounce) M.openGarden(this.s, now);
     this.saved = null;
@@ -228,15 +198,14 @@ export default class Mascots extends View {
     this.warm = !p.quick && fxOn();
     if (this.warm) cx.timer.after(WARM, (cx) => { this.warm = false; cx.notify(); });
     this.schedule(cx);
-    // `office-mascots.poke-<kind>`, `pet-<kind>`, `grant-<kind>`, `nap`, `wake`, `tower`, `volley`.
+    // `office-mascots.poke-<kind>`, `pet-<kind>`, `nap`, `wake`, `tower`.
     cx.spawn(async (cx) => {
       for (;;) {
         const c = String(await nextCommand()).replace(/^.*\./, "");
-        const [, act, kind] = c.match(/^(poke|pet|grant)-(\w+)$/) ?? [];
+        const [, act, kind] = c.match(/^(poke|pet)-(\w+)$/) ?? [];
         const m = this.s.list.find((x) => x.kind === kind);
         const now = Date.now();
-        if (act === "grant") { if (!m || !M.cycleBossMove(this.s, m)) continue; }
-        else if (m) {
+        if (m) {
           M.interruptScene(this.s, now);
           if (act === "pet") M.pet(this.s, m, now);
           else this.poke(m, now);
@@ -244,7 +213,6 @@ export default class Mascots extends View {
         else if (c === "nap") M.napAll(this.s, now);
         else if (c === "wake") M.wakeAll(this.s, now);
         else if (c === "tower") { M.interruptScene(this.s, now); M.towerAll(this.s, now); }
-        else if (c === "volley" && fxOn()) { if (!M.forceVolley(this.s, now)) continue; }
         else continue;
         this.schedule(cx);
         cx.notify();
@@ -382,7 +350,7 @@ export default class Mascots extends View {
       // (immediate only on departure or user interaction).
       const now = Date.now();
       if (saveNow || now - this.savedAt >= SAVE_MS) {
-        const state = JSON.stringify({ ...this.s, signature: undefined, charm: undefined, fieldMushroom: undefined });
+        const state = JSON.stringify({ ...this.s, signature: undefined });
         if (state !== this.saved) {
           this.saved = state;
           this.savedAt = now;
@@ -393,7 +361,7 @@ export default class Mascots extends View {
     this.task?.cancel();
     this.task = null;
     // The hidden-stage path finishes a drag, reaction or pipe trip without
-    // scheduling new patrols, encounters, spells or garden runs.
+    // scheduling new patrols or garden runs.
     const shown = this.shown(), ambient = shown && fxOn();
     this.scheduledAmbient = ambient;
     // Wait for on_size_change before starting a trip on a fresh stage.
@@ -414,10 +382,9 @@ export default class Mascots extends View {
       this.task = null;
       const now = Date.now();
       const changed = this.tickStage(now);
-      const charmed = this.tryAutoCharm(now);
       const socialChanged = this.tryAmbientSignature(now);
       this.schedule(cx);
-      if (changed || charmed || socialChanged) cx.notify();
+      if (changed || socialChanged) cx.notify();
     });
   }
 
@@ -430,28 +397,14 @@ export default class Mascots extends View {
 
   tickStage(now) {
     const effects = fxOn();
-    const stopped = skillsOff();
-    const skillsChanged = stopped !== Boolean(this.s.lolOff);
-    if (skillsChanged) {
-      M.applySkillsOff(this.s, stopped);
-      if (!stopped) {
-        if (this.spot) this.s.combat = !this.s.bounce;
-        if (this.s.patrol || this.s.combat) { M.resetEncounter(this.s, now); M.enableBossMoves(this.s, now); }
-        if (this.s.patrol) M.openFieldMushrooms(this.s, now);
-      }
-    }
     const staff = agents() ?? [];
     // A waiting terminal suppresses celebrations, not the sidebar's walkways.
     this.s.quiet = !effects || this.quiet() || Boolean(this.press)
       || (!this.s.garden && staff.some((a) => a.status === "blocked"));
-    this.s.muteMushroomFX = !effects;
     const visible = effects && this.shown();
     if (this.officeLife?.observe(staff, visible, now)) this.socialAt = now;
     const scene = this.friends;
-    // Let a completed spar settle before patrol can walk its pair away.
-    const spar = !scene && this.s.encounters?.find(e => e.phase === "spar" && now >= e.at);
-    const reconcile = spar && now >= (this.flowerAt ?? 0) && this.canCelebrate();
-    const changed = M.tick(this.s, now, Math.random, visible && !this.pointerBusy(now) && !scene && !reconcile) || skillsChanged;
+    const changed = M.tick(this.s, now, Math.random, visible && !this.pointerBusy(now) && !scene);
     if (!visible || this.quiet()) this.pendingHug = null;
     if (scene) {
       if (!visible || (this.quiet() && scene.kind !== "stack") || !Friends.valid(scene, this.s)
@@ -464,16 +417,6 @@ export default class Mascots extends View {
         }
       } else return changed;
       return true;
-    }
-    if (spar) {
-      const a = this.s.list.find(m => m.kind === spar.chaser), b = this.s.list.find(m => m.kind === spar.runner);
-      if (a && b) {
-        Personality.sparred(a, b, now);
-        if (reconcile && this.startFriends("flower", now, a, b)) {
-          this.flowerAt = now + 3 * SOCIAL_GAP;
-          return true;
-        }
-      }
     }
     if (this.pendingHug && now >= this.pendingHug.at) {
       const { m, pal, until } = this.pendingHug;
@@ -499,12 +442,6 @@ export default class Mascots extends View {
   }
 
   /** @param {number} now */
-  tryAutoCharm(now) {
-    return this.s.list.some((/** @type {*} */ m) => M.charmReady(m, now))
-      && this.canCelebrate() && M.autoCharm(this.s, now);
-  }
-
-  /** @param {number} now */
   tryAmbientSignature(now) {
     if (this.friends || now < this.socialAt || !fxOn() || !this.s.list.length) return false;
     if (this.officeLife && !this.pointerBusy(now) && !this.quiet() && this.shown()) {
@@ -521,8 +458,8 @@ export default class Mascots extends View {
       const index = this.friendCursor % Friends.ROTATION.length;
       const kind = Friends.ROTATION[index];
       const played = this.startFriends(kind, now);
-      // A narrow strip may never fit a train. Don't starve the other scenes.
-      if (played || kind === "train") this.friendCursor++;
+      // A narrow strip may never fit a 3-mascot scene. Don't starve the other scenes.
+      if (played || kind === "train" || kind === "sleepPile") this.friendCursor++;
       if (played) { this.friendTurn = false; return true; }
     }
     const kind = free ? M.ambientSignature(this.s, now, this.socialCursor) : null;
@@ -541,7 +478,7 @@ export default class Mascots extends View {
     const kudos = this.spot === "panel" ? shared(KUDOS) : "";
     const staff = this.officeLife && fxOn() && this.shown()
       ? (agents() ?? []).map(a => `${a.address}:${a.status}`).join(",") : "";
-    return `${staff}|${shared(ACTIVE_SPOTS) ?? ""}|${shared(ROSTER) ?? ""}|${shared(TRANSIT(this.spot)) ?? ""}|${shared(SUMMON) ?? ""}|${kudos ?? ""}|${!fxOn()}|${!skillsOff()}|${this.shown()}|${shared(TERMINAL_FOCUSED) === true}`;
+    return `${staff}|${shared(ACTIVE_SPOTS) ?? ""}|${shared(ROSTER) ?? ""}|${shared(TRANSIT(this.spot)) ?? ""}|${shared(SUMMON) ?? ""}|${kudos ?? ""}|${!fxOn()}|${this.shown()}|${shared(TERMINAL_FOCUSED) === true}`;
   }
 
   // Cross-window state lives in `shared`; apply it a frame later, so render()
@@ -563,10 +500,9 @@ export default class Mascots extends View {
       const interrupted = (hidden || !fxOn()) && M.interruptScene(this.s, now);
       const reacted = this.react();
       const changed = this.tickStage(now) || reacted || interrupted;
-      const charmed = this.tryAutoCharm(now);
       this.sig = this.sharedSignature();
       this.schedule(cx);
-      if (changed || charmed) cx.notify();
+      if (changed) cx.notify();
     });
   }
 
@@ -656,6 +592,10 @@ export default class Mascots extends View {
         v.peeking = false;
         v.done = true;
       }
+      else if (v.dizzy) {
+        v.dizzy = false;
+        v.face = v.afterFace ?? v.face;
+      }
       else if (v.puzzled) {
         v.puzzled = false;
         v.face = v.afterFace ?? v.face;
@@ -689,7 +629,20 @@ export default class Mascots extends View {
     const target = M.pointerTarget(this.s, x, y, now, prev,
       scene ? m => Friends.offsetAt(scene, m, now) : null);
     if (!target) {
-      if (prev) { this.clearLook(); cx.notify(); }
+      if (prev) {
+        const m = prev.m;
+        const b = ART.species[m.kind].box;
+        const mid = M.xAt(m, now) + b.x + b.w / 2;
+        const dx = x - mid;
+        const slowLeave = !prev.peeking && !prev.dizzy && !this.friends
+          && Math.abs(x - (prev.x ?? x)) <= 45 && Math.abs(dx) >= 12 && Math.abs(dx) <= 96;
+        this.clearLook();
+        if (slowLeave) {
+          const dist = m.kind === "cat" && Personality.trust(m, now) >= 3 ? 24 : 16;
+          if (M.curiousStep(this.s, m, dx > 0 ? 1 : -1, now, dist)) this.schedule(cx);
+        }
+        cx.notify();
+      }
       return;
     }
     const fresh = prev?.m !== target.m || prev.serial !== target.m.serial;
@@ -703,7 +656,8 @@ export default class Mascots extends View {
       if (target.moving) M.stopForPress(this.s, m, now);
       this.look = { ...target, serial: m.serial, group: target.peeking ? [m] : M.groupOf(this.s, m),
         caughtLift: target.moving ? target.lift : null, nearHead: false, done: false, nuzzling: false,
-        puzzled: false, peeking: Boolean(target.peeking) };
+        puzzled: false, dizzy: false, peeking: Boolean(target.peeking),
+        lastX: x, moveDir: 0, shakes: 0, shakeAt: 0 };
     }
     const v = this.look;
     if (fresh && v.peeking) {
@@ -711,10 +665,32 @@ export default class Mascots extends View {
       v.until = now + M.PEEK_MS + POINTER_GRACE;
       this.waitForNuzzle(cx, v, M.PEEK_MS);
     }
-    if (!v.peeking && !v.puzzled && (fresh || !target.nearHead || v.done && !v.nuzzling)) {
+    if (!v.peeking && !v.puzzled && !v.dizzy && (fresh || !target.nearHead || v.done && !v.nuzzling)) {
       v.until = now + POINTER_GRACE;
     }
-    const stop = v.nuzzling && !target.nearHead;
+    let shook = false;
+    if (!fresh && !v.peeking && !v.m.asleep && Math.abs(x - v.lastX) >= 5) {
+      const dir = x > v.lastX ? 1 : -1;
+      if (v.moveDir && dir !== v.moveDir) {
+        v.shakes = now - v.shakeAt > 750 ? 1 : v.shakes + 1;
+        v.shakeAt = now;
+        if (v.shakes >= 4 && !v.dizzy) {
+          this.lookTask?.cancel();
+          this.lookTask = null;
+          v.dizzy = true;
+          v.nuzzling = false;
+          v.puzzled = false;
+          v.shakes = 0;
+          v.until = now + M.DIZZY_MS + POINTER_GRACE;
+          Personality.shaken(v.m, now);
+          this.waitForNuzzle(cx, v, M.DIZZY_MS);
+          shook = true;
+        }
+      }
+      v.moveDir = dir;
+      v.lastX = x;
+    }
+    const stop = !shook && v.nuzzling && !target.nearHead;
     if (stop) {
       this.lookTask?.cancel();
       this.lookTask = null;
@@ -723,20 +699,20 @@ export default class Mascots extends View {
       v.until = now + M.PUZZLED_MS + POINTER_GRACE;
       this.waitForNuzzle(cx, v, M.PUZZLED_MS);
     }
-    const turn = !v.m.asleep && !v.nuzzling && v.face !== target.face;
-    if (!v.done && target.nearHead && (!v.nearHead || Math.hypot(x - v.ax, y - v.ay) > 3)) {
+    const turn = !v.m.asleep && !v.nuzzling && !v.dizzy && v.face !== target.face;
+    if (!v.done && !v.dizzy && target.nearHead && (!v.nearHead || Math.hypot(x - v.ax, y - v.ay) > 3)) {
       const delay = Personality.dwell(v.m, now, M.NUZZLE_WAIT);
       v.ax = x; v.ay = y; v.restAt = now + delay;
       v.until = v.restAt + POINTER_GRACE;
       if (!this.lookTask) this.waitForNuzzle(cx, v, delay);
     }
     if (!v.m.asleep) {
-      if (!v.nuzzling) v.face = target.face;
+      if (!v.nuzzling && !v.dizzy) v.face = target.face;
       else v.afterFace = target.face;
     }
     v.nearHead = target.nearHead;
     v.x = x; v.y = y;
-    if (fresh || turn || stop) cx.notify();
+    if (fresh || turn || stop || shook) cx.notify();
   }
 
   down(m, e, cx) {
@@ -752,7 +728,8 @@ export default class Mascots extends View {
     }
     M.interruptScene(this.s, now);
     M.stopForPress(this.s, m, now);
-    const p = { m, x0: e.position.x, y0: e.position.y, start: M.xAt(m, now), lift, moved: false, petted: false };
+    const p = { m, x0: e.position.x, y0: e.position.y, lastX: e.position.x, moveDir: 0, shakes: 0, shakeAt: 0,
+      lean: 0, dizzy: false, start: M.xAt(m, now), lift, moved: false, petted: false };
     cx.notify();
     this.press = p;
     this.hold?.cancel();
@@ -771,13 +748,14 @@ export default class Mascots extends View {
     const p = this.press;
     if (!p) return;
     if (e.pressed_button !== "left") return this.release(cx);
-    const dx = (e.position.x - p.x0) / zoom(), dy = (e.position.y - p.y0) / zoom();
+    const z = zoom(), dx = (e.position.x - p.x0) / z, dy = (e.position.y - p.y0) / z;
+    const now = Date.now();
     if (!p.moved) {
       if (Math.hypot(dx, dy) < M.DRAG) return;
       p.moved = true;
       this.hold?.cancel();
       this.friends = null;
-      M.grab(this.s, p.m, Date.now());
+      M.grab(this.s, p.m, now);
       this.hold = cx.timer.after(M.HOLD_AIR, (cx) => {
         if (this.press !== p || !p.moved || !p.m.held) return;
         p.restless = true;
@@ -785,9 +763,27 @@ export default class Mascots extends View {
       });
       this.schedule(cx);
     }
+    let stateChanged = false;
+    const stepX = (e.position.x - p.lastX) / z;
+    if (Math.abs(stepX) >= 5) {
+      const dir = stepX > 0 ? 1 : -1;
+      if (p.lean !== dir) { p.lean = dir; stateChanged = true; }
+      if (p.moveDir && dir !== p.moveDir) {
+        p.shakes = now - p.shakeAt > 700 ? 1 : p.shakes + 1;
+        p.shakeAt = now;
+        if (p.shakes >= 4 && !p.dizzy && !M.isPlain(p.m.kind)) {
+          p.dizzy = true;
+          p.shakes = 0;
+          Personality.shaken(p.m, now);
+          stateChanged = true;
+        }
+      }
+      p.moveDir = dir;
+      p.lastX = e.position.x;
+    }
     const bx = p.m.x, bl = p.m.lift;
     M.dragTo(this.s, p.m, p.start + dx, p.lift - dy);
-    if (Math.abs(p.m.x - bx) >= 0.5 || Math.abs(p.m.lift - bl) >= 0.5) cx.notify();
+    if (stateChanged || Math.abs(p.m.x - bx) >= 0.5 || Math.abs(p.m.lift - bl) >= 0.5) cx.notify();
   }
 
   /** @param {*} m @param {number} now */
@@ -832,7 +828,7 @@ export default class Mascots extends View {
     if (!trick) return [];
     const kind = /** @type {keyof typeof M.SIGNATURES} */ (trick.kind);
     const m = this.s.list.find((/** @type {{kind: string}} */ o) => o.kind === kind);
-    if (!m || M.charmReady(m, now)) return []; // the held spell icon takes priority
+    if (!m) return [];
     const info = M.SIGNATURES[kind];
     const b = ART.species[kind].box;
     const sc = M.mascotScale(this.s, m);
@@ -847,348 +843,11 @@ export default class Mascots extends View {
       .child(svg(`${ICONS}/trick-${kind}.svg`).size(12).text_color(info.color))];
   }
 
-  // The same element moves from the mascot to the landing point natively.
-  charmEffect() {
-    const shot = this.s.charm;
-    if (!shot || !fxOn() || shot.spell === "wave" || shot.spell === "portal") return [];
-    if (shot.spell === "lantern") return this.soulLantern(shot);
-    if (shot.spell === "grab") return this.rocketGrab(shot);
-    if (shot.spell === "spark") return this.sparkHits(shot);
-    if (shot.spell === "arc") return this.arcHits(shot);
-    if (shot.spell === "unleash") return this.unleashSpheres(shot);
-    if (shot.aimed) return bossSpellEffect(`mushroom-${shot.id}`, shot.aimed, shot.phase, shot.landed === true);
-    const impact = shot.phase === "hit" || shot.phase === "poof";
-    const fx = MUSHROOM_FX[M.mushroomSpellOf({ mushroomSpell: shot.spell })];
-    const icon = `${ICONS}/${fx.icon}`;
-    const x = shot.phase === "ready" ? shot.fromX : shot.toX;
-    const trail = shot.toX >= shot.fromX ? -1 : 1;
-    /** @type {Movement} */
-    const flight = { duration: M.CHARM_FLIGHT, easing: "linear" };
-    const burst = !shot.transformed || shot.phase === "poof";
-    const frogAura = shot.spell === "polymorph" && shot.transformed && shot.phase === "hit";
-    const isKiss = shot.spell === "kiss";
-    // Ease the beating heart into its target; the rotating star keeps a steady speed.
-    if (isKiss) flight.easing = "ease-out";
-    return [div().id(`mushroom-shot-${shot.id}`).absolute().left(x - 12).top(shot.y - 12).size(24)
-      .transition("left", flight)
-      .when(!impact, (el) => el
-        .child(div().absolute().left(-2).top(-2).size(28).rounded(14).bg(fx.glow))
-        .when(isKiss, (e) => e.child(div().absolute().left(trail > 0 ? 15 : -19).top(10).w(26).h(4)
-          .rounded(2).bg("#ff75ca66")))
-        .child(svg(icon).absolute().left(10 + trail * 18).top(8).size(10).text_color(fx.edge).opacity(0.8))
-        .child(svg(icon).absolute().left(11 + trail * 28).top(10).size(7).text_color(fx.tint).opacity(0.55)))
-      .when(impact && burst, (el) => el
-        .child(div().absolute().left(-9).top(-9).size(42).rounded(21)
-          .border(2).border_color(fx.edge).bg(fx.glow))
-        .child(div().absolute().left(-3).top(-3).size(30).rounded(15)
-          .border(1).border_color("#ffffffbb"))
-        .when(isKiss, (e) => e
-          .child(svg(icon).id(`kiss-float-a-${shot.id}`).absolute().left(-8).top(-18).size(9).text_color("#ffb9ed")
-            .loop("top", { from: -12, to: -24, period: 460, easing: "ease-out" }))
-          .child(svg(icon).id(`kiss-float-b-${shot.id}`).absolute().left(18).top(-16).size(8).text_color("#ff75ca")
-            .loop("top", { from: -10, to: -22, period: 520, easing: "ease-out" }))
-          .child(svg(icon).id(`kiss-float-c-${shot.id}`).absolute().left(7).top(-22).size(7).text_color("#ffffff")
-            .loop("top", { from: -15, to: -26, period: 420, easing: "ease-out" })))
-        .when(!isKiss, (e) => e
-          .child(div().absolute().left(-7).top(-7).size(4).rounded(2).bg("#fff0c2"))
-          .child(div().absolute().left(27).top(-7).size(4).rounded(2).bg("#e3c7ff"))
-          .child(div().absolute().left(-7).top(27).size(4).rounded(2).bg("#e3c7ff"))
-          .child(div().absolute().left(27).top(27).size(4).rounded(2).bg("#fff0c2"))))
-      .when(frogAura, (el) => el
-        .child(div().id(`poly-aura-${shot.id}`).absolute().left(-9).top(-5).size(42).rounded(21)
-          .border(1).border_color("#c699ff88").bg("#8c4dff22")
-          .loop("opacity", { from: 0.45, to: 1, period: 460, easing: "ease-in-out" }))
-        .child(svg(icon).id(`poly-star-a-${shot.id}`).absolute().left(-10).top(-6).size(9).text_color("#e3c7ff")
-          .loop("opacity", { from: 0.35, to: 1, period: 360 }))
-        .child(svg(icon).id(`poly-star-b-${shot.id}`).absolute().left(25).top(-4).size(8).text_color("#fff0b5")
-          .loop("opacity", { from: 1, to: 0.35, period: 380 }))
-        .child(svg(icon).id(`poly-star-c-${shot.id}`).absolute().left(23).top(20).size(7).text_color("#c699ff")
-          .loop("opacity", { from: 0.4, to: 1, period: 420 })))
-      .when(!impact || burst, (el) => {
-        return el.child(impact ? svg(icon).absolute().left(0).top(0).size(24).text_color(fx.edge)
-          : image(`${DIR}/signature-${isKiss ? "kiss" : "poly"}.webp`).id(`charm-core-${shot.id}`).size(24));
-      })];
-  }
-
-  /** @param {*} shot */
-  soulLantern(shot) {
-    const ready = shot.phase === "ready", waiting = shot.phase === "wait";
-    const pull = shot.phase === "pull", hit = shot.phase === "hit";
-    const x = ready ? shot.fromX : (pull || hit) ? shot.pullX : shot.toX;
-    const w = 27, h = 32;
-    const transfer = { duration: pull ? M.LANTERN_PULL : M.LANTERN_FLIGHT, easing: /** @type {const} */ ("linear") };
-    const chain = div().id(`lantern-chain-${shot.id}`).absolute().top(shot.y + 1).h(4)
-      .w(Math.abs(x - shot.fromX)).transition("width", transfer).opacity(hit ? 0.18 : 1)
-      .bg("#297f65").border_t(1).border_color("#8afbc0").overflow_hidden()
-      .children(Array.from({ length: Math.min(28, Math.ceil(Math.abs(shot.toX - shot.fromX) / 12)) }, (_, i) => div().absolute().left(i * 12).top(2).w(5).h(2).bg("#d6ffdc")));
-    if (shot.dir > 0) chain.left(shot.fromX); else chain.right(this.s.width - shot.fromX);
-    const arch = Math.min(56, Math.round(Math.abs(shot.toX - shot.fromX) / 4), Math.max(0, shot.y - 20));
-    const up = div().id(`lantern-up-${shot.id}`).absolute().left(0).top(ready ? 0 : -arch).size(w)
-      .transition("top", { duration: M.LANTERN_FLIGHT, easing: "ease-out" });
-    const down = div().id(`lantern-down-${shot.id}`).absolute().left(0).top(ready ? 0 : arch).w(w).h(h)
-      .transition("top", { duration: M.LANTERN_FLIGHT, easing: "ease-in" });
-    const lantern = div().id(`lantern-${shot.id}`).absolute().left(x - w / 2).top(shot.y - h / 2).w(w).h(h)
-      .transition("left", transfer).opacity(hit ? 0.45 : 1)
-      .child(up.child(down.child(image(`${DIR}/signature-lantern.webp`).id(`lantern-fire-${shot.id}`).w(w).h(h))))
-      .when(waiting, (el) => el.cursor_pointer().tooltip("Nhặt lồng đèn · kéo đồng đội về")
-        .child(div().id(`lantern-glow-${shot.id}`).absolute().left(-3).top(-2).w(w + 6).h(h + 4)
-          .border(1).border_color("#9bffc8").bg("#44ff9a28")
-          .loop("opacity", { from: 0.35, to: 1, period: 610, easing: "ease-in-out" }))
-        .on_mouse_down("left", (_e, cx) => {
-          cx.stop_propagation();
-          if (M.claimLantern(this.s, Date.now())) { this.schedule(cx); cx.notify(); }
-        }));
-    return [chain, lantern];
-  }
-
-  /** @param {*} shot */
-  rocketGrab(shot) {
-    const { width } = this.s;
-    const ready = shot.phase === "ready", flight = shot.phase === "flight";
-    const pull = shot.phase === "pull", impact = shot.phase === "hit";
-    const dirRight = shot.toX >= shot.fromX;
-    const fistX = ready ? shot.fromX : flight ? shot.toX : shot.pullX;
-    const span = ready || impact ? 0 : Math.abs(fistX - shot.fromX);
-    /** @type {Movement} */
-    const move = { duration: pull ? M.GRAB_PULL : M.GRAB_FLIGHT, easing: pull ? "ease-out" : "linear" };
-    const chain = div().id(`grab-chain-${shot.id}`).absolute().top(shot.y - 3).h(6)
-      .w(span).transition("width", move).rounded(3).bg("#4ee8ffcc")
-      .border(1).border_color("#ffbe3b").opacity(impact ? 0 : 1)
-      .child(div().absolute().left(0).right(0).top(1).h(2).bg("#ffffffcc"));
-    if (dirRight) chain.left(shot.fromX); else chain.right(width - shot.fromX);
-    const fist = div().id(`grab-fist-${shot.id}`).absolute().left(fistX - 16).top(shot.y - 12).w(32).h(24)
-      .transition("left", move)
-      .when(pull && shot.grabbed, (el) => el.child(div().absolute().left(1).top(-4).size(30).rounded(15)
-        .border(2).border_color("#7cf8ff").bg("#35d6ff33")))
-      .when(!impact, (el) => el.child(image(flight ? `${DIR}/signature-jet-${dirRight ? "r" : "l"}.webp`
-        : `${DIR}/rocket-fist-${dirRight ? "r" : "l"}.svg`).id(`grab-art-${shot.id}`).w(32).h(24)))
-      .when(impact, (el) => el
-        .child(div().absolute().left(-3).top(-7).size(38).rounded(19)
-          .border(2).border_color("#fff09c").bg("#ffbe3b44"))
-        .child(div().absolute().left(4).top(0).size(24).rounded(12)
-          .border(2).border_color("#7cf8ff"))
-        .child(div().absolute().left(-4).top(-6).size(5).rounded(2).bg("#7cf8ff"))
-        .child(div().absolute().left(31).top(-6).size(5).rounded(2).bg("#fff09c"))
-        .child(div().absolute().left(-4).top(25).size(5).rounded(2).bg("#fff09c"))
-        .child(div().absolute().left(31).top(25).size(5).rounded(2).bg("#7cf8ff")));
-    return [chain, fist];
-  }
-
-  /** @param {*} shot */
-  sparkHits(shot) {
-    if (shot.phase !== "flight" && shot.phase !== "hit") return [];
-    const fade = shot.phase === "hit";
-    return (shot.hits ?? []).map((/** @type {*} */ hit) => div().id(`spark-hit-${shot.id}-${hit.kind}`).absolute()
-      .left(hit.x - 18).top(hit.y - 18).size(36)
-      .opacity(fade ? 0 : 1).transition("opacity", { duration: M.SPARK_FADE_MS, easing: "ease-out" })
-      .child(image(`${DIR}/signature-lux.webp`).id(`spark-flare-${shot.id}-${hit.kind}`).size(36)));
-  }
-
-  /** @param {*} shot */
-  arcHits(shot) {
-    if (shot.phase !== "flight" && shot.phase !== "hit") return [];
-    const fade = shot.phase === "hit";
-    return (shot.flashes ?? []).map((/** @type {*} */ hit) => div().id(`arc-hit-${shot.id}-${hit.kind}`).absolute()
-      .left(hit.x - (shot.toX >= shot.fromX ? 16 : 23)).top(hit.y - 20).size(40)
-      .opacity(fade ? 0 : 1).transition("opacity", { duration: M.ARC_FADE_MS, easing: "ease-out" })
-      .child(image(`${DIR}/light-arc-strike-${shot.toX >= shot.fromX ? "r" : "l"}.webp`)
-        .id(`arc-strike-${shot.id}-${hit.kind}`).size(40)));
-  }
-
-  /** @param {*} shot */
-  unleashSpheres(shot) {
-    const fade = shot.phase === "hit";
-    /** @type {Movement} */
-    const flight = { duration: M.UNLEASH_FLIGHT_MS, easing: "ease-in" };
-    /** @type {Movement} */
-    const alpha = { duration: M.UNLEASH_FADE_MS, easing: "ease-out" };
-    const gathering = shot.spheres.some((/** @type {*} */ sp) => sp.state === "ready");
-    const aura = gathering ? [div().id(`unleash-aura-${shot.id}`).absolute()
-      .left(shot.fromX - 24).top(shot.fromY - 24).size(48).rounded(24)
-      .border(1).border_color("#d980ff66").bg("#6c14c922")] : [];
-    const orbs = shot.spheres.map((/** @type {*} */ sp) => {
-      const flying = sp.state !== "ready";
-      const x = flying ? sp.toX : sp.fromX;
-      const y = flying ? sp.toY : sp.fromY;
-      const hit = sp.state === "hit";
-      return div().id(`unleash-orb-${shot.id}-${sp.id}`).absolute()
-        .left(x - 10).top(y - 10).size(20)
-        // Move out horizontally first, then dive into the target as vertical speed builds.
-        .transition("left", { duration: M.UNLEASH_FLIGHT_MS, easing: "ease-out" }).transition("top", flight)
-        .opacity(hit ? 0 : 1).transition("opacity", { duration: 110, easing: "ease-out" })
-        // Keep the fade, but stop animating a sphere once its flight ends.
-        .child(image(`${DIR}/signature-sphere${hit ? "-still.png" : ".webp"}`)
-          .id(`sphere-core-${shot.id}-${sp.id}${hit ? "-still" : ""}`).size(20));
-    });
-    const hits = shot.hits ?? 0;
-    const burst = hits > 0 ? [div().id(`unleash-burst-${shot.id}`).absolute()
-      .left(shot.toX - 22).top(shot.toY - 22).size(44)
-      .opacity(fade ? 0 : 1).transition("opacity", alpha)
-      .child(div().absolute().left(2).top(2).size(40).rounded(20)
-        .border(2).border_color("#f0b3ff").bg("#9e2bff38"))
-      .child(div().absolute().left(9).top(9).size(26).rounded(13)
-        .border(1).border_color("#ffffffbb"))
-      .when(hits >= 4, (el) => el
-        .child(div().absolute().left(-2).top(-2).size(5).rounded(2).bg("#f5ccff"))
-        .child(div().absolute().left(41).top(-2).size(5).rounded(2).bg("#c86bff"))
-        .child(div().absolute().left(-2).top(41).size(5).rounded(2).bg("#c86bff"))
-        .child(div().absolute().left(41).top(41).size(5).rounded(2).bg("#f5ccff")))
-      .child(svg(`${ICONS}/dark-spheres.svg`).absolute().left(14).top(14).size(16).text_color("#ffffff"))] : [];
-    return [...aura, ...orbs, ...burst];
-  }
-
-  areaSpell() {
-    const shot = this.s.charm;
-    if (!shot || !fxOn()) return [];
-    if (shot.spell === "wave") return this.tidalWave(shot);
-    if (shot.spell === "portal") return this.magicGates(shot);
-    if (shot.spell === "spark") return this.finalSpark(shot);
-    if (shot.spell === "arc") return this.lightArc(shot);
-    return [];
-  }
-
-  /** @param {*} shot */
-  lightArc(shot) {
-    const ready = shot.phase === "ready", fade = shot.phase === "hit";
-    const dirRight = shot.toX >= shot.fromX;
-    /** @type {Movement} */
-    const glide = { duration: shot.ms, easing: "linear" };
-    /** @type {Movement} */
-    const alpha = { duration: M.ARC_FADE_MS, easing: "ease-out" };
-    // Anchor a short wake to the moving crescent instead of painting across the stage.
-    const tail = Math.min(46, shot.span);
-    const trail = div().id(`arc-trail-${shot.id}`).absolute().top(shot.y - 3).h(6)
-      .left((ready ? shot.fromX : shot.toX) - (dirRight ? tail : 0)).w(tail)
-      .transition("left", glide).rounded(3).bg("#ffd44733")
-      .opacity(ready || fade ? 0 : 0.9).transition("opacity", alpha)
-      .child(div().absolute().left(0).right(0).top(2).h(2).bg("#7cf6ff88"));
-    const charge = ready ? [image(`${DIR}/light-arc-charge.webp`).id(`arc-charge-${shot.id}`).absolute()
-      .left(shot.fromX - 17).top(shot.y - 17).size(34)] : [];
-    const crescent = div().id(`arc-crescent-${shot.id}`).absolute()
-      .left((ready ? shot.fromX : shot.toX) - 20).top(shot.y - 24).w(40).h(48)
-      .transition("left", glide).opacity(fade ? 0 : 1).transition("opacity", alpha)
-      .when(!ready, (el) => el.child(image(`${DIR}/light-arc-flight-${dirRight ? "r" : "l"}.webp`)
-        .id(`arc-blade-${shot.id}`).w(40).h(48)));
-    return [trail, ...charge, crescent];
-  }
-
-  /** @param {*} shot */
-  finalSpark(shot) {
-    const aim = shot.phase === "ready", beam = shot.phase === "flight", fade = shot.phase === "hit";
-    const dirRight = shot.toX >= shot.fromX;
-    const len = Math.max(8, Math.abs(shot.toX - shot.fromX));
-    const glints = Math.min(6, Math.floor(len / 36));
-    const beamLeft = dirRight ? shot.fromX : shot.toX;
-    const outerH = beam ? 20 : 4;
-    const midH = beam ? 10 : 2;
-    const coreH = beam ? 4 : 2;
-    /** @type {Movement} */
-    const shape = { duration: beam ? 100 : 240, easing: beam ? "ease-out" : "ease-in" };
-    /** @type {Movement} */
-    const alpha = { duration: M.SPARK_FADE_MS, easing: "ease-out" };
-    const outer = div().id(`spark-outer-${shot.id}`).absolute().left(beamLeft).top(shot.y - outerH / 2).w(len).h(outerH)
-      .transition("top", shape).transition("height", shape)
-      .bg(aim ? "#ff7be538" : "#b87aff58")
-      .opacity(fade ? 0 : 1).transition("opacity", alpha)
-      .child(div().absolute().left(0).right(0).top(0).h(beam ? 2 : 1).bg("#70f6ffcc"))
-      .child(div().absolute().left(0).right(0).bottom(0).h(beam ? 2 : 1).bg("#ff7ce0cc"))
-      .when(beam && glints > 0, (el) => el.children(Array.from({ length: glints }, (_, i) => {
-        const x = (i + 0.5) * len / glints;
-        return div().absolute().left(x).top(i % 2 ? 3 : outerH - 5).w(6).h(2).bg(i % 2 ? "#c8ffff" : "#ffbbef");
-      })));
-    const mid = div().id(`spark-mid-${shot.id}`).absolute().left(beamLeft).top(shot.y - midH / 2).w(len).h(midH)
-      .transition("top", shape).transition("height", shape)
-      .bg(aim ? "#ffe26a77" : "#ffe26add")
-      .opacity(fade ? 0 : 1).transition("opacity", alpha)
-      .when(beam, (el) => el
-        .child(div().absolute().left(0).right(0).top(0).h(2).bg("#a5fbff"))
-        .child(div().absolute().left(0).right(0).bottom(0).h(2).bg("#ffb0ee")));
-    const core = div().id(`spark-core-${shot.id}`).absolute().left(beamLeft).top(shot.y - coreH / 2).w(len).h(coreH)
-      .transition("top", shape).transition("height", shape)
-      .bg("#ffffff").opacity(fade ? 0 : (aim ? 0.85 : 1)).transition("opacity", alpha);
-    const orbSize = aim ? 22 : beam ? 34 : 18;
-    const orb = div().id(`spark-orb-${shot.id}`).absolute().left(shot.fromX - orbSize / 2).top(shot.y - orbSize / 2).size(orbSize)
-      .opacity(fade ? 0 : 1).transition("opacity", alpha)
-      .child(div().absolute().left(0).top(0).size(orbSize).rounded(orbSize / 2)
-        .bg(beam ? "#fff3a866" : "#ffe26a38").border(2).border_color(beam ? "#ffffff" : "#ffe26a"))
-      .child(svg(`${ICONS}/final-spark.svg`).absolute().left(3).top(3).size(orbSize - 6)
-        .text_color("#ffffff").spin(beam ? 360 : 520));
-    return [outer, mid, core, orb];
-  }
-
-  /** @param {*} shot */
-  tidalWave(shot) {
-    const { width } = this.s, floor = M.floorHeight(this.s);
-    const w = Math.min(184, width, Math.max(68, width * 0.34));
-    const h = Math.round(Math.min(92, floor * 0.75, w * 0.63));
-    const ready = shot.phase === "ready", wash = shot.phase === "wash";
-    const branches = shot.otherX == null ? [shot.toX] : [shot.toX, shot.otherX];
-    return branches.flatMap((toX, index) => {
-      const length = Math.abs(toX - shot.fromX);
-      const dirRight = toX > shot.fromX;
-      /** @type {Movement} */
-      const glide = { duration: Math.max(16, Math.round(length / shot.span * shot.ms)), easing: "linear" };
-      const wake = div().id(`tidal-wake-${shot.id}-${index}`).absolute().top(floor - h * 0.38).h(h * 0.38)
-        .w(ready ? 0 : length).transition("width", glide).bg("#148fe666").border_t(2).border_color("#b5fcffcc")
-        .opacity(wash ? 0.25 : 0.92).transition("opacity", { duration: 400, easing: "ease-out" })
-        .child(div().absolute().left(0).right(0).top(0).h(h * 0.14).bg("#68efff55"));
-      if (dirRight) wake.left(shot.fromX); else wake.right(width - shot.fromX);
-      const crest = div().id(`tidal-crest-${shot.id}-${index}`).absolute().top(floor - h)
-        .left((ready ? shot.fromX : toX) - w / 2).w(w).h(h).transition("left", glide)
-        .opacity(wash ? 0 : 1).transition("opacity", { duration: 250, easing: "ease-out" })
-        // The wash still fades on the same parent; a still crest needs no WebP playback.
-        .child(image(`${DIR}/signature-tidal-${dirRight ? "r" : "l"}${wash ? "-still.png" : ".webp"}`)
-          .id(`tidal-roll-${shot.id}-${index}${wash ? "-still" : ""}`).w(w).h(h));
-      return [wake, crest];
-    });
-  }
-
-  /** @param {*} shot */
-  magicGates(shot) {
-    const floor = M.floorHeight(this.s);
-    const active = shot.phase === "flight", arrived = shot.phase === "hit";
-    const tunnelLeft = Math.min(shot.fromX, shot.toX);
-    const tunnelW = Math.max(8, Math.abs(shot.toX - shot.fromX));
-    const tunnel = div().id(`magic-tunnel-${shot.id}`).absolute().left(tunnelLeft).top(floor - 39).w(tunnelW).h(22)
-      .rounded(11).bg("#ffbe452a").border_t(1).border_b(1).border_color("#ffe48f77")
-      .opacity(active ? 0.95 : arrived ? 0 : 0.35).transition("opacity", { duration: 260, easing: "ease-out" })
-      .child(div().absolute().left(0).right(0).top(8).h(6).rounded(3).bg("#fff3ba66"));
-    const gates = [shot.fromX, shot.toX].map((x, i) => div().id(`magic-gate-${shot.id}-${i}`).absolute()
-      .left(x - 20).top(floor - 56).w(40).h(58)
-      .child(image(`${DIR}/signature-gate.webp`).id(`gate-orbit-${shot.id}-${i}`).absolute().left(0).top(0).w(40).h(58))
-      .child(div().id(`magic-gate-glow-${shot.id}-${i}`).absolute().left(14).top(18).w(12).h(24)
-        .bg("#ffdb7738").loop("opacity", { from: 0.25, to: 1, period: 630 })));
-    /** @type {Movement} */
-    const trip = { duration: shot.ms, easing: "linear" };
-    const traveller = div().id(`magic-traveller-${shot.id}`).absolute().left((active || arrived ? shot.toX : shot.fromX) - 10)
-      .top(floor - 38).size(20).opacity(arrived ? 0 : 1).transition("left", trip)
-      .child(div().absolute().left(0).top(0).size(20).rounded(10).bg("#ffbe4455").border(1).border_color("#fff1a1"))
-      .child(div().absolute().left(3).top(3).size(14).rounded(7).bg("#ffe885").border(2).border_color("#ffffff"))
-      .child(div().absolute().left(7).top(7).size(6).rounded(3).bg("#ffffff"));
-    const exitBurst = arrived ? [div().id(`magic-exit-burst-${shot.id}`).absolute().left(shot.toX - 20).top(floor - 48)
-      .size(40).rounded(20).border(2).border_color("#fff4b8").bg("#ffcf5633")
-      .loop("opacity", { from: 0.9, to: 0.25, period: 360 })] : [];
-    return [tunnel, ...gates, traveller, ...exitBurst];
-  }
-
-  /** @param {*} m @param {number} centre @param {number} h @param {number} scale */
-  frogSprite(m, centre, h, scale) {
-    const size = 29 * scale;
-    const at = h - size;
-    const left = centre * scale - size / 2;
-    return div().id(`frog-wrap-${m.kind}-${m.serial}`).absolute().left(0).top(0).w(ART.w * scale).h(h)
-      .child(div().absolute().left(left + 4 * scale).top(h - 4 * scale).w(size - 8 * scale).h(4 * scale)
-        .rounded(2).bg("#0b241c55"))
-      .child(div().id(`frog-hop-${m.kind}-${m.serial}`).absolute().left(left).top(at).size(size)
-        .loop("top", { from: at, to: at - 10 * scale, period: Math.round(M.FROG_MS / 2), easing: "ease-in-out" })
-        .child(image(`${ICONS}/polymorph-frog.svg`).size(size)));
-  }
-
   /** @param {*} m @param {number} centre @param {number} h @param {number} scale */
   friendProp(m, pose, centre, h, scale) {
     const dir = pose.face === "r" ? 1 : -1;
     const edge = centre + dir * ART.species[m.kind].box.w * scale / 2;
-    if (pose.prop === "flower") return image(`${DIR}/item-flower.png`).absolute().left(edge - 7).top(h - 19).size(14);
+    if (pose.prop === "flower") return null;
     if (pose.prop === "pat") {
       const top = Math.max(0, h - 22 * scale);
       return div().id(`pat-${m.kind}`).absolute().left(edge + dir * 6 - 5).top(top).w(10).h(5)
@@ -1240,6 +899,16 @@ export default class Mascots extends View {
       return div().absolute().left(x * scale).top(gaze.y * scale)
         .w(gaze.w * scale).h(Math.max(1.5, 2 * scale)).rounded(1).bg("#2a1e38").opacity(0.7);
     }
+    if (layer === "stars") {
+      const sy = Math.max(0, (box.y - 5) * scale);
+      return div().absolute().left((centre - 9) * scale).top(sy).w(18 * scale).h(6 * scale)
+        .child(div().id(`dizzy-a-${m.kind}`).absolute().left(0).top(1).size(Math.max(2, 3 * scale))
+          .rounded(1).bg("#ffe066").loop("left", { from: 0, to: 14 * scale, period: 480, easing: "ease-in-out" }))
+        .child(div().id(`dizzy-b-${m.kind}`).absolute().left(14 * scale).top(3).size(Math.max(2, 2.5 * scale))
+          .rounded(1).bg("#fff6c4").loop("left", { from: 14 * scale, to: 0, period: 480, easing: "ease-in-out" }))
+        .child(div().id(`dizzy-c-${m.kind}`).absolute().left(7 * scale).top(0).size(Math.max(2, 2 * scale))
+          .rounded(1).bg("#ff9a73").loop("top", { from: 0, to: 3 * scale, period: 360, easing: "ease-in-out" }));
+    }
     const edge = centre + dir * (box.w / 2 - 1);
     return div().absolute().left((edge - 5) * scale).top(h - 11 * scale).w(10 * scale).h(5 * scale)
       .rounded(2).border(1).border_color("#402b46").bg(M.SIGNATURES[m.kind].color)
@@ -1274,86 +943,36 @@ export default class Mascots extends View {
 
   mascotArt(m, centre, h, scale, pose = null) {
     const effects = fxOn(), now = Date.now();
-    if (effects && M.frogForm(this.s, m, now)) return this.frogSprite(m, centre, h, scale);
     const look = this.look?.group.includes(m) ? this.look : null;
     const lookGesture = !look ? null
       : look.peeking ? GESTURES.peek
+      : look.dizzy ? GESTURES.dizzy
       : look.puzzled ? GESTURES.puzzled
       : look.nuzzling ? GESTURES.nuzzle
       : m.asleep ? null
       : GESTURES.look;
     const plain = M.isPlain(m.kind);
-    const restless = effects && this.press?.moved && this.press.restless && this.press.m === m
-      ? (plainAction(m.kind, "restless") ?? GESTURES.restless) : null;
+    const held = effects && this.press?.moved && this.press.m === m;
+    const heldGesture = !held ? null
+      : this.press.dizzy && !plain ? GESTURES.dizzy
+      : this.press.restless ? (plainAction(m.kind, "restless") ?? GESTURES.restless)
+      : this.press.lean && !plain ? GESTURES.dragLean
+      : null;
     const bounceKey = m.dropLift >= 24 ? "bounce" : "hopLand";
     const landBounce = effects && m.clip === "land" && !m.on && m.dropLift > 0
       ? (plainAction(m.kind, bounceKey) ?? GESTURES[bounceKey]) : null;
     const clips = ART.species[m.kind].clips;
     const plainClip = effects && plain ? plainAction(m.kind, m.clip) : null;
-    const gesture = pose?.clip ? pose.gesture : lookGesture ?? restless ?? (effects ? petAction(m) : null)
+    const gesture = pose?.clip ? pose.gesture : lookGesture ?? heldGesture ?? (effects ? petAction(m) : null)
       ?? landBounce ?? plainClip ?? (effects ? moodAction(m, Personality.mood(m, now)) : null);
     const clip = gesture?.clip ?? pose?.clip ?? m.clip;
     const artClip = clips[clip]?.base ?? clip;
-    const face = pose?.face ?? (look && !m.asleep ? look.face : null) ?? m.face;
+    const face = pose?.face ?? (held && this.press.lean ? (this.press.lean > 0 ? "r" : "l") : null)
+      ?? (look && !m.asleep ? look.face : null) ?? m.face;
     const art = image(artClip === "idle" ? still(m.kind, face) : src(m.kind, artClip, face))
       .id(`mascot-${m.kind}-${m.serial}${pose?.clip ? `-${pose.key}` : look ? `-${clip}-${face}` : ""}`).absolute().left(0).top(0).w(M.frameW(m.kind) * scale).h(h);
     if (gesture) return this.drawGesture(m, gesture, art, centre, h, scale, face);
-    if (effects && M.surfing(this.s, m, now)) {
-      return div().id(`surf-${m.kind}-${m.serial}`).absolute().left(0).top(0).w(ART.w * scale).h(h)
-        .loop("top", { from: 0, to: -18 * scale, period: M.SURF_MS, easing: "ease-in-out" })
-        .child(art)
-        .child(div().absolute().left(centre * scale - 17).top(h - 5).w(34).h(6)
-          .rounded(3).bg("#1896e8").border(1).border_color("#8bf6ff")
-          .child(div().absolute().left(5).right(5).top(1).h(2).rounded(1).bg("#e6ffff")))
-        .child(div().absolute().left(centre * scale - 20).top(h - 7).size(4).rounded(2).bg("#bdfbff"))
-        .child(div().absolute().left(centre * scale + 16).top(h - 7).size(4).rounded(2).bg("#bdfbff"));
-    }
-    return art.opacity(effects && M.gateTravel(this.s, m) ? 0.14 : 1);
-  }
-
-  // Volleys use the same aimed effects as mushroom casts; a shield mutes the impact.
-  volleyEffect() {
-    if (!fxOn()) return [];
-    const out = [];
-    const floor = M.floorHeight(this.s);
-    for (const e of this.s.encounters ?? (this.s.encounter ? [this.s.encounter] : [])) {
-      const a = e?.air;
-      if (a?.shot) {
-        const key = `volley-${e.id ?? 0}-${a.index}`;
-        out.push(...bossSpellEffect(key, a.shot,
-          a.step === "hit" ? "hit" : a.go ? "flight" : "ready", !a.shot.blocked));
-        if (a.guard && (a.step === "flight" || a.shot.blocked)) {
-          const { x, y } = a.guard.at;
-          const hit = a.step === "hit";
-          out.push(div().id(`${key}-ice-shield`).absolute().left(x - 13).top(y - 23).w(26).h(42)
-            .child(image(`${DIR}/glacier-shield.svg`).w(26).h(42))
-            .when(hit, (el) => el.children([[3, 7], [0, 20], [4, 31], [-6, 4], [-10, 15], [-6, 30]]
-              .map(([offset, top], i) => div().absolute().left(a.guard.dir > 0 ? offset : 23 - offset).top(top)
-                .size(i % 2 ? 3 : 5).bg(i % 2 ? "#73f0ff" : "#f3fffa")))));
-        }
-      } else if (e?.phase === "spar") {
-        const runner = this.s.list.find((m) => m.kind === e.runner);
-        if (runner && !M.shielding(this.s, runner)) {
-          const b = ART.species[runner.kind].box;
-          const cx = runner.x + b.x + b.w / 2;
-          const cy = floor - runner.lift - Math.round(12 * M.mascotScale(this.s, runner));
-          const sparkColor = e.used?.[e.chaser] === "stun" ? "#dbadff" : "#ffbf77";
-          out.push(div().id(`spar-spark-${e.id ?? 0}`).absolute().left(cx - 8).top(cy - 8).w(16).h(16)
-            .rounded(8).border(2).border_color(sparkColor).opacity(0.8));
-        }
-      }
-    }
-    return out;
-  }
-
-  // Subtle neon sparkle pops when a mascot eats a mushroom or mini bug.
-  popEffects() {
-    const now = Date.now();
-    if (!fxOn()) return [];
-    return (this.s.pops ?? []).filter((p) => now < p.at + M.POP_MS).map((p) =>
-      div().id(`mascot-pop-${p.id}`).absolute().left(p.x - 5).top(Math.max(2, p.y - 10)).w(10).h(10)
-        .rounded(5).border(1).border_color("#ffffff").bg(p.color).opacity(0.9)
-        .transition("top", { duration: M.POP_MS, easing: "ease-out" }));
+    return art;
   }
 
   leash(m) {
@@ -1434,32 +1053,20 @@ export default class Mascots extends View {
     const top = horiz ? Math.max(0, edge - h)
       : inverted ? (submerged ? -h : edge - h - clipTop)
       : submerged ? edge : Math.max(0, edge - h);
-    const now = Date.now(), effects = fxOn();
-    const charged = effects && M.charmReady(m, now) && !clipped && !base.held;
-    const chargeFx = MUSHROOM_FX[M.mushroomSpellOf(m)];
-    const freshCharge = charged && now < (m.charmShowUntil ?? 0);
-    const badge = freshCharge ? 24 : 19;
+    const now = Date.now();
+    const propEl = pose?.prop && (!this.friends?.office || pose.prop === "blanket")
+      ? this.friendProp(m, pose, centre * sc, h, sc) : null;
     const sprite = div().id(`mascot-${m.kind}${clipped ? `-pipe-${warp.port}` : ""}`).absolute().w(w).h(h)
       .left(Math.round(left * 2) / 2).transition("left", across)
       .top(Math.round(top * 2) / 2).transition("top", up)
       // A new id each clip, so it plays from its first frame; idle is a still.
       .child(this.mascotArt(m, centre, h, sc, pose))
       .children(this.leash(m))
-      .when(Boolean(pose?.prop), el => el.child(this.friends?.office && pose.prop !== "blanket"
-        ? officeProp(div, m.kind, pose, centre * sc, h, sc)
-        : this.friendProp(m, pose, centre * sc, h, sc)))
+      .when(Boolean(propEl), el => el.child(propEl))
       .when(this.blanket?.m === m && !pose?.prop, el => el.child(this.friendProp(m, { prop: "blanket", face: m.face }, centre * sc, h, sc)))
-      .when(effects && M.encounterRole(this.s, m) !== "air" && M.shielding(this.s, m), (el) => el.child(div().id(`mascot-${m.kind}-shield`)
-        .absolute().left(b.x * sc - 4).top(b.y * sc - 4).w(b.w * sc + 8).h(b.h * sc + 8)
-        .rounded(Math.min(b.w, b.h) * sc / 2 + 4).border(2).border_color("#83e4ed").bg("#83e4ed22")))
-      .when(charged, (el) => el.child(div().id(`charge-${m.kind}`).absolute()
-        .left(centre * sc - badge / 2).top(Math.max(-top, b.y * sc - badge + 2)).size(badge)
-        .rounded(badge / 2).border(freshCharge ? 2 : 1).border_color(chargeFx.tint).bg("#251737")
-        .flex().items_center().justify_center()
-        .child(svg(`${ICONS}/${chargeFx.icon}`).size(badge - 7).text_color(chargeFx.edge))))
       .child(div().id(`mascot-${m.kind}-hit`).absolute().left(b.x * sc).top(b.y * sc).w(b.w * sc).h(b.h * sc)
         .when(m.held, (el) => el.cursor_grabbing()).when(!m.held, (el) => el.cursor_grab())
-        .tooltip(M.isPlain(m.kind) ? `${this.personalityLabel(m, now)} · Click to say hi · hold to pet` : `${this.personalityLabel(m, now)} · ${charged ? `${chargeFx.name} · looking for a companion` : "Click for trick"} · hold to pet`)
+        .tooltip(M.isPlain(m.kind) ? `${this.personalityLabel(m, now)} · Click to say hi · hold to pet` : `${this.personalityLabel(m, now)} · Click for trick · hold to pet`)
         .on_mouse_down("left", (e, cx) => this.down(m, e, cx)));
     if (!clipped) return [sprite];
     if (horiz === "r") {
@@ -1476,9 +1083,8 @@ export default class Mascots extends View {
   }
 
   garden() {
-    const floor = M.floorHeight(this.s), g = this.s.garden;
-    const { shelves, crate, pickup } = M.gardenLayout(this.s);
-    const ready = !g.crateAt && !g.mushroomAt;
+    const floor = M.floorHeight(this.s);
+    const { shelves } = M.gardenLayout(this.s);
     const glass = glassOn();
     return [
       glass
@@ -1500,23 +1106,6 @@ export default class Mascots extends View {
           .w(sh.to - sh.from).h(walkway ? 7 : 5).rounded(2).bg(walkway ? "#293b55" : "#24423f")
           .border_t(2).border_color(walkway ? "#83b8df" : "#58978a");
       }),
-      glass
-        ? div().id("garden-crate").absolute().left(crate.x - 10).top(floor - crate.h - 20).w(20).h(20)
-            .flex().items_center().justify_center().rounded(5).overflow_hidden().border(1)
-            .border_color(ready ? "#ffe49e88" : "#ffffff26")
-            .bg(ready ? "#f7ca8333" : "#17152366")
-            .text_color(ready ? "#fff4cc" : "#ffffff66").text_size(13)
-            .when(ready, (el) => el.child(div().absolute().left(3).right(3).top(0).h(1).bg("#ffffff70")))
-            .child("?")
-        : div().id("garden-crate").absolute().left(crate.x - 10).top(floor - crate.h - 20).w(20).h(20)
-            .flex().items_center().justify_center().rounded(3).border(1).border_color(ready ? "#fbd981" : "#53615a")
-            .bg(ready ? "#604923" : "#263432").text_color(ready ? "#fff1b5" : "#a5aaa1").text_size(13).child("?"),
-      glass
-        ? div().id("garden-tray").absolute().left(pickup - 10).top(floor - 3).w(20).h(3)
-            .rounded(2).bg("#f7ca834d").border_t(1).border_color("#fff2cb7a")
-        : div().id("garden-tray").absolute().left(pickup - 10).top(floor - 3).w(20).h(3).rounded(1).bg("#b69152"),
-      ...(g.mushroomAt === -1 ? [image(`${DIR}/item-mushroom.png`).id("garden-mushroom").absolute()
-        .left(pickup - M.PROP / 2).top(floor - M.PROP).w(M.PROP).h(M.PROP)] : []),
     ];
   }
 
@@ -1678,14 +1267,7 @@ export default class Mascots extends View {
       .when(Boolean(this.s.garden), (el) => el.children(this.garden()))
       .when(this.s.warpPipes, (el) => el.child(this.warpPipes()))
       .when(Boolean(preload), (el) => el.child(preload))
-      .when(Boolean(this.s.fieldMushroom), (el) => el.child(image(`${DIR}/item-mushroom.png`).id("field-mushroom")
-        .absolute().left(Math.max(0, Math.min(this.s.width - M.PROP, this.s.fieldMushroom.x - M.PROP / 2)))
-        .top(Math.max(0, M.floorHeight(this.s) - M.PROP - 3)).size(M.PROP)))
-      .children(this.areaSpell())
       .children(this.signatureBadge())
-      .children(order.flatMap((m) => m.hop === "wall" ? [] : this.mascot(m)))
-      .children(this.charmEffect())
-      .when(Boolean(this.s.garden), (el) => el.children(this.popEffects()))
-      .when(this.s.patrol || this.s.combat, (el) => el.children(this.volleyEffect()));
+      .children(order.flatMap((m) => m.hop === "wall" ? [] : this.mascot(m)));
   }
 }

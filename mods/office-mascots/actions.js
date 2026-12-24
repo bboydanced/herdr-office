@@ -20,6 +20,9 @@ export const GESTURES = {
   blush: { ...gesture("idle", bob(1, 720)), layer: "blush" },
   type: gesture("idle", bob(1, 320)),
   sip: gesture("idle", bob(2, 840)),
+  startled: gesture("wow", bob(-2, 320), mark("react", 0, 26, "#ff9a73", 7)),
+  dizzy: { ...gesture("jiggle", sway(3, 240)), layer: "stars" },
+  dragLean: gesture("dangle", sway(2.5, 260)),
 };
 
 // Idle mood cues reuse the base idle sprite with lightweight motion or accents.
@@ -33,6 +36,9 @@ export const MOOD_ACTIONS = {
   jealous: { ...gesture("idle", null), layer: "pout" },
   shy: { ...gesture("idle", bob(1, 1000)), layer: "blush" },
   sleepy: { ...gesture("idle", bob(1.5, 1300)), layer: "droop" },
+  lonely: { ...gesture("idle", sway(1, 1400)), layer: "eyes" },
+  bored: { ...gesture("idle", bob(1.5, 1400)), layer: "droop" },
+  excited: gesture("idle", bob(-3, 380)),
 };
 
 // Reuse existing body clips; one recipe can serve any number of species.

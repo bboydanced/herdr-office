@@ -43,6 +43,9 @@ for (const kind of [...F.ROTATION, "comfort", "jealous", "flower"]) {
     if (kind === "jealous") assert.ok(clips.includes("sulk"));
     if (kind === "flower") assert.equal(props.length, 2);
     if (kind === "boo") assert.ok(clips.includes("wow"));
+    if (kind === "peekaboo") assert.ok(clips.includes("wow") && clips.includes("happy"));
+    if (kind === "danceCopy") assert.ok(clips.includes("special") && clips.includes("happy"));
+    if (kind === "sleepPile") assert.ok(clips.includes("sleep") && clips.includes("walk"));
     if (kind === "crush") assert.ok(props.includes("flower"));
     assert.equal(JSON.stringify(s), initial);
   });

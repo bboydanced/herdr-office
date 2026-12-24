@@ -12,9 +12,7 @@ import { W, H, GROUND, SPECIES, EXTERNAL, CLIPS, clipFrames, pose } from "../too
 import { ART } from "../mods/office-mascots/art/assets.js";
 import * as M from "../mods/office-mascots/lib.js";
 import * as P from "../mods/office-mascots/pipes.js";
-import * as SP from "../mods/office-mascots/spells.js";
 import * as S from "../mods/office-mascots/spots.js";
-import { BOSS_AIM } from "../mods/office-mascots/spell-aim.js";
 
 let pass = 0, fail = 0;
 const ok = (c, m) => { if (c) pass++; else { fail++; console.log("FAIL:", m); } };
@@ -255,9 +253,7 @@ for (const kind of PLAYABLE) {
   const landed = walked + M.HOP_MS + 1;
   M.tick(s, landed, rand);
   ok(players().every((m) => m.hop === "stand" && m.lift === M.SHELVES[2].h), "bounce: stands on the shelf");
-  ok(s.minis.filter((mn) => mn.shelf === 2).every((mn) => mn.eaten === landed && mn.back > landed), "bounce: the little agent there is eaten");
-  ok(s.items.every((it) => !it.knocked && !it.eaten), "bounce: flowers on other shelves are left alone");
-  ok(players().every((m) => (m.scale ?? 1) === 1), "bounce: no mushroom there, nobody grows");
+  ok(players().every((m) => (m.scale ?? 1) === 1), "bounce: nobody grows");
   ok(Number.isFinite(M.nextAt(s)), "bounce: a moment always comes next");
   s.list.forEach((m) => { m.hop = null; m.hopAt = landed; m.clip = "idle"; m.napAt = T0; });
   M.tick(s, landed + 1, rand);
@@ -265,51 +261,16 @@ for (const kind of PLAYABLE) {
   ok(s.list.every((m) => !m.asleep), "bounce: nobody naps");
 }
 
-// A stone block: walk under it, butt it from below, and it drops the mushroom
-// it held; the mascot lands on it and grows.
-{
-  const rand = seq(0.1); // below BLOCK_CHANCE: a block, the first one
-  const s = fresh(200);
-  s.bounce = true;
-  const players = () => s.list.filter((m) => !M.isPlain(m.kind));
-  ok(M.tick(s, T0 + 1, rand) && players().every((m) => m.hop === "to" && m.hopBlock === 0), "bounce: everyone walks under the block");
-  const walked = Math.max(...players().map((m) => m.hopAt));
-  M.tick(s, walked + 1, rand);
-  ok(players().every((m) => m.hop === "rise" && m.lift === M.BLOCKS[0].h - ART.h), "bounce: springs up to butt it");
-  const butted = walked + M.HOP_MS + 1;
-  M.tick(s, butted, rand);
-  ok(s.blocks[0].open === butted && s.blocks[0].back > butted, "bounce: the block opens");
-  ok(s.ground.length === 1 && s.ground[0].f === M.BLOCKS[0].f && s.ground[0].knocked === butted, "bounce: it drops the mushroom it held");
-  ok(players().every((m) => m.hop === "fall"), "bounce: and drops back down");
-  M.tick(s, butted + M.HOP_MS + 2, rand);
-  ok(players().every((m) => !m.hop), "bounce: back on the floor");
-  M.tick(s, butted + M.HOP_MS + 3, rand);
-  ok(s.ground.length === 0 && players().some((m) => m.scale === 1 + M.GROW), "bounce: the dropped mushroom is eaten and one grows");
-}
-
-// The pipe grows a mushroom on top; walking past eats it.
-{
-  const rand = seq(0.9);
-  const s = fresh(200);
-  s.bounce = true;
-  s.pipe.back = T0;
-  const m = s.list[0], b = ART.species[m.kind].box;
-  m.x = M.mushroomPipe(s).x - b.x - b.w / 2;
-  M.tick(s, T0 + 1, rand);
-  ok(s.ground.every((gm) => !gm.pipe), "pipe: the mushroom it grew is eaten");
-  ok(m.scale === 1 + M.GROW && s.pipe.back > T0 + 1, "pipe: eating it makes it grow and the pipe waits");
-}
-
-// The same mascot keeps its mushroom growth as it enters one pipe and exits another.
+// Warp pipes keep consistent geometry and scale across stages.
 {
   const rand = seq(0.9), s = mario();
   const ports = P.portsAt(s.width), floor = P.FIELD_H - P.GROUND_DEPTH;
-  ok(ports.length === 5 && ports[3].h + ART.h * M.BIG <= floor, "warp: a fully grown mascot fits on the tallest upright pipe");
+  ok(ports.length === 5 && ports[3].h + ART.h <= floor, "warp: a mascot fits on the tallest upright pipe");
   ok(P.PIPE_W === 26 && Math.abs(ports[0].h - ports[0].base) === 28 && ports[1].horizontal === "r", "warp: pipes are compact and the right portal pipe is horizontal");
   ok(ports.every((p) => Math.abs(p.h - p.base) >= 26), "warp: every pipe still has a clear body, not just a rim");
-  ok(M.mascotScale(s, { scale: 1 }) === 1 && M.mascotScale({ warpPipes: true }, { scale: M.BIG }) === M.STAGE_SCALE * M.BIG
-    && M.mascotScale({ panePipe: true }, { scale: M.BIG }) === M.STAGE_SCALE * M.BIG,
-    "warp: sidebar and terminal mascots share the same smaller base size while preserving mushroom growth");
+  ok(M.mascotScale(s, { scale: 1 }) === 1 && M.mascotScale({ warpPipes: true }, { scale: 1 }) === M.STAGE_SCALE
+    && M.mascotScale({ panePipe: true }, { scale: 1 }) === M.STAGE_SCALE,
+    "warp: sidebar and terminal mascots share the same smaller base size");
   for (const width of [120, 200, 320]) {
     const [left, right, lower, middle, upper] = P.portsAt(width);
     ok(left.x < width / 4 && right.x > width * 3 / 4 && right.horizontal === "r", "warp: ground mouths are at opposite ends at each width");
@@ -318,7 +279,6 @@ for (const kind of PLAYABLE) {
   }
   ok(!M.sendThroughPipe(s, 3, T0, rand), "warp: not on the terminal stage");
   s.bounce = s.warpPipes = true;
-  s.pipe.back = T0;
   s.list[0].x += ports[0].x - mid(s.list[0]);
   ok(M.sendThroughPipe(s, 3, T0, rand), "warp: click selects the highest upright exit");
   const m = s.list.find((m) => m.warp);
@@ -326,13 +286,13 @@ for (const kind of PLAYABLE) {
   ok(m.warp.phase === "approach" && mid(m) === ports[0].x, "warp: walks to the ground entrance");
   ok(!M.sendThroughPipe(s, 1, T0, rand), "warp: a second click does not interrupt travel");
   step();
-  ok(m.warp.phase === "jump" && m.scale === 1 + M.GROW, "warp: the traveler still eats a mushroom at the ground pipe");
+  ok(m.warp.phase === "jump", "warp: the traveler jumps into the ground pipe");
   step(); step();
   ok(m.warp.phase === "sink" && m.warp.port === 0, "warp: disappears into the entrance before changing floors");
   step();
   ok(m.warp.phase === "arrive" && m.warp.port === 3 && mid(m) === ports[3].x && m.lift === ports[3].h, "warp: arrives hidden at the selected exit, not an intermediate floor");
   step();
-  ok(m.warp.phase === "emerge" && m.scale === 1 + M.GROW, "warp: the same grown mascot emerges");
+  ok(m.warp.phase === "emerge", "warp: the same mascot emerges");
   const now = step();
   ok(m.warp.phase === "stand" && M.sendThroughPipe(s, 2, now, rand), "warp: click a different pipe to travel between upper floors");
   step(); step(); step();
@@ -358,7 +318,7 @@ for (const exit of [0, 1]) {
   const ports = P.portsAt(s.width), exit = ports.length - 1;
   ok(M.sendThroughPipe(s, exit, T0, rand), "warp: the ceiling exit is selectable");
   const m = s.list.find((m) => m.warp);
-  m.scale = M.BIG;
+  m.scale = 1;
   const step = () => M.tick(s, m.warp.at, rand, false);
   while (m.warp && m.warp.phase !== "emerge") step();
   ok(m.warp.phase === "emerge" && m.warp.port === exit && Math.abs(m.lift + ART.h * M.mascotScale(s, m) - ports[exit].h) < 0.01, "warp: ceiling exit emerges below its mouth, feet first");
@@ -397,14 +357,6 @@ for (const exit of [0, 1]) {
   ok(back.list.every((m) => !m.walk && !m.held && !m.slide && !m.fall), "revive: nobody mid-stroll, in hand or falling");
   ok(back.list.find((m) => m.kind === "crab").clip === "happy" && back.list.find((m) => m.kind === "cat").clip === "happy", "revive: a tower's group clip keeps playing");
   ok(back.wanderAt > T0 + 10, "revive: a stroll is still to come");
-  const old = JSON.parse(JSON.stringify(s));
-  delete old.items;
-  delete old.minis;
-  const oldBack = M.revive(old, T0 + 10, rand);
-  ok(oldBack?.items?.length === 2 && oldBack?.minis?.length === 5, "revive: an old stage gets the shelves' flowers, mushrooms and little agents back");
-  const loose = JSON.parse(JSON.stringify(s));
-  loose.items = [{ x: 1, knocked: 0, back: 0 }];
-  ok(M.revive(loose, T0 + 10, rand)?.items?.every((it) => it.kind && Number.isInteger(it.shelf)), "revive: the first version's loose items become the shelf's props");
   ok(M.revive(null, T0) === null && M.revive({ list: [] }, T0) === null && M.revive({ list: s.list.slice(1) }, T0) === null, "revive: not a stage, null");
 }
 
@@ -425,255 +377,6 @@ for (const exit of [0, 1]) {
   const ended = M.revive(JSON.parse(JSON.stringify(s)), T0 + 2000, rand, { partial: true });
   const e = ended.list.find((m) => m.kind === "crab");
   ok(Math.abs(e.x - (at + 20)) < 0.01 && e.clip === "idle", "revive: a stroll already over leaves it at its destination");
-}
-
-// Use one pair for tests that advance a single scene through its full lifecycle.
-const onePair = (rand) => M.stage(760, T0, rand, M.STAGE_H, ["crab", "cat"]);
-
-// Pane encounters pause two patrols for a chase, then a harmless spar.
-{
-  const rand = seq(0.5);
-  const start = (s = onePair(rand)) => {
-    s.patrol = true;
-    M.resetEncounter(s, T0, rand);
-    const due = s.encounterAt;
-    M.tick(s, due, rand, false);
-    ok(!s.encounter, "pane play: a scene doesn't start while hidden");
-    const at = s.nextEncounterAt;
-    ok(at > due, "pane play: a skipped scene is rescheduled, not replayed on return");
-    M.tick(s, at, rand);
-    return { s, at, chaser: s.list.find((m) => M.encounterRole(s, m) === "chase"), runner: s.list.find((m) => M.encounterRole(s, m) === "flee") };
-  };
-  const { s, chaser, runner } = start();
-  ok(chaser?.walk && runner?.walk && chaser.face === runner.face, "pane play: two mascots run in the same direction");
-  if (chaser && runner) {
-    const chased = s.encounterAt;
-    ok(M.nextAt(s) <= chased, "pane play: the spar is scheduled");
-    ok(Math.abs(mid(chaser) - mid(runner)) < Math.abs(chaser.walk.from - runner.walk.from), "pane play: the chaser closes the gap");
-    const x = runner.x;
-    M.tick(s, chased, rand);
-    ok(M.encounterRole(s, chaser) === "spar" && M.encounterRole(s, runner) === "oof", "pane play: the badges change after the chase");
-    ok(chaser.clip === "special" && runner.clip === "wow" && runner.slide && runner.x !== x, "pane play: playful attack, startled recoil");
-    ok(span(runner)[0] >= 0 && span(runner)[1] <= s.width, "pane play: recoil stays within the strip");
-    const done = s.encounterAt;
-    M.tick(s, done, rand);
-    ok(!s.encounter && s.encounterAt > done, "pane play: patrol resumes and the next scene waits");
-  }
-
-  const quiet = onePair(rand);
-  quiet.patrol = quiet.quiet = true;
-  M.resetEncounter(quiet, T0, rand);
-  const quietDue = quiet.encounterAt;
-  M.tick(quiet, quietDue, rand);
-  ok(!quiet.encounter && quiet.nextEncounterAt > quietDue, "pane play: terminal focus skips an automatic chase");
-
-  const interrupted = start(fresh(760));
-  ok(interrupted.s.encounters.length === 1 && interrupted.chaser && interrupted.runner,
-    "pane play: the full roster starts only one chase");
-  if (interrupted.chaser && interrupted.runner) {
-    const now = interrupted.at + 100, x = M.xAt(interrupted.runner, now);
-    M.poke(interrupted.s, interrupted.chaser, now, rand);
-    ok(!M.encounterRole(interrupted.s, interrupted.chaser) && !M.encounterRole(interrupted.s, interrupted.runner)
-      && !interrupted.runner.walk && interrupted.runner.x === x,
-      "pane play: a click interrupts both sides without teleporting the runner");
-    ok(interrupted.s.encounters.length === 0, "pane play: the strip is clear after the click");
-  }
-  const busy = fresh(760);
-  busy.patrol = true;
-  M.resetEncounter(busy, T0, rand);
-  M.napAll(busy, T0, rand);
-  const due = busy.encounterAt;
-  M.tick(busy, due, rand);
-  ok(!busy.encounter && M.nextAt(busy) > due, "pane play: sleepers don't enter a scene or cause an immediate retry");
-}
-
-// Boss moves are queued without interrupting patrol, then used once in the right role.
-{
-  const rand = seq(0.5), unarmed = fresh(760);
-  const cat = get(unarmed, "cat");
-  ok(!M.cycleBossMove(unarmed, cat), "Boss: no manual moves outside the pane");
-  unarmed.patrol = true;
-  ok(M.BOSS_MOVES.every((move) => M.cycleBossMove(unarmed, cat) && cat.bossMove === move), "Boss: clicks cycle every Boss move");
-  ok(M.cycleBossMove(unarmed, cat) && cat.bossMove === "dash", "Boss: cycling wraps back to Dash");
-  M.enableBossMoves(unarmed, T0);
-  const giftAt = unarmed.bossAt;
-  M.tick(unarmed, giftAt, rand, false);
-  ok(unarmed.bossAt === giftAt && unarmed.list.filter((m) => m.bossMove).length === 1, "Boss: auto gift waits while hidden");
-  M.tick(unarmed, giftAt, rand);
-  ok(unarmed.bossAt > giftAt && cat.bossMove === "dash" && unarmed.list.filter((m) => m.bossMove).length === 2,
-    "Boss: auto gift fills one empty slot and doesn't replace the player's choice");
-  ok(get(M.revive(JSON.parse(JSON.stringify(unarmed)), giftAt, rand), "cat").bossMove === "dash", "Boss: queued move survives reopening");
-
-  const start = (dash = false) => {
-    const s = onePair(rand);
-    s.patrol = true;
-    if (dash) for (const m of s.list) M.cycleBossMove(s, m);
-    M.resetEncounter(s, T0, rand);
-    const now = s.encounterAt;
-    M.tick(s, now, rand);
-    return { s, now, chaser: get(s, s.encounter?.chaser), runner: get(s, s.encounter?.runner) };
-  };
-  const normal = start(), fast = start(true);
-  ok(M.usedBossMove(fast.s, fast.chaser) === "dash" && !fast.chaser.bossMove && fast.runner.bossMove === "dash",
-    "Boss: Dash is spent only by the chaser");
-  ok(fast.s.encounterAt - fast.now < normal.s.encounterAt - normal.now, "Boss: Dash shortens the chase");
-
-  for (const block of [false, true]) {
-    const { s, chaser, runner } = start();
-    for (let i = 0; i < 3; i++) M.cycleBossMove(s, chaser);
-    if (block) for (let i = 0; i < 2; i++) M.cycleBossMove(s, runner);
-    const x = runner.x;
-    M.tick(s, s.encounterAt, rand);
-    ok(!chaser.bossMove && M.usedBossMove(s, chaser) === "stun", "Boss: Stun is consumed at the spar");
-    ok(block ? !runner.bossMove && M.usedBossMove(s, runner) === "shield" && runner.x === x && runner.clip === "happy"
-      : runner.clip === "sulk" && runner.x !== x, block ? "Boss: Shield blocks stun and recoil" : "Boss: an unshielded runner is briefly stunned");
-    ok(Boolean(M.shielding(s, runner)) === block && !M.shielding(s, chaser), "spar: the shield is drawn only on the blocking runner");
-    M.tick(s, s.encounterAt, rand);
-    ok(!M.usedBossMove(s, chaser) && !M.usedBossMove(s, runner) && !M.shielding(s, runner), "Boss: move badges and shield clear after the encounter");
-  }
-  for (const move of M.BOSS_MOVES) ok(existsSync(join(root, `mods/office-mascots/icons/${move}.svg`)), `Boss: ${move} has an icon`);
-}
-
-// Mascots share the Boss spell ids; the original art uses the Boss's hit cues.
-{
-  ok(JSON.stringify(SP.SPELL_NAMES) === JSON.stringify(["arcane-missiles", "chain-lightning", "ice-lance-throw"]), "spells: the three original styles, in order");
-  for (const name of SP.SPELL_NAMES) {
-    const { sprite, icon, flight } = SP.SPELLS[name];
-    if (name === "chain-lightning") {
-      ok(flight === 820, "spells: vector Tia Hextech keeps its 820 ms flight");
-      ok(existsSync(join(root, `mods/office-mascots/art/${sprite}.svg`)), "spells: Tia Hextech has a dedicated sprite");
-    } else {
-      ok(flight === BOSS_AIM[name].hit, `spells: ${name} lands on the original animation's hit cue`);
-    }
-    ok(existsSync(join(root, `mods/office-mascots/icons/${icon}`)), `spells: ${name} has a charge icon`);
-    const a = { x: 100, y: 70 }, b = { x: 200, y: 66 };
-    for (const [from, target] of [[a, b], [b, a]]) {
-      const shot = SP.aimSpell(name, from, target);
-      ok(shot.from === from && shot.target === target && shot.flight === flight, `spells: ${name} aims from hand to target in either direction`);
-    }
-  }
-  ok(SP.pickSpell("chain-lightning", seq(0.99)) !== "chain-lightning", "spells: never the same twice running");
-}
-
-// A held Boss move is used in the next scene, not left waiting behind a nearer pair.
-{
-  const rand = seq(0.5), s = fresh(760);
-  s.patrol = true;
-  const byX = [...s.list].sort((a, b) => mid(a) - mid(b));
-  byX[2].bossMove = "volley";
-  M.resetEncounter(s, T0, rand);
-  M.tick(s, s.encounterAt, rand);
-  ok([s.encounter?.chaser, s.encounter?.runner].includes(byX[2].kind), "pane play: a held Boss move brings its owner into the next scene");
-}
-
-// A Volley trades four grounded spells back and forth (no forced jump), and multiple pairs can fight at once.
-{
-  const rand = seq(0.5);
-  const start = () => {
-    const s = fresh(760);
-    s.patrol = true;
-    M.resetEncounter(s, T0, rand);
-    M.tick(s, s.encounterAt, rand);
-    const runner = get(s, s.encounter.runner);
-    runner.bossMove = "volley";
-    M.tick(s, s.encounterAt, rand);
-    return { s, chaser: get(s, s.encounter.chaser), runner };
-  };
-  const { s, chaser, runner } = start();
-  ok(s.encounter.phase === "air" && s.encounter.air.step === "ready", "Volley: the chase ends ready to cast");
-  ok(!runner.bossMove && M.usedBossMove(s, runner) === "volley", "Volley: the move is spent on volley start");
-  ok(chaser.lift === 0 && runner.lift === 0 && chaser.face !== runner.face, "Volley: both stay grounded, facing each other");
-
-  // The chaser shields, so the runner's first shot is blocked.
-  chaser.bossMove = "shield";
-  const steps = [], shots = [];
-  let blocked = false, now = s.encounter.at;
-  for (let i = 0; i < 60 && s.encounters.some((e) => e.chaser === chaser.kind); i++) {
-    const enc = s.encounters.find((e) => e.chaser === chaser.kind);
-    now = Math.max(now + 1, enc.at);
-    M.tick(s, now, rand);
-    const cur = s.encounters.find((e) => e.chaser === chaser.kind);
-    const air = cur?.air;
-    if (!air) break;
-    if (!steps.includes(air.step)) steps.push(air.step);
-    if (air.step === "charge") {
-      const shooter = get(s, air.turn);
-      const target = get(s, air.turn === cur.chaser ? cur.runner : cur.chaser);
-      shots.push({ kind: air.turn, skill: air.shot.skill,
-        facesTarget: (mid(target) > mid(shooter) ? "r" : "l") === shooter.face });
-    }
-    ok(Boolean(M.shielding(s, chaser)) === (air.step === "hit" && air.shot?.blocked === true)
-      && !M.shielding(s, runner), "Volley: the shield appears only on the blocker at the blocked impact");
-    if (air.step === "flight") ok(cur.at === now + air.shot.flight, "Volley: impact waits for the full flight");
-    if (air.step === "hit" && air.shot.blocked && !blocked) {
-      blocked = true;
-      ok(!chaser.bossMove && M.usedBossMove(s, chaser) === "shield", "Volley: Shield blocks the first return shot");
-    }
-  }
-  ok(shots.length === 4 && shots.every((shot, i) => i === 0 || shot.kind !== shots[i - 1].kind), "Volley: four shots, alternating");
-  ok(shots.every((shot) => shot.facesTarget), "Volley: the shooter turns to its target");
-  ok(shots.every((shot) => SP.SPELL_NAMES.includes(shot.skill)) && new Set(shots.map((shot) => shot.skill)).size >= 2,
-    "Volley: the Boss's spells, never the same twice running");
-  ok(steps.includes("flight") && steps.includes("hit"), "Volley: it flies and hits without jumping");
-  ok(blocked, "Volley: the shield blocks a shot");
-  ok(!s.encounters.some((e) => e.chaser === chaser.kind) && chaser.lift === 0 && runner.lift === 0, "Volley: scene ends grounded");
-
-  // The mod's `volley` command uses the same one-scene budget.
-  const cmd = fresh(760);
-  ok(!M.forceVolley(cmd, T0), "Volley command: nothing outside the pane");
-  cmd.patrol = true;
-  ok(M.forceVolley(cmd, T0) && cmd.encounters.length === 1 && cmd.encounter.phase === "air",
-    "Volley command: first pair starts trading spells");
-  ok(cmd.list.every((m) => m.lift === 0), "Volley command: no forced jump");
-  ok(!M.forceVolley(cmd, T0) && cmd.encounters.length === 1, "Volley command: does not start a second scene");
-  M.tick(cmd, cmd.encounter.at, rand);
-  const wideShot = cmd.encounter.air.shot;
-  ok(Math.abs(wideShot.target.x - wideShot.from.x) >= 240, "Volley: on a wide strip the shot crosses a visible stretch");
-  const legacy = JSON.parse(JSON.stringify(cmd));
-  const oldShot = legacy.encounters[0].air.shot;
-  delete oldShot.from;
-  delete oldShot.flight;
-  ok(!M.revive(legacy, T0, rand).encounter, "Volley: a saved cast with old baked-frame coordinates is safely dropped");
-
-  // Sidebar combat: Boss moves and spell volleys work on the narrower sidebar playfield too.
-  const side = fresh(267, P.FIELD_H);
-  side.bounce = side.warpPipes = side.combat = true;
-  const sideCrab = get(side, "crab");
-  ok(M.cycleBossMove(side, sideCrab) && sideCrab.bossMove === "dash", "sidebar combat: Boss moves cycle on the sidebar");
-  ok(M.forceVolley(side, T0) && side.encounter?.phase === "air", "sidebar combat: Volley launches on the sidebar");
-  let snow = side.encounter.at;
-  const sideShots = new Set();
-  for (let i = 0; i < 120 && side.encounter; i++) {
-    snow = Math.max(snow + 1, M.nextAt(side));
-    M.tick(side, snow, rand);
-    if (side.encounter?.air?.step === "charge") sideShots.add(side.encounter.air.index);
-  }
-  ok(sideShots.size === 4 && !side.encounter, "sidebar combat: four spells traded grounded");
-}
-
-// A third mascot can take the hit in front of its partner, not at its partner's feet.
-{
-  const rand = seq(0.5);
-  const s = M.stage(460, T0, rand, M.STRIP_H, ["crab", "whale", "cat"]);
-  s.patrol = true;
-  const [caster, helper, target] = s.list;
-  caster.x = 44; helper.x = 219; target.x = 354;
-  caster.bossMove = "volley";
-  helper.bossMove = "shield";
-  ok(M.forceVolley(s, T0), "Braum: a Volley starts");
-  const enc = s.encounter;
-  M.tick(s, enc.at, rand);
-  const shot = enc.air.shot;
-  ok(enc.air.guard?.kind === helper.kind && shot.target === enc.air.guard.at && shot.target.x < mid(target),
-    "Braum: the helper moves into the firing line and the shot aims at the shield");
-  ok(helper.walk && helper.x > 219 && M.encounterRole(s, helper) === "air", "Braum: the helper joins the encounter");
-  M.tick(s, enc.at, rand);
-  M.tick(s, enc.at, rand);
-  ok(shot.blocked && M.shielding(s, helper) && !M.shielding(s, target) && target.clip !== "wow",
-    "Braum: the helper alone takes the block and the protected mascot is untouched");
-  ok(helper.bossMove === null, "Braum: assistance spends the helper's charge");
-  M.interruptScene(s, enc.at);
-  ok(!M.encounterRole(s, helper), "Braum: cancelling the duel releases the helper as well");
 }
 
 // ---- where their windows sit over the Office layout ----
@@ -729,7 +432,7 @@ const onePair = (rand) => M.stage(760, T0, rand, M.STAGE_H, ["crab", "cat"]);
     inBounds &&= stage.list.every((m) => span(m)[0] >= -0.01 && span(m)[1] <= a.pane.w + 0.01);
   }
   ok(turned && inBounds, "pane patrol: turns and crosses back, staying within the strip");
-  ok(stage.ground.length === 0 && stage.list.every((m) => m.scale === 1 && !m.warp), "pane patrol: no mushrooms or pipes");
+  ok(stage.list.every((m) => m.scale === 1 && !m.warp), "pane patrol: no pipes");
 
   const smooth = fresh(a.pane.w), crab = get(smooth, "crab");
   smooth.patrol = true;
@@ -738,9 +441,8 @@ const onePair = (rand) => M.stage(760, T0, rand, M.STAGE_H, ["crab", "cat"]);
   M.tick(smooth, crab.hopAt, seq(0.5));
   ok(!crab.hop && crab.lift === 0, "pane patrol: settles without jumping on most strides");
 
-  ok(M.KINDS.every((k) => M.MASCOT_TRAITS[k]?.speed > 0 && M.MASCOT_TRAITS[k].spells.length === (M.isPlain(k) ? 0 : 2)), "traits: every species defines gait and spell affinity");
+  ok(M.KINDS.every((k) => M.MASCOT_TRAITS[k]?.speed > 0), "traits: every species defines gait");
   ok(M.MASCOT_TRAITS.whale.hopChance < M.MASCOT_TRAITS.cat.hopChance && M.MASCOT_TRAITS.whale.speed < M.MASCOT_TRAITS.cat.speed, "traits: whale cruises calmer and jumps less than cat");
-  ok(M.pickMushroomSpell("whale", () => 0.1) === "wave" && M.pickMushroomSpell("kiro", () => 0.1) === "lantern", "traits: weighted mushroom roll favors species affinity");
   const pairStage = M.stage(260, T0, seq(0.5), M.STRIP_H, ["crab", "openclaw"]);
   pairStage.list[0].x = 80; pairStage.list[1].x = 120;
   M.ambientSignature(pairStage, T0);
@@ -768,7 +470,7 @@ const onePair = (rand) => M.stage(760, T0, rand, M.STAGE_H, ["crab", "cat"]);
     "pipes: each crossing picks its own portal");
   const panePorts = P.panePortsAt(760);
   ok(panePorts.length === 1 && panePorts[0].h === P.PIPE_W && panePorts[0].base === 0 && panePorts[0].horizontal === "l", "pipes: panePortsAt places left horizontal ground pipe");
-  ok(panePorts[0].h + ART.h * M.BIG <= M.STAGE_H, "pipes: fully grown mascot fits above pane pipe within STAGE_H");
+  ok(panePorts[0].h + ART.h <= M.STAGE_H, "pipes: mascot fits above pane pipe within STAGE_H");
   const bothPorts = P.panePortsAt(760, true);
   ok(bothPorts.length === 2 && bothPorts[1].horizontal === "r" && bothPorts[1].x === 760 - P.H_PIPE_LEN, "pipes: panePortsAt adds the right portal");
   ok(P.stagePorts({ warpPipes: true, width: 200 }).length === 5, "pipes: stagePorts returns 5 sidebar ports");
@@ -787,9 +489,6 @@ const onePair = (rand) => M.stage(760, T0, rand, M.STAGE_H, ["crab", "cat"]);
   empty.patrol = true;
   empty.panePipe = true;
   empty.peerSpot = "agents";
-  M.resetEncounter(empty, T0, rand);
-  M.enableBossMoves(empty, T0);
-  ok(!M.forceVolley(empty, T0), "subset(0): forceVolley returns false");
   ok(!M.sendToSpot(empty, "agents", P.SIDEBAR_PORTAL_PORT, T0, rand), "subset(0): sendToSpot returns false");
   M.tick(empty, T0 + 20_000, rand, true);
   ok(empty.list.length === 0, "subset(0): tick runs safely on empty patrol stage");
@@ -801,14 +500,9 @@ const onePair = (rand) => M.stage(760, T0, rand, M.STAGE_H, ["crab", "cat"]);
   const solo = M.stage(300, T0, rand, M.STAGE_H, ["dragon"]);
   solo.patrol = true;
   solo.panePipe = true;
-  M.resetEncounter(solo, T0, rand);
-  M.enableBossMoves(solo, T0);
   ok(solo.list.length === 1 && solo.list[0].kind === "dragon", "subset(1): creates single-mascot stage");
   M.towerAll(solo, T0, rand);
   ok(solo.list[0].on === null, "subset(1): towerAll keeps solo mascot grounded");
-  ok(!M.forceVolley(solo, T0), "subset(1): forceVolley requires 2 mascots");
-  M.tick(solo, solo.encounterAt, rand, true);
-  ok(!solo.encounter, "subset(1): encounter does not start with 1 mascot");
 
   // revive with partial / unified vs strict
   const sub2 = M.stage(260, T0, rand, P.FIELD_H, ["crab", "cat"]);
@@ -839,13 +533,9 @@ const onePair = (rand) => M.stage(760, T0, rand, M.STAGE_H, ["crab", "cat"]);
   pane.spot = "pane";
   pane.patrol = pane.panePipe = true;
   pane.peerSpot = "agents";
-  M.resetEncounter(pane, T0, rand);
-  M.enableBossMoves(pane, T0);
 
-  // Give crab mushroom growth and a queued bossMove
   const crab = get(sidebar, "crab");
   crab.scale = 1.25;
-  crab.bossMove = "volley";
   crab.pokes = 2;
   crab.lastPoke = T0 - 500;
   // Place crab at the right portal pipe (port 1)
@@ -868,26 +558,23 @@ const onePair = (rand) => M.stage(760, T0, rand, M.STAGE_H, ["crab", "cat"]);
   ok(departures.length === 1 && M.drainDepartures(sidebar).length === 0, "cross-warp: drainDepartures returns and clears departures");
   const tx = departures[0];
   ok(tx.kind === "crab" && tx.fromSpot === "agents" && tx.toSpot === "pane" && tx.toPort === P.PANE_PORTAL_PORT
-    && tx.scale === 1.25 && tx.bossMove === "volley" && tx.pokes === 2,
-    "cross-warp: transfer preserves scale, bossMove, pokes, and routing");
+    && tx.scale === 1.25 && tx.pokes === 2,
+    "cross-warp: transfer preserves scale, pokes, and routing");
 
   // Receive on pane
   ok(M.receiveFromPipe(pane, tx, now, rand), "cross-warp: pane receives crab via pipe");
   ok(!M.receiveFromPipe(pane, tx, now, rand), "cross-warp: receiveFromPipe is idempotent (no duplicate)");
   ok(!M.receiveFromPipe(pane, { kind: "not-a-kind" }, now, rand), "cross-warp: receiveFromPipe rejects invalid kind");
   const arrived = get(pane, "crab");
-  ok(arrived && arrived.scale === 1.25 && arrived.bossMove === "volley" && arrived.warp?.phase === "arrive" && arrived.warp.port === P.PANE_PORTAL_PORT,
-    "cross-warp: arrived mascot keeps scale & bossMove and starts in arrive phase");
+  ok(arrived && arrived.scale === 1.25 && arrived.warp?.phase === "arrive" && arrived.warp.port === P.PANE_PORTAL_PORT,
+    "cross-warp: arrived mascot keeps scale and starts in arrive phase");
   ok(M.nextAt(pane) <= arrived.warp.at, "cross-warp: nextAt includes m.warp.at on panePipe");
 
-  // While warping on pane, patrol / encounter / forceVolley / giftBossMove skip warping mascot
-  arrived.bossMove = null;
-  pane.bossAt = now;
+  // While warping on pane, patrol skips warping mascot
   const beforeWarpAt = arrived.warp.at;
   M.tick(pane, now + 1, rand, true);
-  ok(arrived.warp?.phase === "arrive" && arrived.warp.at === beforeWarpAt && !arrived.bossMove,
-    "cross-warp: warping mascot on pane is skipped by patrol and giftBossMove");
-  arrived.bossMove = "volley";
+  ok(arrived.warp?.phase === "arrive" && arrived.warp.at === beforeWarpAt,
+    "cross-warp: warping mascot on pane is skipped by patrol");
 
   // Advance arrive -> emerge -> land -> done on pane
   now = arrived.warp.at;
@@ -898,8 +585,8 @@ const onePair = (rand) => M.stage(760, T0, rand, M.STAGE_H, ["crab", "cat"]);
   ok(arrived.warp?.phase === "land" && arrived.lift === 0, "cross-warp: pane transitions emerge -> land");
   now = arrived.warp.at;
   M.tick(pane, now, rand, true);
-  ok(!arrived.warp && arrived.scale === 1.25 && arrived.bossMove === "volley",
-    "cross-warp: crab lands on pane with scale and bossMove intact");
+  ok(!arrived.warp && arrived.scale === 1.25,
+    "cross-warp: crab lands on pane with scale intact");
 
   // Travel back pane -> sidebar
   arrived.x = P.panePortsAt(pane.width)[0].x - ART.species.crab.box.x - ART.species.crab.box.w / 2 + 4;
@@ -912,11 +599,11 @@ const onePair = (rand) => M.stage(760, T0, rand, M.STAGE_H, ["crab", "cat"]);
   }
   ok(!get(pane, "crab") && pane.list.length === 2, "cross-warp: crab removed from pane after sink");
   const backTx = M.drainDepartures(pane)[0];
-  ok(backTx?.kind === "crab" && backTx.fromSpot === "pane" && backTx.toSpot === "agents" && backTx.scale === 1.25 && backTx.bossMove === "volley",
-    "cross-warp: return transfer preserves scale and bossMove");
+  ok(backTx?.kind === "crab" && backTx.fromSpot === "pane" && backTx.toSpot === "agents" && backTx.scale === 1.25,
+    "cross-warp: return transfer preserves scale");
   ok(M.receiveFromPipe(sidebar, backTx, now, rand), "cross-warp: sidebar receives returning mascot");
   const returned = get(sidebar, "crab");
-  ok(returned && returned.scale === 1.25 && returned.bossMove === "volley" && returned.warp?.phase === "arrive" && returned.warp.port === P.SIDEBAR_PORTAL_PORT,
+  ok(returned && returned.scale === 1.25 && returned.warp?.phase === "arrive" && returned.warp.port === P.SIDEBAR_PORTAL_PORT,
     "cross-warp: returned mascot arrives at sidebar port 1 with scale & bossMove intact");
 
   // The pane's other side: the right panel's own strip.
@@ -960,10 +647,10 @@ const onePair = (rand) => M.stage(760, T0, rand, M.STAGE_H, ["crab", "cat"]);
   // Floor fallback when stage has no pipes or is too narrow
   const narrow = M.stage(80, T0, rand, M.STAGE_H, ["crab"]);
   narrow.panePipe = true;
-  ok(M.receiveFromPipe(narrow, { kind: "whale", scale: 1.5, bossMove: "shield" }, T0, rand), "receiveFromPipe: falls back to floor when narrow");
+  ok(M.receiveFromPipe(narrow, { kind: "whale", scale: 1.5 }, T0, rand), "receiveFromPipe: falls back to floor when narrow");
   const landedWhale = get(narrow, "whale");
-  ok(landedWhale && !landedWhale.warp && landedWhale.lift === 0 && landedWhale.scale === 1.5 && landedWhale.bossMove === "shield",
-    "receiveFromPipe: floor fallback preserves scale & bossMove with lift 0");
+  ok(landedWhale && !landedWhale.warp && landedWhale.lift === 0 && landedWhale.scale === 1.5,
+    "receiveFromPipe: floor fallback preserves scale with lift 0");
 }
 
 // 3. reclaimMascots when peer closes
@@ -1060,18 +747,6 @@ for (const [kind, label] of Object.entries({ crab: "Claude", cat: "Gemini", drag
   const departures = M.drainDepartures(pane);
   ok(departures.length === 1 && departures[0].toSpot === "agents", "hidden pane: transfer reaches original destination");
 
-  const garden = M.stage(260, T0, rand, P.FIELD_H, ["crab"]);
-  garden.bounce = garden.warpPipes = true;
-  M.openGarden(garden, T0);
-  garden.warpAt = garden.garden.next = T0 - 1;
-  garden.garden.crateAt = T0 + 100;
-  garden.garden.mushroomAt = T0 + 200;
-  ok(M.nextAt(garden, T0, false) === T0 + 100, "hidden garden: crate cooldown finishes");
-  M.tick(garden, T0 + 100, rand, false);
-  ok(M.nextAt(garden, T0, false) === T0 + 200, "hidden garden: planted mushroom sprouts");
-  M.tick(garden, T0 + 200, rand, false);
-  ok(garden.garden.mushroomAt === -1 && M.nextAt(garden, T0, false) === Infinity,
-    "hidden garden: ready mushroom does not keep polling");
 }
 
 {
@@ -1087,38 +762,6 @@ for (const [kind, label] of Object.entries({ crab: "Claude", cat: "Gemini", drag
 ok(SPECIES.openclaw.pal["#"] === "#ff4d4d" && SPECIES.openclaw.pal.k === "#991b1b"
   && SPECIES.openclaw.pal.c === "#00e5cc" && M.SIGNATURES.openclaw.color === SPECIES.openclaw.pal["#"],
   "OpenClaw keeps the official red, maroon, and teal accents");
-
-{
-  const rand = seq(0.5), s = fresh(760);
-  s.lolOff = true;
-  s.patrol = true;
-  const cat = get(s, "cat");
-  cat.charmReady = true;
-  cat.bigUntil = T0 + M.MUSHROOM_MS;
-  M.enableBossMoves(s, T0);
-  M.resetEncounter(s, T0, rand);
-  ok(M.tick(s, T0 + 10_000, rand, true), "skills off: patrol still moves mascots");
-  ok(!s.list.some((m) => m.bossMove) && !s.charm, "skills off: no Boss moves or spell casts");
-  ok(!M.cycleBossMove(s, cat) && !M.castCharm(s, cat, T0) && !M.autoCharm(s, T0) && !M.forceVolley(s, T0),
-    "skills off: manual skill triggers are ignored");
-}
-
-{
-  const s = fresh(760);
-  s.patrol = true;
-  const cat = get(s, "cat");
-  cat.bossMove = "dash";
-  cat.charmSeeking = "whale";
-  cat.charmReady = true;
-  s.charm = { casterRef: cat };
-  s.fieldMushroom = { kind: "cat", serial: cat.serial };
-  s.encounters = [{ chaser: "cat", runner: "whale" }];
-  M.applySkillsOff(s, true);
-  ok(s.lolOff && !s.charm && !s.fieldMushroom && !s.fieldMushroomAt && !s.encounters.length
-    && !cat.bossMove && !cat.charmSeeking && !cat.charmReady, "skills off clears active casts, moves and charges");
-  M.applySkillsOff(s, false);
-  ok(!s.lolOff && M.cycleBossMove(s, cat), "skills on restores manual skill triggers");
-}
 
 // AI-chan uses action sheets and virtual reactions, naps and petting, but
 // stays out of towers, signatures, scenes and personality.

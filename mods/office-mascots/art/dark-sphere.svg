@@ -1,8 +1,0 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 20 20">
-  <!-- Black pearl in a tilted orbit: leave the centre dark even at full charge. -->
-  <circle cx="10" cy="10" r="10" fill="#a242ff" opacity=".16"/>
-  <circle cx="10" cy="10" r="7" fill="#291044" stroke="#c785ff" stroke-width="1.5"/>
-  <path fill="#8134bb" d="M5 10a5 5 0 0 1 8-5c-4 0-6 3-8 5z"/>
-  <path fill="#e6adff" d="M1 14c3 1 13-2 18-9-1 6-13 13-18 9z"/>
-  <path fill="#fff1ff" d="m7 4 1 2 2 1-2 1-1 2-1-2-2-1 2-1z"/>
-</svg>

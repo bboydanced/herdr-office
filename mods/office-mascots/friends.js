@@ -5,7 +5,7 @@ import * as M from "./lib.js";
 import { preference } from "./personality.js";
 import { GESTURES } from "./actions.js";
 
-export const ROTATION = ["hug", "yawn", "nap", "train", "blanket", "boo", "crush"];
+export const ROTATION = ["hug", "yawn", "nap", "sleepPile", "train", "blanket", "boo", "peekaboo", "danceCopy", "crush"];
 const box = m => ART.species[m.kind].box;
 const centre = m => m.x + box(m).x + box(m).w / 2;
 const radius = (s, m) => box(m).w * M.mascotScale(s, m) / 2;
@@ -33,6 +33,28 @@ function cast(s, kind, actor, partner, now, rand) {
       return { team, stride };
     }
     return null;
+  }
+  if (kind === "sleepPile") {
+    let best = null, total = 0;
+    const gap = (l, r) => centre(r) - centre(l) - radius(s, l) - radius(s, r);
+    for (let i = 0; i + 2 < line.length; i++) {
+      const [a, b, c] = line.slice(i, i + 3);
+      if (actor && a !== actor) continue;
+      if (partner && b !== partner) continue;
+      if (!still(s, a) || !(idle(a) || (a.asleep && a.clip === "sleep"))) continue;
+      if (!idle(b) || !idle(c)) continue;
+      const g1 = gap(a, b), g2 = gap(b, c);
+      if (g1 < -3 || g1 > 104 || g2 < -3 || g2 > 104 || g1 + g2 > 180) continue;
+      if (best?.team[0].asleep && !a.asleep) continue;
+      if (a.asleep && !best?.team[0].asleep) total = 0;
+      const weight = (preference(a, b, kind, now) + preference(a, c, kind, now)) / (30 + g1 + g2);
+      total += weight;
+      if (rand() * total >= weight) continue;
+      const dxB = Math.min(0, -g1 + 1);
+      const dxC = Math.min(0, centre(a) + radius(s, a) + 2 * radius(s, b) + radius(s, c) - 2 - centre(c));
+      best = { team: [a, b, c], stride: dxB, stride2: dxC };
+    }
+    return best;
   }
   const sleepy = kind === "nap" || kind === "blanket";
   let best = null, total = 0;
@@ -133,6 +155,17 @@ export function start(s, kind, now, actor = null, partner = null, rand = Math.ra
       beat(2400, [sleep], ["sleep", near, face]);
       beat(travel, [sleep], ["walk", 0, face]);
       break;
+    case "sleepPile": {
+      const dxB = stride, dxC = selection.stride2 ?? 0;
+      const t1 = Math.max(300, Math.round(Math.abs(dxB) * 6));
+      const t2 = Math.max(300, Math.round(Math.abs(dxC) * 6));
+      beat(t1, [sleep], ["walk", dxB, "l"], ["look", 0, "l"]);
+      beat(t2, [sleep], ["sleep", dxB, "r"], ["walk", dxC, "l"]);
+      beat(2200, [sleep], ["sleep", dxB, "r"], ["sleep", dxC, "r"]);
+      beat(t2, [sleep], ["sleep", dxB, "r"], ["walk", 0, "r"]);
+      beat(t1, [sleep], ["walk", 0, "r"], ["idle", 0, "l"]);
+      break;
+    }
     case "yawn":
       for (let n = 0; n < team.length; n++) beat(1200, ...team.map((_, i) => [i === n ? "yawn" : "look"]));
       break;
@@ -176,6 +209,18 @@ export function start(s, kind, now, actor = null, partner = null, rand = Math.ra
       beat(travel, ["look", 0, back], ["walk", close]);
       beat(720, ["wow", 0, face], ["happy", close]);
       beat(travel, ["ask", 0, face], ["walk", 0, face]);
+      break;
+    case "peekaboo":
+      beat(travel, ["look", 0, back], ["walk", close]);
+      beat(650, ["look", 0, back], ["blush", close, back]);
+      beat(700, ["startled", 0, face], ["happy", close]);
+      beat(750, ["happy", 0, face], ["happy", close]);
+      beat(travel, ["happy", 0, face], ["walk", 0, face]);
+      break;
+    case "danceCopy":
+      beat(900, ["special", 0, face], ["look", 0, back]);
+      beat(900, ["happy", 0, face], ["special", 0, back]);
+      beat(850, ["happy", 0, face], ["happy", 0, back]);
       break;
     case "crush":
       beat(travel, ["look", 0, back], ["walk", near, back, "flower"]);

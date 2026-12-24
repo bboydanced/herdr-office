@@ -31,7 +31,6 @@ const fxModule = `data:text/javascript,${encodeURIComponent(src
   .replace(/^import \{ FX \} from "\.\/fx\/assets\.js";$/m, assets.replace("export const FX", "const FX")))}`;
 const F = await import(fxModule);
 const FX = (await import(`data:text/javascript,${encodeURIComponent(assets)}`)).FX;
-const { AIM_DIRECTIONS, BOSS_AIM } = await import("../mods/office-mascots/spell-aim.js");
 
 // ---- the assets ----
 
@@ -43,26 +42,6 @@ for (const [kind, name] of Object.entries(F.PLAYS)) {
   ok(fx.ms >= 500 && fx.ms <= 5000, `${name}: ${fx.ms} ms`);
   ok(fx.w > 0 && fx.h > 0 && fx.w <= 260 && fx.h <= 200, `${name}: ${fx.w}x${fx.h}, small`);
   ok(fx.ox >= 0 && fx.ox <= fx.w && fx.oy >= 0 && fx.oy <= fx.h, `${name}: its origin (${fx.ox}, ${fx.oy}) in its box`);
-}
-function webpDuration(webp) {
-  let duration = 0;
-  for (let i = 12; i + 8 <= webp.length;) {
-    const size = webp.readUInt32LE(i + 4);
-    if (webp.toString("ascii", i, i + 4) === "ANMF") duration += webp.readUIntLE(i + 20, 3);
-    i += 8 + size + size % 2;
-  }
-  return duration;
-}
-for (const name of Object.keys(BOSS_AIM)) {
-  const spell = BOSS_AIM[name];
-  const original = readFileSync(new URL(`../mods/office-agents/fx/${name}.webp`, import.meta.url));
-  ok(spell.aim.length === AIM_DIRECTIONS && spell.ms === webpDuration(original) && spell.hit > 0 && spell.hit < spell.ms,
-    `${name} has a full set of bearings and preserves the original timeline`);
-  for (const [index, frame] of spell.aim.entries()) {
-    const file = readFileSync(new URL(`../mods/office-agents/fx/aim/${name}-${index}.webp`, import.meta.url));
-    ok(webpDuration(file) === spell.ms && Math.abs(Math.hypot(frame.dx, frame.dy) - spell.range) < 0.001,
-      `${name}/${index} stays animated and retains the original hand-to-target distance`);
-  }
 }
 ok(Object.values(F.PLAYS).every((name) => !FX[name].loop), "what you do plays once");
 // Each WebP loops for ever (ANIM's loop count 0), so Effects takes a one-shot

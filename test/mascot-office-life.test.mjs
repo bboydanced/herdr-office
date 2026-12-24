@@ -3,7 +3,6 @@ import { test } from "node:test";
 import * as M from "../mods/office-mascots/lib.js";
 import * as Friends from "../mods/office-mascots/friends.js";
 import { OfficeLife } from "../mods/office-mascots/office-life.js";
-import { officeProp } from "../mods/office-mascots/office-props.js";
 import { ART } from "../mods/office-mascots/art/assets.js";
 
 const at = hour => new Date(2026, 2, 10, hour).getTime();
@@ -15,13 +14,9 @@ function run(office, s, now, ...states) {
   return office.start(s, now);
 }
 
-// The scene and its foreground must be renderable without any new assets.
+// The scene must be renderable without any new assets.
 test("office scripts are finite, use base clips and never move hit boxes", () => {
-  const s = stage(), before = JSON.stringify(s), props = new Set();
-  const div = () => new Proxy({}, { get: (_, key, self) => (...args) => {
-    if (["left", "top", "w", "h"].includes(key)) assert.ok(Number.isFinite(args[0]));
-    return self;
-  } });
+  const s = stage(), before = JSON.stringify(s);
   const o = new OfficeLife();
   function check(scene, kind) {
     assert.equal(scene?.kind, kind);
@@ -33,10 +28,6 @@ test("office scripts are finite, use base clips and never move hit boxes", () =>
         const pose = Friends.pose(scene, m);
         assert.ok(ART.species[m.kind].clips[pose.clip]);
         assert.equal(pose.dx, 0);
-        if (pose.prop && pose.prop !== "blanket") {
-          props.add(pose.prop);
-          assert.ok(officeProp(div, m.kind, pose, 20, 28, 1));
-        }
       }
       scene = Friends.advance(scene, scene.at);
     }
@@ -50,7 +41,6 @@ test("office scripts are finite, use base clips and never move hit boxes", () =>
   check(run(o, s, at(12)), "lunch");
   check(run(o, s, at(15)), "break");
   check(run(o, s, at(22)), "coffee");
-  assert.deepEqual([...props].sort(), ["bento", "bulb", "closed", "coffee", "hand", "laptop", "typing", "wave"]);
   assert.equal(JSON.stringify(s), before);
 });
 
@@ -104,13 +94,9 @@ test("busy neighbours and narrow spaces fall back to a single laptop", () => {
 
 test("idle break rotation plays coffeeBreak, rainy and meeting with Codex presenting", () => {
   const s = stage(), o = new OfficeLife();
-  const div = () => new Proxy({}, { get: (_, key, self) => (...args) => {
-    if (["left", "top", "w", "h"].includes(key)) assert.ok(Number.isFinite(args[0]));
-    return self;
-  } });
   let now = at(14);
   o.observe([], true, now);
-  const seen = [], props = new Set();
+  const seen = [];
   for (let i = 0; i < 4; i++) {
     now += 5 * minute;
     let scene = run(o, s, now);
@@ -124,14 +110,9 @@ test("idle break rotation plays coffeeBreak, rainy and meeting with Codex presen
         const pose = Friends.pose(scene, m);
         assert.ok(ART.species[m.kind].clips[pose.clip]);
         assert.equal(pose.dx, 0);
-        if (pose.prop && pose.prop !== "blanket") {
-          props.add(pose.prop);
-          assert.ok(officeProp(div, m.kind, pose, 20, 28, 1));
-        }
       }
       scene = Friends.advance(scene, scene.at);
     }
   }
   assert.deepEqual(seen, ["break", "coffeeBreak", "rainy", "meeting"]);
-  assert.ok(["coffee", "rain", "umbrella", "board"].every(p => props.has(p)));
 });

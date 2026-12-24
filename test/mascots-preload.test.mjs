@@ -5,7 +5,6 @@ import vm from "node:vm";
 import * as M from "../mods/office-mascots/lib.js";
 import * as Friends from "../mods/office-mascots/friends.js";
 import { OfficeLife } from "../mods/office-mascots/office-life.js";
-import { officeProp } from "../mods/office-mascots/office-props.js";
 import * as Personality from "../mods/office-mascots/personality.js";
 import { GESTURES, moodAction, petAction, plainAction } from "../mods/office-mascots/actions.js";
 import { ART } from "../mods/office-mascots/art/assets.js";
@@ -18,11 +17,6 @@ function harness(spot = "agents") {
   const images = [], shared = new Map();
   const hosts = { visible: true };
   const S = { SPOTS: ["agents", "pane", "panel"] };
-  const SPELLS = {
-    "arcane-missiles": { sprite: "missile" },
-    "chain-lightning": { sprite: "lightning" },
-    "ice-lance-throw": { sprite: "ice-lance" },
-  };
   const element = () => {
     const proxy = new Proxy({}, {
       get: (_obj, key) => key === "when"
@@ -40,11 +34,10 @@ function harness(spot = "agents") {
     setShared: (key, value) => shared.set(key, value),
     props: () => ({ spot }),
     agents: () => hosts.staff ?? [],
-    M, ART, Friends, Personality, GESTURES, moodAction, petAction, plainAction, OfficeLife, officeProp, svg: element,
+    M, ART, Friends, Personality, GESTURES, moodAction, petAction, plainAction, OfficeLife, svg: element,
     settings: () => ({ zoom: 2 }),
-    layoutOptions: () => hosts.options ?? {},
     Date: { now: () => hosts.now ?? Date.now() },
-    SPELLS, S,
+    S,
   });
   const view = new Mascots();
   view.spot = "agents";
@@ -370,20 +363,6 @@ test("pet recipes use existing art; completed scenes alone add friendship", () =
   assert.match(view.personalityLabel(a, hosts.now), /Best friend: Gemini/);
 });
 
-test("a completed spar offers a flower to the actual opponent, not a bystander", () => {
-  const { view, hosts } = harness();
-  hosts.options = { mascot_skills: true };
-  hosts.now = 2000;
-  const s = view.s = M.stage(420, 0, () => 0, 88, ["cat", "crab", "dragon"]);
-  s.patrol = true;
-  s.encounter = { phase: "spar", chaser: "crab", runner: "dragon", at: hosts.now };
-  s.encounters = [s.encounter];
-  view.tickStage(hosts.now);
-  assert.equal(view.friends.kind, "flower");
-  assert.deepEqual(view.friends.team, s.list.slice(1));
-  assert.equal(s.encounters.length, 0);
-});
-
 test("V1 polish: sleep peek, interrupted nuzzle '?', restless dangle, drop bounce and best-friend hug", () => {
   const { view, hosts, render, Mascots } = harness();
   view.mascot = Mascots.prototype.mascot;
@@ -447,7 +426,7 @@ test("V1 polish: sleep peek, interrupted nuzzle '?', restless dangle, drop bounc
   assert.deepEqual(view.friends.team, [crab, claw]);
 });
 
-test("plain AI-chan plays sheet-backed clips and draws virtual ones over idle", () => {
+test("plain AI-chan plays all sheet-backed clips without idle fallback", () => {
   const { view, hosts, render, Mascots } = harness();
   view.mascot = Mascots.prototype.mascot;
   view.warm = false;
@@ -455,17 +434,11 @@ test("plain AI-chan plays sheet-backed clips and draws virtual ones over idle", 
   const s = view.s = M.stage(420, 0, () => 0.5, 120, ["aichan"]);
   const ai = s.list[0];
   ai.face = "r";
-  for (const clip of ["special", "happy", "pet", "sleep"]) {
+  for (const clip of ["special", "happy", "jiggle", "ask", "wow", "sulk", "pet", "dangle", "land", "sleep"]) {
     M.play(ai, clip, hosts.now);
     const files = render();
     assert.ok(files.includes(`aichan-${clip}-r.webp`), `${clip}: draws its own sheet`);
     assert.ok(!files.includes("aichan-idle-r.png"), `${clip}: no idle fallback`);
-  }
-  for (const clip of ["jiggle", "ask", "wow", "sulk", "dangle", "land"]) {
-    M.play(ai, clip, hosts.now);
-    const files = render();
-    assert.ok(files.includes("aichan-idle-r.png"), `${clip}: draws the idle base`);
-    assert.ok(!files.some((f) => f.startsWith(`aichan-${clip}-`)), `${clip}: requests no virtual webp`);
   }
   M.pet(s, ai, hosts.now);
   assert.equal(petAction(ai), plainAction("aichan", "pet"));
@@ -643,8 +616,7 @@ test("quiet stages finish explicit actions; task updates never wake mascot stage
     view.tickStage(now + 300_000);
     view.schedule(cx);
     assert.equal(timers.length, 0, "no idle wakeup or warm timer: " + spot);
-    assert.equal(view.s.encounters.length, 0);
-    assert.ok(view.s.list.every(m => m.clip === "idle" && !m.bossMove));
+    assert.ok(view.s.list.every(m => m.clip === "idle"));
     const m = view.s.list[0];
     view.poke(m, now);
     view.schedule(cx);
@@ -675,7 +647,6 @@ test("quiet stages finish explicit actions; task updates never wake mascot stage
     }
     shared.set("office.fxOff", true);
     sync();
-    assert.equal(view.s.encounters.length, 0);
   }
 });
 
@@ -698,11 +669,6 @@ test("AI-chan's leash draws chain links between its wrapper and followers", () =
   };
   const { Mascots } = vm.runInNewContext(script, {
     View: class {}, div: element, image: element, svg: element, M, ART,
-    SPELLS: {
-      "arcane-missiles": { sprite: "missile" },
-      "chain-lightning": { sprite: "lightning" },
-      "ice-lance-throw": { sprite: "ice-lance" },
-    },
   });
   const T0 = 1000;
   const s = M.stage(500, T0, () => 0.5, M.STAGE_H, ["crab", "cat", "aichan"]);
@@ -726,4 +692,53 @@ test("AI-chan's leash draws chain links between its wrapper and followers", () =
     "the chain stays drawn while they rest");
   cat.walk = { from: cat.x, t0: T0, ms: 1000 };
   assert.equal(view.leash(lead).length, 0, "a follower walking on its own drops the chains");
+});
+
+test("V1 extensions: rapid pointer shake triggers dizzy, slow leave takes a curious step, and drag tracks lean/dizzy", () => {
+  const { Mascots } = harness(null);
+  const view = new Mascots();
+  view.spot = null;
+  const timers = [];
+  const cx = { notify() {}, stop_propagation() {}, spawn() {}, timer: { after(ms, fn) {
+    const handle = { ms, fn, cancel() { this.canceled = true; } };
+    timers.push(handle);
+    return handle;
+  } } };
+  const now = Date.now();
+  view.s = M.stage(400, now, () => 0.5, M.STRIP_H, ["cat"]);
+  const [cat] = view.s.list;
+  const b = ART.species.cat.box;
+  const mid = cat.x + b.x + b.w / 2;
+  const headY = M.floorHeight(view.s) - M.frameH("cat") + b.y + 4;
+
+  // Hover and shake left-right 5 times across the mascot (harness zoom is 2)
+  view.watchPointer({ local_position: { x: 2 * mid, y: 2 * headY } }, cx);
+  assert.ok(view.look && !view.look.dizzy);
+  for (const offset of [-10, 10, -10, 10, -10]) {
+    view.watchPointer({ local_position: { x: 2 * (mid + offset), y: 2 * headY } }, cx);
+  }
+  assert.equal(view.look.dizzy, true, "rapid pointer reversals make mascot dizzy");
+  const dizzyTimer = timers.find(t => !t.canceled && t.ms === M.DIZZY_MS);
+  assert.ok(dizzyTimer, "dizzy timer scheduled");
+  dizzyTimer.fn(cx);
+  assert.equal(view.look.dizzy, false, "dizzy clears after DIZZY_MS");
+
+  // Slow cursor departure triggers a bounded curious step
+  const beforeX = cat.x;
+  view.watchPointer({ local_position: { x: 2 * (mid + b.w / 2 + 10), y: 2 * headY } }, cx);
+  view.watchPointer({ local_position: { x: 2 * (mid + b.w / 2 + 32), y: 2 * headY } }, cx);
+  assert.equal(view.look, null);
+  assert.ok(cat.walk && cat.x > beforeX, "slow departure triggers curiousStep toward exit");
+  M.stopForPress(view.s, cat, Date.now());
+
+  // Dragging tracks lean direction and vigorous shaking sets dizzy
+  view.down(cat, { position: { x: 2 * mid, y: 2 * headY } }, cx);
+  view.move({ pressed_button: "left", position: { x: 2 * (mid + 12), y: 2 * (headY - 8) } }, cx);
+  assert.equal(view.press.lean, 1);
+  assert.equal(view.press.dizzy, false);
+  for (const dx of [-12, 12, -12, 12, -12]) {
+    view.move({ pressed_button: "left", position: { x: 2 * (mid + dx), y: 2 * (headY - 8) } }, cx);
+  }
+  assert.equal(view.press.dizzy, true, "shaking while dragging makes mascot dizzy");
+  view.release(cx);
 });

@@ -1,15 +1,15 @@
 // Session memory travels with the existing stage/pipe records. No wall-clock
 // polling: read decayed scores only when a gesture or a social scene needs them.
 export const PROFILES = {
-  crab:     { trait: "Playful",    likes: ["train", "flower", "boo"], pal: "openclaw", rival: "openclaw" },
+  crab:     { trait: "Playful",    likes: ["train", "flower", "boo", "peekaboo", "danceCopy"], pal: "openclaw", rival: "openclaw" },
   cat:      { trait: "Proud",      likes: ["nap", "jealous"],         pal: "copilot" },
   dragon:   { trait: "Diligent",   likes: ["blanket", "train"],       pal: "copilot" },
-  whale:    { trait: "Gentle",     likes: ["nap", "yawn"],            pal: "cat" },
-  llama:    { trait: "Patient",    likes: ["comfort", "blanket"],     pal: "minimax" },
-  minimax:  { trait: "Energetic",  likes: ["hug", "train"],           pal: "llama" },
-  muse:     { trait: "Affectionate", likes: ["hug", "comfort", "crush"], pal: "kiro" },
-  kiro:     { trait: "Shy",        likes: ["nap", "blanket", "boo"],  pal: "muse" },
-  openclaw: { trait: "Competitive", likes: ["flower", "jealous"],     pal: "crab", rival: "crab" },
+  whale:    { trait: "Gentle",     likes: ["nap", "yawn", "sleepPile"], pal: "cat" },
+  llama:    { trait: "Patient",    likes: ["comfort", "blanket", "sleepPile"], pal: "minimax" },
+  minimax:  { trait: "Energetic",  likes: ["hug", "train", "danceCopy"], pal: "llama" },
+  muse:     { trait: "Affectionate", likes: ["hug", "comfort", "crush", "sleepPile"], pal: "kiro" },
+  kiro:     { trait: "Shy",        likes: ["nap", "blanket", "boo", "peekaboo"], pal: "muse" },
+  openclaw: { trait: "Competitive", likes: ["flower", "jealous", "danceCopy"], pal: "crab", rival: "crab" },
   copilot:  { trait: "Helpful",    likes: ["comfort", "blanket"],     pal: "dragon" },
 };
 
@@ -33,6 +33,10 @@ export function mood(m, now) {
   return now < m.social?.until ? m.social.mood : "calm";
 }
 
+export function trust(m, now) {
+  return score(m?.social?.trust, now);
+}
+
 export function petted(m, now) {
   const memory = feel(m, m.kind === "kiro" ? "shy" : "affectionate", now);
   memory.trust = add(memory.trust, now, 1);
@@ -43,6 +47,10 @@ export function petted(m, now) {
 export function poked(m, now) {
   const reactions = { sulk: "grumpy", ask: "curious", wow: "startled", jiggle: "playful" };
   feel(m, reactions[m.clip] ?? "happy", now);
+}
+
+export function shaken(m, now) {
+  feel(m, "startled", now);
 }
 
 export function dwell(m, now, base) {
@@ -63,8 +71,9 @@ export function favorite(m, now) {
 export function completed(scene, now) {
   const { kind, team } = scene;
   if (kind === "jealous") { feel(team[1], "jealous", now); return; }
-  const next = { nap: "sleepy", yawn: "sleepy", train: "playful", hug: "affectionate",
-    comfort: "relieved", boo: "playful", crush: "shy" };
+  const next = { nap: "sleepy", sleepPile: "sleepy", yawn: "sleepy", train: "playful",
+    hug: "affectionate", comfort: "relieved", boo: "playful", peekaboo: "excited",
+    danceCopy: "excited", crush: "shy" };
   for (const m of team) {
     const memory = feel(m, next[kind] ?? "happy", now);
     const bonds = memory.bonds ??= {};
@@ -89,8 +98,12 @@ export function preference(a, b, kind, now) {
   const profile = PROFILES[b.kind];
   const bond = score(a.social?.bonds?.[b.kind], now) + score(b.social?.bonds?.[a.kind], now);
   const feeling = mood(b, now);
-  const matching = (feeling === "sleepy" && ["nap", "blanket", "yawn"].includes(kind))
-    || (feeling === "affectionate" && ["hug", "comfort"].includes(kind));
+  const matching = (feeling === "sleepy" && ["nap", "sleepPile", "blanket", "yawn"].includes(kind))
+    || (feeling === "affectionate" && ["hug", "comfort"].includes(kind))
+    || (feeling === "excited" && ["danceCopy", "peekaboo", "train"].includes(kind));
+  const kiroMuse = ((a.kind === "kiro" && b.kind === "muse") || (a.kind === "muse" && b.kind === "kiro"))
+    && ["comfort", "hug", "nap", "sleepPile"].includes(kind);
+  const warmCat = b.kind === "cat" && trust(b, now) >= 3 && ["hug", "nap", "sleepPile"].includes(kind);
   return 1 + (profile.likes.includes(kind) ? 2 : 0) + (profile.pal === a.kind ? 1 : 0)
-    + Math.min(4, bond) + (matching ? 2 : 0);
+    + Math.min(4, bond) + (matching ? 2 : 0) + (kiroMuse ? 2 : 0) + (warmCat ? 2 : 0);
 }
