@@ -180,7 +180,7 @@ export function revive(saved, now, rand = Math.random, opts = {}) {
     // playing; the rest go back to resting.
     if (wasHeld || wasWarping || !m.until || now >= m.until) play(m, rest(s, m), now);
     if (isPlain(m.kind)) {
-      m.on = null; m.asleep = false; m.hop = null; m.lift = 0; m.scale = 1; m.bigUntil = 0; m.charmReady = false; m.bossMove = null; m.leash = null;
+      m.on = null; m.asleep = false; m.hop = null; m.lift = 0; m.scale = 1; m.leash = null;
       if (!Number.isFinite(m.strollAt)) m.strollAt = now + between([1000, 2500], rand());
     }
   }
@@ -246,7 +246,6 @@ export function resize(s, width, h, now) {
   const was = s.width;
   s.width = width;
   s.h = h;
-  delete s.charm; // its native flight uses the old stage coordinates
   s.list.forEach((m) => { stop(s, m, now); m.slide = m.fall = false; });
   if (was < room(s) || width < room(s)) { spread(s); return true; }
   for (const m of grounded(s)) m.x = clamp((mid(m) * width) / was - box(m).x - box(m).w / 2, lo(m), hi(s, m));
@@ -456,7 +455,7 @@ export function cheer(s, now) {
   return true;
 }
 
-// One mushroom gives one charge. Recharging never stacks shots.
+// Stop a walking or hopping mascot in place when the pointer catches it.
 export function stopForPress(s, m, now) {
   if (m.warp || m.on || (!m.walk && !m.hop)) return;
   stop(s, m, now);

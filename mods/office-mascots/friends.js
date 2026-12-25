@@ -11,7 +11,7 @@ const centre = m => m.x + box(m).x + box(m).w / 2;
 const radius = (s, m) => box(m).w * M.mascotScale(s, m) / 2;
 const opposite = face => face === "r" ? "l" : "r";
 const still = (s, m) => !M.isPlain(m.kind) && !m.held && !m.on && !M.riderOf(s, m) && !m.walk && !m.warp
-  && !m.hop && !m.lift && !m.fall && !m.slide && !m.charmReady;
+  && !m.hop && !m.lift && !m.fall && !m.slide;
 
 // Pick neighbours in screen order, never walk through a bystander or a tower.
 function cast(s, kind, actor, partner, now, rand) {
@@ -58,11 +58,11 @@ function cast(s, kind, actor, partner, now, rand) {
   }
   const sleepy = kind === "nap" || kind === "blanket";
   let best = null, total = 0;
-  for (const a of line) {
+  for (let i = 0; i < line.length; i++) {
+    const a = line[i];
     if (actor && a !== actor) continue;
     if (!still(s, a) || !(idle(a) || (sleepy && a.asleep && a.clip === "sleep")
       || (kind === "comfort" && a.clip === "sulk") || (kind === "jealous" && a.clip === "pet"))) continue;
-    const i = line.indexOf(a);
     for (const step of [-1, 1]) {
       const b = line[i + step];
       if (!idle(b) || (partner && b !== partner)) continue;
@@ -85,7 +85,7 @@ function cast(s, kind, actor, partner, now, rand) {
 }
 
 function available(s) {
-  return s.width > 0 && s.h > 0 && !s.signature && !s.charm && !s.encounter && !s.encounters?.length
+  return s.width > 0 && s.h > 0 && !s.signature
     && !s.list.some(m => m.held || m.gardenTarget === "stairs" || m.clip === "special");
 }
 
@@ -252,8 +252,8 @@ export function valid(scene, s) {
     return scene.width === s.width && scene.height === s.h && current.length === scene.team.length
       && scene.team.every((m, i) => m === current[i] && s.list.includes(m) && !m.held && !m.warp);
   }
-  return scene.width === s.width && scene.height === s.h && !s.signature && !s.charm
-    && !s.encounter && !s.encounters?.length && scene.team[0].asleep === scene.sleeping
+  return scene.width === s.width && scene.height === s.h && !s.signature
+    && scene.team[0].asleep === scene.sleeping
     && scene.team.every((m, i) => s.list.includes(m) && still(s, m)
       && (m.serial === scene.serials[i] || (i === 0 && ["comfort", "jealous"].includes(scene.kind) && m.clip === "idle")));
 }

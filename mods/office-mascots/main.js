@@ -16,7 +16,7 @@
 // when something changes (a click, a clip ending, a stroll) and lets native
 // transitions carry a stroll, a slide and a fall.
 import { View, div, image, svg } from "gpui-kit";
-import { agents, closeOverlay, focused, layout, nextCommand, openOverlay, props, setShared, settings, shared, window as appWindow } from "herdr";
+import { agents, checking, closeOverlay, focused, layout, nextCommand, openOverlay, props, setShared, settings, shared, window as appWindow } from "herdr";
 import { ART } from "./art/assets.js";
 import { officeStyle } from "./glass.js";
 import * as M from "./lib.js";
@@ -196,6 +196,7 @@ export default class Mascots extends View {
     this.hold = null;
     // A window put back in place by a move has its art loaded already.
     this.warm = !p.quick && fxOn();
+    if (typeof checking === "function" && checking()) return;
     if (this.warm) cx.timer.after(WARM, (cx) => { this.warm = false; cx.notify(); });
     this.schedule(cx);
     // `office-mascots.poke-<kind>`, `pet-<kind>`, `nap`, `wake`, `tower`.
@@ -231,6 +232,7 @@ export default class Mascots extends View {
     this.doomed = [];
     this.seen = 0;
     this.moving = 0;
+    if (typeof checking === "function" && checking()) return;
     /** @param {import("./spots.js").Placement|null} at */
     const keyOf = (at) => (at ? `${at.x},${at.y},${at.w}` : "");
     /** @param {ReturnType<typeof S.spots>} want @param {*} cx */
@@ -821,9 +823,8 @@ export default class Mascots extends View {
 
   // Keep the cue above the sprite (and behind its hit target). One native
   // pulse, tied to the clip's lifetime; no per-frame script work.
-  signatureBadge() {
+  signatureBadge(now = Date.now()) {
     if (!fxOn()) return [];
-    const now = Date.now();
     const trick = M.activeSignature(this.s, now);
     if (!trick) return [];
     const kind = /** @type {keyof typeof M.SIGNATURES} */ (trick.kind);
@@ -941,8 +942,8 @@ export default class Mascots extends View {
       + (friend ? ` · ${relation}: ${MASCOT_NAMES[friend]}` : "");
   }
 
-  mascotArt(m, centre, h, scale, pose = null) {
-    const effects = fxOn(), now = Date.now();
+  mascotArt(m, centre, h, scale, pose = null, now = Date.now()) {
+    const effects = fxOn();
     const look = this.look?.group.includes(m) ? this.look : null;
     const lookGesture = !look ? null
       : look.peeking ? GESTURES.peek
@@ -1015,7 +1016,7 @@ export default class Mascots extends View {
     return out;
   }
 
-  mascot(m) {
+  mascot(m, now = Date.now()) {
     const b = ART.species[m.kind].box, base = M.baseOf(this.s, m);
     const pose = this.friends ? Friends.pose(this.friends, m) : null;
     const warp = m.warp;
@@ -1044,7 +1045,6 @@ export default class Mascots extends View {
       : base.hop === "rise" ? { duration: M.HOP_MS, easing: "ease-out" }
       : base.hop === "fall" ? { duration: M.HOP_MS, easing: "ease-in" }
       : INSTANT;
-    // A mushroom eaten makes it bigger: grow around the body's middle, feet where they were.
     const sc = M.mascotScale(this.s, m), w = M.frameW(m.kind) * sc, h = M.frameH(m.kind) * sc, centre = b.x + b.w / 2;
     const baseLeft = m.x + (pose?.dx ?? 0) - centre * (sc - 1);
     const left = horiz === "r" ? (submerged ? port.x + 2 : baseLeft)
@@ -1053,14 +1053,13 @@ export default class Mascots extends View {
     const top = horiz ? Math.max(0, edge - h)
       : inverted ? (submerged ? -h : edge - h - clipTop)
       : submerged ? edge : Math.max(0, edge - h);
-    const now = Date.now();
     const propEl = pose?.prop && (!this.friends?.office || pose.prop === "blanket")
       ? this.friendProp(m, pose, centre * sc, h, sc) : null;
     const sprite = div().id(`mascot-${m.kind}${clipped ? `-pipe-${warp.port}` : ""}`).absolute().w(w).h(h)
       .left(Math.round(left * 2) / 2).transition("left", across)
       .top(Math.round(top * 2) / 2).transition("top", up)
       // A new id each clip, so it plays from its first frame; idle is a still.
-      .child(this.mascotArt(m, centre, h, sc, pose))
+      .child(this.mascotArt(m, centre, h, sc, pose, now))
       .children(this.leash(m))
       .when(Boolean(propEl), el => el.child(propEl))
       .when(this.blanket?.m === m && !pose?.prop, el => el.child(this.friendProp(m, { prop: "blanket", face: m.face }, centre * sc, h, sc)))
@@ -1248,7 +1247,7 @@ export default class Mascots extends View {
       const { m, serial } = this.blanket;
       if (!fxOn() || !m.asleep || m.serial !== serial || m.warp || !this.s.list.includes(m)) this.blanket = null;
     }
-    const preload = this.warmArt();
+    const preload = this.warmArt(), now = Date.now();
     // Low to high, so a rider draws over the one it stands on, and what's in hand over all.
     const inHand = (m) => (M.baseOf(this.s, m).held ? 1 : 0);
     const order = [...this.s.list].sort((a, b) => inHand(a) - inHand(b) || a.lift - b.lift);
@@ -1267,7 +1266,7 @@ export default class Mascots extends View {
       .when(Boolean(this.s.garden), (el) => el.children(this.garden()))
       .when(this.s.warpPipes, (el) => el.child(this.warpPipes()))
       .when(Boolean(preload), (el) => el.child(preload))
-      .children(this.signatureBadge())
-      .children(order.flatMap((m) => m.hop === "wall" ? [] : this.mascot(m)));
+      .children(this.signatureBadge(now))
+      .children(order.flatMap((m) => m.hop === "wall" ? [] : this.mascot(m, now)));
   }
 }

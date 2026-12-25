@@ -40,7 +40,7 @@ export function trust(m, now) {
 export function petted(m, now) {
   const memory = feel(m, m.kind === "kiro" ? "shy" : "affectionate", now);
   memory.trust = add(memory.trust, now, 1);
-  // The pet clip is also used by spells and tricks. Only a real pet gets a gesture.
+  // The pet clip is also used by tricks and friend scenes. Only a real pet gets a gesture.
   memory.petSerial = m.serial;
 }
 
