@@ -39,6 +39,7 @@ import { View, div, image, svg } from "gpui-kit";
 import { Input, InputState, Popover, Textarea, TextareaState, h_flex, v_flex } from "gpui-base";
 import { glassControls, plainControls, panelGlass, watchFields, dialogFrame } from "./glass.js";
 import { openDeskWindow } from "./desk-window.js";
+import * as host from "herdr";
 import { agents, appHome, closeOverlay, commands, exec, focused, hc, home, knownAgents, layout, machines, nextCommand, openOverlay, panes, props, readTextFile, run, setAgentOrder, setShared, settings, shared, spaces, terminals, theme, window as appWindow } from "herdr";
 import { WORKTREE_PROBE, STAFF_CAP, acceptMessage, ago, backings, bossBrief, bossStage, bossTabOf, deskColumns, requestOf, labelOf, deskJobs, deskLabel, deskState, deskTip, filterPlan, findBosses, firstLine, fitAcross, isBossTab, isHire, isSwarmMember, localId, mixHex, officePlan, oneLine, parseProbe, planAge, planNotes, portraitPath, screenLines, seatStep, shortPath, spaceColor, speechLine, splitTree, staffOf, standIn, tabDesks, tally, teamFinished, teamLeads, treeWidth, underHc, uniqueFaces, withAlpha, worktreeOf } from "./lib.js";
 import { briefFiles } from "./hiring.js";
@@ -341,8 +342,8 @@ export default class Office extends View {
       this.diffs = new Map(); // a hire in a worktree -> { cwd, at, branch, files, add, del, dirty } | { err }
       this.probing = false;
       this.accepting = null; // the exact worktree whose Accept asks "Merge?"
-      cx.timer.every(READ_EVERY, (cx) => this.poll(cx));
-    } else {
+      if (!(typeof host === "object" && host?.checking?.())) cx.timer.every(READ_EVERY, (cx) => this.poll(cx));
+    } else if (!(typeof host === "object" && host?.checking?.())) {
       // The sidebar's office is always there, so it runs the hires' seating.
       cx.timer.every(READ_EVERY, () => this.seat());
       cx.timer.every(USAGE_EVERY, () => this.collectUsage(cx));
@@ -362,6 +363,7 @@ export default class Office extends View {
     this.fxSeen = null;
     this.fxLoad = null;
     this.fxReadyAt = Date.now() + FX_WARM; // ignore changes while Office is still loading
+    if (typeof host === "object" && host?.checking?.()) return;
     // Palette commands toggle the optional pixel effects.
     cx.spawn(async (cx) => {
       for (;;) {

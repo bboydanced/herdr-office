@@ -16,7 +16,8 @@
 // when something changes (a click, a clip ending, a stroll) and lets native
 // transitions carry a stroll, a slide and a fall.
 import { View, div, image, svg } from "gpui-kit";
-import { agents, checking, closeOverlay, focused, layout, nextCommand, openOverlay, props, setShared, settings, shared, window as appWindow } from "herdr";
+import * as host from "herdr";
+import { agents, closeOverlay, focused, layout, nextCommand, openOverlay, props, setShared, settings, shared, window as appWindow } from "herdr";
 import { ART } from "./art/assets.js";
 import { officeStyle } from "./glass.js";
 import * as M from "./lib.js";
@@ -196,7 +197,7 @@ export default class Mascots extends View {
     this.hold = null;
     // A window put back in place by a move has its art loaded already.
     this.warm = !p.quick && fxOn();
-    if (typeof checking === "function" && checking()) return;
+    if (typeof host === "object" && host?.checking?.()) return;
     if (this.warm) cx.timer.after(WARM, (cx) => { this.warm = false; cx.notify(); });
     this.schedule(cx);
     // `office-mascots.poke-<kind>`, `pet-<kind>`, `nap`, `wake`, `tower`.
@@ -232,7 +233,7 @@ export default class Mascots extends View {
     this.doomed = [];
     this.seen = 0;
     this.moving = 0;
-    if (typeof checking === "function" && checking()) return;
+    if (typeof host === "object" && host?.checking?.()) return;
     /** @param {import("./spots.js").Placement|null} at */
     const keyOf = (at) => (at ? `${at.x},${at.y},${at.w}` : "");
     /** @param {ReturnType<typeof S.spots>} want @param {*} cx */

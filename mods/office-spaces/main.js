@@ -18,6 +18,7 @@
 import { View, div, image, svg } from "gpui-kit";
 import { plainControls, panelGlass, dialogFrame } from "./glass.js";
 import { v_flex, h_flex } from "gpui-base";
+import * as host from "herdr";
 import { spaces, machines, panes, agents, run, openOverlay, exec, hc, home, theme, shared, setShared, watchFolder, window, layout } from "herdr";
 import { groupFolds, groupOf, loadGroups, regroup, saveGroups } from "./groups.js";
 import { closableDoneTabs, orderPinnedClusters, roomDirectory } from "./directory.js";
@@ -220,6 +221,7 @@ export default class Spaces extends View {
     this.lobbyWait = new Map();
     this.lobbyTries = new Map();
     setShared("office.rooms", this.closed);
+    if (typeof host === "object" && host?.checking?.()) return;
     cx.timer.every(1000, (cx) => this.remember(cx));
     this.refreshMachines(cx);
     cx.timer.every(15000, cx => this.refreshMachines(cx));
@@ -497,11 +499,13 @@ export default class Spaces extends View {
     cx.spawn(async (cx) => {
       try {
         while (this.watching.has(repo)) {
-          await watchFolder(repo);
+          const changed = await watchFolder(repo);
+          if (Array.isArray(changed) && changed.length === 0) break;
           const mine = JSON.stringify([null, repo]);
           if (this.watching.has(repo)) this.refreshGit(Object.keys(this.git).filter((k) => this.git[k]?.repo === mine), cx);
         }
-      } catch { this.watching.delete(repo); }
+      } catch { /* watch ended */ }
+      this.watching.delete(repo);
     });
   }
 

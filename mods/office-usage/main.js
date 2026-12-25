@@ -7,6 +7,7 @@
 // "office.usageBar" (pre-formatted there); this mod invents none of them.
 import { View, div, image, svg } from "gpui-kit";
 import { h_flex, v_flex } from "gpui-base";
+import * as host from "herdr";
 import { theme, shared, setShared, layoutOptions } from "herdr";
 import { glassControls, panelGlass } from "./glass.js";
 import { card } from "./card.js";
@@ -36,6 +37,7 @@ export default class OfficeUsage extends View {
   init(_props, cx) {
     // The collector rewrites the shared bar every minute; redraw with it (and the spinner).
     this.asked = null;
+    if (typeof host === "object" && host?.checking?.()) return;
     cx.timer.every(1000, () => cx.notify());
   }
 

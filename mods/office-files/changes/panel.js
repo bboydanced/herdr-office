@@ -110,6 +110,7 @@ export class Panel {
     this.editor.on("focus", (_e, cx) => { this.typing = true; cx.notify(); });
     this.editor.on("blur", (_e, cx) => { this.typing = false; cx.notify(); });
     this.review = new ReviewView();
+    if (host.checking?.()) return;
     this.refresh(cx);
     cx.timer.every(10000, (cx) => this.refresh(cx));
   }
@@ -136,11 +137,17 @@ export class Panel {
 
   watch(root, cx) {
     if (this.on || this.watched === root) return;
+    this.watchHandle?.cancel?.();
+    this.watchHandle = null;
     this.watched = root;
     cx.spawn(async (cx) => {
       try {
         while (this.watched === root) {
-          await watchFolder(root);
+          const w = watchFolder(root);
+          this.watchHandle = w;
+          const changed = await w;
+          if (this.watchHandle === w) this.watchHandle = null;
+          if (Array.isArray(changed) && changed.length === 0) break;
           // Hidden tabs already get a focused badge on the timer. A burst
           // of agent writes in the watched checkout must not start more polls.
           const screen = this.screen();
@@ -151,6 +158,9 @@ export class Panel {
   }
 
   reset() {
+    this.watchHandle?.cancel?.();
+    this.watchHandle = null;
+    this.watched = null;
     this.menuActions = {}; this.armed = null;
     this.root = null; this.branch = null; this.entries = []; this.stashes = []; this.last = null;
     // A late log read must not populate the graph of the next repository.

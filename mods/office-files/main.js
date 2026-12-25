@@ -20,6 +20,7 @@
 // The folder listing is Herdr's `files` mod's (Apache-2.0).
 import { View, div, svg } from "gpui-kit";
 import { Input, InputState, h_flex, v_flex } from "gpui-base";
+import * as host from "herdr";
 import { exec, focused, openOverlay, panes, props, setShared, shared, spaces, terminals, watchFolder } from "herdr";
 import { LAMP, ink } from "./card.js";
 import { ALL_FILES, ASK, CLOSED, LISTING, MOVE, NEW_FILE, NEW_FOLDER, OPEN, REPLACE, TRASH, joinPath, nameProblem, opensOutside, parentOf, STAMPS, ago, changedDirs, changedList, mergeChanges, parseAll, parseListing, parseNameStatus, parseStamps, parseStatus, parseWorktrees, perlProg, rankFiles, replacePlan, rgArgs, parseRgJson, splitPath, fileUrl, isHtmlFile } from "./lib.js";
@@ -113,7 +114,9 @@ export default class OfficeFiles extends View {
     this.nameInput.on("submit", (_e, cx) => this.finishNaming(cx));
     this.nameInput.on("blur", (_e, cx) => { if (this.naming && !this.nameBusy) { this.naming = null; this.nameNote = null; cx.notify(); } });
     this.now = Date.now();
-    cx.timer.every(10000, (cx) => { this.now = Date.now(); this.syncFiles(cx, true); });
+    if (!(typeof host === "object" && host?.checking?.())) {
+      cx.timer.every(10000, (cx) => { this.now = Date.now(); this.syncFiles(cx, true); });
+    }
     this.panel = new Panel();
     this.panel.init(cx, {
       render: (cx) => this.renderFiles(cx),
@@ -138,10 +141,14 @@ export default class OfficeFiles extends View {
 
   // The file window going (its ✕, a layout switch): the panel opens a new one next time.
   async close() {
+    this.watchHandle?.cancel?.();
+    this.watchHandle = null;
     this.viewer?.dispose();
   }
 
   reset() {
+    this.watchHandle?.cancel?.();
+    this.watchHandle = null;
     this.entries = new Map(); // folder ("" the root) -> [{ name, dir }]
     this.folders = new Set(); // folders open
     this.marks = {}; // path -> A | D | U | M
@@ -264,11 +271,17 @@ export default class OfficeFiles extends View {
   // A folder on this machine: read again when something in it changes.
   watch(ctx, cx) {
     if (ctx.on || this.watched === ctx.key) return;
+    this.watchHandle?.cancel?.();
+    this.watchHandle = null;
     this.watched = ctx.key;
     cx.spawn(async (cx) => {
       try {
         while (this.ctx === ctx) {
-          await watchFolder(ctx.root);
+          const w = watchFolder(ctx.root);
+          this.watchHandle = w;
+          const changed = await w;
+          if (this.watchHandle === w) this.watchHandle = null;
+          if (Array.isArray(changed) && changed.length === 0) break;
           if (this.ctx === ctx && this.shown()) this.refresh(cx, false);
         }
       } catch { if (this.ctx === ctx) this.watched = null; }

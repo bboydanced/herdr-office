@@ -4,6 +4,7 @@
 // (Office: the whole office, wider) their picture and a neon sign lit while open.
 import { View, div, svg, image } from "gpui-kit";
 import { h_flex, ScrollHandle } from "gpui-base";
+import * as host from "herdr";
 import { agents, spaces, panes, run, openOverlay, theme, window, shared, layout, layoutOptions, settings, appHome, readTextFile, exec } from "herdr";
 import { deskJobs, portraitPath, tabDesks } from "./lib.js";
 import { NEON, neonFrame, neonSign } from "./neon.js";
@@ -34,6 +35,11 @@ export default class OfficeTabs extends View {
     this.compact = false;
     this.jobs = {};
     this.hasPython = true; // Swarm needs python3; default true so it doesn't flicker during the probe
+    this.panels = JSON.parse(localStorage.getItem("panels") ?? "{}");
+    this.widths = JSON.parse(localStorage.getItem("panel.widths") ?? "{}"); // "office" | "other" -> px
+    this.kind = null; // which of them the panel last showed
+    this.fit = null; // a resize on its way: { px, until }
+    if (typeof host === "object" && host?.checking?.()) return;
     cx.spawn(async (cx) => {
       const r = await exec("python3", ["--version"], { timeout: 3000 }).catch(() => null);
       this.hasPython = Boolean(r && r.code === 0);
@@ -44,10 +50,6 @@ export default class OfficeTabs extends View {
       try { const parsed = JSON.parse(text); if (parsed && typeof parsed === "object" && !Array.isArray(parsed)) this.jobs = parsed; } catch {}
       cx.notify();
     });
-    this.panels = JSON.parse(localStorage.getItem("panels") ?? "{}");
-    this.widths = JSON.parse(localStorage.getItem("panel.widths") ?? "{}"); // "office" | "other" -> px
-    this.kind = null; // which of them the panel last showed
-    this.fit = null; // a resize on its way: { px, until }
   }
 
   // Office and the other panels each keep their own width: switching between
