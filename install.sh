@@ -28,7 +28,7 @@ done
 say() { printf '%s\n' "$*"; }
 run() { if [ $dry = 1 ]; then say "  would: $*"; else "$@"; fi; }
 
-MODS="office-agents office-chrome office-spaces office-tabs office-files office-lobby office-menu office-space-new office-usage office-mascots office-swarm"
+MODS="office-agents office-chrome office-spaces office-tabs office-files office-lobby office-menu office-space-new office-usage office-usage-bar office-mascots office-swarm"
 DATA="$MODS office"                     # each mod's data folder, plus the layout's own ("office")
 KEEP="jobs.json replies.json boss.md"   # per-user files inside mods/office-agents, never overwritten on update
 OBSOLETE="mods/office-inbox data/office-inbox mods/office-workflows data/office-workflows mods/office-add data/office-add mods/office-new-menu data/office-new-menu mods/office-aurora"   # what earlier versions installed and nothing reads now

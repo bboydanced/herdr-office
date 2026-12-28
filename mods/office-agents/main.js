@@ -66,6 +66,21 @@ const INSPECT_H = 56;
 const READ_EVERY = 2000;
 // Nobody looking: the window hidden, or another app in front.
 const away = () => appWindow()?.visible === false || appWindow()?.active === false;
+
+// Herdr returns fresh, plain data snapshots. Compare by value without turning
+// terminal metadata into a large JSON string on every hover or animation frame.
+function sameSnapshot(a, b) {
+  if (a === b) return true;
+  if (!a || !b || typeof a !== "object" || typeof b !== "object") return false;
+  if (Array.isArray(a)) {
+    if (!Array.isArray(b) || a.length !== b.length) return false;
+    for (let i = 0; i < a.length; i++) if (!sameSnapshot(a[i], b[i])) return false;
+    return true;
+  }
+  if (Array.isArray(b)) return false;
+  const keys = Object.keys(a);
+  return keys.length === Object.keys(b).length && keys.every(k => Object.hasOwn(b, k) && sameSnapshot(a[k], b[k]));
+}
 // Event positions and on_size_change sizes are window px; styles are points.
 const zoom = () => Number(settings()?.zoom) || 1;
 // Pixel effects are on by default. Only an explicit true turns them off in any mod.
@@ -1137,14 +1152,13 @@ export default class Office extends View {
   // what the boss says, read from their screens.
   poll(cx) {
     if (!this.wide || !this.shown()) return;
-    const list = agents();
     this.approval.poll(cx);
     // What the boss of the room in view says.
     const room = this.room(spaces());
     const boss = room ? this.bosses()[room.id] : null;
     const labelled = boss ? labelOf((terminals() ?? []).find((t) => t?.address === boss), "office.say") : "";
     if (boss && !labelled && !this.bossReading) {
-      const agent = list.find((a) => a.address === boss);
+      const agent = agents().find((a) => a.address === boss);
       const seq = agent ? `${agent.seq}:${agent.status}` : "";
       const said = this.bossSay;
       if (!said || said.key !== boss || said.seq !== seq || (agent?.status === "working" && Date.now() - said.at > 4000)) this.readBoss(boss, seq, cx);
@@ -1344,11 +1358,11 @@ export default class Office extends View {
   // Every copy (sidebar or panel, whichever the layout shows) works out each
   // space's boss (findBosses) and shares it when it changes. A boss found by its
   // tab is labelled office.role=boss once, so it stays found without a pane.
-  shareBosses(found, terms, cx) {
+  shareBosses(found, terms, cx, byAddress = this.terminalIndex(terms)) {
     const now = this.bosses();
     if (JSON.stringify(found) !== JSON.stringify(now)) setShared("office.bosses", found);
     for (const [space, addr] of Object.entries(found)) {
-      const term = terms.find((t) => t?.address === addr);
+      const term = byAddress.get(addr);
       if (this.marked.has(addr) || labelOf(term, "office.role") === "boss") continue;
       this.marked.add(addr);
       // A boss hired here gets the request it was hired with, so the band says what
@@ -1365,27 +1379,29 @@ export default class Office extends View {
 
   // Each boss's tab and hires, and where every hire sits: in the boss's tab.
   // A skill or Swarm coordinator leads its workers from its existing tab.
-  team(sp, ps, list, terms) {
+  team(sp, ps, list, terms, byAddress = this.terminalIndex(terms), byTerminal = this.paneIndex(ps), spaceBosses = this.bosses()) {
     const staff = new Map(); // hire -> { space, tab, boss }
     const bosses = new Map(); // boss -> { space, tab, staff }
-    const spaceBosses = this.bosses();
     const leads = teamLeads({ spaces: sp, panes: ps, terminals: terms, agents: list, bosses: spaceBosses });
-    for (const [spaceId, boss] of [...Object.entries(spaceBosses), ...Object.entries(leads).map(([lead, space]) => [space, lead])]) {
-      const space = sp.find((s) => s.id === spaceId);
+    const leaders = [...Object.entries(spaceBosses), ...Object.entries(leads).map(([lead, space]) => [space, lead])];
+    const rooms = leaders.length ? new Map(sp.map(s => [s.id, s])) : null;
+    const live = leaders.length ? new Map(list.map(a => [a.address, a])) : null;
+    for (const [spaceId, boss] of leaders) {
+      const space = rooms.get(spaceId);
       if (!space) continue;
-      const hires = staffOf(terms, boss).filter((addr) => isHire(terms.find((t) => t?.address === addr)));
+      const hires = staffOf(terms, boss).filter((addr) => isHire(byAddress.get(addr)));
       // A boss sent back without a pane still leads from its space's tab: the one
       // it has, or its last hire's (a renamed Boss tab keeps its team), or the
       // Boss tab.
-      const own = ps.find((p) => p.terminal === boss)?.tab ?? list.find((a) => a.address === boss)?.tab;
-      const hireTabs = hires.map((h) => (ps.find((p) => p.terminal === h) ?? list.find((a) => a.address === h))?.tab);
+      const own = byTerminal.get(boss)?.tab ?? live.get(boss)?.tab;
+      const hireTabs = hires.map((h) => (byTerminal.get(h) ?? live.get(h))?.tab);
       const tab = bossTabOf(space, own, hireTabs);
       if (!tab) continue;
       bosses.set(boss, { space, tab, staff: hires });
       for (const hire of hires) staff.set(hire, { space, tab, boss });
     }
-    const byAddress = new Map(terms.filter((t) => typeof t?.address === "string").map((t) => [t.address, t]));
-    const names = new Map([...byAddress].map(([address, t]) => [address, t.name]));
+    const names = new Map();
+    for (const [address, t] of byAddress) names.set(address, t.name);
     // What the bosses say and what their hires do, as they label themselves.
     const say = new Map([...bosses.keys()].map((boss) => [boss, labelOf(byAddress.get(boss), "office.say")]));
     const stages = new Map([...bosses.keys()].map((boss) => [boss, labelOf(byAddress.get(boss), "office.stage")]));
@@ -1403,13 +1419,15 @@ export default class Office extends View {
   seat() {
     const f = focused();
     if (!f?.tab) return;
+    const bosses = Object.values(this.bosses());
+    if (!bosses.length) return;
     const ps = panes();
-    const terms = terminals() ?? [];
-    const boss = Object.values(this.bosses()).find((addr) => ps.some((p) => p.terminal === addr && p.tab === f.tab));
+    const boss = bosses.find((addr) => ps.some((p) => p.terminal === addr && p.tab === f.tab));
     if (!boss) return;
     const mine = ps.filter((p) => p.tab === f.tab);
     const step = seatStep(mine.length);
     if (!step) return;
+    const terms = terminals() ?? [];
     const live = new Set(agents().map((a) => a.address));
     const seated = new Set(ps.map((p) => p.terminal).filter(Boolean));
     const moving = shared("office.moving");
@@ -2155,9 +2173,52 @@ export default class Office extends View {
     this.fxSeen = seen;
   }
 
+  terminalIndex(terms) {
+    const index = new Map();
+    for (const t of terms) if (typeof t?.address === "string") index.set(t.address, t);
+    return index;
+  }
+
+  paneIndex(ps) {
+    const index = new Map();
+    // A terminal can appear in multiple panes. Keep the first, like Array.find.
+    for (const p of ps) if (p.terminal && !index.has(p.terminal)) index.set(p.terminal, p);
+    return index;
+  }
+
+  // Cache only the inputs deskJobs and uniqueFaces use, never live agent objects.
+  deskRoles(sp, ps, list, byTab, bosses) {
+    const inputs = [this.jobs, bosses.length, ...bosses, list.length];
+    for (const a of list) inputs.push(a.tab_name);
+    for (const s of sp) for (const tab of s.tabs ?? []) {
+      const desks = byTab.get(tab.id) ?? [];
+      inputs.push(tab.name, desks.length);
+      for (const d of desks) inputs.push(d.agent?.address);
+    }
+    const prev = this.roleInputs;
+    if (prev?.length === inputs.length && inputs.every((v, i) => v === prev[i])) return this.roles;
+    const seats = deskJobs(sp, ps, list, { Boss: "manager", ...this.jobs }, byTab);
+    for (const boss of bosses) seats.set(boss, "manager");
+    this.roles = uniqueFaces(seats, bosses);
+    this.roleInputs = inputs;
+    return this.roles;
+  }
+
+  publishOrder(seated) {
+    const next = seated.filter(a => !a.standIn).map(a => a.address);
+    if (this.lastOrder?.length === next.length && next.every((addr, i) => addr === this.lastOrder[i])) return;
+    setAgentOrder(next);
+    this.lastOrder = next;
+  }
+
   render(cx) {
     if (this.deskHead) return this.deskHead.render(cx);
     const { aurora, wide } = props() ?? {};
+    this.wide = Boolean(wide);
+    if (this.wide && !this.shown()) {
+      this.fxSeen = null;
+      return div();
+    }
     this.glass = aurora === true ? panelGlass(this) : null;
     const base = theme();
     const t = this.glass ? { ...base, ...this.glass.sidebar.text } : base;
@@ -2165,24 +2226,37 @@ export default class Office extends View {
     const sp = spaces();
     const ps = panes();
     const terms = terminals() ?? [];
-    this.wide = Boolean(wide);
     this.hot = shared("office.hover") ?? null;
     // Only the panel lays desks out the way a tab is split (Herdr's layout document).
     if (this.wide) this.watchShape(cx, sp, ps);
     const live = agents();
     this.syncEffects(cx, sp, ps, live);
-    this.shareBosses(findBosses({ spaces: sp, panes: ps, terminals: terms, agents: live, prev: this.bosses() }), terms, cx);
+    return this.drawOffice(cx, this.deskModel(cx, sp, ps, live, terms), aurora, t);
+  }
+
+  deskModel(cx, sp, ps, live, terms) {
+    const prev = this.bosses();
+    const last = this.cachedDesks;
+    if (last && sameSnapshot(prev, last.found) && sameSnapshot(live, last.live)
+        && sameSnapshot(sp, last.sp) && sameSnapshot(ps, last.ps) && sameSnapshot(terms, last.terms)) {
+      // Marking a boss can fail asynchronously; don't cache the retry away.
+      this.shareBosses(last.found, terms, cx, last.byAddress);
+      return last;
+    }
+    const byAddress = this.terminalIndex(terms), byTerminal = this.paneIndex(ps);
+    const found = findBosses({ spaces: sp, panes: ps, terminals: terms, agents: live, prev });
+    this.shareBosses(found, terms, cx, byAddress);
     // A boss's hires without a pane of their own sit in the boss's tab.
-    const team = this.team(sp, ps, live, terms);
+    const team = this.team(sp, ps, live, terms, byAddress, byTerminal, found);
     const paneIds = new Set(ps.map((p) => p.pane));
     // A hire Herdr gets no status from (an agent it doesn't know) still gets a
     // desk: its terminal stands in.
     const reporting = new Set(live.map((a) => a.address));
     this.standIns = new Map();
     for (const [addr, at] of team.staff) {
-      const term = terms.find((x) => x.address === addr);
+      const term = byAddress.get(addr);
       if (reporting.has(addr) || !isHire(term)) continue;
-      this.standIns.set(addr, standIn(term, ps.find((p) => p.terminal === addr), at));
+      this.standIns.set(addr, standIn(term, byTerminal.get(addr), at));
     }
     const list = [...live, ...this.standIns.values()].map((a) => {
       const at = team.staff.get(a.address);
@@ -2198,29 +2272,32 @@ export default class Office extends View {
     this.listNow = list;
     const byTab = tabDesks(sp, ps, list);
     const plan = officePlan(sp, ps, list, byTab);
+    this.cachedDesks = { sp, ps, live, terms, found, byAddress, team, list, byTab, plan };
+    return this.cachedDesks;
+  }
+
+  drawOffice(cx, { sp, ps, live, terms, team, list, byTab, plan }, aurora, t) {
     // A face each: the boss keeps the manager's, and its hires take the room's
     // free ones, so a team of developers is a team of different people (their
     // names say what they do; a name no longer picks a face).
-    const seats = deskJobs(sp, ps, list, { Boss: "manager", ...this.jobs }, byTab);
-    const bosses = [...team.bosses.keys()];
-    for (const boss of bosses) seats.set(boss, "manager");
-    const roles = uniqueFaces(seats, bosses);
-    this.roles = roles; // the desk window's header wears the same face
+    const roles = this.deskRoles(sp, ps, list, byTab, [...team.bosses.keys()]);
     if (!this.wide) {
       this.reflect = aurora === true ? (this.glass?.reflect ?? plainControls) : glassControls(this);
       this.shareTaskBoss(sp.find((s) => s.active)?.id, team, list, terms);
-      this.shareFaces(roles);
+      if (this.sharedRoles !== roles) {
+        this.shareFaces(roles);
+        this.sharedRoles = roles;
+      }
       // agent.next / agent.prev walk the agents in the order they are drawn.
-      const order = (seated) => setAgentOrder(seated.filter((a) => !a.standIn).map((a) => a.address));
       const sidebar = find(layout(), "sidebar");
       const back = away() || sidebar?.hidden ? null : this.observeDesk(focused(), { sp, ps, live, terms, hosts: machines });
       this.sideW = sidebar?.size?.px ?? Infinity;
       if (this.sideW < 160) {
-        order(plan.flatMap((row) => row.tabs.flatMap((c) => c.desks.filter((d) => d.agent).map((d) => d.agent))));
+        this.publishOrder(plan.flatMap((row) => row.tabs.flatMap((c) => c.desks.filter((d) => d.agent).map((d) => d.agent))));
         return this.rail(plan, roles, t, back);
       }
       const deck = listDeck(plan, this.groupFolds.apply(this.groups()));
-      order(deck.flatMap((part) => part.rows.flatMap((r) => r.staff.map((d) => d.agent))));
+      this.publishOrder(deck.flatMap((part) => part.rows.flatMap((r) => r.staff.map((d) => d.agent))));
       return this.list(deck, roles, list, t, cx, back);
     }
     const width = this.wide ? find(layout(), "panel")?.size?.px ?? 640 : 300;

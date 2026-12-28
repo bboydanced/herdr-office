@@ -189,7 +189,7 @@ test("Glass defaults and style overrides keep static and animated backgrounds se
   assert.equal(solid.root.background, "canvas");
   assert.equal(solid.main.content.pane.background, "canvas");
   assert.equal(solid.root.terminal_opacity, 1);
-  for (const id of ["sidebar", "tabs", "panel", "status", "terminal-stage"]) {
+  for (const id of ["sidebar", "tabs", "panel-card", "status", "panel-status", "terminal-stage"]) {
     assert.ok(["chrome", "canvas"].includes(solid[id].background));
   }
 });

@@ -354,9 +354,10 @@ export default class Mascots extends View {
       const now = Date.now();
       if (saveNow || now - this.savedAt >= SAVE_MS) {
         const state = JSON.stringify({ ...this.s, signature: undefined });
+        // Throttle comparisons too: an unchanged stage can tick many times a second.
+        this.savedAt = now;
         if (state !== this.saved) {
           this.saved = state;
-          this.savedAt = now;
           setShared(STAGE(this.spot), state);
         }
       }
@@ -479,9 +480,10 @@ export default class Mascots extends View {
 
   sharedSignature() {
     const kudos = this.spot === "panel" ? shared(KUDOS) : "";
-    const staff = this.officeLife && fxOn() && this.shown()
+    const effects = fxOn(), shown = this.shown();
+    const staff = this.officeLife && effects && shown
       ? (agents() ?? []).map(a => `${a.address}:${a.status}`).join(",") : "";
-    return `${staff}|${shared(ACTIVE_SPOTS) ?? ""}|${shared(ROSTER) ?? ""}|${shared(TRANSIT(this.spot)) ?? ""}|${shared(SUMMON) ?? ""}|${kudos ?? ""}|${!fxOn()}|${this.shown()}|${shared(TERMINAL_FOCUSED) === true}`;
+    return `${staff}|${shared(ACTIVE_SPOTS) ?? ""}|${shared(ROSTER) ?? ""}|${shared(TRANSIT(this.spot)) ?? ""}|${shared(SUMMON) ?? ""}|${kudos ?? ""}|${!effects}|${shown}|${this.quiet()}`;
   }
 
   // Cross-window state lives in `shared`; apply it a frame later, so render()
@@ -495,10 +497,11 @@ export default class Mascots extends View {
       }
       return;
     }
-    const sig = this.sharedSignature();
-    if (sig === this.sig) return;
-    this.sig = sig;
+    // One pending callback consumes the latest state, even across a burst of writes.
+    if (this.syncPending || this.sharedSignature() === this.sig) return;
+    this.syncPending = true;
     cx.timer.after(0, (cx) => {
+      this.syncPending = false;
       const now = Date.now(), hidden = !this.shown();
       const interrupted = (hidden || !fxOn()) && M.interruptScene(this.s, now);
       const reacted = this.react();

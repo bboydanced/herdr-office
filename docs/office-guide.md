@@ -134,7 +134,8 @@ keep the plain gray art.
   without erasing them. The card treatment is inspired by
   [Herdr Glass](https://github.com/noah4520/herdr-glass).
 - **Sidebar:** on top the **Office Agent** logo (`mods/office-chrome/logo.js`,
-  a chibi in cyan headphones at a laptop in a night office, drawn in blocks), then two parts:
+  a chibi in cyan headphones at a laptop in a night office, drawn in blocks), then two parts,
+  with Herdr's footer at the bottom — **This computer** / machine menu on the left, **Settings** gear on the right:
   - **Spaces, the room directory:** a row per space. Its door in the
     space's colour with the room number (`01`, `02`… in Spaces order; a
     worktree's room has none, and Spaces keeps those last in Herdr's order so
@@ -522,9 +523,9 @@ is cleared, so a team still working on the old pieces keeps its board.
 
 #### Task progress
 
-**Task progress** stays in the bottom status bar whether pixel effects are
-on or off. The badge shows Working, Waiting, Paused and Done, and hovering it
-shows the request and any reason the lead needs your input.
+**Task progress** stays in the right panel's bottom strip whether pixel effects
+are on or off. The badge shows Working, Waiting, Paused and Done, and hovering
+it shows the request and any reason the lead needs your input.
 
 Only a space with a Boss request gets the badge. Reviewed, merged or skipped
 whiteboard items fill the progress bar; only an explicit `office.stage=done`
@@ -992,7 +993,7 @@ menu is not recognized, check **Inspect** before answering.
 
 ### The usage meter
 
-The bottom bar — a rounded card in place of Herdr's "This computer · branch · agent"
+The bar under the terminal pane — a rounded card in place of Herdr's "This computer · branch · agent"
 readout, which this layout drops — shows the **machine total** for today: every project on the computer summed (the collector
 reads each app's own log store, not the open project), across Claude Code, Codex and
 Antigravity (agy), each with its brand mark beside its own tokens and list-price cost. Hover a CLI for the detail: the

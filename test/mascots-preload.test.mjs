@@ -13,6 +13,23 @@ import { TASK_BOSS } from "../mods/office-agents/encounter.js";
 const source = readFileSync(new URL("../mods/office-mascots/main.js", import.meta.url), "utf8");
 const script = source.replace(/^import .*;\n/gm, "").replace("export default class Mascots", "class Mascots") + "\n({ Mascots, rosterFor });";
 
+test("only pane mascots react to terminal focus; shared bursts queue one sync", () => {
+  const { view, shared, Mascots } = harness();
+  const before = view.sharedSignature();
+  shared.set("office-mascots.terminalFocused", true);
+  assert.equal(view.sharedSignature(), before);
+  view.spot = "pane";
+  view.sig = view.sharedSignature();
+  shared.set("office-mascots.terminalFocused", false);
+  assert.notEqual(view.sharedSignature(), view.sig);
+  const pending = [];
+  const cx = { timer: { after: (_, fn) => pending.push(fn) } };
+  Mascots.prototype.sync.call(view, cx);
+  shared.set("office-mascots.windowShown", false);
+  Mascots.prototype.sync.call(view, cx);
+  assert.equal(pending.length, 1);
+});
+
 function harness(spot = "agents") {
   const images = [], shared = new Map();
   const hosts = { visible: true };

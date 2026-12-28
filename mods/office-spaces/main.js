@@ -222,17 +222,20 @@ export default class Spaces extends View {
     this.lobbyTries = new Map();
     setShared("office.rooms", this.closed);
     if (typeof host === "object" && host?.checking?.()) return;
-    cx.timer.every(1000, (cx) => this.remember(cx));
+    // Reuse one host snapshot for room history and Git detection every other tick.
+    let rememberNext = false;
+    cx.timer.every(500, (cx) => {
+      const sp = spaces(), ps = panes();
+      if (rememberNext) this.remember(cx, sp, ps);
+      rememberNext = !rememberNext;
+      this.checkNew(cx, sp, ps);
+    });
     this.refreshMachines(cx);
     cx.timer.every(15000, cx => this.refreshMachines(cx));
-    // `git status` walks the whole tree, on another machine a process there:
-    // only when its answer could have changed (see `due`).
-    cx.timer.every(250, (cx) => this.checkNew(cx));
   }
 
   // Notes where each open room is; one gone from a machine that answers was closed.
-  remember(cx) {
-    const sp = spaces(), ps = panes();
+  remember(cx, sp = spaces(), ps = panes()) {
     const ready = new Set(machines().filter((m) => m.layout === "ready").map((m) => m.name ?? null));
     const colors = shared("space.colors") ?? {};
     const groups = this.groups();
@@ -363,11 +366,10 @@ export default class Spaces extends View {
     cx.notify();
   }
 
-  checkNew(cx) {
+  checkNew(cx, sp, ps) {
     const now = Date.now();
-    const sp = spaces();
     for (const s of sp) if (!this.shown.has(s.id)) this.born[s.id] ??= now;
-    const due = this.due(now, sp, panes());
+    const due = this.due(now, sp, ps);
     if (due.size) this.refreshGit(due, cx);
     if (sp.some((s) => !this.shown.has(s.id)) || this.orderingDue(now)) cx.notify();
   }

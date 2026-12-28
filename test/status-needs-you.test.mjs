@@ -32,7 +32,7 @@ function renderStatus({ blocked = [], style = "glass" } = {}) {
   };
   const Chrome = vm.runInNewContext(source, {
     View: class {}, div: element, h_flex: element, v_flex: element, image: element, svg: element,
-    props: () => ({ usage: true }),
+    props: () => ({ status: true }),
     theme: () => ({ blocked: "#ff6b5a", muted: "#888", dim: "#666", foreground: "#eee", hover: "#222", accent: "#fab", done: "#8f8" }),
     layoutOptions: () => ({ office_style: style }),
     shared: () => null,

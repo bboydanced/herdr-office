@@ -32,6 +32,7 @@ function fixture(width = 300, glass = false) {
     return el;
   }
   const empty = () => [], ignore = () => {}, controls = () => el => el;
+  const orders = [];
   const Office = vm.runInNewContext(source, {
     View: class {}, STAFF_CAP: 4, appHome: () => "", resolveDesk, focused: () => focus,
     props: () => ({ aurora: glass }), appWindow: () => win, layout: () => sidebar, theme: () => ({}),
@@ -39,8 +40,8 @@ function fixture(width = 300, glass = false) {
     spaces: () => model.sp, panes: () => model.ps, terminals: () => model.terms,
     agents: () => model.live, machines: () => model.machines, run: (cmd, args) => calls.push([cmd, args.pane]),
     v_flex: element, h_flex: element, div: element, officeIcon: element, shared: ignore,
-    findBosses: () => ({}), deskJobs: () => new Map(), uniqueFaces: s => s, setAgentOrder: ignore,
-    tabDesks: empty, officePlan: empty, planGroups: empty, glassControls: () => controls,
+    findBosses: () => ({}), deskJobs: () => new Map(), uniqueFaces: s => s, setAgentOrder: order => orders.push([...order]),
+    tabDesks: () => new Map(), officePlan: empty, planGroups: empty, glassControls: () => controls,
     tally: () => ({ working: 0, blocked: 0 }), withAlpha: x => x,
   });
   const office = new Office();
@@ -49,8 +50,51 @@ function fixture(width = 300, glass = false) {
     team: () => ({ staff: new Map(), bosses: new Map() }), shareFaces: ignore, wall: element,
   });
   function draw(next = focus) { focus = next; button = null; labels = []; office.render({}); return button; }
-  return { draw, desks, model, calls, win, sidebar, setFocus: f => { focus = f; }, labels: () => labels };
+  return { office, orders, draw, desks, model, calls, win, sidebar, setFocus: f => { focus = f; }, labels: () => labels };
 }
+
+test("fresh equivalent host snapshots reuse the desk model, not stale status or labels", () => {
+  const { office, model } = fixture();
+  const draw = () => office.deskModel({}, ...structuredClone([model.sp, model.ps, model.live, model.terms]));
+  const first = draw();
+  assert.equal(draw(), first);
+  model.live[0].status = "blocked";
+  const blocked = draw();
+  assert.notEqual(blocked, first);
+  assert.equal(blocked.list[0].status, "blocked");
+  model.terms[0].labels = { "office.task": "review" };
+  const labelled = draw();
+  assert.notEqual(labelled, blocked);
+  model.terms[0].labels["office.task"] = "fix";
+  const changed = draw();
+  assert.notEqual(changed, labelled);
+  model.sp[0].tabs[0].settled = true;
+  const settled = draw();
+  assert.notEqual(settled, changed);
+  model.ps.reverse();
+  assert.notEqual(draw(), settled);
+});
+
+test("role cache ignores status but tracks seating, jobs and boss changes", () => {
+  const { office, model, orders } = fixture();
+  const [a, b] = model.live;
+  const desks = new Map([[a.tab, [{ agent: a }]]]);
+  const roles = (bosses = []) => office.deskRoles(model.sp, model.ps, model.live, desks, bosses);
+  const first = roles();
+  a.status = "blocked";
+  assert.equal(roles(), first);
+  desks.set(a.tab, [{ agent: b }]);
+  const moved = roles();
+  assert.notEqual(moved, first);
+  office.jobs = { main: "developer" };
+  assert.notEqual(roles(), moved);
+  assert.equal(roles([a.address]).get(a.address), "manager");
+  office.publishOrder([a, b]);
+  office.publishOrder([a, { standIn: true }, b]);
+  office.publishOrder([b, a]);
+  office.publishOrder([]);
+  assert.deepEqual(orders, [[a.address, b.address], [b.address, a.address], []]);
+});
 
 test("sidebar Back switches to an exact live pane across Spaces, never to a peek or a Files pane", () => {
   for (const [width, glass] of [[44, false], [160, false], [300, true]]) {

@@ -87,12 +87,13 @@ test("right panel reserves the strip without moving mascot or portal geometry", 
   const root = JSON.parse(readFileSync(new URL("../layouts/office.json", import.meta.url), "utf8"));
   const find = (n, id) => (n.id === id ? n : (n.children ?? []).map((c) => find(c, id)).find(Boolean));
   const panel = find(root, "panel");
+  const card = find(root, "panel-card");
   panel.hidden = false;
   const viewport = { width: 1600, height: 900 };
   const current = spots(root, viewport);
   assert.equal(panelFooterPadding(root), 0);
-  assert.equal(panel.children[1].size.px, stageHeight("panel") + 6);
-  panel.children.pop();
+  assert.equal(card.children.at(-1).size.px, stageHeight("panel") + 6);
+  card.children.pop();
   assert.equal(panelFooterPadding(root), stageHeight("panel"));
   assert.deepEqual(spots(root, viewport), current);
 });

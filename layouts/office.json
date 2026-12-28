@@ -44,12 +44,14 @@
       ],
       "set": {
         "light": {
-          "sidebar": { "background": "#16142059" }, "panel": { "background": "#16142059" },
-          "tabs": { "background": "#16142059" }, "status": { "background": "#16142059" }
+          "sidebar": { "background": "#16142059" }, "panel-card": { "background": "#16142059" },
+          "tabs": { "background": "#16142059" }, "status": { "background": "#16142059" },
+          "panel-status": { "background": "#16142059" }
         },
         "dark": {
-          "sidebar": { "background": "#0d0a13cc" }, "panel": { "background": "#0d0a13d9" },
-          "tabs": { "background": "#110e19cc" }, "status": { "background": "#110e19cc" }
+          "sidebar": { "background": "#0d0a13cc" }, "panel-card": { "background": "#0d0a13d9" },
+          "tabs": { "background": "#110e19cc" }, "status": { "background": "#110e19cc" },
+          "panel-status": { "background": "#110e19cc" }
         }
       }
     },
@@ -92,7 +94,8 @@
           "root": { "background": "canvas", "terminal_opacity": 1 },
           "main": { "content": { "pane": { "background": "canvas" } } },
           "sidebar": { "background": "chrome" }, "tabs": { "background": "chrome" },
-          "panel": { "background": "chrome" }, "status": { "background": "chrome" },
+          "panel-card": { "background": "chrome" }, "status": { "background": "chrome" },
+          "panel-status": { "background": "chrome" },
           "terminal-stage": { "background": "canvas" }
         }
       }
@@ -124,19 +127,6 @@
               "window_drag": true
             },
             {
-              "id": "sidebar-footer",
-              "type": "block",
-              "content": {
-                "mod": "office-chrome",
-                "props": {
-                  "footer": true
-                }
-              },
-              "size": {
-                "px": 69
-              }
-            },
-            {
               "id": "sidebar-lists",
               "type": "column",
               "children": [
@@ -164,6 +154,19 @@
                   "min": 160
                 }
               ]
+            },
+            {
+              "id": "sidebar-footer",
+              "type": "block",
+              "content": {
+                "mod": "office-chrome",
+                "props": {
+                  "footer": true
+                }
+              },
+              "size": {
+                "px": 32
+              }
             }
           ]
         }
@@ -209,37 +212,58 @@
           "type": "row",
           "children": [
             {
-              "id": "terminal-stage",
-              "type": "stack",
-              "background": "#00000000",
+              "id": "center",
+              "type": "column",
+              "gap": 6,
               "children": [
                 {
-                  "id": "main",
-                  "type": "block",
-                  "content": {
-                    "tab": "active",
-                    "pane": {
-                      "background": "#181724b3",
-                      "header": {
-                        "content": {
-                          "mod": "pane"
-                        },
-                        "reveal": "always",
-                        "height": 30,
-                        "position": "top"
-                      },
-                      "border": {
-                        "width": 1,
-                        "color": "#ffffff1f"
-                      },
-                      "focus": {
-                        "width": 1,
-                        "color": "#f3eeff42"
-                      },
-                      "radius": 18,
-                      "gap": 6,
-                      "lone": true
+                  "id": "terminal-stage",
+                  "type": "stack",
+                  "background": "#00000000",
+                  "children": [
+                    {
+                      "id": "main",
+                      "type": "block",
+                      "content": {
+                        "tab": "active",
+                        "pane": {
+                          "background": "#181724b3",
+                          "header": {
+                            "content": {
+                              "mod": "pane"
+                            },
+                            "reveal": "always",
+                            "height": 30,
+                            "position": "top"
+                          },
+                          "border": {
+                            "width": 1,
+                            "color": "#ffffff1f"
+                          },
+                          "focus": {
+                            "width": 1,
+                            "color": "#f3eeff42"
+                          },
+                          "radius": 18,
+                          "gap": 6,
+                          "lone": true
+                        }
+                      }
                     }
+                  ]
+                },
+                {
+                  "id": "status",
+                  "type": "block",
+                  "background": { "gradient": ["#34314370", "#12101c9c"], "angle": 165 },
+                  "radius": 14,
+                  "shadow": "sm",
+                  "border": { "width": 1, "color": "#ffffff36" },
+                  "content": {
+                    "mod": "office-usage-bar"
+                  },
+                  "size": {
+                    "px": 28
                   }
                 }
               ]
@@ -247,46 +271,78 @@
             {
               "id": "panel",
               "type": "column",
+              "gap": 6,
               "children": [
                 {
-                  "id": "panel-body",
-                  "type": "stack",
+                  "id": "panel-card",
+                  "type": "column",
                   "children": [
                     {
-                      "id": "files",
-                      "type": "block",
-                      "content": {
-                        "mod": "office-files",
-                        "props": { "aurora": true, "officeSidebar": true }
-                      }
-                    },
-                    {
-                      "id": "office",
-                      "type": "block",
-                      "content": {
-                        "mod": "office-agents",
-                        "props": {
-                          "wide": true,
-                          "aurora": true
+                      "id": "panel-body",
+                      "type": "stack",
+                      "children": [
+                        {
+                          "id": "files",
+                          "type": "block",
+                          "content": {
+                            "mod": "office-files",
+                            "props": { "aurora": true, "officeSidebar": true }
+                          }
+                        },
+                        {
+                          "id": "office",
+                          "type": "block",
+                          "content": {
+                            "mod": "office-agents",
+                            "props": {
+                              "wide": true,
+                              "aurora": true
+                            }
+                          }
+                        },
+                        {
+                          "id": "office-swarm",
+                          "type": "block",
+                          "content": {
+                            "mod": "office-swarm",
+                            "props": { "aurora": true }
+                          }
                         }
-                      }
+                      ],
+                      "active": "files"
                     },
                     {
-                      "id": "office-swarm",
+                      "id": "panel-mascot-floor",
                       "type": "block",
-                      "content": {
-                        "mod": "office-swarm",
-                        "props": { "aurora": true }
-                      }
+                      "content": { "mod": "office-mascots", "props": { "spacer": true } },
+                      "size": { "px": 94 }
                     }
                   ],
-                  "active": "files"
+                  "background": { "gradient": ["#29263773", "#100e1aa6"], "angle": 155 },
+                  "radius": 18,
+                  "shadow": "lg",
+                  "border": {
+                    "width": 1,
+                    "color": "#ffffff36"
+                  },
+                  "padding": 4
                 },
                 {
-                  "id": "panel-mascot-floor",
+                  "id": "panel-status",
                   "type": "block",
-                  "content": { "mod": "office-mascots", "props": { "spacer": true } },
-                  "size": { "px": 94 }
+                  "background": { "gradient": ["#34314370", "#12101c9c"], "angle": 165 },
+                  "radius": 14,
+                  "shadow": "sm",
+                  "border": { "width": 1, "color": "#ffffff36" },
+                  "content": {
+                    "mod": "office-chrome",
+                    "props": {
+                      "status": true
+                    }
+                  },
+                  "size": {
+                    "px": 28
+                  }
                 }
               ],
               "size": {
@@ -294,15 +350,7 @@
               },
               "min": 280,
               "max": 900,
-              "hidden": true,
-              "background": { "gradient": ["#29263773", "#100e1aa6"], "angle": 155 },
-              "radius": 18,
-              "shadow": "lg",
-              "border": {
-                "width": 1,
-                "color": "#ffffff36"
-              },
-              "padding": 4
+              "hidden": true
             }
           ],
           "gap": 6
@@ -312,23 +360,6 @@
       "gap": 6
     }
       ]
-    },
-    {
-      "id": "status",
-      "type": "block",
-      "background": { "gradient": ["#34314370", "#12101c9c"], "angle": 165 },
-      "radius": 14,
-      "shadow": "sm",
-      "border": { "width": 1, "color": "#ffffff36" },
-      "content": {
-        "mod": "office-chrome",
-        "props": {
-          "usage": true
-        }
-      },
-      "size": {
-        "px": 28
-      }
     }
   ],
   "floating": [

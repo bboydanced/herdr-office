@@ -1,9 +1,9 @@
-// The window's chrome: the sidebar's brand band (the Office Agent logo and the
-// rail toggle) and, in the bottom bar, the usage card. A modified copy of
-// Herdr's workspace-chrome.
-import { View, div, image, svg } from "gpui-kit";
+// The window's chrome: the sidebar's brand band and footer, plus the status
+// strip for Needs you and Boss task progress. A modified copy of Herdr's
+// workspace-chrome.
+import { View, div, svg } from "gpui-kit";
 import { h_flex, v_flex } from "gpui-base";
-import { agents, theme, run, openOverlay, props, window, shared, setShared, updates, layout, layoutOptions } from "herdr";
+import { agents, spaces, theme, run, openOverlay, props, window, shared, setShared, updates, layout, layoutOptions } from "herdr";
 import { logo } from "./logo.js";
 import { glassControls } from "./glass.js";
 import { SEGMENT_W, TASK_BOSS, taskBossStatus } from "./task-boss.js";
@@ -97,55 +97,38 @@ export default class WorkspaceChrome extends View {
   render(cx) {
     const t = theme();
     const options = props();
-    if (options?.usage) {
-      // The usage bar: the office's block in the status bar, right of workspace-status.
-      // Fed by office-agents' collector through the shared "office.usageBar"
-      // (pre-formatted there, detail and all — this block only draws it).
-      // A rounded card like the panes above it, spanning the whole bottom bar —
-      // it replaced Herdr's workspace-status readout in this layout.
-      // The layout paints the frame so the status bar follows the selected tint.
+    if (options?.status) {
       const glass = layoutOptions().office_style === "glass";
-      const frame = h_flex().size_full().rounded(13).overflow_hidden()
-        .px(2).gap(4).items_center();
-      const bar = shared("office.usageBar");
       const needs = this.needsYouPill(t, glass);
       const badge = this.bossBadge(cx);
-      // Round the painted hover surface itself, not just the layout frame.
-      const usage = h_flex().id("office-usage-bar").flex_1().min_w(0).h(22).rounded(11)
-        .pl(glass ? 2 : 10).gap(glass ? 4 : 9).items_center().overflow_hidden().cursor_pointer()
-        .map(glassControls(this)("office-usage-bar"))
-        .hover((s) => s.bg(glass ? "#ffffff0d" : t.hover))
-        .on_click(() => openOverlay({ mod: "office-usage", kind: "popup", frame: "none", width: 520, height: 500 }));
-      const chip = id => h_flex().id(id).flex_none().gap(4).items_center()
-        .when(glass, el => el.h(20).px(6).rounded(10).border(1).border_color("#ffffff21")
-          .bg("#ffffff0e").hover(s => s.bg("#ffffff21").border_color("#ffffff42")));
-      if (bar?.items?.length) usage
-        .child(chip("usage-total").tooltip(bar.total?.tip ?? "")
-          .child(div().text_size(9).font_bold().text_color(t.dim).child(bar.label))
-          .child(div().text_size(11).font_semibold().text_color(t.foreground).child(bar.total?.text ?? "")))
-        .children(bar.items.map((it, i) => chip(`usage-item-${i}`)
-          .tooltip(it.tip ?? "")
-          .when(Boolean(it.icon), (el) => el.child(image(it.icon).w(13).h(13).flex_none()))
-          .when(Boolean(it.quota), (el) => el
-            .child(div().text_size(11).font_semibold().text_color(it.quota.tone === "crit" ? t.blocked : it.quota.tone === "low" ? t.accent : t.done).child(`${it.quota.label ?? it.quota.pct}%`))
-            .when(Boolean(it.quota.tag), (el2) => el2.child(div().text_size(9).text_color(t.dim).child(it.quota.tag))))
-          .when(!it.quota, (el) => el.child(div().text_size(10.5).text_color(t.dim).child(it.text)))));
-      return frame.child(usage)
-        .when(Boolean(needs || badge), (el) => el.pr(8))
+      return h_flex().size_full().rounded(13).overflow_hidden().px(2).gap(4)
+        .items_center().justify_end().pr(8)
         .when(Boolean(needs), (el) => el.child(needs))
         .when(Boolean(badge), (el) => el.child(badge));
     }
     this.reflect = glassControls(this);
     const collapsed = narrow(find(layout(), "sidebar")?.size?.px);
     if (options?.footer) {
-      const row = (id, icon, label, dim, action) => h_flex().id(id).h(28).px(8).gap(9).items_center().rounded(8)
-        .text_color(dim ? t.dim : t.muted).hover(s => s.bg(t.hover).text_color(t.foreground)).cursor_pointer()
-        .map(this.reflect(id)).on_click(action).child(svg(`mods/office-chrome/${icon}.svg`).size(14))
-        .when(!collapsed, el => el.child(label));
-      return v_flex().size_full().border_t(1).border_color(t.border).px(8).pt(4).pb(8).text_size(13)
-        .child(row("settings", "settings", "Settings", false, () => run("app.settings"))
-          .when(Boolean(updates().app.ready), el => el.child(div().size(6).rounded_full().bg(t.accent))))
-        .child(row("machine", "plus", "Add machine", true, () => run("mod.open", { name: "machine-add" })));
+      const machine = spaces().find(s => s.active)?.machine ?? null;
+      const label = machine ?? "This computer";
+      const openMachines = () => openOverlay({ mod: "sheet-side", kind: "popup", width: 220, height: 320,
+        props: { menu: "machines" } });
+      const { app, mode } = updates();
+      const settings = this.button("settings", svg("mods/office-chrome/settings.svg").size(15), () => run("app.settings"))
+        .relative().when(Boolean(app.ready || (app.available && !(mode === "auto" && app.downloading))),
+          el => el.child(div().absolute().top(3).right(3).size(5).rounded_full().bg(t.accent)));
+      if (collapsed) return h_flex().size_full().items_center().justify_center()
+        .child(this.button("machines", svg(`mods/office-chrome/${machine ? "server" : "monitor"}.svg`).size(15), openMachines)
+          .tooltip(label).w(22))
+        .child(settings.w(22));
+      return h_flex().size_full().px(8).items_center().justify_between().border_t(1).border_color(t.border)
+        .child(h_flex().id("machines").h(28).min_w(0).px(8).gap(9).items_center().rounded(7)
+          .text_size(12.5).text_color(t.muted).hover(s => s.bg(t.hover).text_color(t.foreground))
+          .cursor_pointer().map(this.reflect("machines")).on_click(openMachines)
+          .child(svg(`mods/office-chrome/${machine ? "server" : "monitor"}.svg`).size(15).flex_none())
+          .child(div().min_w(0).truncate().child(label))
+          .child(svg("mods/office-chrome/chevron-down.svg").size(13).flex_none()))
+        .child(settings);
     }
     return h_flex().size_full().pl(collapsed ? 6 : 14).pr(10).gap(4).items_center().text_size(13.5)
       .when(window()?.platform === "macos" && !collapsed, el => el.pl(76))

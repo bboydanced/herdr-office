@@ -132,11 +132,15 @@ export default class OfficeTabs extends View {
     const desks = tabDesks(sp, ps, list);
     // The office's own faces when it has shared them (they know the boss and its
     // hires); else the same reckoning here, with a "Boss" tab as the manager.
-    const roles = deskJobs(sp, ps, list, { Boss: "manager", ...this.jobs }, desks);
-    const sharedFaces = shared("office.faces");
-    if (sharedFaces && typeof sharedFaces === "object" && !Array.isArray(sharedFaces)) {
-      for (const [address, job] of Object.entries(sharedFaces)) if (typeof job === "string") roles.set(address, job);
-    }
+    // Only calculate fallback roles if a visible portrait is missing from the sidebar.
+    let sharedFaces, fallback;
+    const roleFor = (address) => {
+      if (sharedFaces === undefined) sharedFaces = shared("office.faces") ?? null;
+      if (sharedFaces && typeof sharedFaces === "object" && !Array.isArray(sharedFaces)
+          && Object.hasOwn(sharedFaces, address) && typeof sharedFaces[address] === "string") return sharedFaces[address];
+      fallback ??= deskJobs(sp, ps, list, { Boss: "manager", ...this.jobs }, desks);
+      return fallback.get(address);
+    };
     const stop = (_e, cx) => cx.stop_propagation();
     const button = (id, label, action) => div().id(id).size(26).flex_none().flex().items_center().justify_center().rounded(5).cursor_pointer().text_color(t.dim).hover(s => s.bg(t.hover).text_color(t.foreground))
       .on_mouse_down("left", stop).on_click(action).child(label);
@@ -144,13 +148,13 @@ export default class OfficeTabs extends View {
     // in its status colour; past four, a count.
     const faces = (staff) => {
       if (staff.length === 1) {
-        const src = portraitPath(roles.get(staff[0].address));
+        const src = portraitPath(roleFor(staff[0].address));
         return src ? image(src).size(34).flex_none() : null;
       }
       const shown = staff.slice(0, 4), step = 18, size = 28;
       return div().relative().flex_none().w(size + step * (shown.length - 1)).h(size)
         .children(shown.map((a, n) => {
-          const src = portraitPath(roles.get(a.address));
+          const src = portraitPath(roleFor(a.address));
           return div().absolute().top(0).left(n * step).size(size).rounded(5).overflow_hidden().bg(t.raised).border(1).border_color(t[a.status] ?? t.dim)
             .when(Boolean(src), el => el.child(image(src).size(size - 2)));
         }))

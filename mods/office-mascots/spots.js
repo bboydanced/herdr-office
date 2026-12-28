@@ -32,6 +32,20 @@ function find(node, id) {
 /** @param {LayoutNode|null} node */
 const px = (node) => (node && !node.hidden ? node.size?.px ?? 0 : 0);
 
+// The sidebar footer (Settings / Add machine) under the lists takes room from
+// the sidebar's garden floor in the Office layout.
+function sidebarFooterHeight(root) {
+  const lists = find(root, "sidebar-lists"), footer = find(root, "sidebar-footer");
+  if (!lists || !footer) return 0;
+  for (const node of [find(root, "sidebar-content"), find(root, "sidebar")]) {
+    const kids = node?.children ?? [];
+    if (kids.includes(lists) && kids.includes(footer)) {
+      return kids.indexOf(footer) > kids.indexOf(lists) ? px(footer) : 0;
+    }
+  }
+  return 0;
+}
+
 // Older/custom layouts still need the Files footer's own legacy padding.
 export const panelFooterPadding = (root) => px(find(root, "panel-mascot-floor")) >= STRIP_H + INSET.panel.y ? 0 : STRIP_H;
 
@@ -54,8 +68,9 @@ export function spots(root, viewport, zoom = 1) {
     if (width >= MIN_W && x >= left && y >= 0) out[spot] = { x: Math.round(x * zoom), y: Math.round(y * zoom), w: Math.round(width * zoom) };
   };
   const main = find(root, "main");
-  const status = px(find(root, "status"));
-  const bottom = H - pad - (status ? status + gap : 0);
+  const statusNode = find(root, "status");
+  const status = px(statusNode);
+  const bottom = H - pad - (status ? status + (find(root, "center")?.gap ?? gap) : 0);
   if (main && !main.hidden) {
     const panelNode = find(root, "panel"), panel = px(panelNode);
     const sideGap = find(root, "body")?.gap ?? gap;
@@ -64,14 +79,18 @@ export function spots(root, viewport, zoom = 1) {
     span("pane", right, bottom, left);
     // The panel's strip spans the panel inside its own padding, over whichever mod shows there.
     if (panel) {
-      const inset = panelNode?.padding ?? 0;
-      span("panel", W - pad - inset, bottom, W - pad - panel + inset);
+      const inset = find(root, "panel-card")?.padding ?? panelNode?.padding ?? 0;
+      const panelStatus = px(find(root, "panel-status"));
+      const panelBottom = panelStatus ? H - pad - panelStatus - (panelNode?.gap ?? gap) : bottom;
+      span("panel", W - pad - inset, panelBottom, W - pad - panel + inset);
     }
   }
   const agents = find(root, "agents");
   if (agents && !agents.hidden && side) {
-    // Level with the pane's floor: its ground depth sits below the floor line.
-    span("agents", pad + side, bottom - INSET.pane.y + GROUND_DEPTH + INSET.agents.y, pad);
+    // Level with the pane's floor, above the sidebar footer: its ground depth
+    // sits below the floor line. A root-level status bar still sits below the sidebar.
+    const rootStatus = statusNode && (root.children ?? []).includes(statusNode) ? bottom : H - pad;
+    span("agents", pad + side, rootStatus - sidebarFooterHeight(root) - INSET.pane.y + GROUND_DEPTH + INSET.agents.y, pad);
   }
   return out;
 }

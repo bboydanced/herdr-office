@@ -16,7 +16,8 @@ flowchart TB
   Left --> Spaces["Spaces · room directory"]
   Left --> Staff["Office Agent · staff list"]
   Center --> Tabs["Office Tabs · active terminal"]
-  Center --> Chrome["Office Chrome · usage and task progress"]
+  Center --> Chrome["Office Chrome · usage"]
+  Right --> Status["Office Chrome · Needs you and task progress"]
   Right --> Floor["Office · rugs, cubicles, desks, Boss"]
   Right --> Files["Files · Changes and file tools"]
   Right --> Swarm["Swarm · Overview, Board, Members, Graph"]
@@ -81,9 +82,9 @@ flowchart TB
 
 - **Office Boss** works through the [Boss playbook](../mods/office-agents/boss.md).
   It tracks a request on its whiteboard and reports through terminal labels
-  such as `office.plan` and `office.stage`. The bottom status bar shows task
-  progress for the active space's Boss request. Direct agent turns do not
-  trigger it.
+  such as `office.plan` and `office.stage`. The right panel's bottom strip
+  shows task progress for the active space's Boss request. Direct agent turns
+  do not trigger it.
 - **Office Swarm** uses a separate [panel](../mods/office-swarm/main.js) and
   [Python engine](../mods/office-swarm/swarm.py). The engine persists board and
   member state in SQLite and uses Herdr terminals for dispatch. Members can
@@ -109,7 +110,7 @@ new Herdr tab at the local Git root. The reviewer answers in that terminal.
 | Window | office-chrome, office-tabs | Header/status, terminal tabs and panel switcher |
 | Actions | office-menu | Right-click, tab launcher and Add Desk / Tab popups |
 | Files | office-files | Changes, Review, file views and search |
-| Extras | office-usage, office-mascots | Usage panel and animated mascots |
+| Extras | office-usage, office-usage-bar, office-mascots | Quota panel, usage bar and animated mascots |
 | Coordination | office-swarm | Swarm UI and Python engine; companion skill, command and extension are installed separately from the mod files |
 
 The [installer](../install.sh) copies the layout, theme, and mods. Mods run
