@@ -479,7 +479,10 @@ rippling up from the bottom. Landing on a head also starts a short group cheer.
 Only the piece you grab comes away: riders above it stay attached.
 With pixel effects on (the default), they stroll, show off and nap now and then
 (a tower stays awake), and a poke wakes a sleeper grumpy. With pixel effects off
-they stay still between interactions. Their clips are animated WebP that Herdr
+they line up in the terminal strip only (AI-chan on the left); now and then
+AI-chan tugs the whole row a short step left or right on its leash, and
+dragging only nudges one a little left or right. The
+sidebar and right-panel strips close and stop sharing state with it. Their clips are animated WebP that Herdr
 plays itself (`tools/build-mascots.mjs` draws them from `tools/mascot-art.mjs`,
 and builds AI-chan from the external sheets in `mods/office-mascots/art/aichan`),
 so the mod redraws only when something happens. A hidden stage skips ambient

@@ -84,6 +84,8 @@ export const SHELVES = [
 const APPROACH = 120;                         // points a second walking to a shelf
 const HOP_STAND = [900, 2_200];               // up there before hopping down again
 const HOP_REST = /** @type {[number, number]} */ ([450, 1_400]); // on the floor between bounces
+const PULL_STEP = 16;                         // points the off-mode row shifts per AI-chan tug
+const PULL_REST = /** @type {[number, number]} */ ([4000, 7000]); // between AI-chan's tugs
 /** @param {*} s */
 export const floorHeight = (s) => Math.max(0, s.h - (s.warpPipes ? GROUND_DEPTH : 0));
 export const STAGE_SCALE = 0.92;
@@ -250,6 +252,49 @@ export function resize(s, width, h, now) {
   if (was < room(s) || width < room(s)) { spread(s); return true; }
   for (const m of grounded(s)) m.x = clamp((mid(m) * width) / was - box(m).x - box(m).w / 2, lo(m), hi(s, m));
   separate(s, null);
+  return true;
+}
+
+// Pixel effects off: everyone free, awake and in one row, clear of towers and strides.
+export function lineup(s, now, rand = Math.random) {
+  for (const m of s.list) {
+    m.on = null;
+    m.held = false;
+    m.lift = 0;
+    m.asleep = false;
+    m.scale = 1;
+    m.leash = null;
+    stop(s, m, now);
+    m.slide = m.fall = false;
+    play(m, "idle", now);
+  }
+  s.list.sort((a, b) => Number(b.kind === "aichan") - Number(a.kind === "aichan"));
+  s.lineup = true;
+  s.pullDir = 1;
+  s.pullAt = now + between(PULL_REST, rand());
+  spread(s);
+}
+
+// Pixel effects off: AI-chan tugs the whole row a short step left or right, chain attached.
+export function offPull(s, now, rand = Math.random) {
+  if (!s.lineup || now < (s.pullAt ?? 0)) return false;
+  s.pullAt = now + between(PULL_REST, rand());
+  const lead = s.list.find((m) => m.kind === "aichan");
+  if (!lead || s.list.length < 2 || s.width <= 0
+      || s.list.some((m) => m.walk || m.hop || m.held || m.warp || m.on)) return false;
+  const dir = s.pullDir === -1 ? -1 : 1;
+  let step = PULL_STEP * dir;
+  for (const m of s.list) step = step > 0 ? Math.min(step, hi(s, m) - m.x) : Math.max(step, lo(m) - m.x);
+  if (Math.abs(step) < 4) { s.pullDir = -dir; return false; }
+  const ms = Math.max(220, Math.round((Math.abs(step) / traitsOf(lead).stroll) * 1000));
+  for (const m of s.list) {
+    m.walk = { from: m.x, t0: now, ms };
+    m.face = step > 0 ? "r" : "l";
+    m.x += step;
+    play(m, "walk", now);
+  }
+  lead.leash = s.list.filter((m) => m !== lead).map((m) => m.kind);
+  s.pullDir = -dir;
   return true;
 }
 
@@ -1365,6 +1410,7 @@ function nextGardenAt(s, at, visible, now) {
 export function nextAt(s, now = Date.now(), visible = true) {
   if (!s.list.length) return Infinity;
   let at = Infinity;
+  if (s.lineup && Number.isFinite(s.pullAt)) at = Math.min(at, s.pullAt);
   if (visible && !s.bounce) at = s.wanderAt;
   if (s.signature) at = Math.min(at, s.signature.until, s.signature.at || Infinity);
   if (visible && !s.garden && s.peerSpot && (s.warpPipes || s.panePipe) && Number.isFinite(s.crossWarpAt)) {

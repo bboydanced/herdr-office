@@ -632,8 +632,9 @@ test("quiet stages finish explicit actions; task updates never wake mascot stage
     M.resize(view.s, 400, M.STRIP_H, now);
     view.tickStage(now + 300_000);
     view.schedule(cx);
-    assert.equal(timers.length, 0, "no idle wakeup or warm timer: " + spot);
-    assert.ok(view.s.list.every(m => m.clip === "idle"));
+    const tug = spot === "pane";
+    assert.equal(timers.length, tug ? 1 : 0, "no idle wakeup or warm timer: " + spot);
+    assert.ok(view.s.list.every(m => m.clip === (tug ? "walk" : "idle")));
     const m = view.s.list[0];
     view.poke(m, now);
     view.schedule(cx);
@@ -641,7 +642,7 @@ test("quiet stages finish explicit actions; task updates never wake mascot stage
     view.tickStage(m.until);
     view.schedule(cx);
     assert.equal(m.clip, "idle");
-    assert.equal(view.task, null);
+    if (!tug) assert.equal(view.task, null);
 
     // Exercise the actual cross-window preference listener, including the
     // standalone desk, which has no spot or task subscription of its own.
@@ -665,6 +666,72 @@ test("quiet stages finish explicit actions; task updates never wake mascot stage
     shared.set("office.fxOff", true);
     sync();
   }
+});
+
+test("pixel effects off keeps the pane as a local lineup with no shared writes", () => {
+  const { Mascots, shared } = harness("pane");
+  shared.set("office.fxOff", true);
+  shared.set("office-mascots.activeSpots", JSON.stringify(["agents", "pane", "panel"]));
+  shared.set("office-mascots.roster", JSON.stringify({ crab: "agents", cat: "agents" }));
+  const before = JSON.stringify([...shared]);
+  const timers = [];
+  const cx = { notify() {}, spawn() {}, stop_propagation() {}, timer: { after(ms, fn) {
+    const handle = { ms, fn, cancel() {} };
+    timers.push(handle);
+    return handle;
+  } } };
+  const sync = () => {
+    view.sync(cx);
+    const pending = timers.at(-1);
+    assert.equal(pending.ms, 0);
+    pending.fn(cx);
+  };
+  const view = new Mascots();
+  view.init({}, cx);
+  M.resize(view.s, 600, M.STRIP_H, Date.now());
+  view.schedule(cx);
+  const ground = view.s.list.map((m) => m.x + ART.species[m.kind].box.x);
+  assert.deepEqual(view.s.list.map((m) => m.kind).sort(), [...M.KINDS].sort());
+  assert.ok(view.s.list.every((m) => !m.on && m.lift === 0 && m.clip === "idle"), "all free and idle");
+  assert.ok(ground.every((x, i) => i === 0 || x > ground[i - 1]), "lined up left to right");
+  assert.equal(view.s.list[0].kind, "aichan", "AI-chan stands on the left");
+  assert.equal(JSON.stringify([...shared]), before, "cold start writes no shared state");
+  const dragged = view.s.list[1], startX = dragged.x;
+  view.down(dragged, { position: { x: 0, y: 0 } }, cx);
+  view.move({ pressed_button: "left", position: { x: 200, y: 200 } }, cx);
+  assert.ok(dragged.x > startX && dragged.x <= startX + 16.01, "off drag nudges right only a little");
+  assert.ok(!dragged.held && dragged.lift === 0 && dragged.clip === "idle", "off drag keeps it grounded");
+  view.release(cx);
+  assert.equal(dragged.lift, 0);
+  assert.equal(JSON.stringify([...shared]), before, "drag writes no shared state");
+  const m = view.s.list[0];
+  view.poke(m, Date.now());
+  view.schedule(cx);
+  assert.ok(m.until && view.task, "a click still plays one reaction locally");
+  assert.equal(JSON.stringify([...shared]), before, "interactions write no shared state");
+  const row = view.s.list.map((x) => x.x);
+  view.s.pullAt = Date.now() - 1;
+  assert.ok(view.tickStage(Date.now()) && view.s.list.every((x) => x.walk && x.clip === "walk"),
+    "AI-chan tugs the whole row a short step");
+  assert.ok(view.s.list.every((x, i) => Math.abs((x.x - row[i]) - (view.s.list[0].x - row[0])) < 0.01),
+    "the tug moves the row in step");
+  assert.deepEqual(Array.from(view.s.list[0].leash), view.s.list.slice(1).map((x) => x.kind),
+    "the tug links the row on AI-chan's leash");
+  assert.equal(JSON.stringify([...shared]), before, "the tug writes no shared state");
+
+  shared.set("office.fxOff", false);
+  sync();
+  assert.equal(view.off, false);
+  assert.ok(view.task, "effects on resumes ambient motion");
+  assert.ok(view.s.list.length < M.KINDS.length, "effects on returns to the shared roster");
+  shared.set("office.fxOff", true);
+  const off = JSON.stringify([...shared]);
+  sync();
+  assert.equal(view.off, true);
+  assert.deepEqual(view.s.list.map((m) => m.kind).sort(), [...M.KINDS].sort());
+  assert.equal(view.s.list[0].kind, "aichan", "AI-chan is back on the left");
+  assert.ok(view.s.list.every((m) => !m.on && m.lift === 0 && m.clip === "idle"), "effects off lines up everyone again");
+  assert.equal(JSON.stringify([...shared]), off, "going off writes no shared state");
 });
 
 test("AI-chan's leash draws chain links between its wrapper and followers", () => {

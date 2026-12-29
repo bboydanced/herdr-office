@@ -49,6 +49,10 @@ function sidebarFooterHeight(root) {
 // Older/custom layouts still need the Files footer's own legacy padding.
 export const panelFooterPadding = (root) => px(find(root, "panel-mascot-floor")) >= STRIP_H + INSET.panel.y ? 0 : STRIP_H;
 
+// Pixel effects off: only the centre pane strip stays, the sidebar and panel ones close.
+/** @param {Partial<Record<Spot, Placement>>} all */
+export const offSpots = (all) => (all.pane ? { pane: all.pane } : {});
+
 // `root`: layout(); `viewport`: the window's size in window px. Each spot's top
 // left and width in window px, or absent where its block is missing or too
 // narrow.

@@ -52,6 +52,7 @@ const WINDOW_SHOWN = "office-mascots.windowShown";
 const TERMINAL_FOCUSED = "office-mascots.terminalFocused";
 const PANEL_STRIP = "office-mascots.strip";
 const SOCIAL_GAP = 15_000;
+const OFF_DRAG = 16; // points a mascot can be nudged left or right when pixel effects are off
 const SOCIAL_RETRY = 2500;
 const POINTER_GRACE = 600; // let the hand settle or click after a nuzzle
 const SOCIAL_START = new Map([["agents", 2500], ["pane", 3600], ["panel", 4700]]);
@@ -146,31 +147,39 @@ export default class Mascots extends View {
     if (p.launcher) return this.launch(cx);
     if (p.spacer) { this.spacer = true; return; }
     this.spot = p.spot ?? null;
+    this.off = Boolean(this.spot) && !fxOn();
     const now = Date.now();
-    const saved = this.spot ? M.revive(readStage(this.spot), now, Math.random, { partial: true }) : null;
-    if (saved && this.spot) {
-      const owned = rosterFor(this.spot);
-      const ownedSet = new Set(owned);
-      saved.list = saved.list.filter((m) => ownedSet.has(m.kind));
-      for (const m of saved.list) if (m.on && !ownedSet.has(m.on)) m.on = null;
-      const incoming = new Set(readShared(TRANSIT(this.spot), []).map((t) => t.kind));
-      const missing = owned.filter((kind) => !saved.list.some((m) => m.kind === kind) && !incoming.has(kind));
-      if (missing.length) M.reclaimMascots(saved, missing, now, Math.random);
-      M.place(saved);
+    if (this.off) {
+      // Pixel effects off: one local row of everyone, with no shared state for other windows.
+      this.s = M.stage(0, now, Math.random, 0, M.KINDS);
+      M.lineup(this.s, now);
+      this.s.lineup = this.spot === "pane";
+    } else {
+      const saved = this.spot ? M.revive(readStage(this.spot), now, Math.random, { partial: true }) : null;
+      if (saved && this.spot) {
+        const owned = rosterFor(this.spot);
+        const ownedSet = new Set(owned);
+        saved.list = saved.list.filter((m) => ownedSet.has(m.kind));
+        for (const m of saved.list) if (m.on && !ownedSet.has(m.on)) m.on = null;
+        const incoming = new Set(readShared(TRANSIT(this.spot), []).map((t) => t.kind));
+        const missing = owned.filter((kind) => !saved.list.some((m) => m.kind === kind) && !incoming.has(kind));
+        if (missing.length) M.reclaimMascots(saved, missing, now, Math.random);
+        M.place(saved);
+      }
+      this.s = saved ?? M.stage(0, now, Math.random, 0, this.spot ? rosterFor(this.spot) : M.KINDS);
     }
-    this.s = saved ?? M.stage(0, now, Math.random, 0, this.spot ? rosterFor(this.spot) : M.KINDS);
     this.s.patrol = this.spot === "pane" || this.spot === "panel";
     this.s.fillPanel = false;
     this.s.bounce = this.spot === "agents";
-    this.s.warpPipes = this.s.bounce;
+    this.s.warpPipes = this.s.bounce && !this.off;
     if (this.spot) {
-      const peers = peersOf(this.spot);
-      this.s.unified = true;
+      const peers = this.off ? [] : peersOf(this.spot);
+      this.s.unified = !this.off;
       this.s.fullSpots = [];
       this.s.warpAt = this.s.crossWarpAt = now + M.travelDelay(Math.random);
       this.s.spot = this.spot;
-      this.s.panePipe = this.spot === "pane" || this.spot === "panel";
-      this.s.rightPipe = this.spot === "pane" && peers.includes("panel");
+      this.s.panePipe = !this.off && (this.spot === "pane" || this.spot === "panel");
+      this.s.rightPipe = !this.off && this.spot === "pane" && peers.includes("panel");
       this.s.peerSpots = peers;
       this.s.peerSpot = peers[0] ?? null;
     }
@@ -230,16 +239,17 @@ export default class Mascots extends View {
     /** @type {Partial<Record<import("./spots.js").Spot, { key: string, id: string } | null>>} */
     this.open = {};
     this.want = null;
+    this.off = null;
     this.doomed = [];
     this.seen = 0;
     this.moving = 0;
     if (typeof host === "object" && host?.checking?.()) return;
     /** @param {import("./spots.js").Placement|null} at */
     const keyOf = (at) => (at ? `${at.x},${at.y},${at.w}` : "");
-    /** @param {ReturnType<typeof S.spots>} want @param {*} cx */
-    const apply = (want, cx) => {
+    /** @param {ReturnType<typeof S.spots>} want @param {*} cx @param {boolean} off */
+    const apply = (want, cx, off) => {
       const active = S.SPOTS.filter((spot) => want[spot]);
-      this.publish(active);
+      if (!off) this.publish(active);
       let changed = false;
       for (const spot of S.SPOTS) {
         const at = want[spot] ?? null, key = keyOf(at), had = this.open[spot];
@@ -263,9 +273,18 @@ export default class Mascots extends View {
     const look = (cx) => {
       const win = appWindow();
       if (!win) return false;
+      const off = !fxOn();
       const shown = win.visible, typingArea = Boolean(focused()?.terminal);
-      if (shared(WINDOW_SHOWN) !== shown) setShared(WINDOW_SHOWN, shown);
-      if (shared(TERMINAL_FOCUSED) !== typingArea) setShared(TERMINAL_FOCUSED, typingArea);
+      if (!off) {
+        if (shared(WINDOW_SHOWN) !== shown) setShared(WINDOW_SHOWN, shown);
+        if (shared(TERMINAL_FOCUSED) !== typingArea) setShared(TERMINAL_FOCUSED, typingArea);
+      }
+      if (off && this.off !== true) {
+        if (shared(WALL_VISIT) != null) setShared(WALL_VISIT, null);
+        for (const spot of S.SPOTS) if (readShared(TRANSIT(spot), []).length) setShared(TRANSIT(spot), "[]");
+        if (readShared(SUMMON, null) != null) setShared(SUMMON, "null");
+      }
+      this.off = off;
       const now = Date.now(), stale = now - this.seen > LOOK * 4;
       this.seen = now;
       if (stale || shared("layout") !== "office") {
@@ -276,14 +295,16 @@ export default class Mascots extends View {
         }
         this.open = {};
         this.want = null;
-        this.publish([]);
+        if (off) this.spots = "";
+        else this.publish([]);
         if (shared("layout") !== "office") return false;
       }
       const root = layout();
-      this.want = S.spots(root, globalThis.window.viewport_size(), zoom());
+      const all = S.spots(root, globalThis.window.viewport_size(), zoom());
+      this.want = off ? S.offSpots(all) : all;
       const padding = this.want.panel ? S.panelFooterPadding(root) : 0;
       if (shared(PANEL_STRIP) !== padding) setShared(PANEL_STRIP, padding);
-      return apply(this.want, cx);
+      return apply(this.want, cx, off);
     };
     // Look again sooner while a spot is moving, and for a moment after, so a
     // dragged divider carries the mascots with it instead of leaving them
@@ -311,7 +332,7 @@ export default class Mascots extends View {
 
   // One timer, for whatever tick has to do next.
   schedule(cx, saveNow = false) {
-    if (this.spot) {
+    if (this.spot && !this.off) {
       // Hand off only on entry/exit. The wall animates locally between them.
       if (this.spot === "agents") {
         const visitor = this.s.list.find(m => m.hop === "wall");
@@ -408,7 +429,8 @@ export default class Mascots extends View {
     const visible = effects && this.shown();
     if (this.officeLife?.observe(staff, visible, now)) this.socialAt = now;
     const scene = this.friends;
-    const changed = M.tick(this.s, now, Math.random, visible && !this.pointerBusy(now) && !scene);
+    let changed = M.tick(this.s, now, Math.random, visible && !this.pointerBusy(now) && !scene);
+    if (this.off && !this.press && appWindow()?.visible !== false && M.offPull(this.s, now)) changed = true;
     if (!visible || this.quiet()) this.pendingHug = null;
     if (scene) {
       if (!visible || (this.quiet() && scene.kind !== "stack") || !Friends.valid(scene, this.s)
@@ -497,6 +519,34 @@ export default class Mascots extends View {
       }
       return;
     }
+    if (!fxOn()) {
+      if (this.off) return;
+      if (this.syncPending) return;
+      this.syncPending = true;
+      cx.timer.after(0, (cx) => {
+        this.syncPending = false;
+        if (fxOn()) return;
+        this.off = true;
+        this.enterOff(Date.now());
+        this.schedule(cx);
+        cx.notify();
+      });
+      return;
+    }
+    if (this.off) {
+      if (this.syncPending) return;
+      this.syncPending = true;
+      cx.timer.after(0, (cx) => {
+        this.syncPending = false;
+        if (!fxOn()) return;
+        this.off = false;
+        this.leaveOff(Date.now());
+        this.sig = this.sharedSignature();
+        this.schedule(cx);
+        cx.notify();
+      });
+      return;
+    }
     // One pending callback consumes the latest state, even across a burst of writes.
     if (this.syncPending || this.sharedSignature() === this.sig) return;
     this.syncPending = true;
@@ -510,6 +560,40 @@ export default class Mascots extends View {
       this.schedule(cx);
       if (changed) cx.notify();
     });
+  }
+
+  enterOff(now) {
+    this.clearLook();
+    this.friends = null;
+    this.blanket = null;
+    this.pendingHug = null;
+    M.interruptScene(this.s, now);
+    this.s.peerSpots = [];
+    this.s.peerSpot = null;
+    this.s.rightPipe = false;
+    this.s.fullSpots = [];
+    this.s.unified = false;
+    this.s.panePipe = false;
+    this.s.warpPipes = false;
+    this.s.departures = [];
+    const missing = M.KINDS.filter((kind) => !this.s.list.some((m) => m.kind === kind));
+    M.reclaimMascots(this.s, missing, now, Math.random);
+    M.lineup(this.s, now);
+    this.s.lineup = this.spot === "pane";
+  }
+
+  leaveOff(now) {
+    this.s.lineup = false;
+    delete this.s.pullAt;
+    this.s.unified = true;
+    this.s.warpPipes = this.s.bounce;
+    this.s.panePipe = this.spot === "pane" || this.spot === "panel";
+    this.s.peerSpots = [];
+    this.s.peerSpot = null;
+    this.s.rightPipe = false;
+    for (const m of this.s.list) m.leash = null;
+    this.react();
+    this.socialAt = now + (SOCIAL_START.get(this.spot) ?? 3600);
   }
 
   // What the other window did: open or close, send a mascot, or call for one.
@@ -756,6 +840,15 @@ export default class Mascots extends View {
     if (e.pressed_button !== "left") return this.release(cx);
     const z = zoom(), dx = (e.position.x - p.x0) / z, dy = (e.position.y - p.y0) / z;
     const now = Date.now();
+    if (this.off) {
+      if (!p.moved && Math.hypot(dx, dy) < M.DRAG) return;
+      p.moved = true;
+      this.hold?.cancel();
+      const shift = Math.max(-OFF_DRAG, Math.min(OFF_DRAG, dx));
+      M.dragTo(this.s, p.m, p.start + shift, 0);
+      cx.notify();
+      return;
+    }
     if (!p.moved) {
       if (Math.hypot(dx, dy) < M.DRAG) return;
       p.moved = true;
@@ -807,6 +900,7 @@ export default class Mascots extends View {
     this.hold?.cancel();
     const now = Date.now();
     if (p.moved) {
+      if (this.off) { cx.notify(); return; }
       M.drop(this.s, p.m, now);
       if (p.m.on && fxOn() && this.shown()) {
         this.friends = Friends.stackWelcome(this.s, p.m, now);
@@ -1243,6 +1337,7 @@ export default class Mascots extends View {
 
   render(cx) {
     if (this.launcher || this.spacer) return div();
+    if (this.spot && this.spot !== "pane" && !fxOn()) return div();
     this.sync(cx);
     if (this.look && !this.lookValid()) this.clearLook();
     if (this.friends && (!fxOn() || !this.shown() || (this.quiet() && this.friends.kind !== "stack")
