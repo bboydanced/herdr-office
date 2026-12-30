@@ -59,14 +59,15 @@ function door(id, number, color, status, occupied, t) {
   const box = (top, left, w, h, bg, r = 0) => div().absolute().top(top).left(left).w(w).h(h).bg(bg).rounded(r);
   const lamp = { working: t.working, blocked: t.blocked }[status] ?? "#3a4250";
   const unit = number.length > 2 ? 1.5 : 2;
+  const still = shared("office.fxOff") === true;
   return div().relative().w(30).h(34).flex_none()
     .when(status === "working", (el) => el.child(box(0, 7, 16, 6, alpha(t.working, "50"), 3).id(`${id}-halo`)))
     .child(box(0, 10, 10, 3, lamp, 1.5).id(`${id}-lamp`)
-      .when(status === "blocked", (el) => el.loop("opacity", { from: 0.2, to: 1, period: 600, easing: "linear" })))
+      .when(status === "blocked" && !still, (el) => el.loop("opacity", { from: 0.2, to: 1, period: 600, easing: "linear" })))
     .child(box(4, 0, 30, 30, "#0e1124").rounded_t(5).rounded_b(2))
     .child(box(5, 2, 26, 29, darken(color, 0.53)).rounded_t(4).rounded_b(1))
     .child(box(8, 3, 2, 23, color, 1))
-    .child(div().absolute().top(8).left(Math.round(15 - signSize(number, unit).w / 2)).child(neonSign(`${id}-no`, number, color, unit, { lit: occupied })))
+    .child(div().absolute().top(8).left(Math.round(15 - signSize(number, unit).w / 2)).child(neonSign(`${id}-no`, number, color, unit, { lit: occupied, still })))
     .child(box(25, 7, 14, 7, darken(color, 0.73), 1))
     .child(box(26, 8, 12, 1, darken(color, 0.26)))
     .child(box(25, 23, 5, 5, "#0e1124", 1))
@@ -85,7 +86,8 @@ function activity(id, status, t) {
     return { under: [fill().id(`${id}-glow`).bg(alpha(t.working, "2e"))], over: [] };
   }
   if (status === "blocked") {
-    return { under: [fill().id(`${id}-blink`).bg(alpha(t.blocked, "40")).loop("opacity", { from: 0.3, to: 1, period: 600, easing: "linear" })], over: [] };
+    const blink = fill().id(`${id}-blink`).bg(alpha(t.blocked, "40"));
+    return { under: [shared("office.fxOff") === true ? blink : blink.loop("opacity", { from: 0.3, to: 1, period: 600, easing: "linear" })], over: [] };
   }
   return { under: [], over: [] };
 }
@@ -222,16 +224,17 @@ export default class Spaces extends View {
     this.lobbyTries = new Map();
     setShared("office.rooms", this.closed);
     if (typeof host === "object" && host?.checking?.()) return;
-    // Reuse one host snapshot for room history and Git detection every other tick.
-    let rememberNext = false;
-    cx.timer.every(500, (cx) => {
+    // One host snapshot feeds room history and Git detection; paused while hidden.
+    cx.timer.every(5000, (cx) => {
+      if (window()?.visible === false) return;
       const sp = spaces(), ps = panes();
-      if (rememberNext) this.remember(cx, sp, ps);
-      rememberNext = !rememberNext;
+      this.remember(cx, sp, ps);
       this.checkNew(cx, sp, ps);
     });
     this.refreshMachines(cx);
-    cx.timer.every(15000, cx => this.refreshMachines(cx));
+    cx.timer.every(60000, (cx) => {
+      if (machines().some((m) => m.name) || this.machines.length) this.refreshMachines(cx);
+    });
   }
 
   // Notes where each open room is; one gone from a machine that answers was closed.
@@ -420,8 +423,14 @@ export default class Spaces extends View {
 
   refreshMachines(cx) {
     cx.spawn(async cx => {
-      try { const r = await hc(["machine", "ls", "--json"]); if (r.code === 0) this.machines = (JSON.parse(r.stdout).machines ?? []).filter((m) => !m.temporary); } catch {}
-      cx.notify();
+      try {
+        const r = await hc(["machine", "ls", "--json"]);
+        if (r.code !== 0) return;
+        const next = (JSON.parse(r.stdout).machines ?? []).filter((m) => !m.temporary);
+        if (JSON.stringify(next) === JSON.stringify(this.machines)) return;
+        this.machines = next;
+        cx.notify();
+      } catch {}
     });
   }
 
@@ -833,7 +842,7 @@ export default class Spaces extends View {
   face(a, t, key) {
     const src = portrait(this.faces[a.address]);
     const id = `${key}-${a.address}`;
-    const lively = (el) => (a.status === "blocked" ? el.id(id).loop("left", { from: -1, to: 1, period: 160, easing: "linear" }) : el);
+    const lively = (el) => (a.status === "blocked" && shared("office.fxOff") !== true ? el.id(id).loop("left", { from: -1, to: 1, period: 160, easing: "linear" }) : el);
     return src
       ? div().relative().size(14).flex_none().rounded(4).overflow_hidden().border(1).border_color(t[a.status] ?? t.dim).bg(t.raised)
         .child(lively(image(src).absolute().top(0).left(0).size(12)))

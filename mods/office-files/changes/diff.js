@@ -134,7 +134,7 @@ export class DiffView {
     this.setRows([]); this.offset = 0;
     this.sync(cx);
     // Picks arrive through shared state, which re-renders this copy; files change under it.
-    cx.timer.every(10000, (cx) => this.reload(cx));
+    cx.timer.every(60000, (cx) => this.reload(cx));
   }
 
   entry() { return (shared("office-files.view") ?? {})[this.space]; }

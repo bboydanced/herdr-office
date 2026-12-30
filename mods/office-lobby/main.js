@@ -7,7 +7,7 @@
 // props: { space } (the room it was made for; its pane's tab says it too).
 import { View, div } from "gpui-kit";
 import { h_flex, v_flex } from "gpui-base";
-import { home, openOverlay, panes, props, run, spaces, theme } from "herdr";
+import { home, openOverlay, panes, props, run, shared, spaces, theme } from "herdr";
 import { BOARD, NEON, neonColor, neonFrame, neonSign } from "./neon.js";
 
 const TERMINAL = "#7fe3f0", OFF = "#8a93b8", HOVER = "#241c42";
@@ -59,7 +59,7 @@ export default class Lobby extends View {
     if (!s) return div().size_full().bg(page);
     const where = this.short(s.folder, s.machine) || "~";
     return v_flex().size_full().items_center().justify_center().gap(16).p(24).bg(page)
-      .child(neonSign("lobby-open", "OPEN", NEON, 4, { flicker: 2 }))
+      .child(neonSign("lobby-open", "OPEN", NEON, 4, { flicker: 2, still: shared("office.fxOff") === true }))
       .child(v_flex().items_center().gap(4)
         .child(div().text_size(17).font_semibold().text_color(t.foreground).child(s.name))
         .child(div().text_size(12).text_color(t.dim).child(s.machine ? `${s.machine} · ${where}` : where)))

@@ -48,7 +48,7 @@ export class Viewer {
     this.handle = cx.focus_handle();
     if (file) this.add(file, cx);
     else this.take(cx);
-    cx.timer.every(2000, (cx) => this.follow(cx));
+    cx.timer.every(15000, (cx) => this.follow(cx));
   }
 
   // The file the panel asked for: its tab again, or a new one.
@@ -200,15 +200,15 @@ export class Viewer {
     cx.timer.after(4000, (cx) => { if (this.note === note) { this.note = null; cx.notify(); } });
   }
 
-  // The tab in front follows the disk: read again every two seconds (six on
-  // another machine). Unedited, it takes the new text; with your edits, it
+  // The tab in front follows the disk: read again every fifteen seconds (thirty
+  // on another machine). Unedited, it takes the new text; with your edits, it
   // keeps them and says the file changed. A picture is copied again when its
   // content changed.
   follow(cx) {
     if (this.tabId && focused()?.tab !== this.tabId) return;
     const tab = this.tabs[this.at];
     if (!tab || tab.loading || tab.reading) return;
-    if (tab.on && Date.now() - (tab.readAt ?? 0) < 6000) return;
+    if (tab.on && Date.now() - (tab.readAt ?? 0) < 30000) return;
     if (!tab.image && tab.error) return;
     tab.reading = true;
     cx.spawn(async (cx) => {

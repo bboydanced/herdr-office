@@ -111,11 +111,11 @@ export function neonColor(color) {
 // tube `width` points thick in `color` lifted bright, at `alpha` (two hex
 // digits). With `glow` (an alpha), a ring of glow just outside it that
 // breathes; without, the tube itself breathes, softly. Neither moves when not
-// `breathe`. Absolute children to add after the parent's own; nothing is drawn
-// inside the tube.
-export function neonFrame(id, color, radius, { width = 1, breathe = true, glow = null, alpha = "ff" } = {}) {
+// `breathe`. `still`: no loop at all (Pixel effects off). Absolute children to
+// add after the parent's own; nothing is drawn inside the tube.
+export function neonFrame(id, color, radius, { width = 1, breathe = true, glow = null, alpha = "ff", still = false } = {}) {
   const c = neonColor(color);
-  const breathing = (el, key, to) => (breathe ? el.id(`${id}-${key}`).loop("opacity", { from: 1, to, period: pace(id) }) : el);
+  const breathing = (el, key, to) => (breathe && !still ? el.id(`${id}-${key}`).loop("opacity", { from: 1, to, period: pace(id) }) : el);
   const tube = div().absolute().top(0).left(0).right(0).bottom(0).rounded(radius).border(width)
     .border_color(`${whiter(c, 0.15)}${alpha === "ff" ? "" : alpha}`);
   if (!glow) return [breathing(tube, "tube", 0.45)];
@@ -127,9 +127,10 @@ export function neonFrame(id, color, radius, { width = 1, breathe = true, glow =
 // cells thick on a dark board padded `pad` x `padY` tube cells; hung on two
 // wires from row `hang` when given, a cyan line under the text when
 // `underline`, glyph `flicker` (an index) going off now and then. Not `lit`,
-// the sign is off: dim tubes, no glow, nothing moving. `id` keys its loops.
+// the sign is off: dim tubes, no glow, nothing moving. `still`: lit but with no
+// loop (Pixel effects off). `id` keys its loops.
 // { w, h, parts }: the board's size in cells and its blocks.
-export function neonBoard(u, id, x, y, text, { unit = 1, color = NEON, pad = 1, padY = 1, hang = null, underline = false, flicker = null, lit = true } = {}) {
+export function neonBoard(u, id, x, y, text, { unit = 1, color = NEON, pad = 1, padY = 1, hang = null, underline = false, flicker = null, lit = true, still = false } = {}) {
   const r = blocks(u);
   const c = neonColor(color);
   // Lit, a white-hot core; off, the bare tube.
@@ -139,7 +140,7 @@ export function neonBoard(u, id, x, y, text, { unit = 1, color = NEON, pad = 1, 
   const w = tw + 2 * pad * unit, h = (6 + 2 * padY) * unit;
   const tx = x + pad * unit, ty = y + padY * unit;
   const ms = pace(`${id}${text}`);
-  const loop = (el, key, from, to, period, easing = "ease-in-out") => (lit ? el.id(`${id}-${key}`).loop("opacity", { from, to, period, easing }) : el);
+  const loop = (el, key, from, to, period, easing = "ease-in-out") => (lit && !still ? el.id(`${id}-${key}`).loop("opacity", { from, to, period, easing }) : el);
   const box = (bx, by, bw, bh) => r(bx, by, bw, bh, "#00000000");
   const glyphs = [];
   let at = 0;

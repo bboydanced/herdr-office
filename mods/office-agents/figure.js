@@ -199,8 +199,9 @@ const DESK_HEAD = 0.8;
 const HAT = { red: "#e0474c", hi: "#f58a86", line: outlineOf("#e0474c"), fur: WHITE, furLine: "#cfc7b8" };
 
 // A desk of `job` (a role, or null for nobody) at `status`, `w` x `h` points
-// (best at a whole number of points per unit: 108x90, 144x120). `hat`: a Santa hat.
-export function deskFigure(id, job, status, w, h, t, { hat = false } = {}) {
+// (best at a whole number of points per unit: 108x90, 144x120). `hat`: a Santa
+// hat. `still`: no loops (Pixel effects off).
+export function deskFigure(id, job, status, w, h, t, { hat = false, still = false } = {}) {
   const g = grid(w / 36);
   const { q, r } = g;
   const look = job ? LOOKS[job] ?? LOOKS.developer : null;
@@ -208,8 +209,9 @@ export function deskFigure(id, job, status, w, h, t, { hat = false } = {}) {
   const glow = { working: t.working, blocked: t.blocked, done: t.done }[s];
   const parts = [];
   const add = (...els) => parts.push(...els);
-  const loop = motion(g, id);
-  const fade = fader(id);
+  const none = (el) => el;
+  const loop = still ? none : motion(g, id);
+  const fade = still ? none : fader(id);
 
   // Floor shadow; under the desk, the chair's stem and wheels.
   add(r(1.5, 27.6, 33, 2.2, "#00000040", 1.1));
@@ -226,7 +228,7 @@ export function deskFigure(id, job, status, w, h, t, { hat = false } = {}) {
   add(r(18.5, 6.8, 7, 0.8, mix(CHAIR.hi, "#ffffff", 0.18), 0.4), r(17, 13, 10, 0.7, CHAIR.back, 0.35));
   add(r(12.6, 15.4, 2.6, 5.2, CHAIR.back, 1.2, CHAIR.line), r(28.8, 15.4, 2.6, 5.2, CHAIR.back, 1.2, CHAIR.line));
 
-  if (look) add(...person(look, s, g, loop, fade, id, { head: DESK_HEAD, hat }));
+  if (look) add(...person(look, s, g, loop, fade, id, { head: DESK_HEAD, hat, still }));
 
   // The monitor, its screen telling the state (nobody there: a shell's prompt).
   add(r(1.5, 8, 13, 10.2, BEZEL, 1.8, "#141722"), r(7, 18, 2.5, 1.6, BEZEL), r(5, 19, 6, 1, BEZEL, 0.5));
@@ -385,7 +387,7 @@ function person(look, s, g, loop, fade, id, opts = {}) {
   }
 
   const wrap = div().absolute().left(0).top(0).children(body);
-  add(s === "done" && !opts.standing ? wrap.id(`${id}-hop`).loop("top", { from: 0, to: -q(1.4), period: 320 }) : wrap);
+  add(s === "done" && !opts.standing && !opts.still ? wrap.id(`${id}-hop`).loop("top", { from: 0, to: -q(1.4), period: 320 }) : wrap);
 
   if (s === "blocked") {
     add(loop(r(28.4, 7.5, 3, 7.5, cloth, 1.5, clothLine), "arm", "top", 7.5, 6.5, 300), loop(r(28.2, 4.8, 3.4, 3.2, skin, 1.6, skinLine), "hand", "top", 4.8, 3.8, 300));

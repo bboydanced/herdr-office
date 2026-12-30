@@ -154,29 +154,14 @@ for (const kind of PLAYABLE) {
   const s = fresh();
   M.towerAll(s, T0);
   get(s, "crab").walk = { from: 0, t0: T0, ms: 1000 };
-  M.lineup(s, T0, seq(0.5));
+  M.lineup(s, T0);
   const ground = s.list.map(span).sort((a, b) => a[0] - b[0]);
   ok(s.list.every((m) => !m.on && !m.held && m.lift === 0 && !m.walk && !m.hop && m.clip === "idle"),
     "lineup: towers, motion and clips cleared");
   ok(ground.every((g, i) => g[0] >= 0 && g[1] <= 600 && (!i || g[0] - ground[i - 1][1] >= M.GAP - 0.01)),
     "lineup: one row, GAP apart, on the stage");
   ok(s.list[0].kind === "aichan" && span(s.list[0])[0] === ground[0][0], "lineup: AI-chan stands on the left");
-  ok(s.pullAt === T0 + 5500, "lineup: AI-chan's first tug is scheduled");
-  const row = s.list.map((m) => m.x);
-  ok(M.offPull(s, T0 + 5500, seq(0.5)) && s.list.every((m) => m.walk && m.clip === "walk"),
-    "off pull: AI-chan tugs everyone in step");
-  ok(s.list[0].x > row[0] && s.list.every((m, i) => Math.abs((m.x - row[i]) - (s.list[0].x - row[0])) < 0.01),
-    "off pull: the whole row shifts right together");
-  ok(JSON.stringify(s.list[0].leash) === JSON.stringify(s.list.slice(1).map((m) => m.kind)),
-    "off pull: AI-chan's leash links the row");
-  ok(!M.offPull(s, T0 + 5500, seq(0.5)), "off pull: waits for its next tug");
-  const end = T0 + 5500 + s.list[0].walk.ms;
-  ok(M.nextAt(s, T0 + 5500) === end, "off pull: next wake is the end of the tug");
-  M.tick(s, end, seq(0.5), false);
-  ok(s.list.every((m) => !m.walk && m.clip === "idle"), "off pull: the row rests after the tug");
-  const rest = s.list.map((m) => m.x);
-  ok(M.offPull(s, s.pullAt, seq(0.5)) && s.list.every((m) => m.walk) && s.list[0].x < rest[0],
-    "off pull: the next tug moves the row left again");
+  ok(M.nextAt(s, T0, false) === Infinity, "lineup: no automatic wakeup");
 }
 
 // Pokes go further each time, then start over; a pause starts over too.

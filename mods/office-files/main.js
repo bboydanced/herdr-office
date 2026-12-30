@@ -115,7 +115,10 @@ export default class OfficeFiles extends View {
     this.nameInput.on("blur", (_e, cx) => { if (this.naming && !this.nameBusy) { this.naming = null; this.nameNote = null; cx.notify(); } });
     this.now = Date.now();
     if (!(typeof host === "object" && host?.checking?.())) {
-      cx.timer.every(10000, (cx) => { this.now = Date.now(); this.syncFiles(cx, true); });
+      cx.timer.every(30000, (cx) => {
+        if (host.window?.()?.visible === false) return;
+        this.now = Date.now(); this.syncFiles(cx, true);
+      });
     }
     this.panel = new Panel();
     this.panel.init(cx, {

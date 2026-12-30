@@ -632,9 +632,8 @@ test("quiet stages finish explicit actions; task updates never wake mascot stage
     M.resize(view.s, 400, M.STRIP_H, now);
     view.tickStage(now + 300_000);
     view.schedule(cx);
-    const tug = spot === "pane";
-    assert.equal(timers.length, tug ? 1 : 0, "no idle wakeup or warm timer: " + spot);
-    assert.ok(view.s.list.every(m => m.clip === (tug ? "walk" : "idle")));
+    assert.equal(timers.length, 0, "no idle wakeup or warm timer: " + spot);
+    assert.ok(view.s.list.every(m => m.clip === "idle"));
     const m = view.s.list[0];
     view.poke(m, now);
     view.schedule(cx);
@@ -642,7 +641,7 @@ test("quiet stages finish explicit actions; task updates never wake mascot stage
     view.tickStage(m.until);
     view.schedule(cx);
     assert.equal(m.clip, "idle");
-    if (!tug) assert.equal(view.task, null);
+    assert.equal(view.task, null);
 
     // Exercise the actual cross-window preference listener, including the
     // standalone desk, which has no spot or task subscription of its own.
@@ -710,14 +709,10 @@ test("pixel effects off keeps the pane as a local lineup with no shared writes",
   assert.ok(m.until && view.task, "a click still plays one reaction locally");
   assert.equal(JSON.stringify([...shared]), before, "interactions write no shared state");
   const row = view.s.list.map((x) => x.x);
-  view.s.pullAt = Date.now() - 1;
-  assert.ok(view.tickStage(Date.now()) && view.s.list.every((x) => x.walk && x.clip === "walk"),
-    "AI-chan tugs the whole row a short step");
-  assert.ok(view.s.list.every((x, i) => Math.abs((x.x - row[i]) - (view.s.list[0].x - row[0])) < 0.01),
-    "the tug moves the row in step");
-  assert.deepEqual(Array.from(view.s.list[0].leash), view.s.list.slice(1).map((x) => x.kind),
-    "the tug links the row on AI-chan's leash");
-  assert.equal(JSON.stringify([...shared]), before, "the tug writes no shared state");
+  view.tickStage(Date.now() + 60_000);
+  assert.deepEqual(view.s.list.map((x) => x.x), row, "the row stays still");
+  assert.ok(view.s.list.every((x) => !x.walk && !x.leash), "no tug or leash in the static row");
+  assert.equal(JSON.stringify([...shared]), before, "the static row writes no shared state");
 
   shared.set("office.fxOff", false);
   sync();

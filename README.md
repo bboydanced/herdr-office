@@ -23,7 +23,7 @@ Optional tools: Python 3 for Swarm and shortcut installation, Python 3.9+ for th
 
 ## Start here
 
-For less background animation, run **Pixel effects: off** from the command palette; the mascots then line up in the terminal strip only, with AI-chan tugging the row a little now and then.
+For less background animation, run **Pixel effects: off** from the command palette; the mascots then stand still in a line in the terminal strip only.
 
 - **Spaces and agents:** Open a project in Spaces. Click an agent in the sidebar to go to its terminal, or use **Back to last desk** in the sidebar to return to your previous live agent desk. Closing a room stops its agents and terminals, including background terminals and Swarm workers. Click a desk or use **Peek** in Boss or Swarm to open the same movable window, with **Copy handoff** for an editable 4-point handoff draft. Picking another agent replaces its contents.
 - **Needs you:** Read the prompt, select a numbered answer or send text. Use **Inspect** to see the live terminal if the prompt is unclear. [Response controls](docs/office-guide.md#needs-you)

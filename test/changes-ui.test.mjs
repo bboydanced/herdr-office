@@ -1236,6 +1236,8 @@ await test("Files refresh budget, independent focused badge, and linked worktree
     H.layout.hidden = true;
     const hidden = await tick();
     assert.equal(hidden.length, 1); assert.equal(hidden[0].cwd, focus);
+    assert.equal((await tick()).length, 0, "the hidden badge reads once a minute");
+    now += 50000;
     failedStatus = "fatal: connection to host lost";
     await tick();
     assert.equal(H.shared["office.dirtyCount"].count, 2, "a failed status is not an empty checkout");
@@ -1243,6 +1245,7 @@ await test("Files refresh budget, independent focused badge, and linked worktree
     await draw(); assert.equal(H.shared["office.dirtyCount"], null, "a different, unavailable checkout must not inherit the old count");
     H.panes[0].cwd = focus;
     failedStatus = "fatal: not a git repository (or any of the parent directories)";
+    now += 50000;
     await tick(); assert.equal(H.shared["office.dirtyCount"].count, 0);
     failedStatus = null;
     calls.length = 0;

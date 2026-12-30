@@ -27,7 +27,7 @@ const BOOKS = ["#f0645a", "#f6d36a", "#8fc6ea", "#a6da95", "#c6aee8", "#f29a86"]
 
 // The same picture on every render: a small deterministic random.
 const seeded = (s) => () => (s = (s * 16807) % 2147483647) / 2147483647;
-const twinkler = (id) => (el, key, from, to, period) => el.id(`${id}-${key}`).loop("opacity", { from, to, period });
+const twinkler = (id, still = false) => (el, key, from, to, period) => (still ? el : el.id(`${id}-${key}`).loop("opacity", { from, to, period }));
 
 // The windows onto the city (in cells: left, top, width, height).
 const SIDE_WINDOWS = [[14, 2, 27, 13], [57, 2, 27, 13]];
@@ -46,25 +46,26 @@ const upTo = (shown) => (x, draw) => (x * 2 < shown ? draw() : []);
 // the things stand on (cells of 2 points, 150x22 at 300x44). In neon as the
 // boss's office is: a plant swaying, between its windows the OA sign, small,
 // a cooler's bottle bubbling, a rack's lights blinking and scanning, a cup
-// steaming on the coffee table and a cactus with its flower blinking.
-export function sidebarWall(id, w = 300, h = 44, shown = w, { glass = false } = {}) {
+// steaming on the coffee table and a cactus with its flower blinking. With
+// `still` nothing moves (Pixel effects off).
+export function sidebarWall(id, w = 300, h = 44, shown = w, { glass = false, still = false } = {}) {
   const g = grid(2);
   const { r } = g;
-  const tw = twinkler(id);
+  const tw = twinkler(id, still);
   const fits = upTo(shown);
   const pal = glass ? GLASS_WALL : NIGHT;
   const W = w / 2, B = h / 2, F = B - 5;
   const p = [
     r(0, 0, W, F, pal.wall), r(0, 0, W, 1, pal.wallTop),
     r(0, F, W, B - F, pal.floor), r(0, F, W, 0.5, pal.floorTop), r(0, F - 0.5, W, 0.5, pal.skirt),
-    ...neonPlant(g, `${id}-fern`, 1, B - 1, "mini"),
+    ...neonPlant(g, `${id}-fern`, 1, B - 1, "mini", still),
     ...fits(13, () => cityWindow(g, tw, "w1", ...SIDE_WINDOWS[0], 7, false, pal, pal)),
-    ...fits(42.5, () => neonBoard(2, `${id}-oa`, 42.5, 3, "OA", { hang: 1, flicker: 1 }).parts),
+    ...fits(42.5, () => neonBoard(2, `${id}-oa`, 42.5, 3, "OA", { hang: 1, flicker: 1, still }).parts),
     ...fits(56, () => cityWindow(g, tw, "w2", ...SIDE_WINDOWS[1], 19, true, pal, pal)),
-    ...fits(88, () => cooler(g, `${id}-cooler`, 88, B - 1)),
-    ...fits(101, () => rack(g, tw, `${id}-rack`, 101, 1, B - 1)),
-    ...fits(116, () => coffeeTable(g, `${id}-coffee`, 116, B - 1)),
-    ...fits(136, () => neonCactus(g, `${id}-cactus`, 137, B - 1)),
+    ...fits(88, () => cooler(g, `${id}-cooler`, 88, B - 1, still)),
+    ...fits(101, () => rack(g, tw, `${id}-rack`, 101, 1, B - 1, still)),
+    ...fits(116, () => coffeeTable(g, `${id}-coffee`, 116, B - 1, still)),
+    ...fits(136, () => neonCactus(g, `${id}-cactus`, 137, B - 1, still)),
   ];
   return div().relative().w(w).h(h).flex_none().overflow_hidden().children(p);
 }
@@ -186,7 +187,7 @@ function tubeLight(g, x, w) {
 // Neon pieces for the boss's wall, in cells: tubes 2 points thick with a ring
 // of glow round them, bars of light, boxes to hold things, and loops keyed by `id`.
 const GLOW = { cyan: "#7fe3f0", pink: "#ff7ab6", green: "#7dffa0", gold: "#ffe27a", orange: "#ff9a5a", violet: "#c6a0f6" };
-function neonKit(g, id) {
+function neonKit(g, id, still = false) {
   const { q } = g;
   const box = (x, y, w, h) => div().absolute().left(q(x)).top(q(y)).w(Math.max(1, q(x + w) - q(x))).h(Math.max(1, q(y + h) - q(y)));
   const tube = (x, y, w, h, c, rad = 0) => [
@@ -194,7 +195,7 @@ function neonKit(g, id) {
     box(x, y, w, h).rounded(q(rad)).border(2).border_color(c),
   ];
   const bar = (x, y, w, h, c, rad = 0) => box(x, y, w, h).rounded(q(rad)).bg(c);
-  const loop = (el, key, prop, from, to, period, easing) => el.id(`${id}-${key}`).loop(prop, { from, to, period, ...(easing ? { easing } : {}) });
+  const loop = (el, key, prop, from, to, period, easing) => (still ? el : el.id(`${id}-${key}`).loop(prop, { from, to, period, ...(easing ? { easing } : {}) }));
   return { q, box, tube, bar, loop };
 }
 
@@ -226,8 +227,8 @@ const PLANTS = {
 
 // A neon plant standing on `f` at `x`: a pot outlined in orange, a stem and
 // green leaves, the leaves swaying a little. `size`: mini, small or tall.
-function neonPlant(g, id, x, f, size = "small") {
-  const k = neonKit(g, id);
+function neonPlant(g, id, x, f, size = "small", still = false) {
+  const k = neonKit(g, id, still);
   const P = PLANTS[size];
   const pot = [x + P.pot[0], f - P.pot[1], P.pot[2], P.pot[1]];
   const stem = k.bar(x + P.stem[0], f - P.stem[1], 1, P.stem[2], GLOW.green);
@@ -298,9 +299,9 @@ function sideboard(g, x, f, w) {
 
 // A water cooler: its bottle a cyan neon outline with bubbles rising and
 // falling in it, on the white dispenser.
-function cooler(g, id, x, f) {
+function cooler(g, id, x, f, still = false) {
   const { r } = g;
-  const k = neonKit(g, id);
+  const k = neonKit(g, id, still);
   const bubble = (bx, from, to, period, key) => k.loop(k.bar(bx, from, 1, 1, "#e6fbff", 0.5), key, "top", k.q(from), k.q(to), period);
   return [
     ...k.tube(x + 1, f - 18, 7, 6.5, GLOW.cyan, 2), k.bar(x + 3.5, f - 11.5, 2, 0.5, GLOW.cyan),
@@ -313,9 +314,9 @@ function cooler(g, id, x, f) {
 // A server rack from `y` down to `f`: as many units as fit (up to five), their
 // lights in neon colours each blinking at its own pace, and a line of cyan
 // light scanning down its front.
-function rack(g, tw, id, x, y, f) {
+function rack(g, tw, id, x, y, f, still = false) {
   const { r } = g;
-  const k = neonKit(g, id);
+  const k = neonKit(g, id, still);
   const leds = [GLOW.green, GLOW.pink, GLOW.cyan, GLOW.green, GLOW.gold].slice(0, Math.max(1, Math.floor((f - y - 2.5) / 3.5)));
   const out = [r(x, y, 11, f - y, "#20254a", 1, NIGHT.edge), r(x + 1, y + 1, 9, 0.5, "#2f3768")];
   leds.forEach((c, i) => {
@@ -328,9 +329,9 @@ function rack(g, tw, id, x, y, f) {
 
 // A small table with a neon cup on it, steam rising off it and fading, and a
 // cup of its own beside it.
-function coffeeTable(g, id, x, f) {
+function coffeeTable(g, id, x, f, still = false) {
   const { r } = g;
-  const k = neonKit(g, id);
+  const k = neonKit(g, id, still);
   // A wisp of steam: rising (the outer box) and fading (the inner one).
   const wisp = (sx, period, key) => k.loop(k.box(sx, f - 16, 0.5, 2.5),
     key, "top", k.q(f - 16), k.q(f - 19), period).child(k.loop(div().absolute().top(0).left(0).w(1).h(k.q(2.5)).bg("#f4f1e4"), `${key}-o`, "opacity", 0.9, 0, period));
@@ -345,8 +346,8 @@ function coffeeTable(g, id, x, f) {
 
 // A neon cactus in an orange pot: its arms off the trunk, a pink flower on
 // top blinking, a green halo breathing round it.
-function neonCactus(g, id, x, f) {
-  const k = neonKit(g, id);
+function neonCactus(g, id, x, f, still = false) {
+  const k = neonKit(g, id, still);
   return [
     k.loop(k.box(x - 1, f - 17, 12, 13).rounded(k.q(4)).bg(`${GLOW.green}17`), "halo", "opacity", 1, 0.3, 2600),
     ...k.tube(x + 3.5, f - 14, 3.5, 9.5, GLOW.green, 1.75),

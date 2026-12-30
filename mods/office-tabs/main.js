@@ -231,7 +231,7 @@ export default class OfficeTabs extends View {
         })
         .child((icon.endsWith(".svg") ? svg(icon).size(18).text_color(on ? t.foreground : t.muted) : image(icon).size(18)).flex_none().opacity(on ? 1 : 0.75))
         .when(!this.compact && glass, el => el.child(div().text_size(12).text_color(on ? t.foreground : t.muted).child(label)))
-        .when(!this.compact && !glass, el => el.child(neonSign(`panel-sign-${id}`, label, SIGN[id] ?? NEON, 2, { lit: on })))
+        .when(!this.compact && !glass, el => el.child(neonSign(`panel-sign-${id}`, label, SIGN[id] ?? NEON, 2, { lit: on, still: shared("office.fxOff") === true })))
         .when(Boolean(countText), el => el.child(div().id(`panel-${id}-badge`).flex_none().px(glass ? 5 : 4).py(1).rounded(99)
           .bg(glass ? "#7fe3f026" : t.raised).border(1).border_color(glass ? "#7fe3f055" : `${SIGN[id] ?? t.accent}66`)
           .text_size(10).font_semibold().text_color(glass ? "#bdf2fa" : SIGN[id] ?? t.accent).child(countText)));

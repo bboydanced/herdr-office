@@ -63,7 +63,7 @@ const INSTANT = { duration: 16, easing: "linear" };
 // How often the launcher checks the layout and the window's size (no redraw),
 // and how often while a spot is moving: a divider being dragged moves a spot
 // every frame, and each move reopens that spot's window where it now belongs.
-const LOOK = 500;
+const LOOK = 1000;
 const FOLLOW = 32;
 // shared (every window): the windows the launcher has open, so a reloaded
 // launcher closes leftovers before opening new ones; and each spot's stage,
@@ -153,7 +153,6 @@ export default class Mascots extends View {
       // Pixel effects off: one local row of everyone, with no shared state for other windows.
       this.s = M.stage(0, now, Math.random, 0, M.KINDS);
       M.lineup(this.s, now);
-      this.s.lineup = this.spot === "pane";
     } else {
       const saved = this.spot ? M.revive(readStage(this.spot), now, Math.random, { partial: true }) : null;
       if (saved && this.spot) {
@@ -310,8 +309,12 @@ export default class Mascots extends View {
     // dragged divider carries the mascots with it instead of leaving them
     // behind until it stops.
     const loop = (cx) => {
+      if (appWindow()?.visible === false) {
+        this.layoutTask = cx.timer.after(LOOK * 2, loop);
+        return;
+      }
       if (look(cx)) this.moving = Date.now() + 250;
-      this.layoutTask = cx.timer.after(Date.now() < this.moving ? FOLLOW : LOOK, loop);
+      this.layoutTask = cx.timer.after(Date.now() < this.moving ? FOLLOW : fxOn() ? LOOK : LOOK * 2, loop);
     };
     this.layoutTask = cx.timer.after(100, loop);
   }
@@ -430,7 +433,6 @@ export default class Mascots extends View {
     if (this.officeLife?.observe(staff, visible, now)) this.socialAt = now;
     const scene = this.friends;
     let changed = M.tick(this.s, now, Math.random, visible && !this.pointerBusy(now) && !scene);
-    if (this.off && !this.press && appWindow()?.visible !== false && M.offPull(this.s, now)) changed = true;
     if (!visible || this.quiet()) this.pendingHug = null;
     if (scene) {
       if (!visible || (this.quiet() && scene.kind !== "stack") || !Friends.valid(scene, this.s)
@@ -579,12 +581,9 @@ export default class Mascots extends View {
     const missing = M.KINDS.filter((kind) => !this.s.list.some((m) => m.kind === kind));
     M.reclaimMascots(this.s, missing, now, Math.random);
     M.lineup(this.s, now);
-    this.s.lineup = this.spot === "pane";
   }
 
   leaveOff(now) {
-    this.s.lineup = false;
-    delete this.s.pullAt;
     this.s.unified = true;
     this.s.warpPipes = this.s.bounce;
     this.s.panePipe = this.spot === "pane" || this.spot === "panel";

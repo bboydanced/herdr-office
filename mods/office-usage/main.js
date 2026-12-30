@@ -7,7 +7,6 @@
 // "office.usageBar" (pre-formatted there); this mod invents none of them.
 import { View, div, image, svg } from "gpui-kit";
 import { h_flex, v_flex } from "gpui-base";
-import * as host from "herdr";
 import { theme, shared, setShared, layoutOptions } from "herdr";
 import { glassControls, panelGlass } from "./glass.js";
 import { card } from "./card.js";
@@ -34,11 +33,9 @@ const resetText = (iso) => {
 const toneColor = (t, left) => (left <= 20 ? t.blocked : left <= 50 ? t.accent : t.done);
 
 export default class OfficeUsage extends View {
-  init(_props, cx) {
-    // The collector rewrites the shared bar every minute; redraw with it (and the spinner).
+  init(_props, _cx) {
+    // Shared writes redraw every mod; only the refresh timeout needs a timer.
     this.asked = null;
-    if (typeof host === "object" && host?.checking?.()) return;
-    cx.timer.every(1000, () => cx.notify());
   }
 
   meter(t, left) {
@@ -104,6 +101,9 @@ export default class OfficeUsage extends View {
     if (this.refreshing()) return;
     this.asked = Date.now();
     setShared(ASK, this.asked);
+    cx.timer.after(GIVE_UP, (cx) => {
+      if ((shared(DONE) ?? 0) < this.asked) cx.notify();
+    });
     cx.notify();
   }
 

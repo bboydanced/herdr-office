@@ -63,7 +63,8 @@ const JOBS_FILE = `${appHome()}/mods/office-agents/jobs.json`;
 // The inspector's height; how often the panel reads the questions of those
 // waiting for you and the boss's screen (and the sidebar seats hires).
 const INSPECT_H = 56;
-const READ_EVERY = 2000;
+const READ_EVERY = 4000;
+const SEAT_EVERY = 5000;
 // Nobody looking: the window hidden, or another app in front.
 const away = () => appWindow()?.visible === false || appWindow()?.active === false;
 
@@ -114,7 +115,7 @@ const DONE_NEON = "#a6da95", NIGHT_TEXT = "#c3cbe6", NIGHT_OFF = "#6f7898";
 // A face (positioned absolute in its frame) that moves with its status: shaking
 // while it waits for you. Working stays still: a loop runs forever and every
 // frame repaints the whole window, and agents work most of the time.
-const lively = (el, id, status) => (status === "blocked" ? el.id(id).loop("left", { from: -1, to: 1, period: 160, easing: "linear" }) : el);
+const lively = (el, id, status) => (status === "blocked" && shared(FX_OFF) !== true ? el.id(id).loop("left", { from: -1, to: 1, period: 160, easing: "linear" }) : el);
 // In the sidebar, wider than this many desks a split tree falls back to rows.
 const MOST_ACROSS = 3;
 const FILTERS = [["all", "All"], ["working", "Working"], ["blocked", "Needs You"], ["done", "Done"]];
@@ -153,7 +154,7 @@ const DIFF_EVERY = 15000;
 // office-chrome draws in the status bar, right of the sidebar's footer.
 const USAGE_KEY = "office.usage";
 const USAGE_BAR = "office.usageBar";
-const USAGE_EVERY = 60000;
+const USAGE_EVERY = 900000;
 // The Usage window's refresh: it stamps USAGE_ASK, the sidebar answers with USAGE_DONE.
 const USAGE_ASK = "office.usageRefresh";
 const USAGE_DONE = "office.usageRefreshed";
@@ -247,9 +248,10 @@ function activity(id, status, t, r = 0) {
     };
   }
   if (status === "blocked") {
+    const blink = frame().id(`${id}-blink`).border_color(t.blocked);
     return {
       under: [fill().bg(withAlpha(t.blocked, "30"))],
-      over: [frame().id(`${id}-blink`).border_color(t.blocked).loop("opacity", { from: 0.2, to: 1, period: 600, easing: "linear" })],
+      over: [shared(FX_OFF) === true ? blink : blink.loop("opacity", { from: 0.2, to: 1, period: 600, easing: "linear" })],
     };
   }
   return { under: [], over: [] };
@@ -360,13 +362,12 @@ export default class Office extends View {
       if (!(typeof host === "object" && host?.checking?.())) cx.timer.every(READ_EVERY, (cx) => this.poll(cx));
     } else if (!(typeof host === "object" && host?.checking?.())) {
       // The sidebar's office is always there, so it runs the hires' seating.
-      cx.timer.every(READ_EVERY, () => this.seat());
-      cx.timer.every(USAGE_EVERY, () => this.collectUsage(cx));
-      this.usageAsked = shared(USAGE_ASK) ?? null;
-      cx.timer.every(1000, () => {
-        const ask = shared(USAGE_ASK) ?? null;
-        if (ask !== this.usageAsked) { this.usageAsked = ask; this.collectUsage(cx, true); }
+      cx.timer.every(SEAT_EVERY, () => this.seat());
+      cx.timer.every(USAGE_EVERY, () => {
+        if (appWindow()?.visible === false) return;
+        this.collectUsage(cx);
       });
+      this.usageAsked = shared(USAGE_ASK) ?? null;
       this.collectUsage(cx);
     }
     // A new Office view must never override the current session's choice.
@@ -404,10 +405,12 @@ export default class Office extends View {
       cx.notify();
     });
     // The wall clock: redraw only when the minute turns.
-    cx.timer.every(10000, (cx) => {
+    const wakeClock = (cx) => {
       const now = clock();
       if (now !== this.time) { this.time = now; cx.notify(); }
-    });
+      cx.timer.after(60050 - (Date.now() % 60000), wakeClock);
+    };
+    cx.timer.after(60050 - (Date.now() % 60000), wakeClock);
   }
 
   // Each machine's layout document, read whole and all at once; a machine away
@@ -545,7 +548,7 @@ export default class Office extends View {
         if (terminal) this.openDesk(terminal);
       })
       .children(shown.under)
-      .child(deskFigure(`fig-${a ? a.address : d.pane.pane}`, a && LOOKS[job] ? job : null, a?.status, deskW, deskH, t, { hat: this.hat }))
+      .child(deskFigure(`fig-${a ? a.address : d.pane.pane}`, a && LOOKS[job] ? job : null, a?.status, deskW, deskH, t, { hat: this.hat, still: shared(FX_OFF) === true }))
       .children(lines)
       .children(shown.over)
       .children(d.pane ? this.fx.at(`pane:${d.pane.pane}`, { x: Math.round((z.slot - deskW) / 2 + (deskW * 22) / 36), top: Math.round(deskH * 0.7) }) : [])
@@ -650,7 +653,7 @@ export default class Office extends View {
         // A faint line of the space's neon; the tab you are in lit in it, breathing
         // (its name in amber; amber's bright frame stays the picked desk's).
         .border(1).border_color(here ? "#00000000" : withAlpha(neonColor(color), "2e")))
-      .when(here && !gs, (el) => el.children(neonFrame(`cubicle-neon-${c.tab.id}`, color, R.card, { alpha: "b3" })))
+      .when(here && !gs, (el) => el.children(neonFrame(`cubicle-neon-${c.tab.id}`, color, R.card, { alpha: "b3", still: shared(FX_OFF) === true })))
       .on_mouse_down("right", (_e, cx) => {
         cx.stop_propagation();
         this.menu("tab", { id: c.tab.id, space: row.space.id });
@@ -715,7 +718,7 @@ export default class Office extends View {
             .tooltip(parent ? `A worktree of ${parent.space.name}'s repo: a space of its own, with no room number` : "Worktree · no room number")
             .child(svg("mods/office-chrome/branch.svg").size(this.wide ? 13 : 11).text_color(neonColor(color)))
           : this.wide && this.roomNo[row.space.id]
-          ? neonSign(`rug-no-${row.space.id}`, this.roomNo[row.space.id], color).id(`rug-no-${row.space.id}`)
+          ? neonSign(`rug-no-${row.space.id}`, this.roomNo[row.space.id], color, 2, { still: shared(FX_OFF) === true }).id(`rug-no-${row.space.id}`)
             .tooltip(`Room ${this.roomNo[row.space.id]}: the same number is on its door in Spaces`)
           : div().size(7).flex_none().rounded(2).bg(color))
         .child(div().min_w(0).truncate().text_size(this.wide ? 12.5 : 11).font_semibold().text_color(t.foreground).child(row.space.name))
@@ -738,7 +741,7 @@ export default class Office extends View {
         .children(row.tabs.map((c) => this.cubicle(room, c, roles, color, trees.get(c.tab.id) ?? null, t))))
       // Its edge a thin tube of its neon, breathing; glowing more under the
       // pointer. While someone works or waits there, the frames of that (activity) take over.
-      .when(!status && !gs, (el) => el.children(neonFrame(`rug-neon-${row.space.id}`, color, R.room, { alpha: parent ? (hot ? "99" : "4d") : hot ? "b3" : "66" })))
+      .when(!status && !gs, (el) => el.children(neonFrame(`rug-neon-${row.space.id}`, color, R.room, { alpha: parent ? (hot ? "99" : "4d") : hot ? "b3" : "66", still: shared(FX_OFF) === true })))
       .children(shown.over)
       .children(this.fx.at(`space:${row.space.id}`, { bottom: 8 }));
     if (parent || !row.kids?.length) return rug;
@@ -1031,6 +1034,14 @@ export default class Office extends View {
     });
   }
 
+  // Shared writes re-render every mod; that is how the Usage window's refresh reaches the sidebar.
+  syncUsageAsk(cx) {
+    const ask = shared(USAGE_ASK) ?? null;
+    if (ask === this.usageAsked) return;
+    this.usageAsked = ask;
+    this.collectUsage(cx, true);
+  }
+
   // Who wears which role, for the faces in Spaces: shared only when it changes.
   shareFaces(roles) {
     const faces = Object.fromEntries([...roles].filter(([, job]) => job));
@@ -1151,7 +1162,7 @@ export default class Office extends View {
   // While the panel shows the office: the questions of those waiting for you and
   // what the boss says, read from their screens.
   poll(cx) {
-    if (!this.wide || !this.shown()) return;
+    if (!this.wide || !this.shown() || appWindow()?.visible === false) return;
     this.approval.poll(cx);
     // What the boss of the room in view says.
     const room = this.room(spaces());
@@ -1274,7 +1285,7 @@ export default class Office extends View {
     const shown = this.sideW ?? 300;
     const wall = div().h(44).flex_none().relative().overflow_hidden()
       .when(!!this.glass, (el) => el.border_b(1).border_color(this.glass.rule))
-      .child(sidebarWall("wall", 300, 44, shown, { glass: Boolean(this.glass) }));
+      .child(sidebarWall("wall", 300, 44, shown, { glass: Boolean(this.glass), still: shared(FX_OFF) === true }));
     const visit = shared("office-mascots.wallVisit");
     const now = Date.now();
     if (!(visit?.until > now) || !/^[a-z]+$/.test(visit.kind) || shared(FX_OFF) === true) return wall;
@@ -1417,6 +1428,7 @@ export default class Office extends View {
   // Sidebar, every tick: while you look at a boss's tab, its next hire without a
   // pane gets one beside it (seatStep), and your focus goes back where it was.
   seat() {
+    if (appWindow()?.visible === false) return;
     const f = focused();
     if (!f?.tab) return;
     const bosses = Object.values(this.bosses());
@@ -2219,6 +2231,7 @@ export default class Office extends View {
       this.fxSeen = null;
       return div();
     }
+    if (!this.wide) this.syncUsageAsk(cx);
     this.glass = aurora === true ? panelGlass(this) : null;
     const base = theme();
     const t = this.glass ? { ...base, ...this.glass.sidebar.text } : base;

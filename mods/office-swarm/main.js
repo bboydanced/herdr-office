@@ -35,6 +35,7 @@ import {
   nextCommand,
   watchFolder,
   settings,
+  shared,
 } from "herdr";
 import { Approval } from "./approval.js";
 import { panelGlass, watchFields } from "./glass.js";
@@ -498,8 +499,12 @@ export default class SwarmPanel extends View {
 
     if (checking()) return;
 
-    this.refresh(cx, true);
-    this.startEventWatch(cx);
+    // Nothing runs while the panel is closed: the first show loads a snapshot.
+    this.wasShown = this.isPanelShown();
+    if (this.wasShown) {
+      this.refresh(cx, true);
+      this.startEventWatch(cx);
+    }
 
     cx.spawn(async cx => {
       for (;;) {
@@ -536,13 +541,19 @@ export default class SwarmPanel extends View {
       }
     });
 
-    cx.timer.every(5000, cx => {
+    cx.timer.every(30000, cx => {
       if (herdrWindow()?.visible === false) return;
       if (!this.isPanelShown()) return;
       if (!this.busy) this.refresh(cx, true);
     });
-    cx.timer.every(2000, cx => {
-      if (herdrWindow()?.visible !== false && this.isPanelShown()) this.approval.poll(cx);
+    cx.timer.every(5000, cx => {
+      if (herdrWindow()?.visible === false || !this.isPanelShown()) { this.wasShown = false; return; }
+      if (!this.wasShown) {
+        this.wasShown = true;
+        this.startEventWatch(cx);
+        this.refresh(cx, true);
+      }
+      this.approval.poll(cx);
     });
   }
 
@@ -663,6 +674,8 @@ export default class SwarmPanel extends View {
     } else {
       run("layout.select", { stack: "panel-body", child: "office-swarm" });
       run("layout.show", { id: "panel" });
+      this.wasShown = true;
+      this.startEventWatch(cx);
       this.refresh(cx, true);
     }
     cx.notify();
@@ -1832,7 +1845,7 @@ export default class SwarmPanel extends View {
           .px(compactHdr ? 8 : 12)
           .gap(compactHdr ? 3 : 6)
           .items_center()
-          .when(!compactHdr, el => el.child(div().flex_none().pr(4).child(neonSign("swarm-sign", "SWARM", SWARM_NEON, 2))))
+          .when(!compactHdr, el => el.child(div().flex_none().pr(4).child(neonSign("swarm-sign", "SWARM", SWARM_NEON, 2, { still: shared("office.fxOff") === true }))))
           .child(
             div()
               .flex_1()

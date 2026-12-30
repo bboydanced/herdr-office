@@ -112,7 +112,15 @@ export class Panel {
     this.review = new ReviewView();
     if (host.checking?.()) return;
     this.refresh(cx);
-    cx.timer.every(10000, (cx) => this.refresh(cx));
+    cx.timer.every(30000, (cx) => {
+      // Hidden in the sidebar, the badge is one git status read; a minute is enough.
+      if (this.screen() === "badge") {
+        const now = Date.now();
+        if (now - (this.badgeAt ?? 0) < 60000) return;
+        this.badgeAt = now;
+      }
+      this.refresh(cx);
+    });
   }
 
   // --- reading ----------------------------------------------------------------

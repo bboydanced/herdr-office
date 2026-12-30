@@ -162,12 +162,12 @@ async function claudeLimits(homeDir, fresh = false, appHome = null) {
     if (cred?.accessToken && (!cred.expiresAt || cred.expiresAt > Date.now())) token = cred.accessToken;
   } catch {}
   if (!token) return null;
-  // Several sidebars may poll at once: the last good answer is cached for a few
+  // Several sidebars may poll at once: the last good answer is cached for fifteen
   // minutes, and serves for up to an hour when the API cannot be reached. It lives in
   // the office's own data folder (mode 600), not a shared tmp.
   const cacheFile = appHome ? join(appHome, "data", "office-agents", "claude-usage-cache.json") : null;
   const cached = (() => { try { return cacheFile ? JSON.parse(readFileSync(cacheFile, "utf8")) : null; } catch { return null; } })();
-  if (cached && !fresh && Date.now() - cached.at < 4 * 60_000) return claudeLimitsFromApi(cached.body);
+  if (cached && !fresh && Date.now() - cached.at < 15 * 60_000) return claudeLimitsFromApi(cached.body);
   try {
     const res = await fetch("https://api.anthropic.com/api/oauth/usage", {
       headers: { Authorization: `Bearer ${token}`, "anthropic-beta": "oauth-2025-04-20" },
@@ -280,7 +280,7 @@ function claudeProvider(homeDir) {
 
 // agy in the background can stand at a sign-in prompt ("Authentication required. Please
 // visit the URL…") until the timeout: the probe stops as soon as it says so, and its answer
-// is kept — five minutes when it read the quota, thirty when it could not — so a machine
+// is kept — thirty minutes when it read the quota, sixty when it could not — so a machine
 // where agy cannot answer pays once, not every minute. `fresh` (the Refresh button) asks again.
 export const agyNeedsSignIn = (text) => /Authentication required|visit the URL to log in/i.test(String(text ?? ""));
 
@@ -314,7 +314,7 @@ async function agyLimits(homeDir, appHome, fresh = false) {
   const cacheFile = appHome ? join(appHome, "data", "office-agents", "agy-usage-cache.json") : null;
   const cached = (() => { try { return cacheFile ? JSON.parse(readFileSync(cacheFile, "utf8")) : null; } catch { return null; } })();
   const from = (c) => (c?.parsed ?? (c?.failed === "signin" ? { note: AGY_SIGNIN, at: new Date(c.at).toISOString() } : null));
-  if (cached && !fresh && Date.now() - cached.at < (cached.parsed ? 5 : 30) * 60_000) return from(cached);
+  if (cached && !fresh && Date.now() - cached.at < (cached.parsed ? 30 : 60) * 60_000) return from(cached);
   const got = await agyProbe();
   const parsed = got.failed ? null : parseAgyUsage(got.out);
   if (parsed) {
@@ -332,7 +332,7 @@ async function agyLimits(homeDir, appHome, fresh = false) {
 // Codex's quota between prompts. Its session logs carry rate_limits only when a turn
 // runs, so an idle Codex would keep showing a reading from before the window reset.
 // Codex's own app-server answers `account/rateLimits/read` with no model call, on its
-// own sign-in; the answer is kept five minutes (thirty when it failed) and the newer
+// own sign-in; the answer is kept thirty minutes (sixty when it failed) and the newer
 // of it and the logs' reading wins. OFFICE_USAGE_QUOTA=0 disables it.
 export function parseCodexRateLimits(result, at = new Date().toISOString()) {
   const norm = (w) => {
@@ -396,7 +396,7 @@ async function codexLiveLimits(homeDir, appHome, fresh = false) {
   if (!existsSync(join(codexHome, "auth.json"))) return null;
   const cacheFile = appHome ? join(appHome, "data", "office-agents", "codex-usage-cache.json") : null;
   const cached = (() => { try { return cacheFile ? JSON.parse(readFileSync(cacheFile, "utf8")) : null; } catch { return null; } })();
-  if (cached && !fresh && Date.now() - cached.at < (cached.parsed ? 5 : 30) * 60_000) return cached.parsed;
+  if (cached && !fresh && Date.now() - cached.at < (cached.parsed ? 30 : 60) * 60_000) return cached.parsed;
   const got = await codexProbe(codexHome);
   const parsed = got.result ? parseCodexRateLimits(got.result) : null;
   if (cacheFile) try { writeFileSync(cacheFile, JSON.stringify({ at: Date.now(), parsed }), { mode: 0o600 }); } catch {}
@@ -700,7 +700,7 @@ async function qwenLimits(appHome, fresh = false) {
   const cached = (() => { try { return JSON.parse(readFileSync(cacheFile, "utf8")); } catch { return null; } })();
   const from = (c) => (c?.needsLogin ? { note: QWEN_EXPIRED, at: new Date(c.at).toISOString() }
     : { ...(parseQwenUsage(c?.body) ?? { note: "QwenCloud answered without a quota window this meter knows (node usage-collect.mjs --debug-qwen)" }), at: new Date(c.at).toISOString() });
-  if (cached && !fresh && Date.now() - cached.at < 5 * 60_000) return from(cached);
+  if (cached && !fresh && Date.now() - cached.at < 30 * 60_000) return from(cached);
   try {
     const got = await qwenFetch(auth);
     const entry = { at: Date.now(), needsLogin: got.needsLogin, body: got.needsLogin ? null : got.body };
